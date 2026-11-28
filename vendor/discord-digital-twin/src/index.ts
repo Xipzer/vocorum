@@ -1443,6 +1443,14 @@ export class DigitalDiscord {
     throw new Error(`Timed out waiting for autocomplete response of /${name}`)
   }
 
+  // Discord's acknowledgement window closed: an interaction not yet acknowledged becomes
+  // unknown (10062) to its callback, follow-ups and edits. True if it expired, false if it
+  // had been acknowledged already.
+  async expireInteraction(interactionId: string): Promise<boolean> {
+    const expired = await this.prisma.interactionResponse.updateMany({ where: { interactionId, acknowledged: false }, data: { createdAt: new Date(0) } })
+    return expired.count > 0
+  }
+
   async simulateButtonClick({
     channelId,
     userId,

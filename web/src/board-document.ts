@@ -1,7 +1,9 @@
 // The hub already authorised this thread and read the bot's local attachment.
 // No document body is written to browser storage or fetched from an attachment URL.
 export type BoardChoice = { block: string; option: string; user_id: string; at: string }
-export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string; open?: boolean; choices?: BoardChoice[] }
+// A choice the agent has not acknowledged yet (waiting), or did not in time (failed, shown briefly).
+export type BoardPending = BoardChoice & { state: 'waiting' | 'failed' }
+export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string; open?: boolean; choices?: BoardChoice[]; pending?: BoardPending[] }
 export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; live?: { v: number; blocks: Record<string, string> } } | null; seen_version: number | null }
 export type BoardSection = { heading: string; blocks: string[] }
 

@@ -112,6 +112,10 @@ export function safeBoardUpload(data: Buffer) {
   return clean
 }
 
+type Pending = { thread: string; v: number; block: string; option: string; user: string; at: string; state: 'waiting' | 'failed' }
+// How long a choice the bot did not acknowledge is shown as failed before it goes.
+export const ACTION_FAILED_MS = 5000
+
 export class WorkspaceBoards {
   private pending = new Map<string, Promise<unknown>>()
   constructor(private readonly hub: Hub) {}
@@ -134,6 +138,9 @@ export class WorkspaceBoards {
 
   // Partial updates per thread in the last second, for the rate limit.
   private ticks = new Map<string, number[]>()
+  // Choices sent to the bot and not yet acknowledged, or not acknowledged in time (shown for a
+  // few seconds as failed), by thread, version and block. Only an acknowledged choice is stored.
+  private choosing = new Map<string, Pending>()
 
   private serial<T>(thread: string, fn: () => Promise<T>): Promise<T> {
     const next = (this.pending.get(thread) ?? Promise.resolve()).catch(() => {}).then(fn)
@@ -212,7 +219,10 @@ export class WorkspaceBoards {
     return {
       board: {
         ...board,
-        versions: versions!.rows.map((r): Record<string, unknown> => ({ ...r, ...(opened.has(Number(r.v)) && { open: true }), choices: choices!.rows.filter(c => Number(c.v) === Number(r.v)).map(({ v: _, ...c }) => c) })),
+        versions: versions!.rows.map((r): Record<string, unknown> => {
+          const waiting = [...this.choosing.values()].filter(p => p.thread === thread && p.v === Number(r.v)).map(p => ({ block: p.block, option: p.option, user_id: p.user, at: p.at, state: p.state }))
+          return { ...r, ...(opened.has(Number(r.v)) && { open: true }), choices: choices!.rows.filter(c => Number(c.v) === Number(r.v)).map(({ v: _, ...c }) => c), ...(waiting.length && { pending: waiting }) }
+        }),
         // Blocks of the latest version replaced since it was published, by block id.
         live: { v: Number(v), blocks: Object.fromEntries(live!.rows.map(r => [String(r.id), String(r.text)])) },
       },
@@ -385,8 +395,10 @@ export class WorkspaceBoards {
     if (this.ticks.size > 1000) for (const [k, ts] of this.ticks) if (now - ts[ts.length - 1]! >= 1000) this.ticks.delete(k)
   }
 
-  // A person chose an option of an actions block. Only the latest version's block and option,
-  // once per block per version. Recorded here; delivering it to the bot is the caller's.
+  // A person chose an option of an actions block: only the latest version's block and option,
+  // and only while no choice on that block stands or waits. It waits until the bot acknowledges
+  // the click (settle(true)), which stores it; without that (settle(false)) it is released and
+  // shown as failed for a few seconds, and anyone may choose again.
   async choose(userId: string, thread: string, body: { v?: unknown; block?: unknown; option?: unknown }) {
     if (!validVersion(body.v)) throw new HttpError(400, 'v must be a positive integer')
     if (typeof body.block !== 'string' || typeof body.option !== 'string') throw new HttpError(400, 'block and option are required')
@@ -397,14 +409,28 @@ export class WorkspaceBoards {
       if (Number(latest.v) !== body.v) throw new HttpError(409, 'The board has a newer version')
       const found: Block | null = findBlock(String(latest.markdown), block)
       if (!found || found.kind !== 'actions' || !found.options.some(o => o.id === option)) throw new HttpError(404, 'No such option on this board')
-      const at = new Date().toISOString()
-      const result = await this.db.execute({ sql: 'INSERT OR IGNORE INTO panel_choices VALUES(?,?,?,?,?,?)', args: [thread, body.v, block, option, userId, at] })
-      if (!result.rowsAffected) throw new HttpError(409, 'Already chosen')
-      return { v: Number(latest.v), carrier: String(latest.message), customId: actionCustomId(block, option), at, undo: () => this.db.execute({ sql: 'DELETE FROM panel_choices WHERE thread=? AND v=? AND block=? AND user=? AND at=?', args: [thread, body.v as number, block, userId, at] }) }
+      const v = Number(latest.v), key = `${thread}\0${v}\0${block}`
+      if ((await this.db.execute({ sql: 'SELECT 1 FROM panel_choices WHERE thread=? AND v=? AND block=?', args: [thread, v, block] })).rows.length) throw new HttpError(409, 'Already chosen')
+      if (this.choosing.get(key)?.state === 'waiting') throw new HttpError(409, 'Waiting for the agent')
+      const mine: Pending = { thread, v, block, option, user: userId, at: new Date().toISOString(), state: 'waiting' }
+      this.choosing.set(key, mine)
+      this.changed(thread, v)
+      const settle = (acknowledged: boolean, { quiet = false } = {}) => this.serial(thread, async () => {
+        if (this.choosing.get(key) !== mine) return
+        if (acknowledged) {
+          this.choosing.delete(key)
+          // Gone with its version (a clear or an eviction) while it waited: nothing to keep.
+          const kept = await this.db.execute({ sql: 'INSERT OR IGNORE INTO panel_choices SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_versions WHERE thread=? AND v=?)', args: [thread, v, block, option, userId, mine.at, thread, v] })
+          if (!kept.rowsAffected) return this.changed(thread, v)
+        } else if (quiet) this.choosing.delete(key)
+        else {
+          mine.state = 'failed'
+          setTimeout(() => { if (this.choosing.get(key) === mine) { this.choosing.delete(key); this.changed(thread, v) } }, ACTION_FAILED_MS).unref()
+        }
+        this.changed(thread, v)
+      })
+      return { v, carrier: String(latest.message), customId: actionCustomId(block, option), at: mine.at, settle }
     })
   }
 
-  chosen(thread: string, v: number) {
-    this.changed(thread, v)
-  }
 }

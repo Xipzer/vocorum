@@ -855,11 +855,15 @@ export class ClientApi {
     try {
       started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: choice.carrier, customId: choice.customId })
     } catch (error) {
-      await choice.undo()
+      await choice.settle(false, { quiet: true })
       throw error
     }
-    this.hub.boards.chosen(threadId, choice.v)
-    return { custom_id: choice.customId, chosen_at: choice.at, ...(await this.waitForAck(started.id, { channel: threadId, kind: 'board' })) }
+    // Discord's 3 s: not acknowledged by then, the interaction expires (a late acknowledgement
+    // gets Unknown interaction) and the choice is released, unless it was acknowledged just now.
+    const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' })
+    const acknowledged = ack.acknowledged || !(await this.hub.twin.expireInteraction(started.id))
+    await choice.settle(acknowledged)
+    return { custom_id: choice.customId, chosen_at: choice.at, ...ack, acknowledged, ...(!acknowledged && { released: true }) }
   }
 
   async interaction(v: Viewer, body: Body) {

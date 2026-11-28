@@ -149,7 +149,9 @@ An `actions` block with an `id` is drawn with its buttons enabled on the latest 
 custom_id: board:<block id>:<option id>      e.g. board:ask:ship   (at most 71 characters)
 ```
 
-The bot acknowledges it as any button (`deferUpdate()` is enough) and acts on it, typically by treating the option's `send` text as the person's reply. The hub runs nothing itself and posts nothing. Kimaki can put the same `custom_id` on real Discord buttons on the carrier, so both transports arrive the same way.
+The bot acknowledges it as any button (`deferUpdate()` is enough) and acts on it, typically by treating the option's `send` text as the person's reply. The hub runs nothing itself and posts nothing.
+
+The choice waits for that acknowledgement. Meanwhile the block shows "Waiting for the agent…" with the chosen option, and nobody else can choose. Acknowledged within Discord's 3 seconds, the choice stands. Not acknowledged by then, the interaction expires: the choice is released, the block says the agent did not answer for a few seconds, and anyone may choose again. A late acknowledgement is refused with Discord's `Unknown interaction` (10062), and so are follow-ups and edits on that interaction, so a bot that answers late learns that the choice did not count and should not act on it. Acknowledge first, then do the work. Kimaki can put the same `custom_id` on real Discord buttons on the carrier, so both transports arrive the same way.
 
 ```board:actions
 {"id":"ask","prompt":"One test fails. Fix it before the commit?","options":[{"id":"fix","label":"Fix it first","send":"Fix the failing test first.","style":"primary"},{"id":"later","label":"Commit now","send":"Commit now and fix it after."},{"id":"drop","label":"Drop the branch","send":"Drop the branch.","style":"danger"}]}
@@ -157,7 +159,7 @@ The bot acknowledges it as any button (`deferUpdate()` is enough) and acts on it
 
 - Option and block ids are 1 to 32 of `A-Z a-z 0-9 - _`, separate from the labels. Keep them stable across versions.
 - An actions block without an `id` cannot be answered; it says so and asks for a reply in the chat.
-- Each actions block takes one choice per version. The first choice wins; the block then shows who chose what. A new version can ask again.
+- Each actions block takes one acknowledged choice per version. The first acknowledged choice wins; the block then shows who chose what. A new version can ask again.
 - Choosing needs the same right as clicking a button on a message in the thread. Only the latest version is accepted: a person on an older one gets a refresh.
 
 ## Opening the board

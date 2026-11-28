@@ -7,7 +7,7 @@ import WebSocket from 'ws'
 import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
-import { BOARD_FILE } from '../src/workspace-board.ts'
+import { ACTION_FAILED_MS, BOARD_FILE } from '../src/workspace-board.ts'
 import { BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, parseBlock, splitBoard } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
@@ -369,6 +369,54 @@ test('a board action reaches the writer bot as a button click on the carrier, on
     expect(clicks).toHaveLength(2)
   } finally { bot.off('interactionCreate', onClick) }
 })
+
+test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s it is released and a late acknowledgement is refused', async () => {
+  const th = await parent.threads.create({ name: 'action-ack' }), id = th.id
+  await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  let mode: 'slow' | 'silent' | 'prompt' = 'slow'
+  const ignored: import('discord.js').ButtonInteraction[] = []
+  const onClick = (i: import('discord.js').Interaction) => {
+    if (!i.isButton() || i.channelId !== id) return
+    if (mode === 'silent') ignored.push(i)
+    else if (mode === 'slow') setTimeout(() => void i.deferUpdate(), 1000)
+    else void i.deferUpdate()
+  }
+  bot.on('interactionCreate', onClick)
+  try {
+    const act = (body: unknown, device = member) => device.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: body })
+    const latest = async () => (await view(id)).board.versions.at(-1) as { choices: unknown[]; pending?: Array<{ block: string; option: string; user_id: string; state: string }> }
+    // Acknowledged after a second: it waits, nobody else can choose meanwhile, then it stands.
+    const slow = act({ v: 1, block: 'ask', option: 'yes' })
+    await waitFor(async () => (await latest()).pending?.[0]?.state === 'waiting')
+    expect((await latest()).pending).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String), state: 'waiting' }])
+    const meanwhile = await act({ v: 1, block: 'ask', option: 'no' }, owner)
+    expect(meanwhile.status).toBe(409); expect(((await meanwhile.json()) as { error: string }).error).toBe('Waiting for the agent')
+    const stood = await slow
+    expect(stood.status).toBe(200); expect(await stood.json()).toMatchObject({ acknowledged: true, custom_id: 'board:ask:yes' })
+    expect(await latest()).toMatchObject({ choices: [{ block: 'ask', option: 'yes', user_id: memberId }] }); expect((await latest()).pending).toBeUndefined()
+    // Never acknowledged: after Discord's 3 s the choice is released and shown as failed.
+    expect((await publish(id, liveBoard(2), (await view(id)).board.message_id)).status).toBe(200)
+    mode = 'silent'
+    const started = Date.now()
+    const silent = await act({ v: 2, block: 'ask', option: 'no' })
+    expect(Date.now() - started).toBeGreaterThanOrEqual(3000)
+    expect(silent.status).toBe(200); expect(await silent.json()).toMatchObject({ acknowledged: false, released: true, custom_id: 'board:ask:no' })
+    expect(await latest()).toMatchObject({ choices: [], pending: [{ block: 'ask', option: 'no', user_id: memberId, state: 'failed' }] })
+    // Too late: the bot's acknowledgement is refused as Discord does (Unknown interaction), and changes nothing.
+    await expect(ignored[0]!.deferUpdate()).rejects.toMatchObject({ code: 10062 })
+    expect((await latest()).choices).toEqual([])
+    // The failure shows for a few seconds, then the block is as before the click.
+    const failedAt = Date.now()
+    await waitFor(async () => (await latest()).pending === undefined)
+    expect(Date.now() - failedAt).toBeGreaterThan(ACTION_FAILED_MS - 4000)
+    // Released: anyone may choose again, and an acknowledged choice stands.
+    mode = 'prompt'
+    const again = await act({ v: 2, block: 'ask', option: 'yes' }, owner)
+    expect(await again.json()).toMatchObject({ acknowledged: true })
+    expect(await latest()).toMatchObject({ choices: [{ block: 'ask', option: 'yes', user_id: t.config.ownerUserId }] })
+    expect((await latest()).pending).toBeUndefined()
+  } finally { bot.off('interactionCreate', onClick) }
+}, 30_000)
 
 test('open: true in the header marks the version and its update for the desktop app; other values are refused', async () => {
   const th = await parent.threads.create({ name: 'auto-open' }), id = th.id

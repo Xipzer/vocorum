@@ -352,3 +352,41 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     expect(await m.getByRole('region', { name: 'Agent board' }).count()).toBe(0)
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 120_000)
+
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
+  const t = await startTestHub(); await t.hub.stop()
+  const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
+  const demo = await startDemoBot(hub), id = demo.thread.id
+  const browser = await chromium.launch({ executablePath: chromiumPath() })
+  try {
+    const origin = `http://localhost:${hub.port}`, desktop = await pairedDevice(hub, 'Ack desktop'), watcher = await pairedDevice(hub, 'Ack watcher')
+    const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
+    const board = Buffer.from('---\npanel: board\ntitle: Ship?\nv: 1\n---\n## Waiting on you\n' + fence('actions', { id: 'ask', prompt: 'Ship it?', options: [{ id: 'ship', label: 'Ship', send: 'Ship it.', style: 'primary' }, { id: 'hold', label: 'Hold', send: 'Hold on.' }] }) + '\n')
+    await demo.thread.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: board }] })
+    const open = async (cookie: string) => {
+      const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+      const i = cookie.indexOf('='); await c.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+      const p = await c.newPage(); p.setDefaultTimeout(10_000)
+      await p.goto(`${origin}/#/c/${id}?p=board`); const reg = p.getByRole('region', { name: 'Agent board' }); await reg.getByText('Ship it?').waitFor()
+      return { p, reg }
+    }
+    const a = await open(desktop.cookie!), b = await open(watcher.cookie!)
+    // Silent agent: waiting on both screens, then released with a brief failure, and the buttons return.
+    demo.boardAnswer.mode = 'silent'
+    await a.reg.getByRole('button', { name: 'Ship', exact: true }).click()
+    for (const s of [a, b]) { await s.reg.getByText('Waiting for the agent…').waitFor(); expect(await s.reg.getByRole('button', { name: 'Hold' }).count()).toBe(0) }
+    expect(await a.reg.locator('.bb-waiting b').textContent()).toBe('Ship')
+    for (const s of [a, b]) await s.reg.getByText("The agent didn't answer. Choose again.").waitFor({ timeout: 8000 })
+    expect(await a.reg.getByText('Waiting for the agent…').count()).toBe(0)
+    await a.reg.getByRole('button', { name: 'Hold' }).waitFor(); await b.reg.getByRole('button', { name: 'Hold' }).waitFor()
+    // The failure is brief: it goes on its own.
+    for (const s of [a, b]) await s.reg.getByText("The agent didn't answer. Choose again.").waitFor({ state: 'detached', timeout: 10_000 })
+    // An agent that answers within the window: waiting, then the choice stands for everyone.
+    demo.boardAnswer.mode = 'slow'
+    await b.reg.getByRole('button', { name: 'Hold' }).click()
+    await a.reg.getByText('Waiting for the agent…').waitFor()
+    for (const s of [a, b]) await s.reg.getByText(/chose Hold/).waitFor()
+    expect(await a.reg.getByRole('button').filter({ hasText: /^(Ship|Hold)$/ }).count()).toBe(0)
+    expect(demo.boardClicks.map(c => c.customId)).toEqual(['board:ask:ship', 'board:ask:hold'])
+  } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
+}, 90_000)

@@ -84,22 +84,26 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
     if (accepted) onCorrect()
   }, [thread, selected.v, onCorrect])
   const choices = useMemo(() => Object.fromEntries((selected.choices ?? []).map(c => [c.block, c])), [selected.choices])
+  const pending = useMemo(() => Object.fromEntries((selected.pending ?? []).map(c => [c.block, c])), [selected.pending])
   const blockCtx = useMemo<BlockContext>(() => ({
-    md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) }, choices,
+    md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
+      let answer: { acknowledged: boolean }
       try {
-        await call(`/client/threads/${thread}/panels/board/actions`, { method: 'POST', json: { v: selected.v, block, option } })
+        answer = await call<{ acknowledged: boolean }>(`/client/threads/${thread}/panels/board/actions`, { method: 'POST', json: { v: selected.v, block, option } })
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
           window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
-          throw new Error(/already/i.test(e.message) ? 'Someone already chose. Showing their choice.' : 'The board changed. Showing the latest version.')
+          throw new Error(/already/i.test(e.message) ? 'Someone already chose. Showing their choice.' : /waiting/i.test(e.message) ? 'Someone chose already. Waiting for the agent.' : 'The board changed. Showing the latest version.')
         }
         throw new Error('Not sent. Try again.')
       }
       window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
+      // Not acknowledged in time: the choice did not count, and anyone may choose again.
+      if (!answer.acknowledged) throw new Error("The agent didn't answer. Choose again.")
     },
-  }), [ctx, file, choices, historical, thread, selected.v])
+  }), [ctx, file, choices, pending, historical, thread, selected.v])
   return <section ref={root} className="agent-board" aria-label="Agent board">
     <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title || 'Thread brief'}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">

@@ -19,6 +19,8 @@ export type BlockContext = {
   choose?: (block: string, option: string) => Promise<void>
   // Who chose what on this version, by actions block id.
   choices: Record<string, { option: string; user_id: string; at: string }>
+  // Choices sent and not acknowledged yet, or not in time, by actions block id.
+  pending?: Record<string, { option: string; user_id: string; at: string; state: 'waiting' | 'failed' }>
 }
 
 const STATE_LABEL: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
@@ -96,27 +98,39 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
   }
 }
 
-// A choice goes to the agent as a button click; danger asks for a second click first. Once
-// someone chooses on this version, the block says who chose what and takes no more.
+// A choice goes to the agent as a button click; danger asks for a second click first. It waits
+// for the agent to acknowledge it ("Waiting for the agent…"); acknowledged, the block says who
+// chose what and takes no more. Not acknowledged in time, it says so briefly and asks again.
+const FAILED_SHOWN_MS = 5000
 function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; ctx: BlockContext }) {
-  const [armed, setArmed] = useState<string | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [armed, setArmed] = useState<string | null>(null), [sending, setSending] = useState<string | null>(null), [error, setError] = useState('')
+  useEffect(() => {
+    if (!error) return
+    const id = window.setTimeout(() => setError(''), FAILED_SHOWN_MS)
+    return () => window.clearTimeout(id)
+  }, [error])
   const chosen = block.id ? ctx.choices[block.id] : undefined
-  const usable = Boolean(block.id && ctx.choose && !chosen)
+  const pending = block.id ? ctx.pending?.[block.id] : undefined
+  const waiting = sending ?? (pending?.state === 'waiting' ? pending.option : null)
+  const usable = Boolean(block.id && ctx.choose && !chosen && !waiting)
   const run = async (id: string, danger: boolean) => {
-    if (!usable || busy) return
+    if (!usable) return
     if (danger && armed !== id) { setArmed(id); return }
-    setBusy(true); setError(''); setArmed(null)
-    try { await ctx.choose!(block.id!, id) } catch (e) { setError(e instanceof Error ? e.message : 'Not sent. Try again.') } finally { setBusy(false) }
+    setSending(id); setError(''); setArmed(null)
+    try { await ctx.choose!(block.id!, id) } catch (e) { setError(e instanceof Error ? e.message : 'Not sent. Try again.') } finally { setSending(null) }
   }
   const label = (id: string) => block.options.find((o) => o.id === id)?.label ?? id
+  const failed = error || (pending?.state === 'failed' && !sending ? "The agent didn't answer. Choose again." : '')
   return <div className="bb-actions">
     {block.prompt && <div className="bb-actions-prompt">{md(block.prompt, ctx)}</div>}
     {chosen
       ? <div className="bb-chosen ws-meta" role="status">{ctx.md.userName(chosen.user_id) ?? 'Someone'} chose <b>{label(chosen.option)}</b> · {new Date(chosen.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</div>
-      : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable || busy} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
+      : waiting
+        ? <div className="bb-chosen bb-waiting ws-meta" role="status"><span className="shimmer">Waiting for the agent…</span> <b>{label(waiting)}</b></div>
+        : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
     {!chosen && !block.id && <div className="ws-meta">This choice has no id, so the agent cannot receive it. Reply in the chat.</div>}
     {!chosen && block.id && !ctx.choose && <div className="ws-meta">An earlier version. Choices go on the latest one.</div>}
-    {error && <div className="board-notice" role="status">{error}</div>}
+    {!chosen && !waiting && failed && <div className="board-notice" role="status">{failed}</div>}
   </div>
 }
 

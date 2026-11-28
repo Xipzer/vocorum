@@ -62,6 +62,11 @@ test('the live step clock, the summary forms and actions: enabled with an id on 
   expect(older).toContain('disabled'); expect(older).toContain('Choices go on the latest one')
   const said = renderToStaticMarkup(createElement(BoardBlock, { block: block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] }), ctx: { ...ctx, md: { userName: () => 'Sam', channelName: () => null } as never, choices: { ask: { option: 'ship', user_id: '1', at: '2026-11-28T10:00:00Z' } } } }))
   expect(said).toContain('Sam chose <b>Ship</b>'); expect(said).not.toContain('<button')
+  const ask = block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] })
+  const waiting = renderToStaticMarkup(createElement(BoardBlock, { block: ask, ctx: { ...ctx, pending: { ask: { option: 'ship', user_id: '1', at: '2026-11-28T10:00:00Z', state: 'waiting' as const } } } }))
+  expect(waiting).toContain('Waiting for the agent…'); expect(waiting).toContain('<b>Ship</b>'); expect(waiting).not.toContain('<button')
+  const failed = renderToStaticMarkup(createElement(BoardBlock, { block: ask, ctx: { ...ctx, pending: { ask: { option: 'ship', user_id: '1', at: '2026-11-28T10:00:00Z', state: 'failed' as const } } } }))
+  expect(failed).toContain("The agent didn&#x27;t answer. Choose again."); expect(failed).toMatch(/<button class="button"[^>]*>Ship<\/button>/); expect(failed).not.toContain('disabled')
   expect(render('chart', { series: [{ name: 'a', values: Array(60).fill(1e12) }] }).match(/<rect/g)).toHaveLength(60)
 })
 

@@ -26,4 +26,6 @@ The hub reads only bytes uploaded in that request. It redacts recognised secrets
 
 ## Choosing an action
 
-`POST /client/threads/:id/panels/board/actions` with `{"v":4,"block":"ask","option":"ship"}` delivers the choice to the board's bot as a button click (see [workspace-board-blocks.md](workspace-board-blocks.md#actions)) and returns `{custom_id, chosen_at, interactionId, acknowledged}`. A missing block or option is 404, an older `v` or a block already answered on this version is 409 (refetch the board), and the caller needs the same access as for a message button in the thread.
+`POST /client/threads/:id/panels/board/actions` with `{"v":4,"block":"ask","option":"ship"}` delivers the choice to the board's bot as a button click (see [workspace-board-blocks.md](workspace-board-blocks.md#actions)) and answers once the bot acknowledges it or 3 seconds pass: `{custom_id, chosen_at, interactionId, acknowledged}`, plus `released: true` when it was not acknowledged and the choice was let go. A missing block or option is 404; an older `v`, a block already answered on this version, or one waiting for the agent is 409 (refetch the board). The caller needs the same access as for a message button in the thread.
+
+While a choice waits, and for a few seconds after one is released, the version lists it in `pending`: `{block, option, user_id, at, state}` with `state` `waiting` or `failed`. Each change sends `PANEL_UPDATE`.

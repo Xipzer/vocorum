@@ -621,6 +621,27 @@ describe('interactions', () => {
     expect(messages.find((m) => m.id === targetMsg.id)?.content).toBe('Answered: custom answer')
   })
 
+  test('an expired interaction is unknown to a late acknowledgement; an acknowledged one does not expire', async () => {
+    const channel = client.channels.cache.get(channelId) as TextChannel
+    const target = await channel.send({ content: 'Message for expiry' })
+    const click = async (customId: string) => {
+      const received = new Promise<ButtonInteraction>((resolve) => {
+        const on = (i: Interaction) => { if (i.isButton() && i.customId === customId) { client.off('interactionCreate', on); resolve(i) } }
+        client.on('interactionCreate', on)
+      })
+      const { id } = await discord.simulateButtonClick({ channelId, userId: testUserId, messageId: target.id, customId })
+      return { id, interaction: await received }
+    }
+    const late = await click('late-button')
+    expect(await discord.expireInteraction(late.id)).toBe(true)
+    await expect(late.interaction.deferUpdate()).rejects.toMatchObject({ code: 10062 })
+    expect((await discord.channel(channelId).getInteractionResponse(late.id))?.acknowledged).toBe(false)
+    const prompt = await click('prompt-button')
+    await prompt.interaction.deferUpdate()
+    expect(await discord.expireInteraction(prompt.id)).toBe(false)
+    expect((await discord.channel(channelId).getInteractionResponse(prompt.id))?.acknowledged).toBe(true)
+  })
+
   test('guild commands are listed and autocomplete returns the bot choices', async () => {
     await client.application!.commands.set(
       [

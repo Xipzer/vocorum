@@ -92,10 +92,14 @@ export async function startDemoBot(hub: Hub) {
   const modelPrompt = '**Set model preference**\nProvider: **Studio**\nSelect a model:'
   // Board choices, as an agent receives them: a button click on the board's message.
   const boardClicks: Array<{ customId: string; message: string; user: string }> = []
+  const boardAnswer = { mode: 'prompt' as 'prompt' | 'slow' | 'silent', delayMs: 1500 }
   bot.on('interactionCreate', async (interaction) => {
     if (interaction.isButton() && interaction.customId.startsWith('board:')) {
       boardClicks.push({ customId: interaction.customId, message: interaction.message.id, user: interaction.user.id })
-      await interaction.deferUpdate()
+      // A test can make the agent slow to acknowledge, or silent.
+      if (boardAnswer.mode === 'silent') return
+      if (boardAnswer.mode === 'slow') await new Promise((resolve) => setTimeout(resolve, boardAnswer.delayMs))
+      await interaction.deferUpdate().catch(() => {})
     } else if (interaction.isAutocomplete()) {
       const typed = interaction.options.getFocused().toLowerCase()
       await interaction.respond(models.filter((m) => m.includes(typed)).map((m) => ({ name: m, value: m })))
@@ -139,5 +143,5 @@ export async function startDemoBot(hub: Hub) {
     await thread.send(`Got it: ${message.content || 'your voice message'}\n-# *kimaki ⋅ main ⋅ <1s ⋅ 12% ⋅ claude-opus-5-5*`).catch(() => {})
   })
 
-  return { bot, kimaki, website, thread, boardClicks, stop: () => bot.destroy() }
+  return { bot, kimaki, website, thread, boardClicks, boardAnswer, stop: () => bot.destroy() }
 }

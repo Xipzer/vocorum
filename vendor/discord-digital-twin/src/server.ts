@@ -2012,9 +2012,10 @@ export function createServer({
           })
         }
 
-        // Mark interaction as acknowledged and store the response
-        await prisma.interactionResponse.update({
-          where: { interactionId: params.interaction_id },
+        // Mark interaction as acknowledged and store the response, unless it was acknowledged
+        // or expired (expireInteraction) meanwhile: then it is unknown, as on Discord.
+        const stored = await prisma.interactionResponse.updateMany({
+          where: { interactionId: params.interaction_id, acknowledged: false, createdAt: existing.createdAt },
           data: {
             acknowledged: true,
             type: callbackType,
@@ -2022,6 +2023,7 @@ export function createServer({
               data: privateResponse || (privateSource && callbackType === InteractionResponseType.UpdateMessage) ? null : data ? JSON.stringify(data) : null,
           },
         })
+        if (!stored.count) throw unknownInteraction()
 
         return new Response(null, { status: 204 })
       },
