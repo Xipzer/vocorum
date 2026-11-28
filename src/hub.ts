@@ -171,6 +171,20 @@ export class Hub {
       extension: {
         channelMessage: (input, write) => this.boards.write(this.activeBotTokens.get(input.clientKey), input, write),
         channelMessageDelete: (input, remove) => this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove),
+        // The board writer's partial updates: PUT /api/v10/channels/{thread}/board/blocks/{id}.
+        apiRoute: async ({ clientKey, authorId, method, pathname, body }) => {
+          const m = /^\/api\/v10\/channels\/(\d{1,20})\/board\/blocks\/([^/]{1,64})$/.exec(pathname)
+          if (!m) return null
+          if (method !== 'PUT') return Response.json({ message: '405: Method Not Allowed', code: 0 }, { status: 405 })
+          try {
+            return Response.json(await this.boards.updateBlock(this.activeBotTokens.get(clientKey), authorId, m[1]!, m[2]!, body))
+          } catch (error) {
+            if (error instanceof Response) return error
+            if (error instanceof HttpError) return Response.json({ message: error.message }, { status: error.status })
+            console.error('[board]', error)
+            return Response.json({ message: 'Internal error' }, { status: 500 })
+          }
+        },
         privateReply: (userId, message, removed) => {
           const { id, channel_id } = message
           this.events.send(removed ? 'PRIVATE_REPLY_DELETE' : 'PRIVATE_REPLY', removed ? { id, channel_id } : message, { userId, channelId: channel_id })

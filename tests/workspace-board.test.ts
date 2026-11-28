@@ -8,7 +8,7 @@ import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
-import { BOARD_BYTES, BOARD_TOTAL_BYTES, parseBlock, splitBoard } from '../src/board-blocks.ts'
+import { BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, parseBlock, splitBoard } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Version = { v: number; title: string; markdown: string; updated_at: string }
@@ -254,6 +254,135 @@ test('a carrier is not news: no unread, mention, inbox entry or push, and the th
   await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === first.id)); await t.hub.events.flush()
   expect((await t.hub.twin.prisma.channel.findUnique({ where: { id: empty.id } }))?.lastMessageId).toBeNull()
   deliver.mockRestore()
+})
+
+const put = (thread: string, id: string, body: unknown, credential = token) => fetch(`${t.hub.localUrl}/api/v10/channels/${thread}/board/blocks/${id}`, { method: 'PUT', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body) })
+const liveBoard = (v: number, extra = '') => document(v, ['## Now', fence('step', { id: 'now', label: 'Reading', started: '2026-11-28T10:00:00Z' }), fence('status', { id: 'st', items: [{ label: 'Branch', value: 'main' }] }),
+  fence('actions', { id: 'ask', prompt: 'Ship it?', options: [{ id: 'yes', label: 'Ship', send: 'Ship it.', style: 'primary' }, { id: 'no', label: 'Not yet', send: 'Hold on.', style: 'danger' }] }), '## Log', fence('log', { id: 'log', lines: ['one'] }), extra].join('\n'))
+
+test('a partial update replaces one live block of the latest version: writer only, same kind, validated, masked and capped, no new version', async () => {
+  const th = await parent.threads.create({ name: 'live-blocks' }), id = th.id
+  const carrier = await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  const before = await view(id), files = async () => (await t.hub.store.db.execute("SELECT count(*) AS n FROM attachments WHERE uploaded_by='panel:board'")).rows[0]?.n
+  const filesBefore = await files(), twinBefore = await t.hub.twin.prisma.message.findUnique({ where: { id: carrier.id } })
+  // Paced under the rate limit (four a second), which counts every request of the writer.
+  const paced = async (...args: Parameters<typeof put>) => { await new Promise(r => setTimeout(r, 300)); return put(...args) }
+  const step = (label: string, extra = {}) => ({ v: 1, block: { kind: 'step', id: 'now', label, started: '2026-11-28T10:00:00Z', ...extra } })
+  // Only the board's writer: another registered machine is refused, and so is a thread without a board.
+  expect((await paced(id, 'now', step('Taken over'), peer)).status).toBe(403)
+  const bare = await parent.threads.create({ name: 'no-board' }); await bare.send('Publisher present.')
+  expect((await paced(bare.id, 'now', step('x'))).status).toBe(404)
+  // Unknown id, a kind change, a kind that is not live, a stale version, an id that differs.
+  expect((await paced(id, 'missing', { v: 1, block: { kind: 'step', id: 'missing', label: 'x' } })).status).toBe(404)
+  const changed = await paced(id, 'now', { v: 1, block: { kind: 'log', id: 'now', lines: ['x'] } }); expect(changed.status).toBe(409); expect(((await changed.json()) as { message: string }).message).toMatch(/is a step block; publish/)
+  expect((await paced(id, 'st', { v: 1, block: { kind: 'status', id: 'st', items: [{ label: 'a', value: 'b' }] } })).status).toBe(400)
+  expect((await paced(id, 'now', { ...step('x'), v: 2 })).status).toBe(409)
+  expect((await paced(id, 'now', { v: 1, block: { kind: 'step', id: 'other', label: 'x' } })).status).toBe(400)
+  // Validated like a publish (invalid is refused here: there is no text to fall back to).
+  const invalid = await paced(id, 'now', step('x'.repeat(121))); expect(invalid.status).toBe(400); expect(((await invalid.json()) as { message: string }).message).toMatch(/longer than 120/)
+  expect((await paced(id, 'now', '{"v":1,"block":')).status).toBe(400)
+  // Masked like a publish: escaped and plain secrets are caught, and the block is marked.
+  const secret = 'sk-' + 'q'.repeat(32)
+  const masked = await paced(id, 'now', `{"v":1,"block":{"kind":"step","id":"now","label":"Using sk-\\u0071${'q'.repeat(31)}","detail":"DB_PASSWORD=hunter2hunter2"}}`)
+  expect(masked.status).toBe(200); expect(await masked.json()).toMatchObject({ v: 1, id: 'now', redacted: true })
+  const log = await paced(id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['two', `token ${secret}`] } }); expect(log.status).toBe(200)
+  const after = await view(id, member)
+  expect(after.board.live).toEqual({ v: 1, blocks: {
+    now: '```board:step\n{"id":"now","redacted":true,"label":"Using [redacted]","state":"running","detail":"[redacted]"}\n```',
+    log: '```board:log\n{"id":"log","redacted":true,"lines":["two","token [redacted]"]}\n```',
+  } })
+  expect(JSON.stringify(after)).not.toContain(secret)
+  // No new version, no new file, no Discord edit: the history and the carrier are as published.
+  expect(after.board.versions).toEqual(before.board.versions); expect(await files()).toBe(filesBefore)
+  const twinAfter = await t.hub.twin.prisma.message.findUnique({ where: { id: carrier.id } })
+  expect([twinAfter?.content, twinAfter?.attachments, twinAfter?.editedTimestamp]).toEqual([twinBefore?.content, twinBefore?.attachments, twinBefore?.editedTimestamp])
+  expect((await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM panel_blocks WHERE thread=?', args: [id] })).rows[0]?.n).toBe(2)
+  // Readers get the block itself, live; bots get nothing.
+  await waitFor(() => memberFrames.some(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log'))
+  expect(memberFrames.find(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log')!.d as unknown).toEqual({ thread_id: id, slot: 'board', v: 1, id: 'log', text: after.board.live.blocks.log })
+  expect(botFrames).toEqual([])
+  // Capped as a publish: a body over a block's size, and a board that would pass 64 KiB.
+  expect((await paced(id, 'log', JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: ['x'], pad: 'y'.repeat(BLOCK_BYTES + 2048) } }))).status).toBe(413)
+  const full = await parent.threads.create({ name: 'full-board' })
+  const pad = document(1, ['## Log', fence('log', { id: 'log', lines: ['short'] }), ''].join('\n')).padEnd(BOARD_BYTES - 200, 'p')
+  await full.send({ files: [file(pad)] })
+  expect((await paced(full.id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: Array(40).fill('l'.repeat(100)) } })).status).toBe(413)
+  expect((await paced(full.id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['still short'] } })).status).toBe(200)
+  // The next version carries the writer's blocks: the live ones go.
+  expect((await publish(id, liveBoard(2), carrier.id)).status).toBe(200)
+  expect((await view(id)).board.live).toEqual({ v: 2, blocks: {} })
+})
+
+test('partial updates are limited to four a second per thread, with 429 and retry_after', async () => {
+  const th = await parent.threads.create({ name: 'rate-limit' }), id = th.id
+  await th.send({ files: [file(liveBoard(1))] })
+  const tick = (n: number) => put(id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: `Tick ${n}` } })
+  const results = []
+  for (let n = 0; n < 6; n++) results.push(await tick(n))
+  expect(results.slice(0, 4).map(r => r.status)).toEqual([200, 200, 200, 200])
+  const limited = results[4]!
+  expect(limited.status).toBe(429); expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
+  const body = await limited.json() as { retry_after: number; global: boolean }
+  expect(body.global).toBe(false); expect(body.retry_after).toBeGreaterThan(0); expect(body.retry_after).toBeLessThanOrEqual(1)
+  await new Promise(r => setTimeout(r, body.retry_after * 1000 + 50))
+  expect((await tick(7)).status).toBe(200)
+  // Another thread has its own allowance.
+  const other = await parent.threads.create({ name: 'rate-other' }); await other.send({ files: [file(liveBoard(1))] })
+  expect((await put(other.id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: 'Mine' } })).status).toBe(200)
+})
+
+test('a board action reaches the writer bot as a button click on the carrier, once per version, and runs nothing on the hub', async () => {
+  const th = await parent.threads.create({ name: 'board-actions' }), id = th.id
+  const carrier = await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  const clicks: Array<{ customId: string; message: string; user: string }> = []
+  const onClick = (i: import('discord.js').Interaction) => { if (i.isButton() && i.channelId === id) { clicks.push({ customId: i.customId, message: i.message.id, user: i.user.id }); void i.deferUpdate() } }
+  bot.on('interactionCreate', onClick)
+  try {
+    const act = (body: unknown, device = member) => device.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: body })
+    const messagesBefore = await t.hub.twin.prisma.message.count({ where: { channelId: id } })
+    // Only an option present in the latest version, on an actions block.
+    expect((await act({ v: 1, block: 'ask', option: 'maybe' })).status).toBe(404)
+    expect((await act({ v: 1, block: 'st', option: 'yes' })).status).toBe(404)
+    expect((await act({ v: 1, block: 'nope', option: 'yes' })).status).toBe(404)
+    expect((await act({ v: 1, block: 'ask' })).status).toBe(400)
+    const chose = await act({ v: 1, block: 'ask', option: 'yes' })
+    expect(chose.status).toBe(200); expect(await chose.json()).toMatchObject({ custom_id: 'board:ask:yes', acknowledged: true })
+    expect(clicks).toEqual([{ customId: 'board:ask:yes', message: carrier.id, user: memberId }])
+    // Said once: a second choice, from anyone, is refused.
+    expect((await act({ v: 1, block: 'ask', option: 'no' }, owner)).status).toBe(409)
+    const s = await view(id)
+    expect(s.board.versions.at(-1).choices).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String) }])
+    // The hub itself did nothing: no message, no new version, the option's text is not sent.
+    expect(await t.hub.twin.prisma.message.count({ where: { channelId: id } })).toBe(messagesBefore)
+    expect(await t.hub.twin.prisma.message.count({ where: { channelId: id, content: 'Ship it.' } })).toBe(0)
+    expect(s.board.versions.map((x: Version) => x.v)).toEqual([1])
+    // A newer version makes the old one stale; the new one can be answered again.
+    expect((await publish(id, liveBoard(2), carrier.id)).status).toBe(200)
+    expect((await act({ v: 1, block: 'ask', option: 'no' })).status).toBe(409)
+    expect((await act({ v: 2, block: 'ask', option: 'no' })).status).toBe(200)
+    expect(clicks.map(c => c.customId)).toEqual(['board:ask:yes', 'board:ask:no'])
+    // The same right as a message button: a person who cannot see the thread cannot choose.
+    expect((await publish(id, liveBoard(3), carrier.id)).status).toBe(200)
+    await owner.json(`/client/channels/${parent.id}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
+    try { expect((await act({ v: 3, block: 'ask', option: 'yes' })).status).toBe(404) }
+    finally { await owner.fetch(`/client/channels/${parent.id}/permissions/${memberId}`, { method: 'DELETE' }) }
+    expect(clicks).toHaveLength(2)
+  } finally { bot.off('interactionCreate', onClick) }
+})
+
+test('open: true in the header marks the version and its update for the desktop app; other values are refused', async () => {
+  const th = await parent.threads.create({ name: 'auto-open' }), id = th.id
+  const opened = (v: number) => liveBoard(v).replace('v: ' + v + '\n', `v: ${v}\nopen: true\n`)
+  const msg = await th.send({ files: [file(opened(1))] })
+  await waitFor(() => memberFrames.some(f => f.t === 'PANEL_UPDATE' && f.d.thread_id === id))
+  expect(memberFrames.find(f => f.t === 'PANEL_UPDATE' && f.d.thread_id === id)!.d).toEqual({ thread_id: id, slot: 'board', v: 1, open: true })
+  expect((await view(id)).board.versions[0].open).toBe(true)
+  // A retry must say the same; a later version without it is not marked.
+  expect((await publish(id, liveBoard(1), msg.id)).status).toBe(409)
+  expect((await publish(id, opened(1), msg.id)).status).toBe(200)
+  expect((await publish(id, liveBoard(2), msg.id)).status).toBe(200)
+  expect((await view(id)).board.versions.map((x: { open?: boolean }) => x.open ?? false)).toEqual([true, false])
+  expect((await publish(id, liveBoard(3).replace('v: 3\n', 'v: 3\nopen: yes\n'), msg.id)).status).toBe(400)
 })
 
 test('a restarted hub returns the retained snapshot and per-device cursor', async () => {

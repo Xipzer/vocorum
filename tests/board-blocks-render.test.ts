@@ -8,7 +8,7 @@ import { BLOCK_KINDS, parseBlock, type Block } from '../src/board-blocks.ts'
 const evil = '<script>alert(1)</script><img src=x onerror=alert(1)><iframe src="javascript:alert(1)"></iframe>[x](javascript:alert(1)) <a href="javascript:alert(1)">y</a> ![i](https://evil.example/p.png)'
 const md = { userName: () => null, channelName: () => null } as never
 const attachment = { id: '1', filename: 'shot.png', url: '/attachments/1/shot.png', proxy_url: '/attachments/1/shot.png', size: 1, width: 10, height: 10 }
-const ctx = { md, file: (name: string) => (name === 'shot.png' ? attachment as never : undefined), showDiff: () => {} }
+const ctx = { md, file: (name: string) => (name === 'shot.png' ? attachment as never : undefined), showDiff: () => {}, choices: {}, choose: async () => {} }
 
 function block(kind: string, value: unknown): Block {
   const r = parseBlock(kind, JSON.stringify(value))
@@ -45,7 +45,7 @@ test('every kind renders hostile text inert', async () => {
   }
 })
 
-test('the live step clock, the summary forms and disabled actions', async () => {
+test('the live step clock, the summary forms and actions: enabled with an id on the latest version, said once', async () => {
   const { BoardBlock } = await import('../web/src/BoardBlocks.tsx')
   const render = (kind: string, value: unknown) => renderToStaticMarkup(createElement(BoardBlock, { block: block(kind, value), ctx }))
   const started = new Date(Date.now() - 125_000).toISOString()
@@ -55,7 +55,13 @@ test('the live step clock, the summary forms and disabled actions', async () => 
   expect(diff).toContain('+1480'); expect(diff).toContain('gen.patch is not in this thread yet'); expect(diff).not.toContain('<pre')
   expect(render('log', { lines: ['a'], total: 5821 })).toContain('last 1 of 5,821 lines')
   const actions = render('actions', { options: [{ id: 'ship', label: 'Ship', send: 'Ship it' }] })
-  expect(actions).toMatch(/<button[^>]*disabled=""[^>]*>Ship<\/button>/); expect(actions).toContain('Reply in the chat')
+  expect(actions).toMatch(/<button[^>]*disabled=""[^>]*>Ship<\/button>/); expect(actions).toContain('has no id')
+  const ready = render('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'Ship it' }] })
+  expect(ready).toMatch(/<button class="button"[^>]*>Ship<\/button>/); expect(ready).not.toContain('disabled')
+  const older = renderToStaticMarkup(createElement(BoardBlock, { block: block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] }), ctx: { ...ctx, choose: undefined } }))
+  expect(older).toContain('disabled'); expect(older).toContain('Choices go on the latest one')
+  const said = renderToStaticMarkup(createElement(BoardBlock, { block: block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] }), ctx: { ...ctx, md: { userName: () => 'Sam', channelName: () => null } as never, choices: { ask: { option: 'ship', user_id: '1', at: '2026-11-28T10:00:00Z' } } } }))
+  expect(said).toContain('Sam chose <b>Ship</b>'); expect(said).not.toContain('<button')
   expect(render('chart', { series: [{ name: 'a', values: Array(60).fill(1e12) }] }).match(/<rect/g)).toHaveLength(60)
 })
 

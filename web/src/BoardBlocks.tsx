@@ -1,7 +1,7 @@
 // Draws the typed blocks of a Workspace Board with Vocorum's own components. Blocks are data
 // validated by src/board-blocks.ts; text goes through React escaping or the chat's inline
 // Markdown, media only from this thread's attachments, and charts are drawn from numbers.
-import { useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import type { Attachment } from './api.ts'
 import type { Block, Cell, FileItem, StepItem, StepState } from '../../src/board-blocks.ts'
 import { highlight } from './highlight.tsx'
@@ -15,6 +15,10 @@ export type BlockContext = {
   file: (name: string) => Attachment | undefined
   // Show a changed file's diff when the board has one.
   showDiff: (path: string) => void
+  // Choose an option of an actions block (latest version only). Absent on older versions.
+  choose?: (block: string, option: string) => Promise<void>
+  // Who chose what on this version, by actions block id.
+  choices: Record<string, { option: string; user_id: string; at: string }>
 }
 
 const STATE_LABEL: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
@@ -41,12 +45,13 @@ function FileLink({ name, ctx, children }: { name: string; ctx: BlockContext; ch
   return a ? <a className="bb-file-link" href={a.url} target="_blank" rel="noopener noreferrer" download={a.filename}><Icon name="attach" size={14} />{children}</a> : <span className="ws-meta">{name} is not in this thread yet</span>
 }
 
-export function BoardBlock({ block, ctx }: { block: Block; ctx: BlockContext }) {
+// Memoised: a board redraw (a new version, a notice) leaves an unchanged block alone.
+export const BoardBlock = memo(function BoardBlock({ block, ctx }: { block: Block; ctx: BlockContext }) {
   return <>
     <Body block={block} ctx={ctx} />
     {block.redacted && <div className="bb-redacted ws-meta"><Icon name="shield" size={12} />Redacted</div>}
   </>
-}
+})
 
 function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
   switch (block.kind) {
@@ -87,12 +92,32 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
       <pre className="look-code"><code>{block.lines.join('\n')}</code></pre>
       {block.file && <FileLink name={block.file} ctx={ctx}>Full log · {block.file}</FileLink>}
     </figure>
-    case 'actions': return <div className="bb-actions">
-      {block.prompt && <div className="bb-actions-prompt">{md(block.prompt, ctx)}</div>}
-      <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled title={`Would send: ${o.send}`}>{o.label}</button>)}</div>
-      <div className="ws-meta">Board buttons are not available yet. Reply in the chat.</div>
-    </div>
+    case 'actions': return <Actions block={block} ctx={ctx} />
   }
+}
+
+// A choice goes to the agent as a button click; danger asks for a second click first. Once
+// someone chooses on this version, the block says who chose what and takes no more.
+function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; ctx: BlockContext }) {
+  const [armed, setArmed] = useState<string | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const chosen = block.id ? ctx.choices[block.id] : undefined
+  const usable = Boolean(block.id && ctx.choose && !chosen)
+  const run = async (id: string, danger: boolean) => {
+    if (!usable || busy) return
+    if (danger && armed !== id) { setArmed(id); return }
+    setBusy(true); setError(''); setArmed(null)
+    try { await ctx.choose!(block.id!, id) } catch (e) { setError(e instanceof Error ? e.message : 'Not sent. Try again.') } finally { setBusy(false) }
+  }
+  const label = (id: string) => block.options.find((o) => o.id === id)?.label ?? id
+  return <div className="bb-actions">
+    {block.prompt && <div className="bb-actions-prompt">{md(block.prompt, ctx)}</div>}
+    {chosen
+      ? <div className="bb-chosen ws-meta" role="status">{ctx.md.userName(chosen.user_id) ?? 'Someone'} chose <b>{label(chosen.option)}</b> · {new Date(chosen.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</div>
+      : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable || busy} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
+    {!chosen && !block.id && <div className="ws-meta">This choice has no id, so the agent cannot receive it. Reply in the chat.</div>}
+    {!chosen && block.id && !ctx.choose && <div className="ws-meta">An earlier version. Choices go on the latest one.</div>}
+    {error && <div className="board-notice" role="status">{error}</div>}
+  </div>
 }
 
 function Mark({ state }: { state: StepState }) {

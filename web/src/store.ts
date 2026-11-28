@@ -4,6 +4,8 @@
 import { useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { BOARD_UPDATED } from './board-document.ts'
+import { patchLive } from './board-live.ts'
+import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
 import { forgetMissingImages } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { displayName, machineLabel } from './text.ts'
@@ -501,7 +503,14 @@ class Store {
         window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail: d }))
         break
       case 'PANEL_UPDATE':
-        if (d?.slot === 'board' && typeof d.thread_id === 'string') window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: d.thread_id }))
+        if (d?.slot === 'board' && typeof d.thread_id === 'string') {
+          window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: d.thread_id }))
+          if (d.open === true && typeof d.v === 'number') window.dispatchEvent(new CustomEvent(BOARD_AUTO_OPEN, { detail: { thread: d.thread_id, v: d.v } }))
+        }
+        break
+      // One live block of the latest version, straight into the block that shows it.
+      case 'PANEL_BLOCK':
+        if (d?.slot === 'board' && typeof d.thread_id === 'string' && typeof d.v === 'number' && typeof d.id === 'string' && typeof d.text === 'string') patchLive(d.thread_id, d.v, d.id, d.text)
         break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines
@@ -545,6 +554,8 @@ class Store {
         // Only fresh ones: a message older than a minute is history arriving late, not news.
         if (news && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
+        // The person's own message is their next turn: an agent may open the board again.
+        if (me && message.author.id === me) nextTurn(message.channel_id)
         const mention = news && Boolean(me && message.author.id !== me && ((message.content ?? '').includes(`<@${me}>`) || message.mentions?.some((u) => u.id === me)))
         if (this.loading && news) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))

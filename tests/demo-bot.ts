@@ -90,8 +90,13 @@ export async function startDemoBot(hub: Hub) {
     ),
   )
   const modelPrompt = '**Set model preference**\nProvider: **Studio**\nSelect a model:'
+  // Board choices, as an agent receives them: a button click on the board's message.
+  const boardClicks: Array<{ customId: string; message: string; user: string }> = []
   bot.on('interactionCreate', async (interaction) => {
-    if (interaction.isAutocomplete()) {
+    if (interaction.isButton() && interaction.customId.startsWith('board:')) {
+      boardClicks.push({ customId: interaction.customId, message: interaction.message.id, user: interaction.user.id })
+      await interaction.deferUpdate()
+    } else if (interaction.isAutocomplete()) {
       const typed = interaction.options.getFocused().toLowerCase()
       await interaction.respond(models.filter((m) => m.includes(typed)).map((m) => ({ name: m, value: m })))
     } else if (interaction.isChatInputCommand()) {
@@ -134,5 +139,5 @@ export async function startDemoBot(hub: Hub) {
     await thread.send(`Got it: ${message.content || 'your voice message'}\n-# *kimaki ⋅ main ⋅ <1s ⋅ 12% ⋅ claude-opus-5-5*`).catch(() => {})
   })
 
-  return { bot, kimaki, website, thread, stop: () => bot.destroy() }
+  return { bot, kimaki, website, thread, boardClicks, stop: () => bot.destroy() }
 }

@@ -12,6 +12,7 @@ const CHANNEL = '310000000000000011'
 const USER = '310000000000000021'
 const TOKEN = 'client-1:secret-1'
 const stored: string[] = []
+const routed: Array<{ clientKey: string; authorId: string; method: string; pathname: string; body: string }> = []
 
 let discord: DigitalDiscord
 let client: Client
@@ -26,6 +27,16 @@ beforeAll(async () => {
       return `http://files.test/${id}/${filename}`
     },
     extension: {
+      async apiRoute({ clientKey, authorId, method, pathname, body }) {
+        if (!pathname.endsWith('/own-route')) return null
+        try {
+          routed.push({ clientKey, authorId, method, pathname, body: (await body(16)).toString() })
+        } catch (error) {
+          if (error instanceof Response) return error
+          throw error
+        }
+        return Response.json({ ok: true }, { status: 201 })
+      },
       handle(req: http.IncomingMessage, res: http.ServerResponse) {
         res.writeHead(200, { 'content-type': 'text/plain' }).end(`hub ${req.url}`)
       },
@@ -84,4 +95,20 @@ test('revoking a client token closes its gateway connection', async () => {
   })
   discord.revokeGatewayClient({ token: TOKEN })
   expect(await closed).toBe(4004)
+})
+
+test("an extension's own /api route runs after the client's credentials and scope, and others pass through", async () => {
+  const OWN = 'client-3:secret-3'
+  discord.authorizeGatewayClient({ token: OWN, guildIds: [GUILD] })
+  const api = (path: string, init: RequestInit = {}, token = OWN) => fetch(`${discord.restUrl}/v10${path}`, { ...init, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' } })
+  const answer = await api(`/channels/${CHANNEL}/own-route`, { method: 'PUT', body: '{"a":1}' })
+  expect(answer.status).toBe(201); expect(await answer.json()).toEqual({ ok: true })
+  expect(routed).toEqual([{ clientKey: OWN, authorId: discord.botUserId, method: 'PUT', pathname: `/api/v10/channels/${CHANNEL}/own-route`, body: '{"a":1}' }])
+  // The body is read only to the size asked for.
+  expect((await api(`/channels/${CHANNEL}/own-route`, { method: 'PUT', body: 'x'.repeat(17) })).status).toBe(413)
+  // Credentials and route scope are checked first; anything else goes on to the twin.
+  expect((await api(`/channels/${CHANNEL}/own-route`, { method: 'PUT', body: '{}' }, 'nobody:wrong')).status).toBe(401)
+  expect((await api('/channels/310000000000000099/own-route', { method: 'PUT', body: '{}' })).status).toBe(404)
+  expect(routed).toHaveLength(1)
+  expect((await api(`/channels/${CHANNEL}`)).status).toBe(200)
 })

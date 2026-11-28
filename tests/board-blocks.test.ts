@@ -208,7 +208,10 @@ test('no schema change: a hub from before blocks upgrades in place and its rows 
   const before = await schema()
   const boards = new WorkspaceBoards({ store } as never)
   await boards.init(); await boards.init()
-  expect(await schema()).toEqual(before)
+  // The tables the previous release made are untouched; phase 2 only adds its own.
+  const after = await schema()
+  expect(after.filter(([name]) => before.some(([n]) => n === name))).toEqual(before)
+  expect(after.map(([name]) => name).filter(n => !before.some(([b]) => b === n)).filter(n => !String(n).startsWith('sqlite_'))).toEqual(['panel_blocks', 'panel_choices', 'panel_open'])
   const read = await boards.read('1', 'device')
   const old = read.board!.versions[0]!.markdown as string
   expect(parseBlock('step', splitBoard(old).find(p => p.fence)!.fence!.body)).toEqual({ block: { kind: 'step', label: 'written before blocks existed', state: 'running' } })

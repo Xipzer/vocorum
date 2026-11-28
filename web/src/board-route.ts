@@ -28,3 +28,16 @@ export function setBoardLocation(account: string, thread: string, open: boolean,
   } else history.replaceState({ ...history.state, vocorumBoard: { thread, open } }, '', url)
   window.dispatchEvent(new Event('hashchange'))
 }
+
+// Agent auto-open: a version published with `open: true` opens the Workspace on a desktop, once
+// per version, when the person is in that thread. Closing it holds it shut in that thread until
+// the person's next message there (their next turn). Never on a phone.
+export const BOARD_AUTO_OPEN = 'vocorum:board-auto-open'
+const opened = new Map<string, number>(), held = new Set<string>()
+export function holdBoardShut(thread: string) { held.add(thread) }
+export function nextTurn(thread: string) { held.delete(thread) }
+export function shouldAutoOpen(thread: string, v: number, current: string | null) {
+  if (small() || current !== thread || document.visibilityState !== 'visible' || held.has(thread) || (opened.get(thread) ?? 0) >= v) return false
+  opened.set(thread, v)
+  return true
+}

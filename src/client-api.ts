@@ -88,6 +88,12 @@ export class ClientApi {
       await this.hub.boards.seen(id, device.id, body.v)
       return send(204, undefined)
     }
+    // A choice on a board's actions block: delivered to the bot as a button click on the carrier.
+    if (method === 'POST' && (params = match('/client/threads/:id/panels/board/actions', pathname))) {
+      const id = params['id']!
+      if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
+      return send(200, await this.boardAction(v, id, await readJson(req)))
+    }
     // App updates (Tauri's updater format; 204 when up to date) and their files.
     if (method === 'GET' && (params = match('/client/app/update/:target/:arch/:current', pathname))) {
       const host = typeof req.headers.host === 'string' ? req.headers.host : ''
@@ -836,6 +842,24 @@ export class ClientApi {
     }
     traceInteraction('no-ack', interactionId, { ...trace, elapsedMs: Date.now() - started })
     return { interactionId, acknowledged: false, type: null, data: null }
+  }
+
+  // The same rights as a button on a message in the thread. The hub runs nothing itself: the
+  // writer's bot gets an INTERACTION_CREATE (a button, custom_id board:<block>:<option>) on the
+  // carrier, as from Discord, and acts on it, or not.
+  async boardAction(v: Viewer, threadId: string, body: Body) {
+    if (this.hub.dms.get(threadId)) throw new HttpError(400, 'Agents do not take direct messages')
+    await this.channel(v, threadId)
+    const choice = await this.hub.boards.choose(v.userId, threadId, body as { v?: unknown; block?: unknown; option?: unknown })
+    let started: { id: string }
+    try {
+      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: choice.carrier, customId: choice.customId })
+    } catch (error) {
+      await choice.undo()
+      throw error
+    }
+    this.hub.boards.chosen(threadId, choice.v)
+    return { custom_id: choice.customId, chosen_at: choice.at, ...(await this.waitForAck(started.id, { channel: threadId, kind: 'board' })) }
   }
 
   async interaction(v: Viewer, body: Body) {

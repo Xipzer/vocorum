@@ -261,3 +261,94 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
     expect(await order()).toEqual(before)
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 90_000)
+
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('live blocks redraw alone, actions reach the agent with a danger confirm, and open: true opens the desktop board once per turn', async () => {
+  const t = await startTestHub(); await t.hub.stop()
+  const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
+  const demo = await startDemoBot(hub), id = demo.thread.id
+  const browser = await chromium.launch({ executablePath: chromiumPath() })
+  try {
+    const origin = `http://localhost:${hub.port}`, desktop = await pairedDevice(hub, 'Live desktop'), second = await pairedDevice(hub, 'Second desktop'), phone = await pairedDevice(hub, 'Live phone')
+    const token = demo.bot.token!
+    const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
+    const board = (v: number, { open = false, ask = 'ask' } = {}) => Buffer.from(`---\npanel: board\ntitle: Live work\nv: ${v}\n${open ? 'open: true\n' : ''}---\n` + ['## Now', fence('step', { id: 'now', label: 'Reading the code', started: new Date(Date.now() - 5000).toISOString() }),
+      fence('status', { id: 'st', items: [{ label: 'Branch', value: 'fix/live' }] }), '## Waiting on you',
+      fence('actions', { id: ask, prompt: 'Ship it?', options: [{ id: 'ship', label: 'Ship', send: 'Ship it.', style: 'primary' }, { id: 'drop', label: 'Drop it', send: 'Drop the branch.', style: 'danger' }] }),
+      '## Log', fence('log', { id: 'log', lines: ['first line'] })].join('\n') + '\n')
+    const put = (thread: string, bid: string, body: unknown) => fetch(`${hub.localUrl}/api/v10/channels/${thread}/board/blocks/${bid}`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const carrier = await demo.thread.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: board(1) }] })
+    const context = async (cookie: string, viewport: { width: number; height: number }, mobile = false) => {
+      const c = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, ...(mobile && { isMobile: true, hasTouch: true }) })
+      const i = cookie.indexOf('='); await c.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+      const p = await c.newPage(); p.setDefaultTimeout(10_000); return p
+    }
+    const p = await context(desktop.cookie!, { width: 1584, height: 991 }), reg = p.getByRole('region', { name: 'Agent board' })
+    let reads = 0; p.on('request', r => { if (new URL(r.url()).pathname === `/client/threads/${id}/panels` && r.method() === 'GET') reads++ })
+    await p.goto(`${origin}/#/c/${id}?p=board`); await reg.getByText('Reading the code').waitFor()
+    // Live: the step and the log change in place; nothing else is drawn again or fetched.
+    await reg.locator('.board-block[data-kind="status"] dd').evaluate(el => { (el as HTMLElement & { mark?: number }).mark = 1; (window as unknown as { statusNode: Element }).statusNode = el })
+    const readsBefore = reads
+    expect((await put(id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: 'Running the tests', tool: 'bash', started: new Date().toISOString() } })).status).toBe(200)
+    expect((await put(id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['first line', 'second line'], total: 2 } })).status).toBe(200)
+    await reg.getByText('Running the tests').waitFor(); await reg.getByText('second line').waitFor()
+    expect(await reg.getByText('Reading the code').count()).toBe(0)
+    expect(await reg.locator('.board-block[data-kind="status"] dd').evaluate(el => el === (window as unknown as { statusNode: Element }).statusNode && (el as HTMLElement & { mark?: number }).mark === 1)).toBe(true)
+    expect(reads).toBe(readsBefore)
+    // Actions: a click reaches the agent as a button click on the carrier and is said once.
+    await reg.getByRole('button', { name: 'Ship', exact: true }).click()
+    await reg.getByText(/chose Ship/).waitFor()
+    expect(demo.boardClicks).toEqual([{ customId: 'board:ask:ship', message: carrier.id, user: t.config.ownerUserId }])
+    expect(await reg.getByRole('button', { name: 'Ship', exact: true }).count()).toBe(0)
+    // Danger asks twice.
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(2) }] }); await reg.getByText('v2').waitFor()
+    await reg.getByRole('button', { name: 'Drop it' }).click()
+    await reg.getByRole('button', { name: 'Confirm: Drop it' }).waitFor(); expect(demo.boardClicks).toHaveLength(1)
+    await reg.getByRole('button', { name: 'Confirm: Drop it' }).click(); await reg.getByText(/chose Drop it/).waitFor()
+    expect(demo.boardClicks.at(-1)).toMatchObject({ customId: 'board:ask:drop' })
+    // A stale version: the second desktop still shows v3 when v4 lands; its click is refused and it refreshes.
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(3) }] })
+    const q = await context(second.cookie!, { width: 1584, height: 991 }), qreg = q.getByRole('region', { name: 'Agent board' })
+    await q.goto(`${origin}/#/c/${id}?p=board`); await qreg.getByText('v3').waitFor()
+    // Its refetch of the board is held back, so it keeps showing v3.
+    let release!: () => void
+    const held = new Promise<void>(r => { release = r })
+    await q.route(`**/client/threads/${id}/panels`, async r => { if (r.request().method() === 'GET') await held; await r.fallback() })
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(4) }] })
+    await p.getByRole('region', { name: 'Agent board' }).getByText('v4').waitFor()
+    await qreg.getByRole('button', { name: 'Ship', exact: true }).click()
+    await qreg.getByText('The board changed. Showing the latest version.').waitFor()
+    release()
+    await qreg.getByText('v4').waitFor()
+    expect(demo.boardClicks).toHaveLength(2)
+
+    // Auto-open: in the thread with the board closed and the composer focused.
+    await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click()
+    await reg.waitFor({ state: 'detached' })
+    await p.locator('.composer textarea').focus()
+    // Closed by the person: v5 asks to open, and the board stays shut until their next turn.
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(5, { open: true }) }] })
+    await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === 5); await hub.events.flush()
+    await p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
+    expect(await reg.count()).toBe(0)
+    await p.locator('.composer textarea').fill('Carry on.'); await p.keyboard.press('Enter')
+    await p.locator('.message', { hasText: 'Carry on.' }).waitFor()
+    await p.locator('.composer textarea').focus()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(6, { open: true }) }] })
+    await reg.getByText('v6').waitFor()
+    expect(await p.evaluate(() => document.activeElement?.matches('.composer textarea'))).toBe(true)
+    // Once per version: closing and a replay of v6 leave it shut.
+    await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click(); await reg.waitFor({ state: 'detached' })
+    // Somewhere else, a board asking to open stays shut there.
+    const other = await demo.kimaki.threads.create({ name: 'Other work' }); await other.send('Elsewhere.')
+    await other.send({ files: [{ name: 'board.panel.md', attachment: board(1, { open: true }) }] }); await hub.events.flush()
+    await p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
+    expect(await reg.count()).toBe(0)
+    // A phone never opens it by itself.
+    const m = await context(phone.cookie!, { width: 393, height: 852 }, true)
+    await m.goto(`${origin}/#/c/${id}`); await m.locator('.composer textarea').waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(7, { open: true }) }] })
+    await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === 7); await hub.events.flush()
+    await m.evaluate(() => new Promise(r => setTimeout(r, 1000)))
+    expect(await m.getByRole('region', { name: 'Agent board' }).count()).toBe(0)
+  } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
+}, 120_000)

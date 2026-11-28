@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError, call, type Attachment } from './api.ts'
-import { admit, fenceOf, parseBlock, WIDE, type Parsed } from '../../src/board-blocks.ts'
+import { admit, fenceOf, LIVE_KINDS, parseBlock, WIDE, type Block, type Parsed } from '../../src/board-blocks.ts'
+import { setLive, useLiveBlock } from './board-live.ts'
 import { BoardBlock, showDiff, type BlockContext } from './BoardBlocks.tsx'
 import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
 import { Icon } from './icons.tsx'
@@ -27,6 +28,7 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, file, 
           const p = await call<BoardPage>(`/client/threads/${thread}/panels`, { signal: abort.signal, cache: 'no-store' })
           if (abort.signal.aborted) return
           if (p.board && (p.board.thread_id !== thread || !p.board.versions.length)) throw new Error('Invalid board')
+          if (p.board?.live) setLive(thread, p.board.live.v, p.board.live.blocks)
           setPage(p); setError('')
         } catch (e) {
           if (abort.signal.aborted) return
@@ -81,7 +83,23 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
     setNotice(accepted ? 'Correction added to your draft.' : 'The draft was not changed. Select a shorter quote or finish the current edit.')
     if (accepted) onCorrect()
   }, [thread, selected.v, onCorrect])
-  const blockCtx = useMemo<BlockContext>(() => ({ md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) } }), [ctx, file])
+  const choices = useMemo(() => Object.fromEntries((selected.choices ?? []).map(c => [c.block, c])), [selected.choices])
+  const blockCtx = useMemo<BlockContext>(() => ({
+    md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) }, choices,
+    // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
+    choose: historical ? undefined : async (block, option) => {
+      try {
+        await call(`/client/threads/${thread}/panels/board/actions`, { method: 'POST', json: { v: selected.v, block, option } })
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
+          throw new Error(/already/i.test(e.message) ? 'Someone already chose. Showing their choice.' : 'The board changed. Showing the latest version.')
+        }
+        throw new Error('Not sent. Try again.')
+      }
+      window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
+    },
+  }), [ctx, file, choices, historical, thread, selected.v])
   return <section ref={root} className="agent-board" aria-label="Agent board">
     <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title || 'Thread brief'}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">
@@ -97,7 +115,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
       {section.blocks.map((text, bi) => {
         const parsed = typed.get(`${si}:${bi}`)
         if (parsed && 'block' in parsed) return <div key={bi} className="board-block" data-kind={parsed.block.kind} data-wide={WIDE.has(parsed.block.kind) || undefined} data-changed={change?.changed.has(`${si}:${bi}`) || undefined}>
-          <BoardBlock block={parsed.block} ctx={blockCtx}/>
+          {!historical && parsed.block.id !== undefined && LIVE_KINDS.has(parsed.block.kind) ? <LiveBlock thread={thread} v={selected.v} block={parsed.block} ctx={blockCtx}/> : <BoardBlock block={parsed.block} ctx={blockCtx}/>}
         </div>
         if (parsed) return <div key={bi} className="board-line board-invalid" data-changed={change?.changed.has(`${si}:${bi}`) || undefined}><div className="board-prose"><span className="ws-meta">{parsed.invalid}. Shown as text.</span><Markdown text={text} ctx={ctx}/></div></div>
         const task = boardTask(text), done = task?.state === 'Done' || task?.state === 'Cancelled'
@@ -110,4 +128,16 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
     </section>)}
     {notice && <div className="board-notice" role="status">{notice}</div>}
   </section>
+}
+
+// A step, steps, log or progress block the agent may replace between versions: it follows its
+// own live copy (same id and kind), and only it redraws when that changes.
+function LiveBlock({ thread, v, block, ctx }: { thread: string; v: number; block: Block; ctx: BlockContext }) {
+  const text = useLiveBlock(thread, v, block.id)
+  const live = useMemo(() => {
+    const fence = text ? fenceOf(text) : null
+    const parsed = fence && fence.kind === block.kind ? parseBlock(fence.kind, fence.body) : null
+    return parsed && 'block' in parsed && parsed.block.id === block.id ? parsed.block : null
+  }, [text, block.kind, block.id])
+  return <BoardBlock block={live ?? block} ctx={ctx}/>
 }

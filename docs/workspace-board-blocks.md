@@ -34,7 +34,7 @@ Every kind takes two optional fields:
 
 | Field | Meaning |
 |---|---|
-| `id` | Stable name, 1 to 32 of `A-Z a-z 0-9 - _`, unique in the board. Partial updates (phase 2) target blocks by id. Keep it the same across versions. |
+| `id` | Stable name, 1 to 32 of `A-Z a-z 0-9 - _`, unique in the board. Live updates and actions find blocks by it. Keep it the same across versions. |
 | `redacted` | `true` when the producer removed or replaced a secret in this block. The client shows a small "Redacted" note. The hub sets it too when its own masking changes the block. |
 
 ## Kinds
@@ -55,7 +55,7 @@ Caps are characters for text and entries for lists. Times are ISO 8601 with a zo
 | `image` | `file`, `alt`, `caption?` | file 160, alt and caption 160 |
 | `preview` | `title`, `url?` (https only, no user or password), `shots?` (file names), `note?` | 3 shots, url 400 |
 | `log` | `lines`, `title?`, `total?` (lines in the whole log), `file?` | 200 lines, 300 per line |
-| `actions` | `prompt?`, `options`: `{id, label, send, style?}`, style `primary` `secondary` `danger` | 4 options, id 32, label 48, send 500. Phase 2, see below. |
+| `actions` | `prompt?`, `options`: `{id, label, send, style?}`, style `primary` `secondary` `danger` | 4 options, id 32, label 48, send 500. Needs a block `id` to be answered; see Actions. |
 
 `file`, `shots` and `image.file` name an attachment in the same thread by its filename, such as `desktop.png` or `full.patch`. Paths, `..` and URLs are refused, so the hub's attachment access checks always apply. If no attachment of that name exists yet, the block says so. When names repeat, the newest attachment wins.
 
@@ -115,21 +115,65 @@ Automatic `files`, `diff` and `tests` blocks are opt-in per board on the produce
 
 Discord allows about five message edits per five seconds per channel. Every full publish edits the carrier on Discord, so publish a full board at most every 10 seconds, and once more at the end of each turn.
 
-**Phase 2, not yet available:** live blocks (`step`, `steps`, `log`, `progress`) will update through a hub-only partial update that replaces one block by its `id` without a Discord edit or a new version:
+### Live blocks
+
+Between publishes, the writer replaces one `step`, `steps`, `log` or `progress` block of the latest version by its `id`. The hub keeps it beside that version: no new version, no Discord edit, nothing on the carrier. Readers see it at once.
 
 ```http
 PUT /api/v10/channels/{thread}/board/blocks/{id}
 Authorization: Bot <the board writer's credential>
 Content-Type: application/json
 
-{"v": 7, "block": {"kind": "step", "id": "now", "label": "Running the test suite", "started": "2026-11-28T10:04:00Z"}}
+{"v": 7, "block": {"kind": "step", "id": "now", "label": "Running the test suite", "tool": "bash", "started": "2026-11-28T10:04:00Z"}}
 ```
 
-It will accept only the board's writer, only for the latest version `v`, and only for an existing block id of the same kind; the block is validated and masked like any other. Readers will get `PANEL_UPDATE` with the block id. The next full publish replaces any partial updates. Until the route exists, send full publishes within the rate above.
+With discord.js: `client.rest.put(`/channels/${thread}/board/blocks/now`, { body: { v: 7, block } })`.
 
-## Actions (phase 2)
+| Answer | When |
+|---|---|
+| `200 {"v":7,"id":"now","updated_at":"…","redacted":true?}` | Stored and sent to readers. `redacted` when the hub masked a secret in it. |
+| `400` | Not JSON, `block.id` differs from the path, an invalid block (the message says why), or a kind that is not live. |
+| `403` | Not the board's writer (the machine and bot that published the board), or the thread is archived, locked or not writable. |
+| `404` | No board in the thread, or no block with that id in the latest version. |
+| `409` | `v` is not the latest version, or the block's kind differs from the published one. The kind is fixed by the publish: publish a new version to change it. |
+| `413` | The body is over 24 KiB, or the board with this block in it would pass 64 KiB. |
+| `429 {"retry_after": 0.4, "global": false}` | More than 4 updates a second in this thread, with a `Retry-After` header. Every request of the writer counts. |
 
-An `actions` block validates today and is drawn with its buttons disabled and a note to reply in the chat. When the actions route arrives, a click will send the option's `send` text as the person's own next message, on Vocorum and, through the mirrored-click path, as a Discord button on the carrier. Discord custom ids are limited to 100 characters, so each option has a short `id` (up to 32 characters) that stays separate from its `label`. Use ids that are unique in the block and stable across versions, such as `ship` or `rerun-tests`.
+The block is validated and masked exactly as in a publish; an invalid one is refused, since there is no text to fall back to. Live blocks belong to their version: the next publish replaces them all, so publish the latest state in it. They take no space in the 20-version history or the 512 KiB budget.
+
+## Actions
+
+An `actions` block with an `id` is drawn with its buttons enabled on the latest version. A `danger` option asks for a second click. A click is delivered to the writer's bot the way Discord delivers a button click: an `INTERACTION_CREATE` of type 3 (message component, button) on the carrier message, from the person who clicked, with
+
+```text
+custom_id: board:<block id>:<option id>      e.g. board:ask:ship   (at most 71 characters)
+```
+
+The bot acknowledges it as any button (`deferUpdate()` is enough) and acts on it, typically by treating the option's `send` text as the person's reply. The hub runs nothing itself and posts nothing. Kimaki can put the same `custom_id` on real Discord buttons on the carrier, so both transports arrive the same way.
+
+```board:actions
+{"id":"ask","prompt":"One test fails. Fix it before the commit?","options":[{"id":"fix","label":"Fix it first","send":"Fix the failing test first.","style":"primary"},{"id":"later","label":"Commit now","send":"Commit now and fix it after."},{"id":"drop","label":"Drop the branch","send":"Drop the branch.","style":"danger"}]}
+```
+
+- Option and block ids are 1 to 32 of `A-Z a-z 0-9 - _`, separate from the labels. Keep them stable across versions.
+- An actions block without an `id` cannot be answered; it says so and asks for a reply in the chat.
+- Each actions block takes one choice per version. The first choice wins; the block then shows who chose what. A new version can ask again.
+- Choosing needs the same right as clicking a button on a message in the thread. Only the latest version is accepted: a person on an older one gets a refresh.
+
+## Opening the board
+
+`open: true` in the header asks the person's desktop app to open the Workspace for that version:
+
+```markdown
+---
+panel: board
+title: Ready to review
+v: 9
+open: true
+---
+```
+
+It opens once per version, only on a desktop, only if the person is looking at that thread, and without taking focus from the message box. If the person closes the board, it stays closed in that thread until they next send a message there. Use it for a moment that needs them, such as a choice or a finished result, not for every version. Hubs before phase 2 refuse a header with `open` (400 "Invalid board header"); drop the field and publish again.
 
 ## The carrier in the chat
 

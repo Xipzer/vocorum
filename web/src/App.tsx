@@ -29,7 +29,7 @@ import { loginError } from './login.ts'
 import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
 import { WorkspacePanel } from './Workspace.tsx'
-import { boardForLocation, setBoardLocation } from './board-route.ts'
+import { BOARD_AUTO_OPEN, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { LoadingMark } from './components.tsx'
@@ -1386,6 +1386,20 @@ function Main() {
     follow(); window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [account])
+  // The agent asked to show a new board version: open the Workspace beside the chat, without a
+  // history entry and without moving focus (the composer keeps it).
+  const currentRef = useRef(current)
+  currentRef.current = current
+  useEffect(() => {
+    if (!account) return
+    const open = (e: Event) => {
+      const { thread, v } = (e as CustomEvent<{ thread: string; v: number }>).detail
+      if (boardForLocation(account) === thread || !shouldAutoOpen(thread, v, currentRef.current)) return
+      setBoardLocation(account, thread, true, false)
+    }
+    window.addEventListener(BOARD_AUTO_OPEN, open)
+    return () => window.removeEventListener(BOARD_AUTO_OPEN, open)
+  }, [account])
   // Channel panels follow the open channel, and close on pages that aren't channels.
   useEffect(() => {
     setPanel((p) => {
@@ -1769,7 +1783,7 @@ function Main() {
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
           onMembers={() => togglePanel({ kind: 'members', channelId: channel.id })}
           onServices={() => setPanel((p) => (p?.kind === 'services' && p.threadId === channel.id ? null : { kind: 'services', threadId: channel.id }))}
-          onWorkspace={() => setBoardLocation(state.me.id, channel.id, !(panel?.kind === 'workspace' && panel.channelId === channel.id))}
+          onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; if (open) holdBoardShut(channel.id); setBoardLocation(state.me.id, channel.id, !open) }}
         />
       ) : (
         <section className="chat no-channel">
@@ -1836,7 +1850,7 @@ function Main() {
       {panel?.kind === 'inbox' && <InboxPanel onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
-      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setBoardLocation(state.me.id, panel.channelId, false)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
+      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
       {wider && autoBoard && !panel && channel && sessionMap[channel.id] && <WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} />}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}

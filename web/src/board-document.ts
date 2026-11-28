@@ -1,7 +1,8 @@
 // The hub already authorised this thread and read the bot's local attachment.
 // No document body is written to browser storage or fetched from an attachment URL.
-export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string }
-export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[] } | null; seen_version: number | null }
+export type BoardChoice = { block: string; option: string; user_id: string; at: string }
+export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string; open?: boolean; choices?: BoardChoice[] }
+export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; live?: { v: number; blocks: Record<string, string> } } | null; seen_version: number | null }
 export type BoardSection = { heading: string; blocks: string[] }
 
 // Keep tables, fences, and nested lists intact for the existing markdown renderer.

@@ -310,3 +310,32 @@ export function admit(parsed: Parsed, state: { blocks: number; ids: Set<string> 
   if (bid !== undefined) state.ids.add(bid)
   return parsed
 }
+
+// Phase 2. Kinds a writer may replace between publishes, one block at a time by its id.
+export const LIVE_KINDS: ReadonlySet<Kind> = new Set<Kind>(['step', 'steps', 'log', 'progress'])
+
+// The custom_id a board option click carries to the bot, as a Discord button would:
+// `board:<block id>:<option id>`, at most 71 characters.
+export const actionCustomId = (block: string, option: string) => `board:${block}:${option}`
+
+// The block with this id in a board body, as validated text, or null.
+export function findBlock(markdown: string, id: string): Block | null {
+  for (const segment of splitBoard(markdown)) {
+    if (!segment.fence) continue
+    const parsed = parseBlock(segment.fence.kind, segment.fence.body)
+    if ('block' in parsed && parsed.block.id === id) return parsed.block
+  }
+  return null
+}
+
+// A board body with live blocks put in place of the published ones of the same id and kind.
+export function withLive(markdown: string, live: Record<string, string>) {
+  if (!Object.keys(live).length) return markdown
+  return splitBoard(markdown).map((segment) => {
+    if (!segment.fence) return segment.text
+    const parsed = parseBlock(segment.fence.kind, segment.fence.body)
+    const id = 'block' in parsed ? parsed.block.id : undefined
+    const next = id !== undefined ? live[id] : undefined
+    return next !== undefined && fenceOf(next)?.kind === segment.fence.kind ? next : segment.text
+  }).join('\n')
+}

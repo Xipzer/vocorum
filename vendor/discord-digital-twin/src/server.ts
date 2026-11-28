@@ -173,6 +173,10 @@ export interface HttpExtension {
   // key is the registered lookup key; no credential or client-supplied author is passed.
   channelMessage?: (input: ChannelMessageWrite, write: () => Promise<APIMessage>) => Promise<APIMessage>
   channelMessageDelete?: (input: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId' | 'messageId'>, remove: () => Promise<Response>) => Promise<Response>
+  // A local application's own bot routes under /api, asked after the client's credentials and
+  // route scope pass and before the twin's routes. null hands the request on to the twin. The
+  // body is read only when asked for, up to `limit` bytes (413 past it).
+  apiRoute?: (input: { clientKey: string; authorId: string; method: string; pathname: string; body: (limit: number) => Promise<Buffer> }) => Promise<Response | null>
   handle(req: http.IncomingMessage, res: http.ServerResponse): void
   upgrade?: UpgradeFallback
   // Checked before anything else, for every request and upgrade (/api and
@@ -2275,6 +2279,20 @@ export function createServer({
     return Response.json({ error: 'REST route is outside the authorized guild scope' }, { status: 403 })
   }
 
+  // A request body up to `limit` bytes; past it, a 413 Response is thrown.
+  function readLimited(req: http.IncomingMessage, limit: number) {
+    return new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = []
+      let size = 0
+      req.on('data', (chunk: Buffer) => {
+        size += chunk.length
+        if (size <= limit) chunks.push(chunk)
+      })
+      req.on('end', () => (size > limit ? reject(Response.json({ message: 'Request entity too large', code: 40005 }, { status: 413 })) : resolve(Buffer.concat(chunks))))
+      req.on('error', reject)
+    })
+  }
+
   const httpServer = http.createServer((req, res) => {
     // Nothing a client sends may throw out of here: a request that cannot be
     // parsed gets 400, a failure inside gets 500, and the socket never hangs.
@@ -2303,7 +2321,16 @@ export function createServer({
     proxyRejection(req)
       .then(async (rejection) => {
         if (!rejection) {
-          const own = gatewayProxy ? clientUser?.((req.headers.authorization ?? '').replace(/^Bot\s+/i, '')) : null
+          const token = (req.headers.authorization ?? '').replace(/^Bot\s+/i, '')
+          const own = gatewayProxy ? clientUser?.(token) : null
+          if (gatewayProxy && token && extension?.apiRoute) {
+            const answer = await extension.apiRoute({ clientKey: tokenKey ? tokenKey(token) : token, authorId: own ?? botUserId, method: req.method ?? 'GET', pathname, body: (limit) => readLimited(req, limit) })
+            if (answer) {
+              res.writeHead(answer.status, Object.fromEntries(answer.headers))
+              res.end(Buffer.from(await answer.arrayBuffer()))
+              return
+            }
+          }
           return own ? acting.run(own, () => handleRequest(req, res)) : handleRequest(req, res)
         }
         res.writeHead(rejection.status, { 'content-type': 'application/json' })
