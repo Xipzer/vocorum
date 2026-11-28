@@ -128,6 +128,15 @@ export function writeJson(file: string, value: unknown) {
   fs.renameSync(`${file}.tmp`, file)
 }
 
+// A variable name that holds a secret: TOKEN, SECRET, PASSWORD, MNEMONIC or PRIVATE anywhere
+// in it, or a short word as a whole part between underscores or the ends: KEY(S), PASS,
+// PASSWD(S), PASSPHRASE, PASSCODE, PWD, SEED(S) (API_KEYS, DB_PASSWD, KEY_ID; not KEYBOARD,
+// PASSES or MONKEY). Uppercase; add the i flag to ignore case.
+const SHORT_SECRET = '(?:KEYS?|PASS(?:WD|WDS|PHRASE|CODE)?|PWD|SEEDS?)'
+export const SECRET_NAME = `(?:[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|MNEMONIC|PRIVATE)[A-Z0-9_]*|(?:[A-Z0-9_]*_)?${SHORT_SECRET}(?:_[A-Z0-9_]*)?)`
+// An uppercase NAME=value with a value of 8 or more characters, by the rule above.
+export const NAMED_SECRET = new RegExp(`^(?=[A-Z])${SECRET_NAME}\\s*=\\s*\\S{8,}`, 'gm')
+
 // Secrets people and agents pasted into chats. High-confidence kinds only for
 // the rotate list; values are only ever shown masked.
 export const SECRET_PATTERNS: Record<string, RegExp> = {
@@ -140,7 +149,9 @@ export const SECRET_PATTERNS: Record<string, RegExp> = {
   telegram_bot_token: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g,
   private_key_block: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g,
   jwt: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
-  env_secret: /^[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|SEED|MNEMONIC|PRIVATE)[A-Z0-9_]*\s*=\s*\S{8,}/gm,
+  // The rotate list never loses a name it flagged before: any name containing KEY, PASS or
+  // SEED (so MONKEY too) as well as every name above.
+  env_secret: new RegExp(`^(?:[A-Z][A-Z0-9_]*(?:KEY|PASS|SEED)[A-Z0-9_]*|(?=[A-Z])${SECRET_NAME})\\s*=\\s*\\S{8,}`, 'gm'),
 }
 
 export const mask = (value: string) => (value.length > 14 ? `${value.slice(0, 6)}…${value.slice(-4)}` : '(short)')

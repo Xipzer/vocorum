@@ -7,7 +7,7 @@ import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import { BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, admit, blockText, mapStrings, parseBlock, splitBoard } from './board-blocks.ts'
-import { SECRET_PATTERNS } from './discord/local.ts'
+import { NAMED_SECRET, SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
 import type { Hub } from './hub.ts'
 
 export const BOARD_FILE = 'board.panel.md'
@@ -23,7 +23,7 @@ function reject(status: number, message: string): never {
   throw Response.json({ message }, { status })
 }
 
-const ASSIGNMENT = '(?:export[ \\t]+)?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|SEED|MNEMONIC|PRIVATE)[A-Z0-9_]*[ \\t]*='
+const ASSIGNMENT = `(?:export[ \\t]+)?${SECRET_NAME}[ \\t]*=`
 // A line that assigns a secret, also as an added, removed or context line of a diff.
 const SECRET_LINE = new RegExp(`^[ \\t]*[+\\- ]?[ \\t]*${ASSIGNMENT}[^\\n]*`, 'gmi')
 // The same inside raw JSON text, where a line starts after a quote or an escaped newline.
@@ -34,7 +34,8 @@ function mask(text: string) {
   // The import scanner flags the PEM header; here we must also remove the material.
   let safe = text.replace(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g, '[redacted]')
   safe = safe.replace(SECRET_LINE, '[redacted]')
-  for (const regex of Object.values(SECRET_PATTERNS)) safe = safe.replace(regex, '[redacted]')
+  // Boards use the whole-part names (monkey=… stays); the scanner's wider env_secret is for its rotate list.
+  for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) safe = safe.replace(kind === 'env_secret' ? NAMED_SECRET : regex, '[redacted]')
   return safe
 }
 

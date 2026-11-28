@@ -45,6 +45,9 @@ test('every kind validates its documented example and drops nothing it was given
   }
   expect(ok('status', examples.status)).toMatchObject({ items: [{ label: 'Branch', value: 'main' }, { value: '1204', tone: 'ok' }] })
   expect(ok('step', { label: 'x' })).toEqual({ kind: 'step', label: 'x', state: 'running' })
+  // A chart without labels is stored canonical too (its empty label list reads back).
+  expect(stored(fence('chart', { series: [{ name: 'a', values: [1, 2] }] }))).toBe('```board:chart\n{"type":"bar","labels":[],"series":[{"name":"a","values":[1,2]}]}\n```')
+  bad('chart', { labels: ['only one'], series: [{ name: 'a', values: [1, 2, 3] }] })
 })
 
 test('the summary forms: a diffstat or an attached patch, the last log lines with a total', () => {
@@ -217,3 +220,64 @@ test('no schema change: a hub from before blocks upgrades in place and its rows 
   store.close(); fs.rmSync(dir, { recursive: true, force: true })
 })
 const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
+
+test('PASS, KEY and SEED count only as a whole part of a name; the longer words anywhere; in plain text and every block kind', () => {
+  const kept = ['passes=12', 'keyboard=us', 'monkey=1', 'Passport=ok', 'seeded=yes', 'keyring=x', 'passcodes=2', 'pwdx=1', 'MONKEY=abcdefgh1234']
+  const redacted = ['api_key=abc123', 'db_pass=hunter2', 'PASS=hunter2', 'KEY_ID=abc', 'export SEED=x', 'my_passwords=x', 'auth_token=', 'Client_Secret=x',
+    'SSH_KEYS=abc', 'API_KEYS=abc', 'DB_PASSWD=abc', 'GPG_PASSPHRASE=abc', 'DB_PWD=abc', 'WALLET_SEEDS=abc', 'ssh_keys=abc', 'db_passwd=abc', 'app_passcode=1234']
+  const where: Record<string, (s: string) => unknown> = {
+    step: s => ({ label: s }), steps: s => ({ items: [{ label: s }] }), status: s => ({ items: [{ label: 'a', value: s }] }),
+    progress: s => ({ items: [{ label: s, value: 1, max: 2 }] }), files: s => ({ items: [{ path: s }] }), diff: s => ({ path: 'a', patch: `@@ -1 +1 @@\n+${s}` }),
+    tests: s => ({ passed: 1, failed: 1, failures: [{ name: 'a', message: s }] }), table: s => ({ columns: ['a'], rows: [[s]] }),
+    chart: s => ({ series: [{ name: s, values: [1, 2] }] }), image: s => ({ file: 'a.png', alt: s }), preview: s => ({ title: 't', note: s }),
+    log: s => ({ lines: [s] }), actions: s => ({ options: [{ id: 'a', label: 'A', send: s }] }),
+  }
+  expect(Object.keys(where).sort()).toEqual([...BLOCK_KINDS].sort())
+  for (const probe of [...kept, ...redacted]) {
+    const secret = redacted.includes(probe)
+    const plain = stored(`## Now\n${probe}\n- ${probe}`)
+    expect(plain.includes(probe), `plain: ${probe}`).toBe(!secret)
+    for (const [kind, make] of Object.entries(where)) {
+      const out = stored(fence(kind, make(probe)))
+      const part = splitBoard(out).find(p => p.fence)!
+      const r = parseBlock(part.fence!.kind, part.fence!.body)
+      expect('block' in r, `${kind}: ${probe}`).toBe(true)
+      expect(JSON.stringify('block' in r && r.block).includes(JSON.stringify(probe).slice(1, -1)), `${kind}: ${probe}`).toBe(!secret)
+      expect('block' in r && r.block.redacted === true, `${kind}: ${probe}`).toBe(secret)
+    }
+  }
+  // A diff line that empties a token still names it; it stays redacted.
+  const diff = parseBlock('diff', splitBoard(stored(fence('diff', { path: '.env', patch: '@@ -1 +1 @@\n-GITHUB_TOKEN=ghp_old\n+GITHUB_TOKEN=' }))).find(p => p.fence)!.fence!.body)
+  expect(diff).toMatchObject({ block: { patch: '@@ -1 +1 @@\n-[redacted]\n+[redacted]', redacted: true } })
+})
+
+test('the import scanner flags the whole-part names and their common forms, uppercase as before', async () => {
+  const { findSecrets } = await import('../src/discord/local.ts')
+  const kinds = (content: string) => findSecrets({ content }).map(s => s.kind)
+  for (const name of ['API_KEY', 'DB_PASS', 'SEED', 'KEY_ID', 'MY_PASSWORD', 'AUTH_TOKEN', 'SSH_KEYS', 'API_KEYS', 'DB_PASSWD', 'GPG_PASSPHRASE', 'DB_PWD', 'WALLET_SEEDS', 'PASSCODE'])
+    expect(kinds(`${name}=abcdefgh1234`), name).toEqual(['env_secret'])
+  for (const content of ['KEYBOARD=abcdefgh1234', 'PASSES=abcdefgh1234', 'PWDX=abcdefgh1234', 'api_key=abcdefgh1234', 'API_KEY=short']) expect(kinds(content), content).toEqual([])
+})
+
+test('the scanner flags every name the previous release flagged (a superset), over a corpus of names', async () => {
+  const { SECRET_PATTERNS } = await import('../src/discord/local.ts')
+  // The env_secret pattern exactly as public main had it before the whole-part rule.
+  const before = /^[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|SEED|MNEMONIC|PRIVATE)[A-Z0-9_]*\s*=\s*\S{8,}/gm
+  const now = SECRET_PATTERNS['env_secret']!
+  const hit = (re: RegExp, line: string) => { re.lastIndex = 0; return re.test(line) }
+  const prefixes = ['', 'A', 'X_', 'API_', 'SSH_', 'DB_', 'GPG_', 'MON', 'TURN', 'BY', 'MY_APP_', 'WALLET_', 'AWS_SECRET_', '_', '9']
+  const words = ['KEY', 'KEYS', 'PASS', 'PASSWD', 'PASSWDS', 'PASSPHRASE', 'PASSCODE', 'PWD', 'SEED', 'SEEDS', 'TOKEN', 'TOKENS', 'SECRET', 'PASSWORD', 'MNEMONIC', 'PRIVATE',
+    'KEYBOARD', 'KEYRING', 'PASSES', 'PASSENGER', 'PASSPORT', 'SEEDLING', 'MONKEY', 'TURNKEY', 'BYPASS', 'BOARD', 'NAME', 'PATH']
+  const suffixes = ['', '_ID', 'S', '_FILE', 'X', '2', '_OLD', 'ING']
+  let flaggedBefore = 0, added = 0
+  for (const p of prefixes) for (const w of words) for (const x of suffixes) for (const value of ['abcdefgh1234', 'short']) {
+    const line = `${p}${w}${x}=${value}`
+    const was = hit(before, line), is = hit(now, line)
+    if (was) { flaggedBefore++; expect(is, line).toBe(true) }
+    if (is && !was) added++
+  }
+  expect(flaggedBefore).toBeGreaterThan(1000)
+  // It also flags names the old pattern missed, such as a bare TOKEN or KEY_ID.
+  expect(added).toBeGreaterThan(0)
+  for (const line of ['TOKEN=abcdefgh1234', 'KEY_ID=abcdefgh1234', 'PWD=abcdefgh1234']) expect(hit(before, line) || !hit(now, line), line).toBe(false)
+})
