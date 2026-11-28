@@ -229,12 +229,21 @@ test('privacy: others see their status and place only if they allow it, and neve
   ownerSocket.close()
 })
 
-test('removing a member ends their access', async () => {
-  await owner.json(`/client/guilds/${t.config.guildId}/members/${alexId}`, { method: 'DELETE' })
-  const state = await alex.json('/client/state')
-  expect(state.guilds).toEqual([])
-  expect(state.channels).toEqual([])
-  expect((await alex.fetch(`/client/channels/${general.id}/messages`)).status).toBe(404)
+test('removing a member ends their access at once, before the removal reaches the event bus', async () => {
+  expect((await alex.json('/client/state')).guilds).toHaveLength(1)
+  // Hold the hub's event queue: on a busy machine the removal's event can come well after the
+  // reply, and nothing the person reads after the reply may depend on it.
+  const events = t.hub.events as unknown as { queue: Promise<void> }
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  events.queue = events.queue.then(() => held)
+  try {
+    await owner.json(`/client/guilds/${t.config.guildId}/members/${alexId}`, { method: 'DELETE' })
+    const state = await alex.json('/client/state')
+    expect(state.guilds).toEqual([])
+    expect(state.channels).toEqual([])
+    expect((await alex.fetch(`/client/channels/${general.id}/messages`)).status).toBe(404)
+  } finally { release() }
   expect((await owner.fetch(`/client/guilds/${t.config.guildId}/members/${t.config.ownerUserId}`, { method: 'DELETE' })).status).toBe(403)
 })
 

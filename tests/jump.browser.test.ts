@@ -46,12 +46,26 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-async function open(viewport: { width: number; height: number }, touch: boolean, channelId: string) {
+// unfocused: the window is behind another one, so the app reads nothing by itself (it reads a
+// chat only while its window has focus) and only what the person does marks it read.
+async function open(viewport: { width: number; height: number }, touch: boolean, channelId: string, { unfocused = false } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
+  if (unfocused) {
+    // A new document gets Playwright's focus emulation back, so start on another chat, put the
+    // window behind, then move to this chat inside the app.
+    await page.goto(`${owner.origin}/#/c/${thread}`)
+    await page.locator('.chat-history .message').first().waitFor()
+    await (await ctx.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
+    await (await ctx.newPage()).bringToFront()
+    expect(await page.evaluate(() => document.hasFocus())).toBe(false)
+    await page.evaluate(id => { location.hash = `#/c/${id}` }, channelId)
+    await page.locator('.chat-history .message', { hasText: 'Reading 28' }).waitFor()
+    return page
+  }
   await page.goto(`${owner.origin}/#/c/${channelId}`)
   await page.locator('.chat-history .message').first().waitFor()
   return page
@@ -62,21 +76,31 @@ async function unreadChannel() {
   const sent = []
   for (let i = 0; i < 29; i++) sent.push(await ch.send(`Reading ${i}\nA second line for reading ${i}.\nA third line, so the new ones run past a screen.`))
   await owner.json('/client/read', { method: 'PUT', json: { read: { [ch.id]: sent[2]!.id } } })
-  return { id: ch.id, first: sent[3]!, last: sent.at(-1)! }
+  return { id: ch.id, read: sent[2]!, first: sent[3]!, last: sent.at(-1)! }
 }
 const readTo = async (id: string) => (await hub.store.readState(t.config.ownerUserId))[id]
 const scrollDown = (page: Page) => page.locator('.messages').evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')) })
 const scrollUp = (page: Page) => page.locator('.messages').evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
 const fromBottom = (page: Page) => page.locator('.messages').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+// Conditions are checked in the page on every animation frame, however late frames come;
+// hub-side ones are polled for as long as a busy machine may need.
+const atBottom = (page: Page) => page.waitForFunction(() => { const el = document.querySelector('.messages'); return !!el && el.scrollHeight - el.clientHeight - el.scrollTop < 4 }, null, { polling: 'raf' })
+const gone = (page: Page, selector: string) => page.waitForFunction(s => !document.querySelector(s), selector, { polling: 'raf' })
+const inView = (page: Page, id: string) => page.waitForFunction(id => { const r = document.getElementById(`m-${id}`)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight }, id, { polling: 'raf' })
+const hubPoll = { timeout: 15_000 }
+// A number of the page's own animation frames: a settle that scales with how fast the page runs.
+const frames = (page: Page, n: number) => page.evaluate(n => new Promise<void>(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
+// Time on the page's own timers (the app batches its read receipts on these).
+const pageWait = (page: Page, ms: number) => page.evaluate(ms => new Promise<void>(done => setTimeout(done, ms)), ms)
 
 test.skipIf(!ready)('touch: a square button over the composer\'s right edge takes you back to the newest message', async () => {
   const page = await open({ width: 390, height: 844 }, true, thread)
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
-  await expect.poll(() => page.locator('.present-button').count()).toBe(0)
+  await atBottom(page)
+  await gone(page, '.present-button')
   await scrollUp(page)
   const button = page.getByRole('button', { name: 'Jump to present' })
   await button.waitFor()
-  await expect.poll(() => button.count()).toBe(1)
+  expect(await button.count()).toBe(1)
   expect(await page.locator('.present-bar').isVisible()).toBe(false)
   const box = (await button.boundingBox())!
   const composer = (await page.locator('.composer').boundingBox())!
@@ -96,8 +120,8 @@ test.skipIf(!ready)('touch: a square button over the composer\'s right edge take
   expect(footer.y - (box.y + box.height)).toBe(8)
 
   await button.tap()
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
-  await expect.poll(() => page.locator('.present-button').count()).toBe(0)
+  await atBottom(page)
+  await gone(page, '.present-button')
   await page.context().close()
 })
 
@@ -106,7 +130,7 @@ test.skipIf(!ready)('touch: a square button over the composer\'s right edge take
 // and the newest message clears it, with the keyboard closed and open.
 test.skipIf(!ready)('phone: the message box floats on the chat as Discord iOS draws it', async () => {
   const page = await open({ width: 390, height: 844 }, true, thread)
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
+  await atBottom(page)
   const pill = page.locator('.composer-box')
   const shape = () => pill.evaluate(el => {
     const r = el.getBoundingClientRect(), s = getComputedStyle(el), f = getComputedStyle(el.closest('.footer')!)
@@ -123,9 +147,9 @@ test.skipIf(!ready)('phone: the message box floats on the chat as Discord iOS dr
   // Keyboard open: the box rides 10pt above it and the newest message still clears it.
   await page.locator('.composer textarea').focus()
   await page.setViewportSize({ width: 390, height: 844 - 336 })
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset['keyboard'])).toBe('open')
-  await expect.poll(async () => 508 - (await shape()).bottom).toBe(10)
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
+  await page.waitForFunction(() => document.documentElement.dataset['keyboard'] === 'open', null, { polling: 'raf' })
+  await page.waitForFunction(() => 508 - document.querySelector('.composer-box')!.getBoundingClientRect().bottom === 10, null, { polling: 'raf' })
+  await atBottom(page)
   const open1 = await shape()
   expect(await lastBottom()).toBeLessThanOrEqual(open1.top)
   // Three lines: the box grows upward, its bottom and sides stay, Send stays on the last line.
@@ -138,7 +162,7 @@ test.skipIf(!ready)('phone: the message box floats on the chat as Discord iOS dr
   expect(first - three.top).toBe(24)
   const send = (await page.getByRole('button', { name: 'Send', exact: true }).boundingBox())!
   expect(send.y + send.height / 2).toBe(three.bottom - 29)
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
+  await atBottom(page)
   expect(await lastBottom()).toBeLessThanOrEqual(three.top)
   await page.context().close()
 })
@@ -148,10 +172,10 @@ test.skipIf(!ready)('desktop: the older-messages bar stays', async () => {
   await scrollUp(page)
   await page.locator('.present-bar').waitFor()
   expect(await page.locator('.present-button').isVisible()).toBe(false)
-  await expect.poll(() => page.getByRole('button', { name: 'Jump to present' }).count()).toBe(1)
+  expect(await page.getByRole('button', { name: 'Jump to present' }).count()).toBe(1)
   await page.locator('.present-bar').getByRole('button', { name: 'Jump to present' }).click()
-  await expect.poll(() => fromBottom(page)).toBeLessThan(4)
-  await expect.poll(() => page.locator('.present-bar').count()).toBe(0)
+  await atBottom(page)
+  await gone(page, '.present-bar')
   await page.context().close()
 })
 
@@ -182,21 +206,25 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
   expect(await page.locator('.new-bar-read').isVisible()).toBe(false)
 
   await page.locator('.new-bar-jump').tap()
-  await expect.poll(() => page.locator(`#m-${first.id}`).evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)
+  await inView(page, first.id)
 
   await page.context().close()
 
-  // Dismissing: the X marks the channel read and the bar does not come back.
+  // Dismissing: the X marks the channel read and the bar does not come back. The window is
+  // unfocused, so reading at the bottom does not mark it read first and only the X can.
   const again = await unreadChannel()
-  const next = await open({ width: 390, height: 844 }, true, again.id)
+  const next = await open({ width: 390, height: 844 }, true, again.id, { unfocused: true })
   await scrollDown(next)
   await newBar(next, again.first)
-  expect(await readTo(again.id)).not.toBe(again.last.id)
-  await next.getByRole('button', { name: 'Mark as read' }).tap()
-  await expect.poll(() => next.locator('.new-bar').count()).toBe(0)
-  await expect.poll(() => readTo(again.id)).toBe(again.last.id)
+  await pageWait(next, 1000)
+  expect(await readTo(again.id)).toBe(again.read.id)
+  expect(await next.evaluate(() => document.hasFocus())).toBe(false)
+  // A click event straight to the X, so the window stays unfocused and nothing else can read.
+  await next.getByRole('button', { name: 'Mark as read' }).dispatchEvent('click')
+  await gone(next, '.new-bar')
+  await expect.poll(() => readTo(again.id), hubPoll).toBe(again.last.id)
   await scrollUp(next)
-  await next.waitForTimeout(300)
+  await frames(next, 20)
   expect(await next.locator('.new-bar').count()).toBe(0)
   await next.context().close()
 })
@@ -209,16 +237,20 @@ test.skipIf(!ready)('desktop: the new-messages bar reads "Mark as read" at its r
   expect(box.height).toBe(34)
   expect(await page.locator('.new-bar-close').isVisible()).toBe(false)
   await page.locator('.new-bar-jump').click()
-  await expect.poll(() => page.locator(`#m-${first.id}`).evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)
+  await inView(page, first.id)
   await page.context().close()
 
+  // Unfocused, as above: only "Mark as read" can read the channel.
   const again = await unreadChannel()
-  const next = await open({ width: 1584, height: 991 }, false, again.id)
+  const next = await open({ width: 1584, height: 991 }, false, again.id, { unfocused: true })
   await scrollDown(next)
   await newBar(next, again.first)
-  expect(await readTo(again.id)).not.toBe(again.last.id)
-  await next.getByRole('button', { name: 'Mark as read' }).click()
-  await expect.poll(() => next.locator('.new-bar').count()).toBe(0)
-  await expect.poll(() => readTo(again.id)).toBe(again.last.id)
+  await pageWait(next, 1000)
+  expect(await readTo(again.id)).toBe(again.read.id)
+  expect(await next.evaluate(() => document.hasFocus())).toBe(false)
+  // A click event straight to the X, so the window stays unfocused and nothing else can read.
+  await next.getByRole('button', { name: 'Mark as read' }).dispatchEvent('click')
+  await gone(next, '.new-bar')
+  await expect.poll(() => readTo(again.id), hubPoll).toBe(again.last.id)
   await next.context().close()
 })

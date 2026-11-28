@@ -103,6 +103,8 @@ export class Members {
     if (target.owner) throw new HttpError(403, 'The owner cannot be removed')
     if (userId !== v.userId && !actor.owner && target.topRole >= actor.topRole) throw new HttpError(403, 'You can only remove people below your highest role')
     await this.hub.twin.removeGuildMember({ guildId, userId })
+    // Access ends with the reply, not when the removal's event is next dispatched.
+    this.hub.access.invalidate()
     return { removed: userId }
   }
 

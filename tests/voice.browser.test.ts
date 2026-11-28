@@ -67,19 +67,68 @@ afterAll(async () => {
 })
 
 const voiceNotes = (page: Page) => page.locator('.message .voice-message')
+// Waits are on the page's own state and clock, so they hold however busy the machine is.
+const SLOW = { timeout: 30_000 }
+// Until the n-th voice note (0-based) is in the chat.
+const noteArrives = (page: Page, n: number) => voiceNotes(page).nth(n).waitFor(SLOW)
+// Until an audio element in the row is playing.
+const playing = (row: import('playwright-core').Locator) => row.locator('audio').evaluate((a: HTMLAudioElement) => new Promise<void>((done) => { const ok = () => a.currentTime > 0 && done(); a.addEventListener('timeupdate', ok); ok() }))
+// Time on the page's own timers.
+const pageWait = (page: Page, ms: number) => page.evaluate((ms) => new Promise<void>((done) => setTimeout(done, ms)), ms)
+const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((done) => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
+const timerAt = (page: Page, seconds: number) => page.waitForFunction((s) => { const t = document.querySelector('.recording-label .num')?.textContent; return !!t && Number(t.slice(2)) >= s }, seconds, { polling: 'raf', ...SLOW })
+
+// The recording timer against the page's clock. Armed before the input that starts it: stamps
+// the input and the timer's first showing, then reads the timer on every animation frame until
+// checked. The timer is never ahead of the time since the input, never goes back, and, wherever
+// frames have been flowing for the last 1.2 s (no gap over 250 ms), is at most a second behind
+// the time since it showed.
+async function watchTimer(page: Page, input: 'pointerdown' | 'touchstart') {
+  await page.evaluate((input) => {
+    type Watch = { inputAt: number; shownAt: number; samples: Array<[number, string, number]>; stop: boolean }
+    const w = { inputAt: 0, shownAt: 0, samples: [], stop: false } as Watch
+    ;(window as unknown as { timerWatch: Watch }).timerWatch = w
+    addEventListener(input, () => { w.inputAt ||= Date.now() }, { capture: true, once: true })
+    let last = 0, flowing = 0
+    const tick = () => {
+      const now = Date.now()
+      flowing = last && now - last <= 250 ? flowing + (now - last) : 0
+      last = now
+      const label = document.querySelector('.recording-label .num')?.textContent
+      if (label) { w.shownAt ||= now; w.samples.push([now, label, flowing]) }
+      if (!w.stop) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, input)
+  return async () => {
+    const w = await page.evaluate(() => { const w = (window as unknown as { timerWatch: { inputAt: number; shownAt: number; samples: Array<[number, string, number]>; stop: boolean } }).timerWatch; w.stop = true; return w })
+    expect(w.inputAt).toBeGreaterThan(0)
+    expect(w.samples.length).toBeGreaterThan(0)
+    let before = 0
+    for (const [t, label, flowing] of w.samples) {
+      expect(label).toMatch(/^0:\d\d$/)
+      const shown = Number(label.slice(2))
+      expect(shown).toBeLessThanOrEqual(Math.floor((t - w.inputAt) / 1000))
+      expect(shown).toBeGreaterThanOrEqual(before)
+      if (flowing >= 1200) expect(shown).toBeGreaterThanOrEqual(Math.floor((t - w.shownAt) / 1000) - 1)
+      before = shown
+    }
+    return before
+  }
+}
 
 test.skipIf(!ready)('a rejected voice upload survives a reload and retries the original audio', async () => {
   const context = await browser.newContext({extraHTTPHeaders:{'tailscale-user-login':LOGIN},serviceWorkers:'block'})
   try {
     const p = await context.newPage(); await pair(p); await p.goto(`${origin}/#/c/${demo.website.id}`)
     await p.route('**/client/uploads', r => r.fulfill({status:400,body:'Bad multipart body'}))
-    await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await p.waitForTimeout(1500); await p.keyboard.press('Enter')
+    await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await timerAt(p, 1); await p.keyboard.press('Enter')
     await p.getByText('Unsent voice note',{exact:true}).waitFor(); await p.reload()
     const local = p.getByRole('link',{name:'Save audio'}); await local.waitFor()
     const download = p.waitForEvent('download'); await local.click()
     expect(fs.statSync((await (await download).path())!).size).toBeGreaterThan(1024)
     await p.unroute('**/client/uploads'); await p.getByRole('button',{name:'Retry',exact:true}).click()
-    await voiceNotes(p).last().waitFor(); await local.waitFor({state:'detached'}); await p.reload(); await voiceNotes(p).last().waitFor(); expect(await local.count()).toBe(0)
+    await voiceNotes(p).last().waitFor(SLOW); await local.waitFor({state:'detached'}); await p.reload(); await voiceNotes(p).last().waitFor(); expect(await local.count()).toBe(0)
   } finally { await context.close() }
 })
 
@@ -110,7 +159,7 @@ test.skipIf(!ready)('identical words stay typed or spoken on both paths; only lo
         expect(await row.locator('.voice-transcript').count()).toBe(i % 3 === 0 ? 0 : 1)
         const play = row.getByRole('button',{name:'Play voice note'})
         expect(await row.locator('audio').count()).toBe(i % 3 === 1 ? 1 : 0)
-        if (width === 1280 && i % 3 === 1) { await play.click(); await expect.poll(() => row.locator('audio').evaluate((a:HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0) }
+        if (width === 1280 && i % 3 === 1) { await play.click(); await playing(row) }
       }
     }
   } finally { await context.close() }
@@ -142,9 +191,9 @@ test.skipIf(!ready)('a mirrored voice message plays its own local bytes after re
     expect(url.origin).toBe(origin)
     expect(await (await context.request.get(url.href)).body()).toEqual(bytes)
     await row.getByRole('button', { name: 'Play voice note' }).click()
-    await expect.poll(() => row.locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0)
+    await playing(row)
   } finally { await context.close() }
-})
+}, 120_000)
 
 test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter sends; Esc cancels', async () => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -152,34 +201,32 @@ test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter send
   await pair(page)
   await page.goto(`${origin}/#/c/${demo.thread.id}`)
   const before = await voiceNotes(page).count()
+  const timer = await watchTimer(page, 'pointerdown')
   await page.getByRole('button', { name: 'Record a voice message' }).click()
   await page.locator('.recording-label').waitFor()
-  const shown = Date.now()
-  await page.waitForTimeout(1500)
-  // The timer counts real seconds; a busy machine can stretch the wait, so read it against the time that passed.
-  const label = (await page.locator('.recording-label .num').textContent()) ?? ''
-  const passed = (Date.now() - shown) / 1000
-  expect(label).toMatch(/^0:\d\d$/)
-  const seconds = Number(label.slice(2))
-  expect(seconds).toBeGreaterThanOrEqual(Math.max(1, Math.floor(passed) - 1))
-  expect(seconds).toBeLessThanOrEqual(Math.ceil(passed) + 1)
+  await timerAt(page, 1)
+  await pageWait(page, 500)
+  // The timer counts real seconds on the page's clock.
+  expect(await timer()).toBeGreaterThanOrEqual(1)
   await page.screenshot({ path: path.join(shots, 'voice-desktop-recording.png') })
   await page.keyboard.press('Enter')
-  await expect.poll(() => voiceNotes(page).count(), { timeout: 10_000 }).toBe(before + 1)
+  await noteArrives(page, before)
+  expect(await voiceNotes(page).count()).toBe(before + 1)
   await page.getByRole('button', { name: 'Play voice note' }).last().click()
-  await expect.poll(() => voiceNotes(page).last().locator('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBeGreaterThan(0)
-  await page.locator('.message', { hasText: 'Got it: your voice message' }).last().waitFor()
+  await playing(voiceNotes(page).last())
+  await page.locator('.message', { hasText: 'Got it: your voice message' }).last().waitFor(SLOW)
 
   // Cancel: nothing is sent.
   await page.getByRole('button', { name: 'Record a voice message' }).click()
   await page.locator('.recording-label').waitFor()
-  await page.waitForTimeout(800)
+  await timerAt(page, 0)
   await page.keyboard.press('Escape')
   await page.locator('.recording-label').waitFor({ state: 'detached' })
-  await page.waitForTimeout(800)
+  // Long enough on the page's clock for a send to show, had there been one.
+  await pageWait(page, 1500)
   await expect(voiceNotes(page).count()).resolves.toBe(before + 1)
   await context.close()
-})
+}, 120_000)
 
 test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys open, move and close it', async () => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
@@ -195,12 +242,12 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   const [b, m] = [(await plus.boundingBox())!, (await menu.boundingBox())!]
   expect(m.y + m.height).toBeLessThanOrEqual(b.y)
   expect(Math.round(m.x)).toBe(Math.round(b.x))
-  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Upload a file')
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Upload a file', null, { polling: 'raf' })
   await page.keyboard.press('ArrowDown')
-  await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toBe('Schedule message')
+  await page.waitForFunction(() => document.activeElement?.textContent === 'Schedule message', null, { polling: 'raf' })
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'detached' })
-  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Add to message')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Add to message', null, { polling: 'raf' })
 
   await page.keyboard.press(' ')
   const chooser = page.waitForEvent('filechooser')
@@ -219,12 +266,13 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   await plus.click()
   await menu.getByRole('menuitem', { name: 'Record voice message' }).click()
   await page.locator('.recording-label').waitFor()
-  await page.waitForTimeout(1200)
+  await timerAt(page, 1)
   await page.getByRole('button', { name: 'Send voice message' }).click()
-  await expect.poll(() => voiceNotes(page).count(), { timeout: 10_000 }).toBe(before + 1)
+  await noteArrives(page, before)
+  expect(await voiceNotes(page).count()).toBe(before + 1)
   await expect(page.locator('.composer textarea').inputValue()).resolves.toBe('Later, please')
   await context.close()
-})
+}, 120_000)
 
 // Phones record as Discord does on iPhone: hold the mic, release to send, slide up
 // onto the lock to keep recording hands-free, the bin to drop it.
@@ -237,7 +285,13 @@ async function phone() {
   await page.goto(`${origin}/#/c/${demo.thread.id}`)
   await page.reload()
   await page.locator('.message').last().waitFor()
-  await page.waitForTimeout(600)
+  // Until the mic has stopped moving (the composer settles after the load).
+  await page.waitForFunction(() => {
+    const w = window as unknown as { micAt?: string[] }, r = document.querySelector('[aria-label="Record a voice message"]')?.getBoundingClientRect()
+    const at = r ? `${r.x},${r.y},${r.width}` : ''
+    w.micAt = [...(w.micAt ?? []), at].slice(-10)
+    return at !== '' && w.micAt.length === 10 && w.micAt.every((x) => x === at)
+  }, null, { polling: 'raf', ...SLOW })
   const box = (await page.getByRole('button', { name: 'Record a voice message' }).boundingBox())!
   const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p = at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [p] })
@@ -245,8 +299,11 @@ async function phone() {
   const slide = async (to: { x: number; y: number }) => {
     for (let i = 1; i <= 8; i++) {
       await touch('touchMove', { x: at.x + ((to.x - at.x) * i) / 8, y: at.y + ((to.y - at.y) * i) / 8 })
-      await page.waitForTimeout(20)
+      await frames(page, 1)
     }
+    // The finger comes to rest before it lifts. Lifted while still moving, the browser starts a
+    // fling, and a tap during a fling only stops it (no click), however soon the next tap comes.
+    for (let i = 0; i < 6; i++) { await touch('touchMove', to); await frames(page, 1) }
   }
   return { context, page, at, touch, slide }
 }
@@ -255,9 +312,9 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
   const { context, page, touch } = await phone()
   try {
     const before = await voiceNotes(page).count()
+    const timer = await watchTimer(page, 'touchstart')
     await touch('touchStart')
     await page.locator('.recording-label').waitFor()
-    const shown = Date.now()
     await page.getByText('Release to Send', { exact: true }).waitFor()
     // Discord's bar: the bin where the + was, the timer, the waveform and a 36pt accent Send square under the finger.
     expect(await page.getByRole('button', { name: 'Add to message' }).count()).toBe(0)
@@ -291,33 +348,31 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
         return { want, got: [send.backgroundColor, send.color], contrast: (a! + 0.05) / (b! + 0.05) }
       }, tone)
       // Polled: the fill eases between tones.
-      await expect.poll(async () => { const l = await look(); return l.got.join() === l.want.join() }).toBe(true)
+      await expect.poll(async () => { const l = await look(); return l.got.join() === l.want.join() }, SLOW).toBe(true)
     }
     await page.evaluate(() => { delete document.documentElement.dataset['accent'] })
     await page.locator('.rec-lock').waitFor()
     const [lock, sendNow] = [(await page.locator('.rec-lock').boundingBox())!, (await send.boundingBox())!]
     expect(lock.x + lock.width).toBe(sendNow.x + sendNow.width)
-    await page.waitForTimeout(1500)
-    // The timer counts real seconds since the hold began, including the checks above; read it against the time that passed.
-    const label = (await page.locator('.recording-label .num').textContent()) ?? ''
-    const passed = (Date.now() - shown) / 1000
-    expect(label).toMatch(/^0:\d\d$/)
-    const seconds = Number(label.slice(2))
-    expect(seconds).toBeGreaterThanOrEqual(Math.max(1, Math.floor(passed) - 1))
-    expect(seconds).toBeLessThanOrEqual(Math.ceil(passed) + 1)
+    // The timer counts real seconds since the hold began, including the checks above, on the page's clock.
+    await timerAt(page, 1)
+    await pageWait(page, 500)
+    expect(await timer()).toBeGreaterThanOrEqual(1)
     expect(await page.locator('.rec-wave i').count()).toBeGreaterThan(5)
     await page.screenshot({ path: path.join(shots, 'voice-phone-recording.png') })
     await touch('touchEnd')
-    await expect.poll(() => voiceNotes(page).count(), { timeout: 10_000 }).toBe(before + 1)
+    await noteArrives(page, before)
+    expect(await voiceNotes(page).count()).toBe(before + 1)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Record a voice message' }).waitFor()
   } finally { await context.close() }
-})
+}, 120_000)
 
 test.skipIf(!ready)('phone: slide up onto the lock, recording carries on after release, Send sends', async () => {
   const { context, page, at, touch, slide } = await phone()
   try {
     const before = await voiceNotes(page).count()
+    const timer = await watchTimer(page, 'touchstart')
     await touch('touchStart')
     await page.locator('.recording-label').waitFor()
     await slide({ x: at.x, y: at.y - 100 })
@@ -332,15 +387,17 @@ test.skipIf(!ready)('phone: slide up onto the lock, recording carries on after r
     // Locked: the hint and the lock go, the timer keeps counting, nothing is sent yet.
     await page.locator('.rec-lock').waitFor({ state: 'detached' })
     expect(await page.locator('.rec-tip').count()).toBe(0)
-    await page.waitForTimeout(1600)
-    await expect(page.locator('.recording-label .num').textContent()).resolves.toMatch(/^0:0[1-3]$/)
+    const atRelease = Number((await page.locator('.recording-label .num').textContent())!.slice(2))
+    await timerAt(page, atRelease + 1)
+    expect(await timer()).toBeGreaterThan(atRelease)
     expect(await voiceNotes(page).count()).toBe(before)
     await page.screenshot({ path: path.join(shots, 'voice-phone-locked.png') })
     await page.getByRole('button', { name: 'Send voice message' }).tap()
-    await expect.poll(() => voiceNotes(page).count(), { timeout: 10_000 }).toBe(before + 1)
+    await noteArrives(page, before)
+    expect(await voiceNotes(page).count()).toBe(before + 1)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
   } finally { await context.close() }
-})
+}, 120_000)
 
 test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick tap only says how', async () => {
   const { context, page, at, touch, slide } = await phone()
@@ -352,29 +409,37 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     await slide({ x: at.x, y: at.y - 100 })
     await touch('touchEnd', { x: at.x, y: at.y - 100 })
     await page.locator('.rec-lock').waitFor({ state: 'detached' })
-    await page.waitForTimeout(800)
     await page.getByRole('button', { name: 'Discard voice message' }).tap()
     await page.locator('.recording-label').waitFor({ state: 'detached' })
     // Held, slid onto the bin, released.
     await touch('touchStart')
     await page.locator('.recording-label').waitFor()
-    await page.waitForTimeout(600)
+    // Past the 300 ms the app takes for a tap, on its own clock.
+    await pageWait(page, 350)
     const bin = (await page.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
     const over = { x: bin.x + bin.width / 2, y: bin.y + bin.height / 2 }
     await slide(over)
     await page.getByText('Release to Discard', { exact: true }).waitFor()
     await touch('touchEnd', over)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
-    // A tap records nothing and shows the hint.
-    await touch('touchStart')
-    await page.waitForTimeout(60)
-    await touch('touchEnd')
+    // A tap records nothing and shows the hint. The app tells a tap from a hold by the time
+    // between its own pointer events, so they are stamped in the page and the release follows
+    // the touch at once.
+    await page.evaluate(() => {
+      const w = window as unknown as { tapAt?: number[] }
+      w.tapAt = []
+      for (const type of ['pointerdown', 'pointerup']) addEventListener(type, () => w.tapAt!.push(Date.now()), { capture: true, once: true })
+    })
+    await Promise.all([touch('touchStart'), touch('touchEnd')])
     await page.getByText('Hold to record, release to send', { exact: true }).waitFor()
-    await page.waitForTimeout(1500)
+    const [down, up] = await page.evaluate(() => (window as unknown as { tapAt: number[] }).tapAt)
+    expect(up! - down!).toBeLessThan(300)
+    // Long enough on the page's clock for a recording or a send to show, had there been one.
+    await pageWait(page, 1500)
     expect(await page.locator('.recording-label').count()).toBe(0)
     expect(await voiceNotes(page).count()).toBe(before)
   } finally { await context.close() }
-})
+}, 120_000)
 
 test.skipIf(!ready)('phone: typed text shows the Send square in place of the mic', async () => {
   const { context, page } = await phone()

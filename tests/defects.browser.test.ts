@@ -93,9 +93,14 @@ test.skipIf(!ready)('a sidebar thread tooltip opens beside the row, not over the
   const row = page.locator('.sidebar .channel', { hasText: LONG.slice(0, 30) })
   await row.hover()
   const tip = page.locator('.tip')
-  await page.waitForTimeout(1_000)
-  await shot(page, 'defect1-tooltip-1584.png')
   await tip.waitFor()
+  // Until the tooltip has stopped moving: the same box for ten frames in a row.
+  await tip.evaluate((el) => new Promise<void>((done) => {
+    let last = '', same = 0
+    const step = () => { const r = el.getBoundingClientRect(), at = `${r.x},${r.y},${r.width},${r.height},${getComputedStyle(el).opacity}`; same = at === last ? same + 1 : 0; last = at; if (same >= 10) done(); else requestAnimationFrame(step) }
+    requestAnimationFrame(step)
+  }))
+  await shot(page, 'defect1-tooltip-1584.png')
   // The app's tooltip, not the browser's: a native one sits wherever the pointer was.
   expect(await row.getAttribute('title')).toBeNull()
   expect(await tip.textContent()).toContain(LONG)
@@ -152,7 +157,9 @@ test.skipIf(!ready)('a person in no server sees where they are and what to do, w
     await p.setViewportSize({ width, height })
     states = 0
     await p.reload()
-    await p.waitForTimeout(8_000)
+    await p.getByRole('heading', { name: 'No servers yet' }).waitFor()
+    // Longer than the app's retry period (5 s), on the page's own timers: a loop would show here.
+    await p.evaluate(() => new Promise<void>((done) => setTimeout(done, 6_000)))
     await shot(p, `defect4-no-server-${width}.png`)
     expect(await p.getByRole('heading', { name: 'No servers yet' }).count()).toBe(1)
     expect(await p.getByText("Can't reach the hub").count()).toBe(0)
@@ -195,7 +202,8 @@ test.skipIf(!ready)('on an open hub this computer has no sign-out and its device
     await p.locator('.user-panel-me').click()
     await p.locator('.menu-pop').getByText('User settings').click()
     await p.getByRole('button', { name: 'Devices' }).first().click()
-    await expect.poll(() => row.count()).toBe(2)
+    await row.nth(1).waitFor()
+    expect(await row.count()).toBe(2)
     await shot(p, 'local-device-renamed-1584.png')
     const renamed = row.filter({ hasNotText: 'No sign-in needed' })
     expect(await renamed.getByRole('button', { name: 'Rename' }).count()).toBe(1)
