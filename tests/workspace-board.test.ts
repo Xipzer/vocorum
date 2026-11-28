@@ -8,6 +8,7 @@ import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
+import { BOARD_BYTES, BOARD_TOTAL_BYTES, parseBlock, splitBoard } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Version = { v: number; title: string; markdown: string; updated_at: string }
@@ -118,15 +119,141 @@ test('two registered machines with one visible bot cannot take over each other�
 test('validates local UTF-8 bytes and the byte limit; ordinary files and external-looking metadata do not publish', async () => {
   const th = await parent.threads.create({ name: 'local-files' }), id = th.id; await th.send('Publisher present.')
   await th.send({ files: [{ name: 'notes.md', attachment: Buffer.from(document(1)) }] }); expect((await view(id)).board).toBeNull()
-  expect((await publish(id, document(1, 'é'.repeat(8192)))).status).toBe(413)
+  expect((await publish(id, document(1, 'é'.repeat(BOARD_BYTES / 2)))).status).toBe(413)
   expect((await publish(id, '---\npanel: draft\nv: 1\ntitle: Notes\n---\nDraft')).status).toBe(400)
   const api = `${t.hub.localUrl}/api/v10/channels/${id}/messages`
   await fetch(api, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ attachments: [{ id: '123', filename: BOARD_FILE, url: 'https://example.invalid/board.panel.md' }] }) })
   expect(await view(id)).toEqual({ board: null, seen_version: null })
-  const exact = document(1, '').padEnd(16 * 1024, 'x')
+  const exact = document(1, '').padEnd(BOARD_BYTES, 'x')
   expect((await publish(id, exact + 'x')).status).toBe(413)
   const msg = await th.send({ files: [file(exact)] }); await seen(id, 1)
   await msg.delete(); await waitFor(async () => (await view(id)).board === null); expect((await view(id)).seen_version).toBeNull()
+})
+
+const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n```'
+const messages = async (id: string) => (await owner.json(`/client/channels/${id}/messages`)).messages as Array<{ id: string; content: string; board_carrier?: true }>
+
+test('the first accepted machine and bot keep the board; other writers are refused and their other messages pass untouched', async () => {
+  const th = await parent.threads.create({ name: 'writer-rule' }), id = th.id
+  const carrier = await th.send({ content: 'Board updated', files: [file(document(1))] })
+  const api = `${t.hub.localUrl}/api/v10/channels/${id}/messages`
+  const peerSays = await fetch(api, { method: 'POST', headers: { authorization: `Bot ${peer}`, 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Peer progress note' }) })
+  expect(peerSays.status).toBe(200); const note = await peerSays.json() as { id: string; content: string; attachments: unknown[] }
+  expect(note).toMatchObject({ content: 'Peer progress note', attachments: [] })
+  expect((await publish(id, document(2, fence('step', { label: 'Taken over' })), carrier.id, peer)).status).toBe(403)
+  expect((await publish(id, document(2), undefined, peer)).status).toBe(403)
+  expect((await publish(id, document(2))).status).toBe(409)
+  const s = await view(id); expect(s.board).toMatchObject({ message_id: carrier.id, machine, versions: [{ v: 1 }] })
+  const listed = await messages(id)
+  expect(listed.find(m => m.id === note.id)).toMatchObject({ content: 'Peer progress note' }); expect(listed.find(m => m.id === note.id)?.board_carrier).toBeUndefined()
+})
+
+test('only the accepted carrier is hidden from the chat, live and in history; a mere board.panel.md file is not', async () => {
+  const th = await parent.threads.create({ name: 'carrier-flag' }), id = th.id
+  const plain = await th.send('Working on it.')
+  const carrier = await th.send({ content: 'Board updated', files: [file(document(1))] })
+  await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === carrier.id))
+  const live = (mid: string, t = 'MESSAGE_CREATE') => ownerFrames.find(f => f.t === t && f.d.id === mid)?.d as { board_carrier?: true } | undefined
+  expect(live(carrier.id)?.board_carrier).toBe(true); expect(live(plain.id)?.board_carrier).toBeUndefined()
+  // A person's upload of a file with the same name, in the same thread, is an ordinary message.
+  const form = new FormData(); form.append('file', new Blob([document(9)], { type: 'text/markdown' }), BOARD_FILE)
+  const up = await owner.json('/client/uploads', { method: 'POST', body: form })
+  const human = await owner.json(`/client/channels/${id}/messages`, { method: 'POST', json: { content: 'My notes', attachmentIds: [up.id] } })
+  // The same bot's first board in another thread is that thread's carrier, and only there.
+  const other = await parent.threads.create({ name: 'carrier-other' })
+  const stray = await other.send({ content: 'Board updated', files: [file(document(1))] })
+  await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === human.id))
+  expect(live(human.id)?.board_carrier).toBeUndefined()
+  const byId = new Map((await messages(id)).map(m => [m.id, m]))
+  expect(byId.get(carrier.id)?.board_carrier).toBe(true)
+  expect(byId.get(plain.id)?.board_carrier).toBeUndefined(); expect(byId.get(human.id)?.board_carrier).toBeUndefined()
+  expect((await view(id)).board.message_id).toBe(carrier.id)
+  // An edit keeps it hidden; clearing the board makes it an ordinary message again.
+  await carrier.edit({ content: 'Board updated', attachments: [], files: [file(document(2))] })
+  await waitFor(() => !!live(carrier.id, 'MESSAGE_UPDATE')); expect(live(carrier.id, 'MESSAGE_UPDATE')?.board_carrier).toBe(true)
+  ownerFrames.splice(0, ownerFrames.length, ...ownerFrames.filter(f => !(f.t === 'MESSAGE_UPDATE' && f.d.id === carrier.id)))
+  await carrier.edit({ content: 'Board cleared', attachments: [] })
+  await waitFor(() => !!live(carrier.id, 'MESSAGE_UPDATE')); expect(live(carrier.id, 'MESSAGE_UPDATE')?.board_carrier).toBeUndefined()
+  expect((await messages(id)).find(m => m.id === carrier.id)?.board_carrier).toBeUndefined()
+  expect((await messages(other.id)).find(m => m.id === stray.id)?.board_carrier).toBe(true)
+})
+
+test('blocks are validated and masked on publish; invalid ones stay text and never refuse the board', async () => {
+  const th = await parent.threads.create({ name: 'typed-blocks' }), id = th.id
+  const token = 'ghp_' + 'b'.repeat(36)
+  const body = ['## Now', fence('step', { id: 'now', label: 'Running tests', started: '2026-11-28T10:00:00Z' }), '## Changes',
+    fence('diff', { path: '.env.example', patch: `@@ -1 +1 @@\n-GITHUB_TOKEN=${token}\n+GITHUB_TOKEN=` }),
+    fence('preview', { title: 'Site', url: 'javascript:alert(document.cookie)' }), fence('status', '{"items": [}')].join('\n')
+  const msg = await th.send({ content: 'Board updated', files: [file(document(1, body))] })
+  const md = (await view(id)).board.versions[0].markdown as string
+  expect(md).not.toContain(token)
+  const parts = splitBoard(md).filter(p => p.fence).map(p => parseBlock(p.fence!.kind, p.fence!.body))
+  expect(parts.map(p => ('block' in p ? p.block.kind : 'text'))).toEqual(['step', 'diff', 'text', 'text'])
+  expect(parts[1]).toMatchObject({ block: { redacted: true, patch: '@@ -1 +1 @@\n-[redacted]\n+[redacted]' } })
+  const download = await (await member.fetch(filePath(msg.attachments.first()!.url))).text()
+  expect(download).not.toContain(token); expect(download).toContain(md)
+})
+
+test('64 KiB per version, and the versions kept per thread fit 512 KiB in total', async () => {
+  const th = await parent.threads.create({ name: 'byte-budget' }), id = th.id
+  const big = (v: number) => document(v, '').padEnd(BOARD_BYTES - 64, String(v % 10))
+  const msg = await th.send({ files: [file(big(1))] })
+  for (let v = 2; v <= 12; v++) expect((await publish(id, big(v), msg.id)).status).toBe(200)
+  const kept = (await view(id)).board.versions as Version[]
+  const total = kept.reduce((n, r) => n + Buffer.byteLength(r.title) + Buffer.byteLength(r.markdown), 0)
+  expect(total).toBeLessThanOrEqual(BOARD_TOTAL_BYTES); expect(kept.map(r => r.v)).toEqual([5, 6, 7, 8, 9, 10, 11, 12])
+  const files = await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM panel_versions p JOIN attachments a ON a.id=p.attachment WHERE p.thread=?', args: [id] })
+  expect(files.rows[0]?.n).toBe(8)
+  const all = await t.hub.store.db.execute({ sql: "SELECT count(*) AS n FROM attachments WHERE uploaded_by='panel:board' AND id NOT IN (SELECT attachment FROM panel_versions)" })
+  expect(all.rows[0]?.n).toBe(0)
+  // A small version after big ones keeps the count rule too.
+  expect((await publish(id, document(13), msg.id)).status).toBe(200)
+  expect((await view(id)).board.versions.map((r: Version) => r.v)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13])
+})
+
+test('a carrier is not news: no unread, mention, inbox entry or push, and the thread keeps its place', async () => {
+  const ownerId = t.config.ownerUserId
+  const deliver = vi.spyOn(t.hub.notifications, 'deliver')
+  const pushed = () => deliver.mock.calls.map(c => c[2].message_id)
+  const state = async (id: string) => {
+    const s = await owner.json('/client/state') as { threads: Array<{ id: string; last_message_id: string | null }>; mentions: Record<string, number>; read?: Record<string, string> }
+    return { last: s.threads.find(x => x.id === id)?.last_message_id ?? null, mentions: s.mentions[id] ?? 0 }
+  }
+  const settle = async () => { await t.hub.events.flush(); await t.hub.search.flush(); await t.hub.notifications.flush(); await t.hub.sessions.recompute(id) }
+  const th = await parent.threads.create({ name: 'quiet-carrier' }), id = th.id
+  const plain = await th.send('Working on it.')
+  await owner.fetch('/client/read', { method: 'PUT', json: { read: { [id]: plain.id } } })
+  await settle()
+  const before = { ...(await state(id)) }; expect(before).toEqual({ last: plain.id, mentions: 0 })
+  const summary = JSON.stringify(t.hub.sessions.list().find(x => x.id === id))
+  // Even a carrier that names the owner stays quiet; a control message that does is not.
+  const carrier = await th.send({ content: `<@${ownerId}> Board updated`, files: [file(document(1))] })
+  await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === carrier.id)); await settle()
+  expect(await state(id)).toEqual(before)
+  expect((await t.hub.twin.prisma.channel.findUnique({ where: { id } }))?.lastMessageId).toBe(plain.id)
+  // The Overview orders by the session's state and time, and shows a finished one by its last message: all unchanged.
+  expect(JSON.stringify(t.hub.sessions.list().find(x => x.id === id))).toBe(summary)
+  expect(t.hub.sessions.list().find(x => x.id === id)?.lastMessageId).toBe(plain.id)
+  const overview = await owner.json('/client/overview') as { sessions: Array<{ id: string; lastMessageId: string | null }> }
+  expect(overview.sessions.find(x => x.id === id)?.lastMessageId).toBe(plain.id)
+  const inbox = await owner.json(`/client/inbox?channel_id=${id}`) as { mentions: Array<{ message: { id: string } }> }
+  expect(inbox.mentions.map(m => m.message.id)).not.toContain(carrier.id)
+  expect(pushed()).not.toContain(carrier.id)
+  // Updating the board edits the carrier: still quiet.
+  await carrier.edit({ content: `<@${ownerId}> Board updated again`, attachments: [], files: [file(document(2))] }); await settle()
+  expect(await state(id)).toEqual(before); expect(pushed()).not.toContain(carrier.id)
+  // The next chat message is news as usual.
+  const ping = await th.send(`<@${ownerId}> Ready for review.`)
+  await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === ping.id)); await settle()
+  expect(await state(id)).toEqual({ last: ping.id, mentions: 1 })
+  expect((await owner.json(`/client/inbox?channel_id=${id}`) as { mentions: Array<{ message: { id: string } }> }).mentions.map(m => m.message.id)).toEqual([ping.id])
+  expect(pushed()).toContain(ping.id)
+  // A board published into a thread with no other message leaves it without a last message.
+  const empty = await parent.threads.create({ name: 'quiet-first' })
+  const first = await empty.send({ content: 'Board updated', files: [file(document(1))] })
+  await waitFor(() => ownerFrames.some(f => f.t === 'MESSAGE_CREATE' && f.d.id === first.id)); await t.hub.events.flush()
+  expect((await t.hub.twin.prisma.channel.findUnique({ where: { id: empty.id } }))?.lastMessageId).toBeNull()
+  deliver.mockRestore()
 })
 
 test('a restarted hub returns the retained snapshot and per-device cursor', async () => {

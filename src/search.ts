@@ -34,6 +34,8 @@ const SCHEMA = [
 // 3: FTS rows keyed by the message id as rowid (deletes were full scans).
 // 4: no copy of the text in the index, integer keys (half the size).
 const INDEX_VERSION = '4'
+// A Workspace Board's carrier message is not in the chat, so it never counts as a mention.
+const NOT_CARRIER = 'message_id NOT IN (SELECT message FROM panels)'
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
 
@@ -356,7 +358,7 @@ export class SearchIndex {
   // one (what the badges count), then read ones from the last `days`.
   async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = 100 }: { days?: number; limit?: number } = {}) {
     const rows = await this.db.execute({
-      sql: 'SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) ORDER BY ts DESC',
+      sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} ORDER BY ts DESC`,
       args: [userId, JSON.stringify([...channels])],
     })
     const since = Date.now() - days * DAY
@@ -369,7 +371,7 @@ export class SearchIndex {
 
   // Unread mentions of a user per channel, against their read positions.
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>): Promise<Record<string, number>> {
-    const rows = await this.db.execute({ sql: 'SELECT message_id, channel_id FROM message_mentions WHERE user_id = ?', args: [userId] })
+    const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER}`, args: [userId] })
     const counts: Record<string, number> = {}
     const newer = (a: string, b: string | undefined) => !b || a.length > b.length || (a.length === b.length && a > b)
     for (const r of rows.rows) {

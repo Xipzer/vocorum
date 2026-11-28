@@ -61,6 +61,7 @@ export type Message = {
   local?: boolean // shown the moment it was sent, until the hub's copy replaces it
   private_reply?: boolean // received on the viewer-only path
   pinned?: boolean
+  board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
 }
 export type Channel = {
   id: string

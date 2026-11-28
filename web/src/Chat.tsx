@@ -1104,7 +1104,11 @@ export function Chat({
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const project = parent ?? channel
   const privateReplies = useStore((d) => d.privateReplies[channel.id])
-  const list = useMemo(() => privateReplies?.length ? [...entry?.list ?? [], ...privateReplies].sort((a, b) => snowflakeGt(a.id, b.id) ? 1 : -1) : entry?.list ?? [], [entry?.list, privateReplies])
+  // The message carrying the thread's board is shown in the Workspace, not in the chat.
+  const list = useMemo(() => {
+    const all = privateReplies?.length ? [...entry?.list ?? [], ...privateReplies].sort((a, b) => snowflakeGt(a.id, b.id) ? 1 : -1) : entry?.list ?? []
+    return all.some((m) => m.board_carrier) ? all.filter((m) => !m.board_carrier) : all
+  }, [entry?.list, privateReplies])
   useEffect(() => {
     if (!receipts.length) return
     const keep = receipts.filter((r) => !list.some((m) => (m.interaction_metadata ?? m.interaction)?.id === r.id))
@@ -1324,7 +1328,7 @@ export function Chat({
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
   const following = pinned.current && document.visibilityState === 'visible' && document.hasFocus()
   const unread = entry?.list.filter((m) => {
-    if (m.channel_id !== channel.id || m.private_reply) return false
+    if (m.channel_id !== channel.id || m.private_reply || m.board_carrier) return false
     if (heldAt) return !snowflakeGt(heldAt, m.id)
     if (m.author.id === state.me.id) return false
     const onReturn = !caughtUp && onEntry.after && onEntry.through && snowflakeGt(m.id, onEntry.after) && !snowflakeGt(m.id, onEntry.through)

@@ -6,12 +6,14 @@ import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
+import { BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, admit, blockText, mapStrings, parseBlock, splitBoard } from './board-blocks.ts'
 import { SECRET_PATTERNS } from './discord/local.ts'
 import type { Hub } from './hub.ts'
 
 export const BOARD_FILE = 'board.panel.md'
 export const BOARD_UPLOAD = 'panel:board'
-const BYTES = 16 * 1024
+const BYTES = BOARD_BYTES
+const LIMIT = `Board exceeds ${BYTES / 1024} KiB`
 const THREADS = [10, 11, 12]
 const WRITE = P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES_IN_THREADS | P.ATTACH_FILES
 const isBoard = (a: APIAttachment) => a.filename === BOARD_FILE
@@ -21,16 +23,45 @@ function reject(status: number, message: string): never {
   throw Response.json({ message }, { status })
 }
 
+const ASSIGNMENT = '(?:export[ \\t]+)?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|SEED|MNEMONIC|PRIVATE)[A-Z0-9_]*[ \\t]*='
+// A line that assigns a secret, also as an added, removed or context line of a diff.
+const SECRET_LINE = new RegExp(`^[ \\t]*[+\\- ]?[ \\t]*${ASSIGNMENT}[^\\n]*`, 'gmi')
+// The same inside raw JSON text, where a line starts after a quote or an escaped newline.
+// The match stops before the closing quote or the next escape, so the JSON stays valid.
+const SECRET_JSON = new RegExp(`((?:"|\\\\n)[ \\t]*[+\\- ]?[ \\t]*)${ASSIGNMENT}(?:[^"\\\\\\n]|\\\\[^n])*`, 'gi')
+
 function mask(text: string) {
   // The import scanner flags the PEM header; here we must also remove the material.
   let safe = text.replace(/-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g, '[redacted]')
-  safe = safe.replace(/^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|SEED|MNEMONIC|PRIVATE)[A-Z0-9_]*[ \t]*=[^\n]*/gmi, '[redacted]')
+  safe = safe.replace(SECRET_LINE, '[redacted]')
   for (const regex of Object.values(SECRET_PATTERNS)) safe = safe.replace(regex, '[redacted]')
   return safe
 }
 
+// Raw JSON text before parsing. A PEM block that spans strings is cut from BEGIN to END,
+// which leaves the JSON balanced; one without an END takes the rest and fails to parse.
+const maskJson = (raw: string) => mask(raw.replace(SECRET_JSON, '$1[redacted]'))
+
+// Typed blocks are validated, masked field by field (so an escaped or diff-prefixed secret is
+// caught after decoding), validated again and stored in canonical form. A block that fails
+// stays text, masked as text. Blocks are never a reason to refuse a publish.
+function maskBlocks(markdown: string) {
+  const state = { blocks: 0, ids: new Set<string>() }
+  return splitBoard(markdown).map((segment) => {
+    if (!segment.fence) return mask(segment.text)
+    const raw = maskJson(segment.fence.body)
+    const asText = () => mask(segment.text.slice(0, segment.text.indexOf('\n'))) + '\n' + raw + '\n' + mask(segment.text.slice(segment.text.lastIndexOf('\n') + 1))
+    const first = parseBlock(segment.fence.kind, raw)
+    if (!('block' in first)) return asText()
+    let changed = raw !== segment.fence.body
+    const masked = mapStrings(first.block, (s) => { const m = mask(s); if (m !== s) changed = true; return m })
+    const again = admit(parseBlock(segment.fence.kind, JSON.stringify({ ...masked, kind: undefined, ...(changed && { redacted: true }) })), state)
+    return 'block' in again ? blockText(again.block) : asText()
+  }).join('\n')
+}
+
 function parse(data: Buffer) {
-  if (data.length > BYTES) reject(413, 'Board exceeds 16 KiB')
+  if (data.length > BYTES) reject(413, LIMIT)
   let text: string
   try { text = new TextDecoder('utf-8', { fatal: true }).decode(data).replace(/\r\n/g, '\n') } catch { return reject(400, 'Board must be UTF-8') }
   if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text)) reject(400, 'Invalid board text')
@@ -52,7 +83,7 @@ function parse(data: Buffer) {
     title = title.slice(1, -1).replace(/''/g, "'")
   }
   if (typeof title !== 'string' || !title.trim() || /[\x00-\x1f\x7f]/.test(title) || Buffer.byteLength(title) > 256) reject(400, 'Invalid board title')
-  const safeTitle = mask(title.trim()), markdown = mask(text.slice(header[0].length))
+  const safeTitle = mask(title.trim()), markdown = maskBlocks(text.slice(header[0].length))
   // Keep a valid document exactly at the byte limit valid. Re-encode the title only
   // if redaction changed it (including a value escaped inside a quoted title).
   const prefix = safeTitle === title.trim() ? header[0] : header[0].replace(/^title:[^\n]*/m, () => `title: ${JSON.stringify(safeTitle)}`)
@@ -63,7 +94,7 @@ function parse(data: Buffer) {
 // follow paths or URLs supplied in front matter or message metadata.
 export function safeBoardUpload(data: Buffer) {
   const clean = Buffer.from(parse(data).clean)
-  if (clean.length > BYTES) reject(413, 'Board exceeds 16 KiB')
+  if (clean.length > BYTES) reject(413, LIMIT)
   return clean
 }
 
@@ -93,6 +124,34 @@ export class WorkspaceBoards {
 
   async canRead(userId: string, thread: string) {
     return Boolean(await this.thread(thread)) && await this.hub.access.can(userId, thread, P.READ_MESSAGE_HISTORY)
+  }
+
+  // The accepted carrier among these messages: only the board message a thread's writer
+  // published, never any other message that happens to hold a file of that name.
+  async carriers(ids: string[]) {
+    if (!ids.length) return new Set<string>()
+    const { rows } = await this.db.execute({ sql: 'SELECT message FROM panels WHERE message IN (SELECT value FROM json_each(?))', args: [JSON.stringify(ids)] })
+    return new Set(rows.map(r => String(r.message)))
+  }
+
+  // A carrier is recorded only after its message is written; wait for the thread's writes.
+  async settled(thread: string) {
+    await this.pending.get(thread)?.catch(() => {})
+  }
+
+  // A new carrier is not news: the thread keeps its last chat message, so it is neither
+  // unread nor moved up the thread list. A later message moves it on as usual.
+  private async unlisted(thread: string, carrier: string) {
+    const prisma = this.hub.twin.prisma
+    const last = await prisma.message.findFirst({ where: { channelId: thread, id: { not: carrier } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { id: true } })
+    await prisma.channel.updateMany({ where: { id: thread, lastMessageId: carrier }, data: { lastMessageId: last?.id ?? null } })
+  }
+
+  // Whether a dispatched message is an accepted carrier, once its thread's board writes settle.
+  async isCarrier(message: { id?: string; channel_id?: string; attachments?: Array<{ filename?: string }> }) {
+    if (!message.id || !message.channel_id || !message.attachments?.some((a) => a.filename === BOARD_FILE)) return false
+    await this.settled(message.channel_id)
+    return (await this.carriers([message.id])).has(message.id)
   }
 
   async fileThread(id: string) {
@@ -211,16 +270,20 @@ export class WorkspaceBoards {
         return messageToAPI(existing, user, existing.channel.guildId ?? undefined)
       }
       if (head && !m.edit) reject(409, 'Edit the existing board message')
-      const stale = await this.db.execute({ sql: 'SELECT attachment FROM panel_versions WHERE thread=? ORDER BY v DESC LIMIT -1 OFFSET 19', args: [id] })
+      // Keep the newest versions that fit both the count and the thread's byte budget.
+      const kept = (await this.db.execute({ sql: 'SELECT v,attachment,length(CAST(title AS BLOB))+length(CAST(markdown AS BLOB)) AS bytes FROM panel_versions WHERE thread=? ORDER BY v DESC', args: [id] })).rows
+      let total = Buffer.byteLength(doc.title) + Buffer.byteLength(doc.markdown), n = 1
+      const stale = kept.filter(r => { total += Number(r.bytes); return ++n > BOARD_VERSIONS || total > BOARD_TOTAL_BYTES })
       const msg = await write()
       const updated = new Date(msg.edited_timestamp ?? msg.timestamp).toISOString()
       await this.db.batch([
         { sql: 'INSERT INTO panels VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v', args: [id, machine, author, m.messageId, doc.v] },
         { sql: 'INSERT INTO panel_versions VALUES(?,?,?,?,?,?)', args: [id, doc.v, doc.title, doc.markdown, updated, upload.id] },
-        { sql: 'DELETE FROM panel_versions WHERE thread=? AND v < (SELECT v FROM panel_versions WHERE thread=? ORDER BY v DESC LIMIT 1 OFFSET 19)', args: [id, id] },
+        ...stale.map(r => ({ sql: 'DELETE FROM panel_versions WHERE thread=? AND v=?', args: [id, Number(r.v)] })),
       ])
+      if (!m.edit) await this.unlisted(id, msg.id)
       this.changed(id, doc.v)
-      for (const r of stale.rows) await this.discard(String(r.attachment))
+      for (const r of stale) await this.discard(String(r.attachment))
       return msg
     }).finally(async () => { for (const upload of board) await this.discard(upload.id) })
   }

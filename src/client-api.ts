@@ -28,7 +28,7 @@ const INTERACTION_WAIT_MS = 3000
 const MAX_SELECTED_MESSAGES = 100
 
 export type ClientReaction = { emoji: string; count: number; me: boolean }
-export type ClientMessage = APIMessage & { reactions_summary?: ClientReaction[] }
+export type ClientMessage = APIMessage & { reactions_summary?: ClientReaction[]; board_carrier?: true }
 
 type Body = Record<string, unknown>
 export type Viewer = { userId: string; device: DeviceRow }
@@ -574,6 +574,8 @@ export class ClientApi {
     const reactions = await this.prisma.reaction.findMany({ where: { messageId: { in: rows.map((row) => row.id) } } })
     // origin: 'discord' for messages mirrored from Discord; discord_echo: the Discord copy of one typed here.
     const origins = await this.hub.mirror.origins(rows.map((row) => row.id))
+    // The Workspace shows the board; the chat leaves out the message that carries it.
+    const carriers = await this.hub.boards.carriers(rows.map((row) => row.id))
     // The thread started from a message rides on it, as on Discord.
     return withThreads(this.prisma, rows.map((row) => {
       const author = authors.get(row.authorId)
@@ -589,7 +591,7 @@ export class ClientApi {
       const api = messageToAPI(row, author, guildOf(row.channelId))
       const listed = new Set(api.mentions.map((u) => u.id))
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
-      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id) }
+      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }) }
     }))
   }
 

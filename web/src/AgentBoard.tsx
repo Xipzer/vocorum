@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApiError, call } from './api.ts'
+import { ApiError, call, type Attachment } from './api.ts'
+import { admit, fenceOf, parseBlock, WIDE, type Parsed } from '../../src/board-blocks.ts'
+import { BoardBlock, showDiff, type BlockContext } from './BoardBlocks.tsx'
 import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -8,7 +10,7 @@ import './agent-board.css'
 
 type Board = NonNullable<BoardPage['board']>
 
-export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, children }: { thread: string; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; onCarrier: (id: string | null) => void; children: ReactNode }) {
+export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, file, children }: { thread: string; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; onCarrier: (id: string | null) => void; file?: (name: string) => Attachment | undefined; children: ReactNode }) {
   const [page, setPage] = useState<BoardPage | null>(null), [error, setError] = useState(''), [retry, setRetry] = useState(0)
   const online = useStore(d => d.online)
   const carrier = page?.board?.message_id ?? null
@@ -38,15 +40,24 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, childr
     return () => { abort.abort(); window.removeEventListener(BOARD_UPDATED, update) }
   }, [thread, online, retry])
   if (!page?.board) return <>{error && <div className="board-notice" role="status">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></div>}{children}</>
-  return <BoardDocument key={page.board.message_id} board={page.board} seen={page.seen_version} ctx={ctx} writable={writable} onCorrect={onCorrect}/>
+  return <BoardDocument key={page.board.message_id} board={page.board} seen={page.seen_version} ctx={ctx} writable={writable} onCorrect={onCorrect} file={file}/>
 }
 
-function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board; seen: number | null; ctx: MarkdownContext; writable: boolean; onCorrect: () => void }) {
+function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board: Board; seen: number | null; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; file?: (name: string) => Attachment | undefined }) {
   const { versions, thread_id: thread } = board, latest = versions[versions.length - 1]!
   const [baseline] = useState(() => seen ?? latest.v)
   const [chosen, pick] = useState<number | null>(null), [notice, setNotice] = useState('')
   const selected = versions.find(v => v.v === chosen) ?? latest, i = versions.indexOf(selected), historical = selected.v !== latest.v
   const sections = useMemo(() => boardSections(selected.markdown), [selected.markdown])
+  // Typed blocks, decided in document order with the hub's rules (count and unique ids).
+  const typed = useMemo(() => {
+    const out = new Map<string, Parsed>(), state = { blocks: 0, ids: new Set<string>() }
+    sections.forEach((section, si) => section.blocks.forEach((text, bi) => {
+      const fence = fenceOf(text)
+      if (fence) out.set(`${si}:${bi}`, admit(parseBlock(fence.kind, fence.body), state))
+    }))
+    return out
+  }, [sections])
   const prior = versions.find(v => v.v === baseline)
   const change = useMemo(() => !historical && prior && prior.v !== selected.v ? boardChanges(boardSections(prior.markdown), sections) : null, [historical, prior, selected.v, sections])
   const root = useRef<HTMLElement>(null), marked = useRef(seen ?? 0)
@@ -70,6 +81,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
     setNotice(accepted ? 'Correction added to your draft.' : 'The draft was not changed. Select a shorter quote or finish the current edit.')
     if (accepted) onCorrect()
   }, [thread, selected.v, onCorrect])
+  const blockCtx = useMemo<BlockContext>(() => ({ md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) } }), [ctx, file])
   return <section ref={root} className="agent-board" aria-label="Agent board">
     <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title || 'Thread brief'}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">
@@ -83,6 +95,11 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
     {sections.map((section, si) => <section key={si} className="board-section" aria-label={section.heading || 'Brief'}>
       {section.heading && <h3 className="ws-label">{section.heading}</h3>}
       {section.blocks.map((text, bi) => {
+        const parsed = typed.get(`${si}:${bi}`)
+        if (parsed && 'block' in parsed) return <div key={bi} className="board-block" data-kind={parsed.block.kind} data-wide={WIDE.has(parsed.block.kind) || undefined} data-changed={change?.changed.has(`${si}:${bi}`) || undefined}>
+          <BoardBlock block={parsed.block} ctx={blockCtx}/>
+        </div>
+        if (parsed) return <div key={bi} className="board-line board-invalid" data-changed={change?.changed.has(`${si}:${bi}`) || undefined}><div className="board-prose"><span className="ws-meta">{parsed.invalid}. Shown as text.</span><Markdown text={text} ctx={ctx}/></div></div>
         const task = boardTask(text), done = task?.state === 'Done' || task?.state === 'Cancelled'
         return <div key={bi} className="board-line" data-changed={change?.changed.has(`${si}:${bi}`) || undefined} data-done={done || undefined} data-wait={/^(waiting on you|decisions)$/i.test(section.heading) || undefined}>
           {task && <span className={`board-task ${task.state === 'In progress' ? 'current' : ''}`} role="img" aria-label={task.state}>{task.state === 'Done' ? <Icon name="check" size={16}/> : task.state === 'Cancelled' ? <Icon name="close" size={14}/> : task.state === 'In progress' ? '●' : '○'}</span>}

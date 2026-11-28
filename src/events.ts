@@ -57,7 +57,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; ids?: string[]; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string } }
+type Data = { id?: string; ids?: string[]; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true }
 
 export class ClientEvents {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
@@ -172,6 +172,7 @@ export class ClientEvents {
     }
     const guildId = typeof data?.guild_id === 'string' ? data.guild_id : undefined
     if (guildId && !this.hub.guildIds.has(guildId)) return
+    if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
     const users = new Map<string, boolean>()
     let sent = 0

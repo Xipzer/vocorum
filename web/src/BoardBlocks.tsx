@@ -1,0 +1,185 @@
+// Draws the typed blocks of a Workspace Board with Vocorum's own components. Blocks are data
+// validated by src/board-blocks.ts; text goes through React escaping or the chat's inline
+// Markdown, media only from this thread's attachments, and charts are drawn from numbers.
+import { useEffect, useState, type ReactNode } from 'react'
+import type { Attachment } from './api.ts'
+import type { Block, Cell, FileItem, StepItem, StepState } from '../../src/board-blocks.ts'
+import { highlight } from './highlight.tsx'
+import { Icon } from './icons.tsx'
+import { inline, type MarkdownContext } from './markdown.tsx'
+import './board-blocks.css'
+
+export type BlockContext = {
+  md: MarkdownContext
+  // Thread attachments by filename, newest first; the board never names a URL for media.
+  file: (name: string) => Attachment | undefined
+  // Show a changed file's diff when the board has one.
+  showDiff: (path: string) => void
+}
+
+const STATE_LABEL: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
+export const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`
+}
+const diffId = (path: string) => `board-diff-${path.replace(/[^A-Za-z0-9]+/g, '-')}`
+const md = (text: string | undefined, ctx: BlockContext) => (text === undefined ? null : inline(text, ctx.md))
+
+// One clock per board ticks every running step once a second.
+function useNow(on: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!on) return
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [on])
+  return now
+}
+
+function FileLink({ name, ctx, children }: { name: string; ctx: BlockContext; children: ReactNode }) {
+  const a = ctx.file(name)
+  return a ? <a className="bb-file-link" href={a.url} target="_blank" rel="noopener noreferrer" download={a.filename}><Icon name="attach" size={14} />{children}</a> : <span className="ws-meta">{name} is not in this thread yet</span>
+}
+
+export function BoardBlock({ block, ctx }: { block: Block; ctx: BlockContext }) {
+  return <>
+    <Body block={block} ctx={ctx} />
+    {block.redacted && <div className="bb-redacted ws-meta"><Icon name="shield" size={12} />Redacted</div>}
+  </>
+}
+
+function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
+  switch (block.kind) {
+    case 'step': return <Step block={block} ctx={ctx} />
+    case 'steps': return <Steps items={block.items} />
+    case 'status': return <dl className="bb-status">{block.items.map((x, i) => <div key={i} data-tone={x.tone}><dt>{x.label}</dt><dd>{md(x.value, ctx)}</dd></div>)}</dl>
+    case 'progress': return <div className="bb-progress">{block.items.map((x, i) => {
+      const pct = Math.max(0, Math.min(100, Math.round((x.value / x.max) * 100)))
+      return <div key={i} className="bb-bar"><div className="bb-bar-head"><span>{x.label}</span><span className="num">{x.detail ?? `${x.value} of ${x.max}`}</span></div>
+        <div className="bb-track" role="progressbar" aria-label={x.label} aria-valuemin={0} aria-valuemax={x.max} aria-valuenow={x.value}><i style={{ width: `${pct}%` }} /></div></div>
+    })}</div>
+    case 'files': return <Files items={block.items} ctx={ctx} />
+    case 'diff': return <figure className="bb-diff" id={diffId(block.path)}>
+      <figcaption><span className="mono">{block.path}</span>{(block.add !== undefined || block.del !== undefined) && <span className="num bb-counts">{block.add !== undefined && <span className="bb-add">+{block.add}</span>}{block.del !== undefined && <span className="bb-del">−{block.del}</span>}</span>}</figcaption>
+      {block.summary && <div className="ws-meta">{md(block.summary, ctx)}</div>}
+      {block.patch && <pre className="look-code"><code>{highlight('diff', block.patch)}</code></pre>}
+      {block.file && <FileLink name={block.file} ctx={ctx}>Full patch · {block.file}</FileLink>}
+    </figure>
+    case 'tests': return <Tests block={block} ctx={ctx} />
+    case 'table': {
+      const numeric = block.columns.map((_, j) => block.rows.length > 0 && block.rows.every((r) => r[j] === null || typeof r[j] === 'number' || /^[-+]?[$£€]?[\d,.]+%?$/.test(String(r[j]))))
+      const cell = (c: Cell) => (c === null ? '' : typeof c === 'number' ? c.toLocaleString() : md(c, ctx))
+      return <div className="ws-table-wrap bb-table"><table className="ws-table"><thead><tr>{block.columns.map((c, j) => <th key={j} className={numeric[j] ? 'n' : undefined}>{c}</th>)}</tr></thead>
+        <tbody>{block.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={numeric[j] ? 'n num' : undefined}>{cell(c)}</td>)}</tr>)}</tbody></table></div>
+    }
+    case 'chart': return <Chart block={block} />
+    case 'image': {
+      const a = ctx.file(block.file)
+      return <figure className="bb-image">{a ? <img src={a.proxy_url ?? a.url} alt={block.alt} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div className="bb-missing">{block.file} is not in this thread yet</div>}{block.caption && <figcaption>{md(block.caption, ctx)}</figcaption>}</figure>
+    }
+    case 'preview': return <div className="bb-preview">
+      <div className="bb-preview-head"><span className="bb-preview-title">{block.title}</span>{block.url && <a className="button" href={block.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} />Open</a>}</div>
+      {block.note && <div className="ws-meta">{md(block.note, ctx)}</div>}
+      {block.shots.length > 0 && <div className="bb-shots" data-count={block.shots.length}>{block.shots.map((name) => { const a = ctx.file(name); return a ? <img key={name} src={a.proxy_url ?? a.url} alt={name} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div key={name} className="bb-missing">{name} is not in this thread yet</div> })}</div>}
+    </div>
+    case 'log': return <figure className="bb-log">
+      {(block.title || block.total !== undefined) && <figcaption>{block.title}{block.total !== undefined && block.total > block.lines.length && <span className="num"> · last {block.lines.length} of {block.total.toLocaleString()} lines</span>}</figcaption>}
+      <pre className="look-code"><code>{block.lines.join('\n')}</code></pre>
+      {block.file && <FileLink name={block.file} ctx={ctx}>Full log · {block.file}</FileLink>}
+    </figure>
+    case 'actions': return <div className="bb-actions">
+      {block.prompt && <div className="bb-actions-prompt">{md(block.prompt, ctx)}</div>}
+      <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled title={`Would send: ${o.send}`}>{o.label}</button>)}</div>
+      <div className="ws-meta">Board buttons are not available yet. Reply in the chat.</div>
+    </div>
+  }
+}
+
+function Mark({ state }: { state: StepState }) {
+  return <span className="bb-step-mark" data-state={state} aria-hidden="true">{state === 'done' ? <Icon name="check" size={16} /> : state === 'failed' ? <Icon name="close" size={14} /> : state === 'running' ? <i /> : state === 'skipped' ? '–' : '○'}</span>
+}
+
+function Step({ block, ctx }: { block: Extract<Block, { kind: 'step' }>; ctx: BlockContext }) {
+  const started = block.started ? Date.parse(block.started) : NaN, ended = block.ended ? Date.parse(block.ended) : NaN
+  const live = block.state === 'running' && Number.isFinite(started) && !Number.isFinite(ended)
+  const now = useNow(live)
+  const time = live ? clock(now - started) : Number.isFinite(started) && Number.isFinite(ended) ? clock(ended - started) : null
+  return <div className="bb-step" data-state={block.state}>
+    <Mark state={block.state} />
+    <div className="bb-step-text"><span className={live ? 'bb-step-label shimmer' : 'bb-step-label'}>{block.label}</span>
+      <span className="ws-meta">{[STATE_LABEL[block.state], block.tool].filter(Boolean).join(' · ')}{block.detail && <> · {md(block.detail, ctx)}</>}</span></div>
+    {time && <span className="ws-meta num bb-clock" role="timer" aria-label={`${live ? 'Running for' : 'Took'} ${time}`}>{time}</span>}
+  </div>
+}
+
+function Steps({ items }: { items: StepItem[] }) {
+  const live = items.some((s) => s.outcome === 'running' && s.started && !s.ended)
+  const now = useNow(live)
+  return <ol className="bb-steps">{items.map((s, i) => {
+    const started = s.started ? Date.parse(s.started) : NaN, ended = s.ended ? Date.parse(s.ended) : NaN
+    const time = Number.isFinite(started) ? clock((Number.isFinite(ended) ? ended : s.outcome === 'running' ? now : started) - started) : null
+    return <li key={i} data-state={s.outcome} data-active={s.active || undefined} aria-current={s.active ? 'step' : undefined}>
+      <Mark state={s.outcome} />
+      <span className="bb-steps-label">{s.label}</span>
+      {s.tool && <span className="bb-tool mono">{s.tool}</span>}
+      <span className="ws-meta num">{time && time !== '0s' ? time : STATE_LABEL[s.outcome]}</span>
+    </li>
+  })}</ol>
+}
+
+function Files({ items, ctx }: { items: FileItem[]; ctx: BlockContext }) {
+  const add = items.reduce((n, f) => n + (f.add ?? 0), 0), del = items.reduce((n, f) => n + (f.del ?? 0), 0)
+  return <div className="bb-files">
+    <div className="ws-meta num">{items.length} {items.length === 1 ? 'file' : 'files'} · <span className="bb-add">+{add}</span> <span className="bb-del">−{del}</span></div>
+    {items.map((f, i) => <button key={i} className="bb-file" onClick={() => ctx.showDiff(f.path)} title={f.from ? `${f.from} → ${f.path}` : f.path}>
+      <span className="bb-change" data-change={f.change} aria-label={{ A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed' }[f.change]}>{f.change}</span>
+      <span className="bb-path mono"><span className="bb-dir">{f.path.includes('/') ? f.path.slice(0, f.path.lastIndexOf('/') + 1) : ''}</span>{f.path.slice(f.path.lastIndexOf('/') + 1)}</span>
+      <span className="num bb-counts">{f.add !== undefined && <span className="bb-add">+{f.add}</span>}{f.del !== undefined && <span className="bb-del">−{f.del}</span>}</span>
+    </button>)}
+  </div>
+}
+
+function Tests({ block, ctx }: { block: Extract<Block, { kind: 'tests' }>; ctx: BlockContext }) {
+  const total = block.passed + block.failed + block.skipped
+  return <div className="bb-tests" data-failed={block.failed > 0 || undefined}>
+    <div className="bb-tests-head">
+      <span className="bb-tests-verdict">{block.failed ? <Icon name="error" size={18} /> : <Icon name="check" size={18} />}{block.failed ? `${block.failed} failed` : 'All passed'}</span>
+      <span className="ws-meta num">{block.passed} passed{block.skipped ? ` · ${block.skipped} skipped` : ''} · {total} total{block.ms !== undefined ? ` · ${clock(block.ms)}` : ''}</span>
+    </div>
+    <div className="bb-tests-strip" aria-hidden="true"><i data-tone="ok" style={{ flexGrow: block.passed }} /><i data-tone="bad" style={{ flexGrow: block.failed }} /><i data-tone="muted" style={{ flexGrow: block.skipped }} /></div>
+    {block.command && <div className="ws-meta mono">{block.command}</div>}
+    {block.failures.map((f, i) => <div key={i} className="bb-failure"><span className="mono">{f.name}</span>{f.message && <span className="ws-meta">{md(f.message, ctx)}</span>}</div>)}
+    {block.file && <FileLink name={block.file} ctx={ctx}>Full report · {block.file}</FileLink>}
+  </div>
+}
+
+function Chart({ block }: { block: Extract<Block, { kind: 'chart' }> }) {
+  const W = 560, H = 160, P = 4
+  const all = block.series.flatMap((s) => s.values)
+  // Bars start at zero; lines fit their own range so a small drift is visible.
+  const min = Math.min(...all), max = Math.max(...all), pad = (max - min || Math.abs(max) || 1) * 0.15
+  const lo = block.type === 'bar' ? Math.min(0, min) : min - pad, hi = block.type === 'bar' ? Math.max(max, lo + 1, 0) : max + pad
+  const n = block.series[0]!.values.length
+  const y = (v: number) => H - P - ((v - lo) / (hi - lo || 1)) * (H - 2 * P)
+  const fmt = (v: number) => `${Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1)}${block.unit ?? ''}`
+  const step = (W - 2 * P) / n
+  return <figure className="bb-chart">
+    <div className="bb-legend">{block.series.map((s, i) => <span key={i} data-series={i}><i />{s.name} <span className="num">{fmt(s.values.at(-1)!)}</span></span>)}</div>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${block.series.map((s) => s.name).join(', ')}: latest ${block.series.map((s) => fmt(s.values.at(-1)!)).join(', ')}`}>
+      {block.type === 'bar' && <line x1={0} x2={W} y1={y(0)} y2={y(0)} className="bb-axis" />}
+      {block.type === 'bar'
+        ? block.series.map((s, si) => s.values.map((v, i) => { const bw = (step * 0.7) / block.series.length; return <rect key={`${si}-${i}`} data-series={si} x={P + i * step + step * 0.15 + si * bw} width={bw} y={Math.min(y(v), y(0))} height={Math.abs(y(0) - y(v))} rx={1.5} /> }))
+        : block.series.map((s, si) => <polyline key={si} data-series={si} fill="none" vectorEffect="non-scaling-stroke" points={s.values.map((v, i) => `${P + i * step + step / 2},${y(v)}`).join(' ')} />)}
+    </svg>
+    {block.labels.length > 0 && <div className="bb-labels num"><span>{block.labels[0]}</span><span>{block.labels.at(-1)}</span></div>}
+  </figure>
+}
+
+export function showDiff(root: HTMLElement | null, path: string) {
+  const el = root?.querySelector<HTMLElement>(`#${CSS.escape(diffId(path))}`)
+  if (!el) return false
+  el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  el.dataset['flash'] = ''
+  window.setTimeout(() => delete el.dataset['flash'], 1200)
+  return true
+}

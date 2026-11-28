@@ -152,6 +152,8 @@ export class Notifications {
     if (!message.author || message.origin === 'discord') return
     // @silent (SUPPRESS_NOTIFICATIONS): unread and mention badges only, never a push, like Discord.
     if (((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS) !== 0) return
+    // The message carrying a Workspace Board is shown there, not in the chat: no push.
+    if (await this.hub.boards.isCarrier(message)) return
     const where = await this.chain(message.channel_id)
     if (!where) return
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
@@ -233,4 +235,5 @@ type MessageData = {
   mentions?: Array<{ id: string }>
   author?: { id: string; username?: string; global_name?: string | null; bot?: boolean }
   origin?: string
+  attachments?: Array<{ filename?: string }>
 }

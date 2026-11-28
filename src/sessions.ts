@@ -368,7 +368,11 @@ export class Sessions {
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }
-    const rows = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
+    // A board carrier is not part of the conversation; its thread's writes settle first.
+    await this.hub.boards.settled(channelId)
+    const found = await this.prisma.message.findMany({ where: { channelId }, orderBy: { id: 'desc' }, take: RECENT })
+    const carriers = await this.hub.boards.carriers(found.map((r) => r.id))
+    const rows = carriers.size ? found.filter((r) => !carriers.has(r.id)) : found
     const bots = new Set((await this.prisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.authorId))] }, bot: true }, select: { id: true } })).map((u) => u.id))
     const messages: LiteMessage[] = rows.reverse().map((r) => ({
       id: r.id,

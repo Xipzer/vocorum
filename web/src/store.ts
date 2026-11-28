@@ -540,16 +540,18 @@ class Store {
       }
       case 'MESSAGE_CREATE': {
         const message = d as Message
+        // A Workspace Board's carrier is not chat: never a notice, unread, a mention or a reason to move the thread up.
+        const news = !message.board_carrier
         // Only fresh ones: a message older than a minute is history arriving late, not news.
-        if (Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
+        if (news && Date.now() - Number((BigInt(message.id) >> 22n) + 1420070400000n) < 60_000) for (const listener of incoming) listener(message)
         const me = this.data.state?.me.id
-        const mention = Boolean(me && message.author.id !== me && ((message.content ?? '').includes(`<@${me}>`) || message.mentions?.some((u) => u.id === me)))
-        if (this.loading) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
+        const mention = news && Boolean(me && message.author.id !== me && ((message.content ?? '').includes(`<@${me}>`) || message.mentions?.some((u) => u.id === me)))
+        if (this.loading && news) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
-        this.bumpLastMessage(message.channel_id, message.id)
-        if (this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
+        if (news) this.bumpLastMessage(message.channel_id, message.id)
+        if (news && this.readers.get(message.channel_id)?.()) this.markSeen(message.channel_id, message.id)
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
           const { [message.author.id]: _, ...rest } = typing

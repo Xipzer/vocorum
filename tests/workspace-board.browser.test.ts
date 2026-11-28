@@ -151,3 +151,113 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('e
     expect(await draft.inputValue()).toBe('Unsent note.'); expect(sends).toBe(0)
   } finally { resume?.(); await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root,{recursive:true,force:true}) }
 }, 90_000)
+
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('typed blocks widen the Workspace into a plane, draw inert, and the carrier leaves the chat', async () => {
+  const { default: sharp } = await import('sharp')
+  const t = await startTestHub(); await t.hub.stop()
+  const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
+  const demo = await startDemoBot(hub), id = demo.thread.id, route = `/client/threads/${id}/panels`
+  const browser = await chromium.launch({ executablePath: chromiumPath() })
+  try {
+    const origin = `http://localhost:${hub.port}`, device = await pairedDevice(hub, 'Plane desktop'), phone = await pairedDevice(hub, 'Plane phone')
+    const png = await sharp({ create: { width: 40, height: 24, channels: 3, background: '#335' } }).png().toBuffer()
+    await demo.thread.send({ content: 'Walk screenshots', files: [{ name: 'desk.png', attachment: png }] })
+    const plain = await demo.thread.send('Working through the plan.')
+    const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
+    const body = ['## Now', fence('step', { id: 'now', label: 'Running the suite', tool: 'bash', started: new Date(Date.now() - 65_000).toISOString() }),
+      fence('status', { items: [{ label: 'Branch', value: 'fix/redirect' }, { label: 'Note', value: '<img src=x onerror="window.__pwned=1"><script>window.__pwned=2</script>', tone: 'bad' }] }),
+      '## Changes', fence('files', { items: [{ path: 'src/auth/redirect.ts', change: 'M', add: 4, del: 1 }] }),
+      fence('diff', { path: 'src/auth/redirect.ts', patch: '@@ -1,2 +1,3 @@\n const next = q.get("next")\n-return next\n+if (!next?.startsWith("/")) return "/"\n+return next' }),
+      fence('tests', { passed: 20, failed: 1, failures: [{ name: 'keeps the query' }] }),
+      fence('image', { file: 'desk.png', alt: 'Desktop walk' }), fence('image', { file: 'remote.png', alt: 'Not uploaded' }),
+      fence('preview', { title: 'Evil', url: 'javascript:window.__pwned=3' }),
+      '## Log', fence('log', { lines: ['ok 1', 'ok 2'], total: 120 })].join('\n')
+    const carrier = await demo.thread.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: Redirect fix\nv: 1\n---\n${body}\n`) }] })
+    await waitFor(async () => (await device.json<BoardPage>(route)).board?.versions.length === 1)
+    const plainThread = await demo.kimaki.threads.create({ name: 'Plain board' }); await plainThread.send('Publisher present.')
+    await plainThread.send({ files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Notes\nv: 1\n---\n## Now\nOnly Markdown.\n') }] })
+    const context = async (cookie: string, viewport: { width: number; height: number }, mobile = false) => {
+      const c = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, ...(mobile && { isMobile: true, hasTouch: true }) })
+      const i = cookie.indexOf('='); await c.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+      const p = await c.newPage(); p.setDefaultTimeout(8000)
+      const foreign: string[] = []; p.on('request', r => { if (!r.url().startsWith(origin) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) foreign.push(r.url()) })
+      return { c, p, foreign }
+    }
+    const widthOf = (p: import('playwright-core').Page) => p.locator('.side-panel.workspace').evaluate(el => el.getBoundingClientRect().width)
+    const shot = (p: import('playwright-core').Page, name: string) => process.env['HUB_SCREENSHOTS'] ? p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], name) }) : null
+
+    const desk = await context(device.cookie!, { width: 1584, height: 991 })
+    const p = desk.p, board = p.getByRole('region', { name: 'Agent board' })
+    await p.goto(`${origin}/#/c/${id}?p=board`); await board.locator('.board-block[data-kind="diff"]').waitFor()
+    expect(Math.abs(await widthOf(p) - 1584 * 0.4)).toBeLessThan(1.5)
+    expect(await p.locator(`#m-${carrier.id}`).count()).toBe(0); await p.locator(`#m-${plain.id}`).waitFor()
+    const timer = board.getByRole('timer'), first = await timer.textContent()
+    expect(first).toMatch(/^1m 0\ds$/); await waitFor(async () => (await timer.textContent()) !== first)
+    await board.getByText('The preview block did not validate: url must be an https link. Shown as text.').waitFor()
+    await board.getByRole('button', { name: /redirect\.ts/ }).click(); await board.locator('.bb-diff[data-flash]').waitFor()
+    expect(await board.locator('.bb-image img').getAttribute('src')).toMatch(/^\/attachments\/\d+\/desk\.png/)
+    await board.getByText('remote.png is not in this thread yet').waitFor()
+    expect(await board.locator('.bb-status').textContent()).toMatch(/<img src=x onerror=.*<script>window\.\w*pwned=2<\/script>/)
+    expect(await p.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await shot(p, 'plane-desktop.png')
+    await p.goto(`${origin}/#/c/${plainThread.id}?p=board`); await board.getByText('Only Markdown.').waitFor()
+    expect(Math.round(await widthOf(p))).toBe(400)
+    expect(desk.foreign).toEqual([])
+
+    const wide = await context(device.cookie!, { width: 3840, height: 2160 })
+    await wide.p.goto(`${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
+    expect(Math.round(await widthOf(wide.p))).toBe(1320)
+    expect(await wide.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await shot(wide.p, 'plane-wide.png')
+
+    const mobile = await context(phone.cookie!, { width: 393, height: 852 }, true), mp = mobile.p
+    await mp.goto(`${origin}/#/c/${id}`); await mp.locator(`#m-${plain.id}`).waitFor()
+    await mp.waitForTimeout(800)
+    expect(await mp.getByRole('region', { name: 'Agent board' }).count()).toBe(0); expect(await mp.locator(`#m-${carrier.id}`).count()).toBe(0)
+    await mp.locator('.chat-title').first().click(); await mp.getByText('Workspace', { exact: true }).filter({ visible: true }).click()
+    await mp.locator('.board-block[data-kind="diff"]').waitFor()
+    expect(Math.round(await widthOf(mp))).toBe(393)
+    expect(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await shot(mp, 'plane-phone.png')
+    expect(mobile.foreign).toEqual([]); expect(wide.foreign).toEqual([])
+  } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
+}, 90_000)
+
+test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
+  const t = await startTestHub(); await t.hub.stop()
+  const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
+  const demo = await startDemoBot(hub), owner = t.config.ownerUserId
+  const browser = await chromium.launch({ executablePath: chromiumPath() })
+  try {
+    const origin = `http://localhost:${hub.port}`, device = await pairedDevice(hub, 'Quiet desktop')
+    const older = await demo.kimaki.threads.create({ name: 'Older thread' }); await older.send('Earlier work.')
+    const newer = await demo.kimaki.threads.create({ name: 'Newer thread' }); await newer.send('Later work.')
+    const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+    const i = device.cookie!.indexOf('='); await c.addCookies([{ name: device.cookie!.slice(0, i), value: device.cookie!.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); p.setDefaultTimeout(8000)
+    const created: string[] = []
+    await p.routeWebSocket('**/client/events', ws => { const server = ws.connectToServer(); server.onMessage(raw => { const f = JSON.parse(String(raw)); if (f.t === 'MESSAGE_CREATE') created.push(f.d.id); ws.send(raw) }) })
+    // Read both threads, then watch from another channel.
+    for (const th of [older, newer]) { await p.goto(`${origin}/#/c/${th.id}`); await p.locator('.composer textarea').waitFor(); await p.waitForTimeout(300) }
+    await p.locator(`[data-nav="${demo.website.id}"]`).click(); await p.locator('.composer textarea').waitFor()
+    const row = (id: string) => p.locator(`.sidebar [data-nav="${id}"]`)
+    const order = () => p.locator('.sidebar [data-nav]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset['nav']))
+    await waitFor(async () => !(await row(older.id).getAttribute('class'))?.includes('unread'))
+    const before = await order()
+    const carrier = await older.send({ content: `<@${owner}> Board updated`, files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Quiet\nv: 1\n---\n## Now\nWorking.\n') }] })
+    await waitFor(() => created.includes(carrier.id)); await p.waitForTimeout(500)
+    expect(await row(older.id).getAttribute('class')).not.toMatch(/unread/)
+    expect(await row(older.id).locator('.badge').count()).toBe(0)
+    expect(await p.locator('.notice').count()).toBe(0)
+    expect(await order()).toEqual(before)
+    await p.reload(); await p.locator('.composer textarea').waitFor(); await p.waitForTimeout(500)
+    expect(await row(older.id).getAttribute('class')).not.toMatch(/unread/); expect(await order()).toEqual(before)
+    // A real message in the same thread is news.
+    const ping = await older.send(`<@${owner}> Ready for review.`)
+    await waitFor(() => created.includes(ping.id))
+    await row(older.id).and(p.locator('.unread')).waitFor(); await row(older.id).locator('.badge').waitFor()
+    // The list keeps threads in creation order; activity never moves them.
+    expect(await order()).toEqual(before)
+  } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
+}, 90_000)
