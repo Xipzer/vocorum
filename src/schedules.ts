@@ -12,7 +12,7 @@ import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import type { Viewer } from './client-api.ts'
+import { messageText, type Viewer } from './client-api.ts'
 import { P, THREAD_TYPES } from './access.ts'
 
 export type ScheduleKind = 'message' | 'reminder'
@@ -274,7 +274,8 @@ export class Schedules {
     const channelId = typeof body['channel_id'] === 'string' && /^\d{1,20}$/.test(body['channel_id']) ? body['channel_id'] : null
     if (!channelId) throw new HttpError(404, 'Unknown channel')
     const channel = await this.hub.access.viewable(v.userId, channelId)
-    const content = typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
+    // A message to post later is held to the limit now, not refused when its time comes.
+    const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
     if (kind === 'message') {

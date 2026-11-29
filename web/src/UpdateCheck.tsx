@@ -8,7 +8,6 @@ import { appInfo, invoke, native } from './native.ts'
 import { busy } from './busy.ts'
 import { Group, Item, Page, Switch } from './SettingsKit.tsx'
 import { HubUpdateGroup } from './HubUpdate.tsx'
-import './update-check.css'
 
 export const desktopUpdates = native && !/iPhone|iPad|Android/.test(navigator.userAgent)
 const requestUpdateCheck = () => window.dispatchEvent(new Event('vocorum-settings-update-check'))

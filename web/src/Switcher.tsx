@@ -1,7 +1,7 @@
 // Discord's Quick Switcher (Ctrl+K) and the keyboard shortcut sheet (Ctrl+/).
 // The switcher searches every channel and thread (archived too) across all
 // servers. Prefixes narrow it: # channels, * servers, @ people and bots.
-// Enter on an empty query goes back to the previous channel.
+// Enter on an empty query goes back to the previous channel, unless the arrows picked a row.
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Channel, SessionSummary } from './api.ts'
@@ -45,6 +45,8 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
   const sessions = useStore((d) => d.sessions)
   const [query, setQuery] = useState('')
   const [pick, setPick] = useState(0)
+  // The arrows chose a row: Enter opens it, even on an empty box.
+  const [moved, setMoved] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
 
@@ -91,7 +93,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
     return out.sort((a, b) => b.rank - a.rank).slice(0, 50)
   }, [state, seen, mentions, sessions, query, current, onOpen, onGuild])
 
-  useEffect(() => setPick(0), [query])
+  useEffect(() => (setPick(0), setMoved(false)), [query])
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('.switcher-item.picked')?.scrollIntoView({ block: 'nearest' })
   }, [pick])
@@ -118,10 +120,10 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
               e.preventDefault()
-              if (items.length) setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+              if (items.length) (setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length), setMoved(true))
             } else if (e.key === 'Enter') {
               e.preventDefault()
-              choose(query.trim() ? items[pick] : undefined)
+              choose(query.trim() || moved ? items[pick] : undefined)
             }
           }}
         />

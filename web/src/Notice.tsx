@@ -6,29 +6,34 @@
 import { useEffect, useRef, useState } from 'react'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import type { HubState, Message } from './api.ts'
+import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { effective } from './notify.ts'
-import { authorName, dmName, isDm, machineOf, onIncoming, store, THREAD_TYPES } from './store.ts'
+import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, store, THREAD_TYPES } from './store.ts'
 import { plain } from './text.ts'
 
 const SHOWN_MS = 5000
 
 type Shown = { message: Message; key: number }
 
-// Whether this message would notify: not on Do Not Disturb, someone else, a place that is not
-// on screen, and the place's notification level (all; or mentions and it names you) and no mute.
+// Whether this message raises a notice. Never: on Do Not Disturb; your own message; its place
+// open in view; sent silent; or its place muted (a channel, thread, server or direct message,
+// by the mute the sidebar shows). Otherwise a direct message always does, as the hub's push,
+// and elsewhere the place's level decides: all, or mentions and it mentions you (the store's rule).
 function wanted(state: HubState, message: Message, current: string | null) {
-  if (state.user_status?.status === 'dnd' || message.author.id === state.me.id || message.channel_id === current || document.visibilityState !== 'visible') return false
+  if (state.user_status?.status === 'dnd') return false
+  if (message.author.id === state.me.id) return false
+  if (message.channel_id === current || document.visibilityState !== 'visible') return false
+  if ((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS) return false
   const channel = state.channels.find((c) => c.id === message.channel_id) ?? state.threads.find((c) => c.id === message.channel_id)
   if (!channel) return false
-  if (isDm(channel)) return true
   const { level, mutedUntil } = effective(state, channel)
   if (mutedUntil) return false
+  if (isDm(channel)) return true
   if (level === 'all') return true
   if (level === 'nothing') return false
-  const content = message.content ?? ''
-  return content.includes(`<@${state.me.id}>`) || content.includes(`<@!${state.me.id}>`) || /@(everyone|here)\b/.test(content)
+  return mentionsUser(message, state.me.id)
 }
 
 export function Notice({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (channelId: string, messageId: string) => void }) {

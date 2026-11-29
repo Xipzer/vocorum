@@ -14,7 +14,6 @@ import { can, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { canPickOutput, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
-import './voice-room.css'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting…' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'

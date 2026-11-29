@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
 import { useLayer } from './layers.ts'
-import './thread-filter.css'
 
 export const choices = ['Working', 'Waiting for you', 'Failed', 'Unread', 'Quiet'] as const
 export const ALL_MARKS = (1 << choices.length) - 1

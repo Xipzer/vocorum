@@ -90,6 +90,8 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const targets = useDestinations(query)
+  // Places the forward has reached while its note has not: Send again sends them the note alone.
+  const forwarded = useRef(new Set<string>())
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < MAX_TARGETS ? [...p, id] : p))
   const send = async (close: () => void) => {
     if (!picked.length || busy) return
@@ -98,10 +100,14 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
     let sent = 0
     try {
       for (const id of picked) {
-        await api.forward(id, { channel_id: message.channel_id, message_id: message.id })
+        if (!forwarded.current.has(id)) {
+          await api.forward(id, { channel_id: message.channel_id, message_id: message.id })
+          forwarded.current.add(id)
+        }
         // Discord sends the note as its own message, just after the forward.
         if (note.trim()) await api.send(id, { content: note.trim() })
         // Sent is sent: if a later one fails, Send again goes only to the rest.
+        forwarded.current.delete(id)
         setPicked((p) => p.filter((x) => x !== id))
         sent++
       }

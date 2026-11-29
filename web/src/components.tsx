@@ -249,17 +249,18 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
   return shown.length ? attachments.filter(a => a.missing || !a.url || !shown.some(url => same(url, a))) : attachments
 }
 
-export function Components({ components, ctx, interact, disabled = false }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean }) {
+/** `channelId`: where the message is, so its user, role and channel menus list that server's. */
+export function Components({ components, ctx, interact, disabled = false, channelId }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string }) {
   return (
     <>
       {components.map((c, index) => (
-        <ComponentView key={c['id'] ?? index} c={c} ctx={ctx} interact={interact} disabled={disabled} />
+        <ComponentView key={c['id'] ?? index} c={c} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
       ))}
     </>
   )
 }
 
-function ComponentView({ c, ctx, interact, disabled }: { c: Component; ctx: MarkdownContext; interact: Interact; disabled: boolean }) {
+function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component; ctx: MarkdownContext; interact: Interact; disabled: boolean; channelId?: string }) {
   switch (c.type) {
     case 1:
       return (
@@ -268,7 +269,7 @@ function ComponentView({ c, ctx, interact, disabled }: { c: Component; ctx: Mark
             child.type === 2 ? (
               <Button key={child['custom_id'] ?? index} c={child} interact={interact} disabled={disabled} first={index === 0} />
             ) : (
-              <ComponentView key={child['custom_id'] ?? index} c={child} ctx={ctx} interact={interact} disabled={disabled} />
+              <ComponentView key={child['custom_id'] ?? index} c={child} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
             ),
           )}
         </div>
@@ -282,17 +283,17 @@ function ComponentView({ c, ctx, interact, disabled }: { c: Component; ctx: Mark
     case 8:
       // A bot may reuse the custom id for the next page or step. Its new options and
       // defaults own the trigger; don't carry a selection across an edited response.
-      const options: Option[] = c.type === 3 ? c['options'] ?? [] : ctx.selectOptions?.(c.type, c['channel_types']) ?? []
+      const options: Option[] = c.type === 3 ? c['options'] ?? [] : ctx.selectOptions?.(c.type, c['channel_types'], channelId) ?? []
       return <Select key={JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map((o) => [o.value, o.default])])} c={{ ...c, options }} interact={interact} disabled={disabled} />
     case 9:
       return (
         <div className="section">
           <div className="section-body">
-            <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} />
+            <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
           </div>
           {c['accessory'] && (
             <div>
-              <ComponentView c={c['accessory']} ctx={ctx} interact={interact} disabled={disabled} />
+              <ComponentView c={c['accessory']} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
             </div>
           )}
         </div>
@@ -320,7 +321,7 @@ function ComponentView({ c, ctx, interact, disabled }: { c: Component; ctx: Mark
       const table = comparison(c['components'] ?? [])
       return (
         <div className={`container${bar ? ' accented' : ''}${c['spoiler'] ? ' spoiler-container' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-          {table ? <Comparison table={table} ctx={ctx} /> : <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} />}
+          {table ? <Comparison table={table} ctx={ctx} /> : <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />}
         </div>
       )
     }

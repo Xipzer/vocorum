@@ -1176,9 +1176,10 @@ const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at
 const waiting = (s: Schedule) => s.kind === 'message' && (s.status === 'pending' || s.status === 'failed')
 const sortScheduled = (list: Schedule[]) => [...list].sort((a, b) => (a.next_at ?? Infinity) - (b.next_at ?? Infinity))
 
-// A message that mentions this person, as the hub counts it: named in the text or listed, not
-// their own, and not the carrier of a board.
-const mentionsUser = (m: Message, me: string) => !m.board_carrier && m.author.id !== me && ((m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
+// A message that mentions this person, as the hub counts it: it mentions everyone, or names
+// them in the text or lists them; not their own, and not the carrier of a board. The one rule
+// for the live count, the Mark unread recount and the in-app notice.
+export const mentionsUser = (m: Message, me: string) => !m.board_carrier && m.author.id !== me && (Boolean(m.mention_everyone) || (m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
 
 // The two changes to a bookmark list: a message saved (newest first) and one no longer saved.
 const save = (bookmark: Bookmark) => (list: Bookmark[]) => [bookmark, ...list.filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at))

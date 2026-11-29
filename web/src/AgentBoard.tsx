@@ -7,7 +7,6 @@ import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardSections, boardTask, t
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { useStore } from './store.ts'
-import './agent-board.css'
 
 type Board = NonNullable<BoardPage['board']>
 

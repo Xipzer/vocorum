@@ -116,6 +116,8 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
         else components.push({ ...ids, type: 23, value: Boolean(checks[f.customId]) })
       }
       const result = await api.interaction({ type: 'modal', channelId: modal.channelId, messageId: modal.messageId, customId: modal.data.custom_id, components })
+      // Nobody took the answers (the bot is down or slow): they stay here to send again.
+      if (!result.acknowledged) return setError("The bot didn't answer. Try again.")
       onClose()
       onResult(result)
     } catch (e) {
@@ -171,7 +173,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
             </label>
           )
         if (field.kind === 'select') {
-          const options = field.type === 3 ? field.options : ctx.selectOptions?.(field.type, field.channelTypes) ?? []
+          const options = field.type === 3 ? field.options : ctx.selectOptions?.(field.type, field.channelTypes, modal.channelId) ?? []
           return (
             <div key={field.customId} className="field">
               {head(field)}

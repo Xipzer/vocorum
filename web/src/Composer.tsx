@@ -18,12 +18,12 @@ import { api, type Attachment, type Command, type CommandOption, type Interactio
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
+import { MESSAGE_MAX } from '../../src/limits.ts'
 
 // A pending file. The server keeps the name it was uploaded under, so a rename or a
 // spoiler toggle uploads the kept File again under the new name.
 type Upload = { key: string; file: File; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string }
 
-const LIMIT = 2000
 // Discord's "@silent " prefix: sent without push notifications, and left out of the text.
 const SILENT_PREFIX = /^@silent\s+/
 export const SUPPRESS_NOTIFICATIONS = 1 << 12
@@ -932,6 +932,8 @@ export function Composer({
     const files = uploads
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
+    // Past the limit nothing is sent, and nothing is cut: the count beside Send says by how much.
+    if (body.length > MESSAGE_MAX) return
     if (sending.current) return
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     sending.current = true
@@ -993,6 +995,8 @@ export function Composer({
       confirm: true,
       groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => void saveVoice(voiceKey).then(() => setDraft(undefined), () => onError('Could not discard the draft.')) }]],
     })
+  // Characters left before the limit, counted on what is sent ("@silent " is not). Shown for the last 200.
+  const left = MESSAGE_MAX - quiet(text).body.length
   const heard = !recording ? said : rec.phase === 'locked' ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
 
   return (
@@ -1210,7 +1214,7 @@ export function Composer({
                 }}
               />
             )}
-            {!recording && text.length > LIMIT - 200 && <span className={`char-count num${text.length > LIMIT ? ' over' : ''}`}>{LIMIT - text.length}</span>}
+            {!recording && left <= 200 && <span className={`char-count num${left < 0 ? ' over' : ''}`}>{left}</span>}
             {!recording && (
               <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" onMouseDown={(e) => e.preventDefault()} onClick={() => {
                   if (emojiAt) return setEmojiAt(null)
@@ -1228,7 +1232,7 @@ export function Composer({
                 <SendGlyph />
               </button>
             ) : text.trim() || uploads.length ? (
-              <button className="icon-button send" {...sendPress} onClick={() => void send()} aria-label="Send" title={canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} aria-label="Send" title={canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 <SendGlyph />
               </button>
             ) : (

@@ -17,12 +17,12 @@ import { useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { clock, leave, plain, topicText } from './text.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
-import './settings.css'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
@@ -881,7 +881,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const user: NavGroup[] = [
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'User settings', items: USER_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
-    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Sign out', icon: 'signout' as const, red: true, run: () => void api.logout().then(() => location.reload()) }] }]),
+    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Sign out', icon: 'signout' as const, red: true, run: () => void signOut() }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }

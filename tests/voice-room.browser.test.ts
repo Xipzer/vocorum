@@ -48,6 +48,11 @@ function workletThroughFetch() {
   }
 }
 
+// To a page of the app, from inside the page. A freshly paired app with a session waiting takes
+// itself to the Overview once its sessions load; a navigation sent from outside at that moment
+// can be dropped in favour of the page's own. Setting the address in the page cannot be.
+const go = (p: Page, hash: string) => p.evaluate((hash) => { location.hash = hash }, hash)
+
 async function device(options: BrowserContextOptions) {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', bypassCSP: true, ...options })
   await context.addInitScript(workletThroughFetch)
@@ -99,7 +104,7 @@ afterAll(async () => {
 test.skipIf(!ready)('desktop: the chat sits beside the call under one header, reads before joining, takes a typed message and remembers being closed', async () => {
   const p = await device({ viewport: { width: 1280, height: 800 } })
   try {
-    await p.goto(`${origin}/#/c/${room.id}`)
+    await go(p, `#/c/${room.id}`)
     const view = p.locator('.voice-view'), chat = view.locator('.voice-chat')
     // A room with messages opens with them, and nobody has joined by opening it.
     await chat.locator('.message', { hasText: 'keep the call timer across reconnects' }).waitFor()
@@ -174,7 +179,7 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
   const p = await device({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   try {
     // A fresh load on the room: on phones the channel list covers it otherwise.
-    await p.goto(`${origin}/#/c/${room.id}`)
+    await go(p, `#/c/${room.id}`)
     await p.reload()
     const view = p.locator('.voice-view'), chat = view.locator('.voice-chat'), pill = p.locator('.call-pill')
     // The call keeps the screen; the chat is one tap away, before joining too.
@@ -197,7 +202,7 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
     expect(await overflow(p)).toEqual({ page: 0, list: 0, out: [] })
 
     // Elsewhere: the room, the call time, mute and leave, under the header and above the page.
-    await p.goto(`${origin}/#/c/${demo.thread.id}`)
+    await go(p, `#/c/${demo.thread.id}`)
     await pill.waitFor()
     await expect(pill.locator('.voice-strip-status').textContent()).resolves.toBe('pairing')
     await expect(pill.locator('[role=timer]').textContent()).resolves.toMatch(/^\d+:\d\d$/)
@@ -209,7 +214,7 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
     await pill.getByRole('button', { name: 'Unmute' }).tap()
     await pill.getByRole('button', { name: 'Mute' }).waitFor()
     // On the overview too.
-    await p.goto(`${origin}/#/overview`)
+    await go(p, `#/overview`)
     await p.locator('.chat.overview').waitFor()
     expect(await pill.isVisible()).toBe(true)
 
@@ -228,7 +233,7 @@ test.skipIf(!ready)('phone: the dock opens the chat as a full-height panel, and 
     await chat.locator('.message').last().waitFor()
     expect(await overflow(p)).toEqual({ page: 0, list: 0, out: [] })
     await chat.getByRole('button', { name: 'Close panel' }).tap()
-    await p.goto(`${origin}/#/c/${demo.thread.id}`)
+    await go(p, `#/c/${demo.thread.id}`)
     await pill.waitFor()
     expect(await overflow(p)).toEqual({ page: 0, list: 0, out: [] })
 

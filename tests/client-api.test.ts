@@ -18,6 +18,7 @@ import {
   type Message,
   type TextChannel,
 } from 'discord.js'
+import { MESSAGE_MAX } from '../src/limits.ts'
 import { botTokenKey } from '../src/store.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -241,6 +242,20 @@ test('slash commands and autocomplete', async () => {
   expect(auto.choices).toEqual([{ name: 'hi!', value: 'x' }])
   const run = await phone.json('/client/commands', { method: 'POST', json: { channelId: general, name: 'echo', options: [{ name: 'text', type: 3, value: 'yo' }] } })
   expect(run.data.content).toBe('echo: yo')
+})
+
+test('a message over the limit is refused, never cut: posted, edited or scheduled', async () => {
+  const messages = `/client/channels/${general}/messages`
+  // A long prompt goes through whole.
+  const whole = await phone.json(messages, { method: 'POST', json: { content: 'y'.repeat(MESSAGE_MAX) } })
+  expect(whole.content.length).toBe(4000)
+  const over = await phone.fetch(messages, { method: 'POST', json: { content: 'y'.repeat(MESSAGE_MAX + 1) } })
+  expect([over.status, ((await over.json()) as { error: string }).error]).toEqual([400, 'A message can be at most 4000 characters'])
+  expect((await phone.fetch(`${messages}/${whole.id}`, { method: 'PATCH', json: { content: 'y'.repeat(MESSAGE_MAX + 1) } })).status).toBe(400)
+  expect((await phone.json(`${messages}/${whole.id}`, { method: 'PATCH', json: { content: 'z' + 'y'.repeat(MESSAGE_MAX - 1) } })).content.length).toBe(4000)
+  expect((await phone.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general, content: 'y'.repeat(MESSAGE_MAX + 1), at: Date.now() + 3_600_000 } })).status).toBe(400)
+  const { messages: kept } = await phone.json(messages)
+  expect(kept.filter((m: { content: string }) => /^z?y+$/.test(m.content)).map((m: { content: string }) => m.content.length)).toEqual([4000])
 })
 
 test('reactions, thread rename and archive, own message edit and delete', async () => {

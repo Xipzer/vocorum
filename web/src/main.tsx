@@ -1,5 +1,6 @@
 import { Profiler, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './stylesheets.ts'
 import { App } from './App.tsx'
 import './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
@@ -10,11 +11,6 @@ import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
-import './styles.css'
-import './media.css'
-import './composer.css'
-import './card-edges.css'
-import './theme-og.css'
 
 installKeyboardDock()
 installEmojiCopy()

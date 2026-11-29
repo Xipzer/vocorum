@@ -17,6 +17,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessions, useMachineName, useStore } from './store.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
+import { peopleIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { clock, displayName, plain, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
@@ -25,7 +26,6 @@ import { CodeCard } from './SettingsPeople.tsx'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
-import './threads-panel.css'
 import { useMediaQuery } from './viewport.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -1294,7 +1294,8 @@ export function ThreadsPanel({ channelId, onClose, onOpen, onCreate }: { channel
   )
 }
 
-// Who is in this workspace: people with their devices and where they are, each machine's bot.
+// Who is in this channel's server (a direct message: its two people): people with their
+// devices and where they are, each machine's bot.
 export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
   const state = useStore((d) => d.state)
   const typing = useStore((d) => d.typing[channelId])
@@ -1349,7 +1350,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   }
   // The shared bot shows as one member per machine, each with its own Discord picture.
   type Row = { key: string; user: (typeof state.users)[number]; machine?: { machine: string; online: boolean; activity?: string | null } }
-  const rows: Row[] = state.users.flatMap((u) => {
+  const rows: Row[] = peopleIn(state, all.find((c) => c.id === channelId)).flatMap((u) => {
     const machines = u.bot ? presence[u.id]?.machines : undefined
     return machines?.length ? machines.map((m) => ({ key: `${u.id}:${m.machine}`, user: u, machine: m })) : [{ key: u.id, user: u }]
   })

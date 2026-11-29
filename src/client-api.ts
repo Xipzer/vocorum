@@ -23,6 +23,7 @@ import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
+import { MESSAGE_MAX } from './limits.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 
 const INTERACTION_WAIT_MS = 3000
@@ -36,6 +37,12 @@ export type Viewer = { userId: string; device: DeviceRow }
 const str = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value.length === 0) throw new HttpError(400, `${name} is required`)
   return value
+}
+// A message's text, whole. One longer than the limit is refused: it is never cut short.
+export function messageText(value: unknown): string {
+  const content = typeof value === 'string' ? value : ''
+  if (content.length > MESSAGE_MAX) throw new HttpError(400, `A message can be at most ${MESSAGE_MAX} characters`)
+  return content
 }
 
 function selectedIds(body: unknown): string[] {
@@ -707,7 +714,7 @@ export class ClientApi {
       return sent(forwarded)
     }
     if (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length && !(await this.hub.access.can(v.userId, channelId, P.ATTACH_FILES))) throw new HttpError(403, 'You cannot attach files here')
-    const content = typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
+    const content = messageText(body['content'])
     const attachments = await this.attachmentsFor(v, body['attachmentIds'], body['descriptions'])
     if (!content.trim() && attachments.length === 0) throw new HttpError(400, 'Empty message')
     const voice = body['voice'] === true && attachments.length === 1 && attachments[0]!.content_type?.startsWith('audio/')
@@ -759,7 +766,7 @@ export class ClientApi {
   async editMessage(v: Viewer, channelId: string, messageId: string, body: Body) {
     const message = await this.messageIn(v, channelId, messageId)
     if (message.authorId !== v.userId) throw new HttpError(403, 'You can only edit your own messages')
-    const content = str(body['content'], 'content').slice(0, 4000)
+    const content = messageText(str(body['content'], 'content'))
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: message.channelId } })
     return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content, mentionEveryone: await this.mentionsEveryone(v, channel, content) })
   }

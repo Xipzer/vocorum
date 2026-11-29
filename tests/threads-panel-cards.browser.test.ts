@@ -189,11 +189,14 @@ const painted = (colour: [number, number, number]) => ({ mark: colour.join(), to
 test.skipIf(!ready)('screenshots: the Threads panel beside #kimaki, on desktop and on a phone', async () => {
   // Stills are taken with motion reduced, so the working edge shows its full colour.
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await openPanel(page, kimaki.id)
-  await page.mouse.move(0, 0)
-  await page.waitForTimeout(400)
-  await shot(page, `${stage}-desktop`)
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  try {
+    await openPanel(page, kimaki.id)
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(400)
+    await shot(page, `${stage}-desktop`)
+  } finally {
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+  }
   const context = await phone()
   const p = await context.newPage()
   try {
@@ -202,9 +205,11 @@ test.skipIf(!ready)('screenshots: the Threads panel beside #kimaki, on desktop a
   } finally {
     await context.close()
   }
-})
+}, 90_000)
 
 test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', async () => {
+  // The page is shared: a still that ran out of time above must not leave motion reduced here.
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await openPanel(page, kimaki.id)
   await card(page, ids.cache).locator('.ov-line').waitFor()
   // Active: waiting, failed, working, then newest activity first. Archived keeps its own section.

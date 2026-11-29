@@ -7,7 +7,6 @@ import type { Block, Cell, FileItem, StepItem, StepState } from '../../src/board
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
-import './board-blocks.css'
 
 export type BlockContext = {
   md: MarkdownContext

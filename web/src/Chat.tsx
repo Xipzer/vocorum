@@ -14,7 +14,6 @@ import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Sticker
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
-import './voice-note.css'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
@@ -554,7 +553,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} />}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">
@@ -1042,8 +1041,9 @@ export function Chat({
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
   const header = useRef<HTMLElement>(null)
-  // Matches the header's container query: below 640px of chat, some buttons live in More.
-  const narrow = () => (header.current?.getBoundingClientRect().width ?? window.innerWidth) <= 640
+  // What the stylesheet has taken off the toolbar (`.fold` in a narrow header, everything on a
+  // phone) is listed in More. The stylesheet alone decides when: this only reads the result.
+  const folded = () => !header.current?.querySelector('.fold')?.getClientRects().length
   // Title tap: everything the header holds, as one sheet (the only way in on phones).
   // The More menu (desktop "…", phone title tap): everything that isn't on the toolbar.
   const threadSheet = (at: SheetAt) => {
@@ -1066,8 +1066,8 @@ export function Chat({
           : []) as SheetAction[],
         schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
-          // Below 1100px wide these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && narrow() ? [...(onWorkspace ? [{ label: 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
+          // In a narrow header these leave the toolbar for this menu, so the title keeps room.
+          ...(!dm && folded() ? [...(onWorkspace ? [{ label: 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => setRenaming(title) }] : []),
@@ -1688,10 +1688,22 @@ export function Chat({
         </div>
       ) : channel.thread_metadata?.archived ? (
         <div className="archived-bar">
+          {toast && (
+            <div className="snackbar" role="alert">
+              <Icon name="error" size={18} />
+              <span>{toast}</span>
+              <button className="icon-button" onClick={() => setToast(null)} aria-label="Dismiss">
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+          )}
           This session is archived.
-          <button className="button" onClick={() => void api.patchThread(channel.id, { archived: false })}>
-            Unarchive
-          </button>
+          {/* The hub's rule: the thread's starter, or Manage Threads. */}
+          {manageThread && (
+            <button className="button" onClick={() => void api.patchThread(channel.id, { archived: false }).then(() => setToast(null), (e: Error) => setToast(e.message))}>
+              Unarchive
+            </button>
+          )}
         </div>
       ) : (
         <div className="footer" onChange={(event) => {

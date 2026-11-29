@@ -1319,22 +1319,41 @@ select.settings-input {
   color: var(--text);
 }
 
-/* 2400px and up: the user dialog grows with the screen and a page's groups flow into up to
-   three columns, each kept at a reading width, instead of one 740px column in an empty screen. */
+/* 2400px and up. The user dialog grows with the window: from the 1400x912 it has up to 2399px
+   (no jump at the breakpoint) to 2400x1320 at 3200px. A page's groups flow into columns of a
+   reading width, as many as the page area has room for (two from 1336px of page, three from
+   1992px), in a block that starts at the same place on every page. Server and channel settings
+   keep the nav, three columns and the close button together as one centred group: the page
+   takes the width its columns use and the rest is shared between both sides, instead of the
+   nav riding in the middle of the screen. */
 @media (min-width: 2400px) {
   .settings-layer.dialog {
-    width: min(2400px, calc(100vw - 160px));
-    height: min(1320px, calc(100vh - 160px));
+    width: min(2400px, 1400px + (100vw - 2400px) * 1.25, 100vw - 80px);
+    height: min(1320px, 912px + (100vw - 2400px) * 0.51, 100vh - 80px);
   }
-  .settings-layer:not(.phone) .settings-content,
-  .settings-layer.dialog .settings-content {
-    max-width: 2040px;
-    column-width: 600px;
-    column-count: 3;
-    column-gap: 56px;
+  .settings-layer.dialog .settings-body,
+  .settings-layer:not(.dialog, .phone) .settings-main {
+    container: settings-page / inline-size;
   }
-  .settings-layer.dialog .settings-content {
-    margin: 0;
+  /* Three columns (2040px) and the 60px of the close button beside them. */
+  .settings-layer:not(.dialog, .phone) .settings-main {
+    flex-basis: 2100px;
+  }
+  @container settings-page (min-width: 1336px) {
+    .settings-layer:not(.phone) .settings-content,
+    .settings-layer.dialog .settings-content {
+      max-width: 1368px;
+      column-width: 600px;
+      column-count: 2;
+      column-gap: 56px;
+    }
+  }
+  @container settings-page (min-width: 1992px) {
+    .settings-layer:not(.phone) .settings-content,
+    .settings-layer.dialog .settings-content {
+      max-width: 2040px;
+      column-count: 3;
+    }
   }
   .settings-content > * {
     break-inside: avoid;
@@ -1447,4 +1466,13 @@ select.settings-input {
   box-shadow: inset 0 0 0 1px var(--line-raised);
   overflow: hidden;
   pointer-events: none;
+}
+
+/* Under a finger a control changes at once. This is the base sheet's touch reset (`*:hover` in
+   styles.css) for the controls here whose transition has the same weight as that reset: this
+   sheet comes after the base, so the reset no longer follows them by itself. */
+@media (pointer: coarse) {
+  :where(.settings-search, .settings-nav-item, .settings-close, .settings-input, .settings-switch, .settings-theme-tile, .settings-row-tools):hover {
+    transition: none;
+  }
 }

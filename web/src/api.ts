@@ -53,6 +53,8 @@ export type Message = {
   sticker_items?: StickerItem[]
   poll?: Poll
   mentions?: User[]
+  // Discord's mention_everyone: @everyone or @here from someone who may use it. It mentions every reader.
+  mention_everyone?: boolean
   call?: { participants: string[]; ended_timestamp?: string | null }
   interaction_metadata?: InteractionMeta
   interaction?: { id: string; type: number; name: string; user: User }

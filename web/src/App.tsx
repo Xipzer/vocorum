@@ -19,6 +19,8 @@ import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, Mem
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
+import { peopleIn, rolesIn, sameGuild } from './scope.ts'
+import { signOut } from './signout.ts'
 import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
 import { bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
@@ -271,7 +273,7 @@ function UserPanel({ state }: { state: HubState }) {
             <Icon name="gear" size={20} /> User settings
           </button>
           {!signedIn.local && (
-            <button className="menu-item red" onClick={() => void api.logout().then(() => location.reload())}>
+            <button className="menu-item red" onClick={() => void signOut()}>
               <Icon name="signout" size={20} /> Sign out
             </button>
           )}
@@ -1412,6 +1414,9 @@ function Main() {
   const wider = useMediaQuery('(min-width: 3200px)')
   const [autoBoard, setAutoBoard] = useState(() => localStorage.getItem('wide:workspace') !== 'off')
   const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
+  // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
+  // columns of a wide screen stay where they are under them.
+  const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' ? panel : null
   const account = state?.me.id
   useEffect(() => {
     if (!account) return
@@ -1660,17 +1665,19 @@ function Main() {
           return null
         },
         sessionThread: (sessionId) => live()?.sessionThreads?.[sessionId] ?? null,
-        selectOptions: (type, channelTypes) => {
+        selectOptions: (type, channelTypes, channelId) => {
           const state = live()
           if (!state) return []
-          const users = state.users.map((u) => ({ label: u.global_name ?? u.username, value: u.id, description: u.bot ? 'App' : `@${u.username}` }))
-          const roles = Object.entries(state.roles ?? {}).flatMap(([guildId, list]) => list.filter((r) => r.id !== guildId).map((r) => ({ label: `@${r.name}`, value: r.id, description: 'Role' })))
+          // Only what belongs where the menu is: the hub hands a bot nothing of another server.
+          const here = channelId ? store.channel(channelId) : undefined
+          const users = peopleIn(state, here).map((u) => ({ label: u.global_name ?? u.username, value: u.id, description: u.bot ? 'App' : `@${u.username}` }))
+          const roles = rolesIn(state, here).map((r) => ({ label: `@${r.name}`, value: r.id, description: 'Role' }))
           if (type === 5) return users
           if (type === 6) return roles
           if (type === 7) return [...users, ...roles]
           const wanted = channelTypes?.length ? new Set(channelTypes) : new Set([0, 2, 5, 10, 11, 12, 13, 15, 16])
           return [...state.channels, ...state.threads]
-            .filter((c) => wanted.has(c.type) && !c.thread_metadata?.archived)
+            .filter((c) => wanted.has(c.type) && !c.thread_metadata?.archived && sameGuild(state, here, c))
             .map((c) => ({ label: `${c.type >= 10 && c.type <= 12 ? '' : '#'}${plain(c.name ?? '')}`, value: c.id, description: state.channels.find((p) => p.id === c.parent_id)?.name ?? undefined }))
         },
         linkMenu: ({ url, channelId }, at) =>
@@ -1887,10 +1894,10 @@ function Main() {
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
-      {wider && autoBoard && !panel && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
+      {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
-      {wide && !overview && !page && (!panel || (wider && panel.kind === 'workspace')) && <ActivityPane onOpen={open} />}
+      {wide && !overview && !page && (!docked || (wider && docked.kind === 'workspace')) && <ActivityPane onOpen={open} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
       {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}
@@ -1973,7 +1980,7 @@ export function App() {
           <button className="button primary wide" onClick={() => void check()}>
             Check again
           </button>
-          <button className="link-button login-help" onClick={() => void api.logout().then(() => location.reload())}>
+          <button className="link-button login-help" onClick={() => void signOut()}>
             Sign out
           </button>
         </div>

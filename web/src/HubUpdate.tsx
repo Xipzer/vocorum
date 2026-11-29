@@ -9,7 +9,6 @@ import { Icon } from './icons.tsx'
 import { Group, Item, message, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
-import './hub-update.css'
 
 let current: HubUpdate | null = null
 const listeners = new Set<() => void>()

@@ -27,3 +27,14 @@ export async function saveVoice(key: string, d?: VoiceDraft) {
     tx.oncomplete = () => resolve(); tx.onabort = tx.onerror = () => reject(tx.error)
   })
 }
+/** Sign out: every kept recording goes, with its database. */
+export async function forgetVoice() {
+  memory.clear()
+  const db = await opened?.catch(() => undefined)
+  opened = undefined
+  db?.close()
+  await new Promise<void>((resolve) => {
+    const r = indexedDB.deleteDatabase('vocorum-voice-drafts')
+    r.onsuccess = r.onerror = r.onblocked = () => resolve()
+  })
+}

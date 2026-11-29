@@ -70,7 +70,7 @@ afterAll(async () => {
 type MediaSeen = { asked: number; tracks: MediaStreamTrackState[]; recorders: RecordingState[]; contexts: AudioContextState[] }
 declare global {
   interface Window {
-    mediaWatch: { hold: () => void; open: () => void; unplug: () => void; read: () => MediaSeen }
+    mediaWatch: { hold: () => void; open: () => void; unplug: () => void; read: () => MediaSeen; heard: () => number }
   }
 }
 
@@ -90,11 +90,14 @@ function watchMedia() {
     return stream
   }
   window.AudioContext = class extends AudioContext { constructor(options?: AudioContextOptions) { super(options); contexts.push(this) } }
-  window.MediaRecorder = class extends MediaRecorder { constructor(stream: MediaStream, options?: MediaRecorderOptions) { super(stream, options); recorders.push(this) } }
+  let heard = 0
+  window.MediaRecorder = class extends MediaRecorder { constructor(stream: MediaStream, options?: MediaRecorderOptions) { super(stream, options); recorders.push(this); this.addEventListener('dataavailable', (e) => { heard += e.data.size }) } }
   window.mediaWatch = {
     hold: () => { gate = new Promise((done) => { open = () => { gate = null; done() } }) },
     open: () => open(),
     unplug: () => { for (const stream of streams) for (const track of stream.getTracks()) { track.stop(); track.dispatchEvent(new Event('ended')) } },
+    // Bytes of audio the recorders have handed over so far.
+    heard: () => heard,
     read: () => ({ asked, tracks: streams.flatMap((s) => s.getTracks().map((t) => t.readyState)), recorders: recorders.map((r) => r.state), contexts: contexts.map((c) => c.state) }),
   }
 }
@@ -436,6 +439,8 @@ test.skipIf(!ready)('the microphone going away mid-recording sends nothing: the 
       await mic.click()
       await bar.waitFor()
       await timerAt(page, 1)
+      // A note needs something in it to be kept: on a starved machine the encoder can be a second behind the clock.
+      await page.waitForFunction(() => window.mediaWatch.heard() >= 4096, undefined, { timeout: 30_000 })
       await page.evaluate(() => window.mediaWatch.unplug())
       await draft.getByText('Unsent voice note', { exact: true }).waitFor()
       await draft.getByText('The microphone stopped.', { exact: true }).waitFor()

@@ -9,7 +9,6 @@ import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
 import { authorName, store, useStore } from './store.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
-import './profile.css'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void }

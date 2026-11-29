@@ -90,6 +90,7 @@
   --r-inline: 4px;
   --r-control: 8px;
   --r-field: var(--r-control);
+  --r-card: var(--r-control);
   --r-float: 12px;
   --r-group: var(--r-float);
   --r-sheet: 20px;
@@ -103,6 +104,9 @@
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
   --header: 48px;
   --sidebar: 264px;
+  /* The least width the chat keeps beside a wide docked panel (an output at full size, the
+     split view): with less room than that the panel floats over the chat instead. */
+  --chat-min: 480px;
   --measure: 720px;
   --measure-wide: 860px;
   --row: 32px;
@@ -1708,6 +1712,7 @@ html[data-keyboard='open'] .footer {
 }
 .archived-bar {
   flex: none;
+  position: relative;
   background: var(--bg-3);
   border-top: 1px solid var(--line-strong);
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
@@ -4495,7 +4500,9 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   color: var(--members-head, var(--text-faint));
 }
 /* Desktop, as Discord: the member list is a 264px column with no head of its own; the chat
-   header runs on over it, so the toolbar and search keep the window's right edge. */
+   header runs on over it, so the toolbar and search keep the window's right edge. The header
+   is then wider than its chat, so it answers the narrow-header queries (`@container chat`)
+   itself: its own width, not the chat's, decides what leaves the toolbar. */
 @media (min-width: 1101px) {
   .side-panel.members-panel {
     width: 264px;
@@ -4511,6 +4518,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   }
   .app:has(> .members-panel) > .chat > .chat-header {
     margin-right: -264px;
+    container: chat / inline-size;
   }
 }
 /* Threads panel rows are cards, as in Discord's Threads popout: 72px with a one-line name. */
@@ -9193,9 +9201,49 @@ html[data-voice='on'] .side-main {
   }
 }
 
-/* Wide screens (.wide-screen from 2400px, App.tsx): side columns grow with the screen and chat
-   prose keeps a reading measure instead of running the whole lane. */
-.app.wide-screen .side-panel { width: clamp(440px, 22vw, 860px); }
+/* A wide panel never crushes the chat. From 1101px panels dock, but an output at full size or the
+   split view beside a 336px rail and channel list would leave a chat narrower than a phone.
+   --panel-room is what the window can give a docked panel while the chat keeps --chat-min; it
+   counts the rail and the channel list at their live widths (columns.ts), folded or dragged.
+   A panel with at least its --panel-min of room docks, at its preferred width or at the room
+   there is; with less it floats over the chat's right side as it does up to 1100px.
+   Media queries cannot read the columns' widths, so the switch is arithmetic: --panel-floats
+   is 0px docked and 1px floating, and scales the width, a negative margin that takes the panel
+   out of the row, and the float shadow (--shadow-float's numbers).
+   Another wide panel joins by adding its selector to the second rule and setting the two sizes. */
+@media (min-width: 1101px) {
+  .app {
+    --panel-room: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar)) - var(--chat-min));
+  }
+  .side-panel.split-panel {
+    --panel-min: 380px;
+    --panel-pref: clamp(380px, 38vw, 560px);
+  }
+  .side-panel.workspace.look {
+    --panel-min: 560px;
+    --panel-pref: clamp(560px, 42vw, 900px);
+  }
+  .side-panel.split-panel,
+  .side-panel.workspace.look {
+    --panel-floats: clamp(0px, (var(--panel-min) - var(--panel-room)) * 9999, 1px);
+    --panel-w: clamp(var(--panel-min), var(--panel-room) + var(--panel-floats) * 9999, var(--panel-pref));
+    width: var(--panel-w);
+    margin-left: max(-1 * var(--panel-w), var(--panel-floats) * -9999);
+    z-index: 35;
+    box-shadow:
+      0 calc(var(--panel-floats) * 2) calc(var(--panel-floats) * 8) rgb(0 0 0 / 0.5),
+      0 calc(var(--panel-floats) * 28) calc(var(--panel-floats) * 64) calc(var(--panel-floats) * -16) rgb(0 0 0 / 0.8);
+  }
+}
+
+/* Wide screens (.wide-screen from 2400px, App.tsx): docked side columns grow with the screen and
+   chat prose keeps a reading measure instead of running the whole lane. The rule is for docked
+   columns only: popouts keep Discord's fixed widths, an output at full size keeps its own, and
+   the member list keeps its 264px (a roster of names gains nothing from width, and the chat
+   header runs on over exactly that column). The split view never narrows where the screen widens.
+   The exceptions are named inside :where(), so the rule weighs what it always did. */
+.app.wide-screen .side-panel:where(:not(.popout, .look, .split-panel, .members-panel)) { width: clamp(440px, 22vw, 860px); }
+.app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
 .app.wide-screen .message > .message-body { max-width: 960px; }
 .activity-pane .panel-body { overflow-y: auto; }
 .activity-pane .ov { padding: 0 16px 16px; }
@@ -9299,12 +9347,6 @@ html[data-voice='on'] .side-main {
   .shortcuts .shortcut-row:nth-last-child(2):nth-child(odd) {
     border-bottom: 0;
   }
-}
-
-/* The member list keeps Discord's 264px column on wide screens: a roster of names gains nothing
-   from width, and the chat header runs on over exactly that column. */
-.app.wide-screen .side-panel.members-panel {
-  width: 264px;
 }
 
 /* Compact message display (Discord's Accessibility > Chat message display): no avatars, the
