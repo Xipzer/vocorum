@@ -722,6 +722,7 @@ export class ClientApi {
       userId: v.userId,
       content: voice ? '' : content,
       attachments,
+      mentionEveryone: !voice && (await this.mentionsEveryone(v, channel, content)),
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
@@ -758,7 +759,14 @@ export class ClientApi {
   async editMessage(v: Viewer, channelId: string, messageId: string, body: Body) {
     const message = await this.messageIn(v, channelId, messageId)
     if (message.authorId !== v.userId) throw new HttpError(403, 'You can only edit your own messages')
-    return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content: str(body['content'], 'content').slice(0, 4000) })
+    const content = str(body['content'], 'content').slice(0, 4000)
+    const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: message.channelId } })
+    return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content, mentionEveryone: await this.mentionsEveryone(v, channel, content) })
+  }
+
+  // Discord's mention_everyone: @everyone or @here outside code, in a server, from someone who may mention everyone.
+  private async mentionsEveryone(v: Viewer, channel: { id: string; guildId: string | null }, content: string) {
+    return Boolean(channel.guildId) && /(?<![\w@])@(everyone|here)\b/.test(content.replace(/```[\s\S]*?(```|$)|`[^`\n]*`/g, '')) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
   }
 
   // Your own messages, or anyone's with Manage Messages.

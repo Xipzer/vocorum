@@ -56,30 +56,25 @@ export const isDue = (r: Reminder) => r.due
 
 export type Repeat = 'once' | 'daily' | 'weekdays' | 'weekly'
 
-// The UTC cron for a local time that repeats. Moving to UTC can cross midnight, which
-// moves the days with it.
+// The cron for a local time that repeats, in the person's own hours and days: it is sent with
+// their time zone, so it keeps its hour when the clocks change.
 export function cronFor(local: Date, repeat: Exclude<Repeat, 'once'>): string {
-  const m = local.getUTCMinutes()
-  const h = local.getUTCHours()
-  const shift = (local.getUTCDay() - local.getDay() + 7) % 7
-  const day = (d: number) => (d + shift) % 7
-  if (repeat === 'daily') return `${m} ${h} * * *`
-  if (repeat === 'weekly') return `${m} ${h} * * ${local.getUTCDay()}`
-  return `${m} ${h} * * ${[1, 2, 3, 4, 5].map(day).sort((a, b) => a - b).join(',')}`
+  const days = repeat === 'daily' ? '*' : repeat === 'weekly' ? local.getDay() : '1,2,3,4,5'
+  return `${local.getMinutes()} ${local.getHours()} * * ${days}`
 }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 // A repeat in words, in local time: "Every day at 09:00", "Weekdays at 09:00", "Mondays at 09:00".
 export function cronLabel(cron: string, nextAt: number | null): string {
   const [m, h, dom, mon, dow] = cron.split(/\s+/)
-  if (!nextAt || dom !== '*' || mon !== '*' || !/^\d+$/.test(m ?? '') || !/^\d+$/.test(h ?? '')) return `Repeats (${cron}, UTC)`
+  if (!nextAt || dom !== '*' || mon !== '*' || !/^\d+$/.test(m ?? '') || !/^\d+$/.test(h ?? '')) return `Repeats (${cron})`
   const next = new Date(nextAt)
   const time = next.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
   if (dow === '*') return `Every day at ${time}`
   const days = (dow ?? '').split(',')
   if (days.length === 5) return `Weekdays at ${time}`
   if (days.length === 1) return `${DAYS[next.getDay()]}s at ${time}`
-  return `Repeats (${cron}, UTC)`
+  return `Repeats (${cron})`
 }
 
 // The picker for any other time, opened from a menu; the host lives in the app shell.

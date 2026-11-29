@@ -912,6 +912,7 @@ export class DigitalDiscord {
     attachments,
     messageReference,
     mentions,
+    mentionEveryone = false,
     type = MessageType.Default,
     flags = 0,
     extra,
@@ -926,6 +927,8 @@ export class DigitalDiscord {
     messageReference?: APIMessageReference
     // Discord's `mentions`, e.g. the replied-to author when the reply pings them.
     mentions?: APIUser[]
+    // Discord's `mention_everyone`: the text has @everyone or @here and the author may use it.
+    mentionEveryone?: boolean
     type?: MessageType
     // e.g. MessageFlags.IsVoiceMessage
     flags?: number
@@ -947,6 +950,7 @@ export class DigitalDiscord {
         embeds: JSON.stringify(embeds ?? []),
         attachments: JSON.stringify(attachments ?? []),
         mentions: JSON.stringify(mentions ?? []),
+        mentionEveryone,
         messageReference: messageReference
           ? JSON.stringify(messageReference)
           : null,
@@ -1029,10 +1033,13 @@ export class DigitalDiscord {
     messageId,
     channelId,
     content,
+    mentionEveryone,
   }: {
     messageId: string
     channelId: string
     content: string
+    // Left out: as it was.
+    mentionEveryone?: boolean
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
@@ -1048,7 +1055,7 @@ export class DigitalDiscord {
     }
     await this.prisma.message.update({
       where: { id: messageId },
-      data: { content, editedTimestamp: new Date() },
+      data: { content, editedTimestamp: new Date(), ...(mentionEveryone !== undefined && { mentionEveryone }) },
     })
     const dbMessage = await this.prisma.message.findUniqueOrThrow({
       where: { id: messageId },

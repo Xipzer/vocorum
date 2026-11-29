@@ -290,6 +290,25 @@ test("files a block names are resolved on the hub: the newest of that name poste
   expect((await files())[BOARD_FILE]).toBeUndefined(); expect(Object.keys(await files()).sort()).toEqual(['desk.png', 'full.patch'])
 })
 
+test('a board that names many files costs one read of the messages, not one for each name', async () => {
+  const th = await parent.threads.create({ name: 'many-named-files' }), id = th.id
+  const names = Array.from({ length: 60 }, (_, n) => `shot-${n}.png`)
+  // Ten files to a message, as Discord allows; the last ten names have no file.
+  for (let i = 0; i < 50; i += 10) await th.send({ content: 'Screenshots', files: names.slice(i, i + 10).map((name, n) => ({ name, attachment: Buffer.from(`89504e470d0a1a0a${(i + n).toString(16).padStart(2, '0')}`, 'hex') })) })
+  const previews = Array.from({ length: 20 }, (_, n) => fence('preview', { title: `Walk ${n}`, shots: names.slice(n * 3, n * 3 + 3) }))
+  await th.send({ content: 'Board updated', files: [file(document(1, previews.join('\n')))] })
+  const lookups = vi.spyOn(t.hub.boards as unknown as { authorFiles: () => Promise<unknown[]> }, 'authorFiles'), queries = vi.spyOn(t.hub.store.db, 'execute')
+  try {
+    const board = (await view(id)).board as { files: Record<string, { filename: string }> }
+    expect(Object.keys(board.files).sort()).toEqual(names.slice(0, 50).sort())
+    expect(lookups).toHaveBeenCalledTimes(1)
+    expect(queries.mock.calls.filter(([q]) => typeof q === 'object' && q.sql.includes('uploaded_by'))).toHaveLength(1)
+    // A board that names nothing reads no messages at all.
+    const plain = await parent.threads.create({ name: 'no-named-files' }); await plain.send({ files: [file(document(1))] })
+    lookups.mockClear(); expect((await view(plain.id)).board.files).toEqual({}); expect(lookups).not.toHaveBeenCalled()
+  } finally { lookups.mockRestore(); queries.mockRestore() }
+})
+
 test('64 KiB per version, and the versions kept per thread fit 512 KiB in total', async () => {
   const th = await parent.threads.create({ name: 'byte-budget' }), id = th.id
   const big = (v: number) => document(v, '').padEnd(BOARD_BYTES - 64, String(v % 10))

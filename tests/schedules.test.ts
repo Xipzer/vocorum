@@ -41,6 +41,38 @@ test('cron: five UTC fields, steps, ranges and lists', () => {
   for (const bad of ['', '* * * *', '60 * * * *', '* 24 * * *', '* * 0 * *', 'a b c d e', '*/0 * * * *']) expect(parseCron(bad)).toBeNull()
 })
 
+test('cron in a time zone keeps its local hour when the clocks change', () => {
+  const london = 'Europe/London'
+  // 2026: clocks go back on 25 October and forward on 29 March, both at 01:00 UTC.
+  expect(nextCron('0 9 * * *', Date.UTC(2026, 9, 23, 12, 0), london)).toBe(Date.UTC(2026, 9, 24, 8, 0))
+  expect(nextCron('0 9 * * *', Date.UTC(2026, 9, 24, 12, 0), london)).toBe(Date.UTC(2026, 9, 25, 9, 0))
+  // The hour that comes twice fires once; the hour that never comes fires once, an hour on.
+  const twice = nextCron('30 1 * * *', Date.UTC(2026, 9, 24, 12, 0), london)!
+  expect(twice).toBe(Date.UTC(2026, 9, 25, 0, 30))
+  expect(nextCron('30 1 * * *', twice, london)).toBe(Date.UTC(2026, 9, 26, 1, 30))
+  const never = nextCron('30 1 * * *', Date.UTC(2026, 2, 28, 12, 0), london)!
+  expect(never).toBe(Date.UTC(2026, 2, 29, 1, 30))
+  expect(nextCron('30 1 * * *', never, london)).toBe(Date.UTC(2026, 2, 30, 0, 30))
+  // Started inside the second pass of the repeated hour, a frequent repeat waits for the hour to end.
+  const second = Date.parse('2026-10-25T01:20:30Z')
+  expect(nextCron('*/5 * * * *', second, london)).toBe(Date.parse('2026-10-25T02:00:00Z'))
+  expect(nextCron('* * * * *', second, london)).toBe(Date.parse('2026-10-25T02:00:00Z'))
+  expect(nextCron('* * * * *', Date.parse('2026-10-25T00:20:30Z'), london)).toBe(Date.parse('2026-10-25T00:21:00Z'))
+  // Across the hour that never comes, a frequent repeat runs on the hour and carries on after it.
+  expect(nextCron('*/5 * * * *', Date.parse('2026-03-29T00:58:00Z'), london)).toBe(Date.parse('2026-03-29T01:00:00Z'))
+  expect(nextCron('*/5 * * * *', Date.parse('2026-03-29T01:00:00Z'), london)).toBe(Date.parse('2026-03-29T01:05:00Z'))
+  // Days are the zone's days: Monday midnight in Tokyo is Sunday afternoon in UTC.
+  expect(nextCron('0 0 * * 1', Date.UTC(2026, 10, 23, 0, 0), 'Asia/Tokyo')).toBe(Date.UTC(2026, 10, 29, 15, 0))
+})
+
+test('a recurring message is kept in the time zone it was made in; an unknown zone is refused', async () => {
+  const s = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'morning note', cron: '0 9 * * *', zone: 'Asia/Tokyo' } })
+  expect(s.zone).toBe('Asia/Tokyo')
+  expect(new Date(s.next_at).getUTCHours()).toBe(0)
+  await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
+  expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'x', cron: '0 9 * * *', zone: 'Mars/Olympus' } })).status).toBe(400)
+})
+
 test('a scheduled message is posted as its author at the time, and the agent receives it', async () => {
   const at = Date.now() + 3_600_000
   expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'x', at: Date.now() - 3_600_000 } })).status).toBe(400)
@@ -135,4 +167,14 @@ test('schedule rows: a fired reminder is snoozed or dismissed on its one row, wi
   // A recurring schedule is not moved this way.
   const weekly = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'standup', cron: '0 9 * * 1' } })
   expect((await owner.fetch(`/client/schedules/${weekly.id}`, { method: 'PATCH', json: { at: later } })).status).toBe(404)
+})
+
+// Last: it runs everything still pending at a time far ahead.
+test('a repeat that runs late inside a repeated hour stays pending for the next time after it', async () => {
+  const s = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'five-minute beat', cron: '*/5 * * * *', zone: 'Europe/London' } })
+  // 31 October 2027, 01:20 for the second time in London: as after a restart in that hour.
+  await t.hub.schedules.runDue(Date.parse('2027-10-31T01:20:30Z'))
+  const [after] = (await owner.json('/client/schedules')).schedules.filter((x: { id: string }) => x.id === s.id)
+  expect(after).toMatchObject({ status: 'pending', next_at: Date.parse('2027-10-31T02:00:00Z') })
+  await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
 })

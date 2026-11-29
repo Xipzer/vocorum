@@ -1969,6 +1969,8 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
 
 test.skipIf(!ready)('scheduled messages: right-click Send to schedule, the channel says so, the panel lists and cancels', async () => {
   const p = await page.context().newPage()
+  // Somewhere far from UTC: a repeat is kept in the person's own hours and days.
+  await (await p.context().newCDPSession(p)).send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Tokyo' })
   await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
   const box = p.getByPlaceholder('Message #kimaki')
   await box.fill('zz-later-please')
@@ -1980,8 +1982,11 @@ test.skipIf(!ready)('scheduled messages: right-click Send to schedule, the chann
   await dialog.getByRole('button', { name: 'Schedule' }).click()
   await p.getByText(/^Scheduled: Weekdays at /).waitFor()
   await expect(box.inputValue()).resolves.toBe('')
-  const rows = await hub.schedules.handleClient({ method: 'GET' } as never, '/client/schedules', { userId: hub.options.config.ownerUserId } as never) as { schedules: Array<{ content: string; cron: string | null }> }
-  expect(rows.schedules.find((s) => s.content === 'zz-later-please')?.cron).toMatch(/^\d+ \d+ \* \* [\d,]+$/)
+  const rows = await hub.schedules.handleClient({ method: 'GET' } as never, '/client/schedules', { userId: hub.options.config.ownerUserId } as never) as { schedules: Array<{ content: string; cron: string | null; zone: string | null; next_at: number }> }
+  const made = rows.schedules.find((s) => s.content === 'zz-later-please')!
+  expect(made.cron).toMatch(/^\d+ \d+ \* \* 1,2,3,4,5$/)
+  expect(made.zone).toBe('Asia/Tokyo')
+  expect(new Date(made.next_at + 9 * 3_600_000).getUTCHours()).toBe(Number(made.cron!.split(' ')[1]))
   await p.getByRole('button', { name: '1 scheduled message' }).click()
   const row = p.locator('.reminder-row.scheduled', { hasText: 'zz-later-please' })
   await row.waitFor()

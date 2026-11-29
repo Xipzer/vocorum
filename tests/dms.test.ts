@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits, Partials, type Message } from 'discord.js'
+import { P } from '../src/access.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 const SAM_LOGIN = 'sam@example.com'
@@ -120,4 +121,64 @@ test('a direct message notifies the other person like a mention', async () => {
   expect(pushed.filter((p) => p.userId === samId)).toEqual([{ userId: samId, title: 'robin', kind: 'mention' }])
   expect(pushed.some((p) => p.userId === t.config.ownerUserId)).toBe(false)
   t.hub.notifications.pushAll = original
+})
+
+// What went out as a push while `run` ran, with nobody's window in front.
+async function pushes(run: () => Promise<unknown>) {
+  const pushed: Array<{ userId?: string; kind: string; channel: string }> = []
+  const original = t.hub.notifications.pushAll.bind(t.hub.notifications)
+  t.hub.notifications.pushAll = async (payload, only) => {
+    pushed.push({ userId: only.userId, kind: payload.kind, channel: payload.channel_id ?? '' })
+    return original(payload, only)
+  }
+  for (const c of t.hub.events.connections()) c.visible = false
+  await run()
+  await new Promise((r) => setTimeout(r, 300))
+  await t.hub.notifications.flush()
+  t.hub.notifications.pushAll = original
+  return pushed
+}
+
+test('@everyone and @here typed in the app mention everyone who reads the channel, when the sender may', async () => {
+  const guild = t.config.guildId
+  const post = async (device: TestDevice, channel: string, content: string) => device.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content } })
+  const open = await owner.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'all-hands' } })
+  const closed = await owner.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'no-pings', permission_overwrites: [{ id: guild, type: 0, allow: '0', deny: String(P.MENTION_EVERYONE) }] } })
+  await owner.json('/client/notifications/' + guild, { method: 'PUT', json: { level: 'mentions' } })
+  await robin.json('/client/notifications/' + guild, { method: 'PUT', json: { level: 'mentions' } })
+
+  let loud: { id: string; mention_everyone: boolean } | undefined
+  const pushed = await pushes(async () => void (loud = await post(sam, open.id, '@everyone lunch is here')))
+  expect(loud!.mention_everyone).toBe(true)
+  expect(pushed.filter((p) => p.channel === open.id).map((p) => [p.userId, p.kind]).sort()).toEqual([[t.config.ownerUserId, 'mention'], [robinId, 'mention']].sort())
+  // It is in their inbox and on the channel's badge; the sender gets neither.
+  expect((await robin.json('/client/inbox')).mentions.map((m: { message: { id: string } }) => m.message.id)).toContain(loud!.id)
+  expect((await robin.json('/client/state')).mentions[open.id]).toBe(1)
+  expect((await sam.json('/client/state')).mentions[open.id] ?? 0).toBe(0)
+
+  // Inside code it is text.
+  expect((await post(sam, open.id, 'type `@everyone` to ping, or\n```\n@here\n```')).mention_everyone).toBe(false)
+  expect((await post(sam, open.id, 'mail me at sam@everyone.example')).mention_everyone).toBe(false)
+  // Without the permission the words stay words: no mention, no push at the mentions level.
+  let plain: { id: string; mention_everyone: boolean } | undefined
+  const quiet = await pushes(async () => void (plain = await post(sam, closed.id, '@here anyone around?')))
+  expect(plain!.mention_everyone).toBe(false)
+  expect(quiet.filter((p) => p.channel === closed.id)).toEqual([])
+  expect((await robin.json('/client/state')).mentions[closed.id] ?? 0).toBe(0)
+  // The owner may there; an edit that takes the word out takes the mention with it.
+  const mine = await post(owner, closed.id, '@here standup')
+  expect(mine.mention_everyone).toBe(true)
+  expect((await robin.json('/client/state')).mentions[closed.id]).toBe(1)
+  const edited = await owner.json(`/client/channels/${closed.id}/messages/${mine.id}`, { method: 'PATCH', json: { content: 'standup moved' } })
+  expect(edited.mention_everyone).toBe(false)
+  await waitFor(async () => ((await robin.json('/client/state')).mentions[closed.id] ?? 0) === 0 || undefined)
+})
+
+test('a muted direct message does not notify', async () => {
+  const dm = await owner.json('/client/dms', { method: 'POST', json: { recipient_id: samId } })
+  const send = () => owner.json(`/client/channels/${dm.id}/messages`, { method: 'POST', json: { content: 'ping' } })
+  await sam.json('/client/notifications/' + dm.id, { method: 'PUT', json: { muted_until: Date.now() + 3_600_000 } })
+  expect((await pushes(send)).filter((p) => p.userId === samId)).toEqual([])
+  await sam.json('/client/notifications/' + dm.id, { method: 'PUT', json: { muted_until: null } })
+  expect((await pushes(send)).filter((p) => p.userId === samId)).toEqual([{ userId: samId, kind: 'mention', channel: dm.id }])
 })

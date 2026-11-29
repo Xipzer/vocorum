@@ -145,9 +145,10 @@ export class Notifications {
     return { chain, guildId, name, guildName: this.hub.guilds.find((g) => g.id === guildId)?.name ?? null }
   }
 
-  // People (not bots) in the channel's guild who can view it.
-  private async readers(channelId: string, guildId: string | null) {
+  // People (not bots) who can view the channel: a DM's two, or the members of its guild who may.
+  async readers(channelId: string) {
     if (this.hub.dms.get(channelId)) return this.hub.dms.people(channelId)
+    const guildId = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { guildId: true } }))?.guildId
     if (!guildId) return []
     const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId, user: { bot: false } }, select: { userId: true } })
     const out: string[] = []
@@ -166,11 +167,12 @@ export class Notifications {
     if (!where) return
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     const author = message.author.global_name ?? message.author.username ?? 'someone'
-    for (const userId of await this.readers(message.channel_id, where.guildId)) {
+    const direct = this.hub.dms.get(message.channel_id) !== null
+    for (const userId of await this.readers(message.channel_id)) {
       if (userId === message.author.id) continue
+      // A direct message notifies like a mention, as on Discord, unless the person muted it.
+      if (direct && effectiveSetting(where.chain, await this.hub.store.notificationSettings(userId)).muted) continue
       const you = new RegExp(`<@!?${userId}>`, 'g')
-      // A direct message notifies like a mention, as on Discord.
-      const direct = this.hub.dms.get(message.channel_id) !== null
       const mention = direct || message.mention_everyone || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) continue
       const body = clip(text.replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)

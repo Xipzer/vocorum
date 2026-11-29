@@ -297,4 +297,13 @@ describe('messages and reactions', () => {
       cv2 body"
     `)
   })
+
+  test('a message from a person carries mention_everyone as given, and an edit can change it', async () => {
+    const received = new Promise<DjsMessage>((resolve) => client.once('messageCreate', resolve))
+    const sent = await discord.simulateUserMessage({ channelId, userId: testUserId, content: '@everyone lunch', mentionEveryone: true })
+    expect(sent.mention_everyone).toBe(true)
+    expect((await received).mentions.everyone).toBe(true)
+    expect((await discord.simulateUserMessageEdit({ channelId, messageId: sent.id, content: '@everyone lunch at one' })).mention_everyone).toBe(true)
+    expect((await discord.simulateUserMessageEdit({ channelId, messageId: sent.id, content: 'lunch', mentionEveryone: false })).mention_everyone).toBe(false)
+  })
 })

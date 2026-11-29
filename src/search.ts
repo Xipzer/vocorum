@@ -53,6 +53,10 @@ type Row = {
   type: number
   // Discord's `mentions` as JSON: also the replied-to author when a reply pinged them.
   mentions?: string
+  // Discord's `mention_everyone`: it mentions every person who can read its channel. A rebuilt
+  // index so gives each of today's readers a mention row for old mirrored @everyone messages too
+  // (read ones do not count as unread).
+  mentionEveryone?: boolean
 }
 
 export type SearchQuery = {
@@ -255,12 +259,14 @@ export class SearchIndex {
     if (rows.length === 0) return
     const authorIds = [...new Set(rows.map((r) => r.authorId))]
     const bots = new Set((await this.hub.twin.prisma.user.findMany({ where: { id: { in: authorIds }, bot: true }, select: { id: true } })).map((u) => u.id))
-    await this.db.batch(rows.flatMap((row) => this.statements(row, bots.has(row.authorId))), 'write')
+    const everyone = new Map<string, string[]>()
+    for (const { channelId } of rows.filter((row) => row.mentionEveryone)) if (!everyone.has(channelId)) everyone.set(channelId, await this.hub.notifications.readers(channelId))
+    await this.db.batch(rows.flatMap((row) => this.statements(row, bots.has(row.authorId), (row.mentionEveryone && everyone.get(row.channelId)) || [])), 'write')
   }
 
-  private statements(row: Row, bot: boolean): InStatement[] {
+  private statements(row: Row, bot: boolean, everyone: string[]): InStatement[] {
     const { components, attachments, visible, body } = bodyOf(row)
-    const mentioned = [...new Set([...[...`${row.content}\n${visible}`.matchAll(/<@!?(\d{5,20})>/g)].map((m) => m[1]!), ...listedMentions(row.mentions)])].filter((id) => id !== row.authorId)
+    const mentioned = [...new Set([...[...`${row.content}\n${visible}`.matchAll(/<@!?(\d{5,20})>/g)].map((m) => m[1]!), ...listedMentions(row.mentions), ...everyone])].filter((id) => id !== row.authorId)
     const media = JSON.stringify(components)
     return [
       {

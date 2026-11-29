@@ -240,20 +240,26 @@ export class WorkspaceBoards {
     return names
   }
 
+  // The board author's messages with files in a thread, newest first, apart from the carrier:
+  // one read, whatever the board names. More than a session posts; older ones are not looked at.
+  private authorFiles(thread: string, author: string, carrier: string) {
+    return this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: author, id: { not: carrier }, attachments: { not: '[]' } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { attachments: true }, take: 2000 })
+  }
+
   // The files a board's blocks name, resolved here and not by each reader from the messages it
   // happens to have loaded: for each name the newest attachment of that name on a message in
   // the thread by the board's own bot user, uploaded through the bot API. A file of the same
   // name from anyone else (a person, another bot, a copied message) is never used; no match is
-  // no file.
+  // no file. Two queries however many names there are: the messages, and which files are the bot's.
   private async files(thread: string, author: string, carrier: string, names: string[]) {
-    const out: Record<string, APIAttachment> = {}, candidates = new Map<string, APIAttachment[]>()
-    // The latest version's names come first; a board cannot name more than this in one version.
-    for (const name of [...new Set(names)].slice(0, 200)) {
-      const rows = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: author, id: { not: carrier }, attachments: { contains: JSON.stringify(name) } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { attachments: true }, take: 50 })
-      const found = rows.flatMap((row) => {
-        try { return (JSON.parse(row.attachments) as APIAttachment[]).filter(a => a?.filename === name && /^\d{1,20}$/.test(String(a.id))) } catch { return [] }
-      })
-      if (found.length) candidates.set(name, found)
+    const out: Record<string, APIAttachment> = {}, wanted = new Set(names), candidates = new Map<string, APIAttachment[]>()
+    if (!wanted.size) return out
+    for (const row of await this.authorFiles(thread, author, carrier)) {
+      let list: unknown
+      try { list = JSON.parse(row.attachments) } catch { continue }
+      for (const a of Array.isArray(list) ? list as APIAttachment[] : []) {
+        if (a && typeof a.filename === 'string' && wanted.has(a.filename) && /^\d{1,20}$/.test(String(a.id))) candidates.set(a.filename, [...(candidates.get(a.filename) ?? []), a])
+      }
     }
     const ids = [...candidates.values()].flat().map(a => String(a.id))
     if (!ids.length) return out

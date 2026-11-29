@@ -23,6 +23,8 @@ export type Schedule = {
   channel_id: string
   message_id: string | null
   content: string
+  /** The IANA time zone the cron is read in; null is UTC. */
+  zone: string | null
   /** Discord's message flags the message is sent with; only SuppressNotifications (@silent) is kept. */
   flags: number
   cron: string | null
@@ -36,7 +38,7 @@ export type Schedule = {
 const MAX_PER_PERSON = 100
 const MAX_WAIT_MS = 60 * 60_000
 
-// --- cron (minute hour day-of-month month day-of-week, UTC, like Kimaki routines)
+// --- cron (minute hour day-of-month month day-of-week; UTC like Kimaki routines, or in a time zone)
 
 // Day of week 0-7, where 7 is Sunday again.
 const FIELDS: Array<[min: number, max: number]> = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]]
@@ -62,8 +64,44 @@ export function parseCron(expression: string): Array<Set<number>> | null {
   return sets
 }
 
-// The first minute strictly after `after` that the expression matches.
-export function nextCron(expression: string, after: number): number | null {
+const CLOCKS = new Map<string, Intl.DateTimeFormat>()
+
+// A zone's wall clock at an instant, as the UTC timestamp that reads the same. Throws on an unknown zone.
+function wallClock(at: number, zone: string) {
+  let clock = CLOCKS.get(zone)
+  if (!clock) CLOCKS.set(zone, (clock = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })))
+  const part = Object.fromEntries(clock.formatToParts(at).map((p) => [p.type, Number(p.value)]))
+  return Date.UTC(part['year']!, part['month']! - 1, part['day'], part['hour'], part['minute'], part['second'])
+}
+
+export function knownZone(zone: string) {
+  try {
+    wallClock(0, zone)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// The first minute strictly after `after` that the expression matches, on the zone's clock when
+// one is given. A local time the clocks skip runs an hour on; one they repeat runs once.
+export function nextCron(expression: string, after: number, zone?: string | null): number | null {
+  if (!zone) return nextMatch(expression, after)
+  // Inside a repeated stretch every match up to its end has already run: at most a few hours of minutes.
+  for (let wall = wallClock(after, zone), tries = 0; tries < 240; tries++) {
+    const match = nextMatch(expression, wall)
+    if (match === null) return null
+    // The instants that could read `match` on the zone's clock, by its offset a day before and a
+    // day after: the earlier one that does, or for a skipped time the one by the old offset.
+    const [before, later] = [-86_400_000, 86_400_000].map((d) => match - (wallClock(match + d, zone) - (match + d))) as [number, number]
+    const at = [before, later].filter((c) => wallClock(c, zone) === match).sort((x, y) => x - y)[0] ?? before
+    if (at > after) return at
+    wall = match
+  }
+  return null
+}
+
+function nextMatch(expression: string, after: number): number | null {
   const sets = parseCron(expression)
   if (!sets) return null
   const [minutes, hours, days, months, weekdays] = sets as [Set<number>, Set<number>, Set<number>, Set<number>, Set<number>]
@@ -119,6 +157,7 @@ export class Schedules {
       status TEXT NOT NULL, last_run_at INTEGER, last_result TEXT, created_at INTEGER NOT NULL
     )`)
     await this.hub.store.addColumn('schedules', 'flags', 'INTEGER NOT NULL DEFAULT 0')
+    await this.hub.store.addColumn('schedules', 'zone', 'TEXT')
     this.arm()
   }
 
@@ -137,6 +176,7 @@ export class Schedules {
       content: String(r['content']),
       flags: Number(r['flags'] ?? 0),
       cron: r['cron'] == null ? null : String(r['cron']),
+      zone: r['zone'] == null ? null : String(r['zone']),
       next_at: r['next_at'] == null ? null : Number(r['next_at']),
       status: String(r['status']) as Schedule['status'],
       last_run_at: r['last_run_at'] == null ? null : Number(r['last_run_at']),
@@ -175,7 +215,7 @@ export class Schedules {
         failed = true
         result = error instanceof Error ? error.message : String(error)
       }
-      const next = s.cron ? nextCron(s.cron, Math.max(now, s.next_at ?? now)) : null
+      const next = s.cron ? nextCron(s.cron, Math.max(now, s.next_at ?? now), s.zone) : null
       const status = next !== null ? 'pending' : failed ? 'failed' : 'done'
       await this.db.execute({ sql: 'UPDATE schedules SET status = ?, next_at = ?, last_run_at = ?, last_result = ? WHERE id = ?', args: [status, next, now, result.slice(0, 500), s.id] })
       this.changed(s.user_id, s.id)
@@ -248,9 +288,11 @@ export class Schedules {
     const cron = typeof body['cron'] === 'string' && body['cron'].trim() ? body['cron'].trim() : null
     const at = typeof body['at'] === 'number' ? body['at'] : typeof body['at'] === 'string' ? Date.parse(body['at']) : NaN
     let next: number | null
+    const zone = cron && typeof body['zone'] === 'string' && body['zone'] ? body['zone'].slice(0, 64) : null
     if (cron) {
-      if (!parseCron(cron)) throw new HttpError(400, 'cron must be five fields: minute hour day month weekday (UTC)')
-      next = nextCron(cron, Date.now())
+      if (!parseCron(cron)) throw new HttpError(400, 'cron must be five fields: minute hour day month weekday')
+      if (zone && !knownZone(zone)) throw new HttpError(400, 'zone must be an IANA time zone, like Europe/London')
+      next = nextCron(cron, Date.now(), zone)
       if (next === null) throw new HttpError(400, 'cron never matches a date')
     } else {
       if (!Number.isFinite(at) || at < Date.now() - 60_000) throw new HttpError(400, 'at must be a time in the future')
@@ -259,7 +301,7 @@ export class Schedules {
     const count = Number((await this.db.execute({ sql: "SELECT COUNT(*) AS n FROM schedules WHERE user_id = ? AND status = 'pending'", args: [v.userId] })).rows[0]?.['n'] ?? 0)
     if (count >= MAX_PER_PERSON) throw new HttpError(429, `At most ${MAX_PER_PERSON} pending schedules`)
     const id = crypto.randomUUID()
-    await this.db.execute({ sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, cron, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)", args: [id, v.userId, kind, channelId, messageId, content, flags, cron, next, Date.now()] })
+    await this.db.execute({ sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)", args: [id, v.userId, kind, channelId, messageId, content, flags, cron, zone, next, Date.now()] })
     this.arm()
     this.changed(v.userId, id)
     return (await this.rows('id = ?', [id]))[0]
