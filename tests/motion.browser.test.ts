@@ -279,10 +279,13 @@ test.skipIf(!ready)('the owner\'s message shows the moment it is sent, and the h
     const sending = list(page).locator('.message.sending', { hasText: 'Sent at once: a note from the owner' })
     await sending.waitFor()
     expect(await box.inputValue()).toBe('')
+    // The same words typed again while the hub answers are the next message: they stay in the box.
+    await box.fill('Sent at once: a note from the owner')
     release()
     const copies = list(page).locator('.message', { hasText: 'Sent at once: a note from the owner' })
     await expect.poll(() => sending.count()).toBe(0)
     await expect.poll(() => copies.count()).toBe(1)
+    expect(await box.inputValue()).toBe('Sent at once: a note from the owner')
 
     // A send the hub refuses goes away again and gives the text back.
     fail = true
@@ -295,6 +298,47 @@ test.skipIf(!ready)('the owner\'s message shows the moment it is sent, and the h
   } finally {
     release()
     await page.unroute('**/client/channels/*/messages')
+  }
+})
+
+test.skipIf(!ready)('the same words sent twice: the first one\'s live event, arriving late, leaves the second in view', async () => {
+  const p = await page.context().newPage()
+  const late: Array<() => void> = []
+  let hold = true, posts = 0
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  try {
+    // New messages reach the page by the reply to the send alone until the live events are let through.
+    await p.routeWebSocket('**/client/events', (ws) => {
+      const server = ws.connectToServer()
+      server.onMessage((frame) => (hold && String(frame).includes('"MESSAGE_CREATE"') ? late.push(() => ws.send(frame)) : ws.send(frame)))
+    })
+    await p.route('**/client/channels/*/messages', async (r) => {
+      if (r.request().method() === 'POST' && ++posts === 2) await gate
+      await r.continue()
+    })
+    await p.goto(page.url())
+    const here = p.locator('.chat:not(.split) .messages').first()
+    await here.locator('.message').last().waitFor()
+    const box = p.locator('.composer textarea')
+    const copies = here.locator('.message', { hasText: 'Same words twice' })
+    await box.fill('Same words twice')
+    await box.press('Enter')
+    await here.locator('.message:not(.sending)', { hasText: 'Same words twice' }).waitFor()
+    await box.fill('Same words twice')
+    await box.press('Enter')
+    await expect.poll(() => copies.count()).toBe(2)
+    hold = false
+    for (const send of late.splice(0)) send()
+    await p.waitForTimeout(300)
+    expect(await copies.count()).toBe(2)
+    expect(await here.locator('.message.sending').count()).toBe(1)
+    release()
+    await expect.poll(() => here.locator('.message.sending').count()).toBe(0)
+    expect(await copies.count()).toBe(2)
+  } finally {
+    release()
+    await p.close()
   }
 })
 

@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, Mutex};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::hub::Hub;
+use crate::hub::{Hub, HubError};
 
 #[derive(Default)]
 struct Inner {
@@ -91,7 +91,17 @@ impl Events {
   async fn run(&self, app: AppHandle, hub: Arc<Hub>) {
     let mut delay = Duration::from_millis(500);
     loop {
-      match self.session(&app, &hub).await {
+      // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
+      // ask again every ten minutes, not every few seconds.
+      let mut refused = false;
+      let ended = match hub.token().await {
+        Ok(token) => self.session(&app, &hub, token).await,
+        Err(error) => {
+          refused = matches!(error, HubError::Removed(_));
+          Err(error.message())
+        }
+      };
+      match ended {
         Ok(()) => delay = Duration::from_millis(500),
         Err(error) => eprintln!("[vocorum] event socket: {error}"),
       }
@@ -103,13 +113,12 @@ impl Events {
           let _ = page.send(json!({ "t": "CLOSED", "d": {} }));
         }
       }
-      tokio::time::sleep(delay).await;
+      tokio::time::sleep(if refused { Duration::from_secs(600) } else { delay }).await;
       delay = (delay * 2).min(Duration::from_secs(15));
     }
   }
 
-  async fn session(&self, app: &AppHandle, hub: &Hub) -> Result<(), String> {
-    let token = hub.token().await.map_err(|e| e.message())?;
+  async fn session(&self, app: &AppHandle, hub: &Hub, token: String) -> Result<(), String> {
     let url = format!("wss://{}:{}/client/events", hub.config.name, hub.config.port);
     let mut request = url.into_client_request().map_err(|e| e.to_string())?;
     request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);

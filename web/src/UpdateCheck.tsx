@@ -1,9 +1,11 @@
 // The desktop app's updates: a dialog opened by "Check for Updates…" (app menu, tray
 // and Settings) that says what is installed, what the hub offers and what changed, with
-// one button to install it; and the Updates page in Settings.
+// one button to install it; the title bar's button for an update that is ready; and the
+// Updates page in Settings.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appInfo, invoke, native } from './native.ts'
+import { busy } from './busy.ts'
 import { Group, Item, Page, Switch } from './SettingsKit.tsx'
 import { HubUpdateGroup } from './HubUpdate.tsx'
 import './update-check.css'
@@ -12,6 +14,55 @@ export const desktopUpdates = native && !/iPhone|iPad|Android/.test(navigator.us
 const requestUpdateCheck = () => window.dispatchEvent(new Event('vocorum-settings-update-check'))
 
 type Found = { version: string; notes?: string }
+
+// The version the app has ready to install, if any. The app says when that changes.
+let ready: string | null = null
+const readyListeners = new Set<() => void>()
+let away: ReturnType<typeof setInterval> | undefined
+const syncReady = () =>
+  void appInfo().then((info) => {
+    const version = info.update ?? null
+    if (version === ready) return
+    ready = version
+    clearInterval(away)
+    if (ready) away = setInterval(installWhileAway, 60_000)
+    for (const f of readyListeners) f()
+  }, () => {})
+
+// With "Update automatically" on, a ready update installs itself once nobody has touched
+// the app for five minutes and a restart would cut nothing off. Drafts are kept, and the
+// window comes back where it was without taking the keyboard.
+const AWAY_MS = 5 * 60_000
+let touched = Date.now()
+const installWhileAway = () => {
+  if (busy.size || Date.now() - touched < AWAY_MS) return
+  // A failed try waits another five minutes.
+  touched = Date.now()
+  void invoke<boolean>('auto_update').then((on) => (on && !busy.size ? invoke('install_app_update', { quiet: true }) : undefined)).catch(() => {})
+}
+if (desktopUpdates) {
+  for (const input of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(input, () => { touched = Date.now() }, { capture: true, passive: true })
+  window.addEventListener('vocorum-update', syncReady)
+  syncReady()
+}
+const subscribeReady = (f: () => void) => {
+  readyListeners.add(f)
+  return () => void readyListeners.delete(f)
+}
+
+// Discord's green button in the title bar while an update waits: it opens the dialog.
+export function UpdateReadyButton() {
+  const version = useSyncExternalStore(subscribeReady, () => ready)
+  if (!version) return null
+  const label = `Version ${version} is ready. Restart to update.`
+  return (
+    <button className="titlebar-update" onClick={requestUpdateCheck} title={label} aria-label={label} tabIndex={-1}>
+      <svg viewBox="0 0 16 16" aria-hidden>
+        <path d="M7 1h2v7.2l2.6-2.6L13 7l-5 5-5-5 1.4-1.4L7 8.2zM2 13h12v2H2z" />
+      </svg>
+    </button>
+  )
+}
 
 // Release notes are plain text. Lines that start with "- " become a list; nothing is run or linked.
 function Notes({ text }: { text: string }) {
@@ -81,7 +132,7 @@ export function UpdatesPage() {
       <Item label="Check for updates" note="Asks your hub for a newer version of this app and shows what changed.">
         <button className="button medium" onClick={requestUpdateCheck}>Check for Updates…</button>
       </Item>
-      <Item label="Update automatically" note="Installs a new version while the window is closed. With the window open, you choose when to restart.">
+      <Item label="Update automatically" note="Installs a new version while the window is closed, or after five minutes without you touching it. Never during a call or a recording.">
         <Switch label="Update automatically" checked={auto === true} disabled={auto === null} onChange={(on) => void invoke<boolean>('auto_update', { enabled: on }).then(setAuto).catch(() => {})} />
       </Item>
     </Group>}

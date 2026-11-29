@@ -5,6 +5,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { invoke, native } from './native.ts'
+import { UpdateReadyButton } from './UpdateCheck.tsx'
 
 export const chrome: 'mac' | 'windows' | null = !native ? null : /Mac OS X|Macintosh/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'windows' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
@@ -72,6 +73,7 @@ export function TitleBar() {
       }}
     >
       <span className="titlebar-place">{text}</span>
+      <UpdateReadyButton />
       {chrome === 'windows' && (
         <div className="titlebar-controls">
           <button onClick={() => void act('minimize')} aria-label="Minimise" tabIndex={-1}>

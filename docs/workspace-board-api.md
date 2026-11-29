@@ -20,7 +20,7 @@ v: 1
 The first sample is ready.
 ```
 
-Use a positive integer version and a single-line title (up to 256 UTF-8 bytes). The publisher needs history, send-in-thread and attachment rights in an unlocked, unarchived thread. Machines that share a visible bot user are distinguished by their registered credentials. The first accepted carrier fixes the writer and message. Replaying its current version and redacted contents returns the existing carrier; changing the contents at the same version, or reverting to an older version, is a conflict.
+Use a positive integer version and a single-line title (up to 256 UTF-8 bytes). The publisher is a registered bot posting in an unlocked, unarchived thread of one of its machine's servers; it needs no channel permission beyond what any bot message needs. Machines that share a visible bot user are distinguished by their registered credentials. The first accepted carrier fixes the writer and message. Replaying its current version and redacted contents returns the existing carrier; changing the contents at the same version, or reverting to an older version, is a conflict.
 
 The hub reads only bytes uploaded in that request. It redacts recognised secrets before retaining or serving the carrier. Typed `board:<kind>` blocks are validated, masked and stored in a canonical form; see [workspace-board-blocks.md](workspace-board-blocks.md). In `/client` message lists and events the accepted carrier carries `board_carrier: true`; the web client leaves it out of the chat. A board-file download is checked against the reader's current thread access. An archived board remains readable; deleting the carrier clears the board and its seen cursors.
 

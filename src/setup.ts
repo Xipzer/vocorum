@@ -217,7 +217,8 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   const stale = !unbuilt && (await (await import('./updates.ts')).staleBuild(options.repo))
   if ((unbuilt || stale) && !options.dryRun) {
     if (!options.json) console.log(unbuilt ? 'First run: building the app. This takes a moment.' : 'The code is newer than its build: building it again.')
-    const { build, CommandError } = await import('./updates.ts')
+    const { build } = await import('./updates.ts')
+    const { CommandError } = await import('./git.ts')
     await build(options.repo).catch((error: Error) => {
       const tail = error instanceof CommandError ? `\n${error.output.trim().split('\n').slice(-8).join('\n')}\n` : ''
       throw new Error(`The build did not finish: ${error.message}.${tail}\nRun it yourself to see more: cd ${options.repo} && pnpm install && pnpm build`)
@@ -292,16 +293,16 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   log({ step: 'state', status: existing ? 'already' : 'done', detail: `${paths.root} (owner ${config.ownerUsername}, port ${config.port})` })
 
   // 4. private listener (same as `vocorum private setup`)
-  // A running hub reads its settings at start: turning open access on restarts it like a new listener does.
-  // A new build restarts it too.
-  let listenerChanged = stale || (options.open === true && existing !== null && existing.localAccess !== 'open')
+  // A running hub is restarted for what it only reads at start: a new build, open access
+  // turned on, or a new listener.
+  let restart = stale || (options.open === true && existing !== null && existing.localAccess !== 'open')
   if (listener) {
     const same = JSON.stringify(existing?.privateListener ?? null) === JSON.stringify(listener)
     const { PrivateListener } = await import('./private-listener.ts')
     const prepared = new PrivateListener(listener, paths.ca, { attach: () => {}, tailscaleLogins: () => new Map() })
     const ca = await prepared.prepare({ reissueBroad: true })
     if (!same) initHub(paths, { privateListener: listener })
-    listenerChanged ||= !same || ca.reissued
+    restart ||= !same || ca.reissued
     const { fingerprint } = await import('./ca.ts')
     log({ step: 'private listener', status: same ? 'already' : 'done', detail: `https://${listener.names[0]}:${listener.port}, CA ${fingerprint(prepared.files.caCert).slice(0, 23)}…${ca.reissued ? ' (new CA: reinstall it on every device)' : ''}` })
   } else log({ step: 'private listener', status: 'skipped', detail: localOnly ? 'not asked for: this computer only' : 'no private network' })
@@ -313,7 +314,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   if (options.service && manager) {
     if (WINDOWS) {
       const { changed, file } = await installTask(paths, options.repo, serviceName(paths))
-      if (changed || listenerChanged || (await hubLatency(config, paths)) === null) await restartTask(serviceName(paths), config.port)
+      if (changed || restart || (await hubLatency(config, paths)) === null) await restartTask(serviceName(paths), config.port)
       log({ step: 'service', status: changed ? 'done' : 'already', detail: `Task Scheduler task Vocorum\\${serviceName(paths)} (${file}), starts at logon` })
     } else if (process.platform === 'darwin') {
       const file = launchdFile(serviceName(paths))
@@ -324,7 +325,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
         fs.writeFileSync(file, body)
         await out('launchctl', ['bootout', `gui/${process.getuid?.()}`, file])
         await out('launchctl', ['bootstrap', `gui/${process.getuid?.()}`, file])
-      } else if (listenerChanged) await out('launchctl', ['kickstart', '-k', `gui/${process.getuid?.()}/${launchdLabel(serviceName(paths))}`])
+      } else if (restart) await out('launchctl', ['kickstart', '-k', `gui/${process.getuid?.()}/${launchdLabel(serviceName(paths))}`])
       log({ step: 'service', status: same ? 'already' : 'done', detail: file })
     } else {
       const file = path.join(os.homedir(), `.config/systemd/user/${serviceName(paths)}.service`)
@@ -339,7 +340,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
         await out('systemctl', ['--user', 'daemon-reload'])
         await out('systemctl', ['--user', 'enable', '--now', serviceName(paths)])
         if (ours) await out('systemctl', ['--user', 'restart', serviceName(paths)])
-      } else if (listenerChanged || (await hubLatency(config, paths)) === null) await out('systemctl', ['--user', 'restart', serviceName(paths)])
+      } else if (restart || (await hubLatency(config, paths)) === null) await out('systemctl', ['--user', 'restart', serviceName(paths)])
       const linger = (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes')
       log({ step: 'service', status: exists ? 'already' : 'done', detail: `${file}${exists && fs.readFileSync(file, 'utf8') !== body ? ' (kept your own unit)' : ''}${linger ? '' : ', stops when you log out'}`, ...(!linger && { fix: 'loginctl enable-linger $USER' }) })
     }
@@ -357,9 +358,9 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     const running = typeof latency === 'number'
     // Whether the running hub is one this setup started: asked before stopping it, which forgets its pid.
     const ours = backgroundPid(paths) !== null
-    if (running && listenerChanged) await stopBackground(paths)
-    if (!running || listenerChanged) {
-      if (running && !ours && listenerChanged) log({ step: 'start', status: 'skipped', detail: 'a hub I did not start is running; restart it to apply the listener' })
+    if (running && restart) await stopBackground(paths)
+    if (!running || restart) {
+      if (running && !ours && restart) log({ step: 'start', status: 'skipped', detail: 'a hub I did not start is running; restart it to apply this' })
       else {
         await startBackground(paths, options.repo)
         latency = null

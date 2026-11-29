@@ -10,22 +10,22 @@
 // packages, builds, restarts the hub and waits for it to answer; if any of
 // that fails the previous version is put back and started again.
 
-import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
+import { updateSources } from './extensions.ts'
+import { CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 
-export type Release = { commit: string; date: string; title: string; notes: string[] }
 export type Run = { from: string; to: string; started_at: number; finished_at: number | null; status: 'running' | 'done' | 'failed'; step: string; error: string | null }
 export type UpdateMode = 'off' | 'notify' | 'auto'
-export type Checked =
-  | { supported: false; reason: string }
-  | { supported: true; current: Release; source: string; checked_at: number; target: string | null; available: Release[]; blocked: string | null }
+// current: what runs. target and available: what is newer. blocked: why it cannot be installed.
+export type Found = { current: Release; source: string; target: string | null; available: Release[]; blocked: string | null }
+export type Checked = { supported: false; reason: string } | ({ supported: true; checked_at: number } & Found)
 
 const stateFile = (paths: HubPaths) => path.join(paths.root, 'update.json')
 type Saved = { checked?: Checked; run?: Run }
@@ -42,97 +42,101 @@ const save = (paths: HubPaths, change: Saved) => {
   fs.renameSync(`${stateFile(paths)}.tmp`, stateFile(paths))
 }
 
-// A failed command's whole output, for the update log.
-export class CommandError extends Error {
-  constructor(message: string, readonly output: string) {
-    super(message)
-  }
-}
-
-function run(cmd: string, args: string[], cwd: string, timeout = 600_000, PATH = process.env['PATH'] ?? ''): Promise<string> {
-  // git must never stop to ask for a password: a hub nobody is watching would hang.
-  return new Promise((resolve, reject) =>
-    execFile(cmd, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH, GIT_TERMINAL_PROMPT: '0', CI: '1' }, shell: process.platform === 'win32' && cmd !== 'git' }, (error, stdout, stderr) => {
-      if (!error) return resolve(stdout)
-      const what = `${path.basename(cmd).replace(/\.cmd$/, '')} ${args.find((a) => !a.startsWith('-')) ?? ''}`.trim()
-      const said = (stderr || '').trim().split('\n').filter(Boolean)
-      reject(new CommandError(`${what} failed${(error as NodeJS.ErrnoException).code === 'ENOENT' ? ': not found (ENOENT)' : said.length === 1 ? `: ${said[0]}` : ''}`, `$ ${cmd} ${args.join(' ')}\n${stdout}\n${stderr}`))
-    }),
-  )
-}
-const git = (repo: string, args: string[], timeout = 60_000) => run('git', args, repo, timeout).then((out) => out.trim())
-
-const FORMAT = '%H%x1f%cI%x1f%s%x1f%b%x1e'
-function releases(log: string): Release[] {
-  return log.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
-    const [commit = '', date = '', title = '', body = ''] = entry.split('\x1f')
-    return { commit, date, title, notes: bullets(body) }
-  })
-}
-
-// The "- " lines of a commit message, each with the indented lines it wraps onto.
-function bullets(body: string): string[] {
-  const notes: string[] = []
-  let open = false
-  for (const line of body.split('\n')) {
-    if (line.startsWith('- ')) notes.push(line.slice(2).trim())
-    else if (open && /^\s+\S/.test(line)) notes[notes.length - 1] += ` ${line.trim()}`
-    open = line.startsWith('- ') || (open && /^\s+\S/.test(line))
-  }
-  return notes
+// What a hub updates from. The default is the git checkout it runs in (gitCheckout, below);
+// an edition that puts hubs in place another way lists its own in src/extensions.ts.
+export type UpdateSource = {
+  // Whether the hub in this folder was put there this way.
+  runs(repo: string): boolean
+  // What runs now and what is newer, or a sentence saying why this hub does not update itself.
+  look(repo: string): Promise<Found | string>
+  // Puts found.target in place and restarts the hub on it. If that fails it leaves the hub
+  // running what it ran before, and throws.
+  install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void): Promise<void>
+  // How often the running hub looks (default: every six hours).
+  every?: number
 }
 
 // Where this checkout updates from, or why it cannot.
-async function source(repo: string): Promise<{ remote: string; branch: string } | string> {
+async function upstream(repo: string): Promise<{ remote: string; branch: string } | string> {
   if (!fs.existsSync(path.join(repo, '.git'))) return 'This hub was not installed with git, so it cannot update itself. Update it the way it was installed.'
   const branch = await git(repo, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')
   if (!branch) return 'This checkout is not on a branch. Check out the branch you installed (usually main) to get updates.'
-  const upstream = await git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).catch(() => '')
-  if (upstream.includes('/')) return { remote: upstream.slice(0, upstream.indexOf('/')), branch: upstream.slice(upstream.indexOf('/') + 1) }
+  const tracked = await git(repo, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).catch(() => '')
+  if (tracked.includes('/')) return { remote: tracked.slice(0, tracked.indexOf('/')), branch: tracked.slice(tracked.indexOf('/') + 1) }
   const remotes = (await git(repo, ['remote']).catch(() => '')).split('\n').filter(Boolean)
   if (remotes.includes('origin')) return { remote: 'origin', branch }
   return 'This checkout has no remote to update from. It is updated by hand.'
 }
 
-// Asks the remote what is newest. Reads only; nothing in the checkout changes.
-export async function check(paths: HubPaths, repo: string): Promise<Checked> {
-  const from = await source(repo)
-  const done = (checked: Checked) => {
-    save(paths, { checked })
-    return checked
-  }
-  if (typeof from === 'string') return done({ supported: false, reason: from })
-  const [current] = releases(await git(repo, ['log', '-1', `--format=${FORMAT}`]))
-  if (!current) return done({ supported: false, reason: 'This checkout has no commits.' })
-  const base = { supported: true as const, current, source: `${from.remote}/${from.branch}`, checked_at: Date.now() }
-  const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
-  // A checkout with commits of its own is someone's fork: they update it by hand and are not
-  // nagged. Known from what was last fetched, so such a hub never contacts its remote at all.
-  const own: Checked = { supported: false, reason: 'This checkout has commits of its own, so it is updated by hand with git.' }
-  const tracking = `refs/remotes/${from.remote}/${from.branch}`
-  if ((await git(repo, ['rev-parse', '--verify', '--quiet', tracking]).then(() => true, () => false)) && !(await ancestor('HEAD', tracking))) return done(own)
-  const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
-  const target = listed.split(/\s+/)[0] ?? ''
-  if (!/^[0-9a-f]{40,64}$/.test(target)) throw new Error(`${from.remote} has no branch ${from.branch}`)
-  if (target === current.commit) return done({ ...base, target: null, available: [], blocked: null })
-  if (!(await git(repo, ['cat-file', '-e', `${target}^{commit}`]).then(() => true, () => false))) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
-  // The remote is behind this checkout: nothing to install.
-  if (await ancestor(target, 'HEAD')) return done({ ...base, target: null, available: [], blocked: null })
-  const available = releases(await git(repo, ['log', `--format=${FORMAT}`, `HEAD..${target}`]))
-  if (!(await ancestor('HEAD', target))) return done(own)
-  const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
-  const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or update by hand with git.` : null
-  return done({ ...base, target, available, blocked })
+const gitCheckout: UpdateSource = {
+  runs: () => true,
+
+  // Asks the remote what is newest. Reads only; nothing in the checkout changes.
+  async look(repo) {
+    const from = await upstream(repo)
+    if (typeof from === 'string') return from
+    const [current] = await history(repo, '-1')
+    if (!current) return 'This checkout has no commits.'
+    const found = { current, source: `${from.remote}/${from.branch}`, target: null, available: [], blocked: null }
+    const ancestor = (a: string, b: string) => git(repo, ['merge-base', '--is-ancestor', a, b]).then(() => true, () => false)
+    // A checkout with commits of its own is someone's fork: they update it by hand and are not
+    // nagged. Known from what was last fetched, so such a hub never contacts its remote at all.
+    const own = 'This checkout has commits of its own, so it is updated by hand with git.'
+    const tracking = `refs/remotes/${from.remote}/${from.branch}`
+    if ((await git(repo, ['rev-parse', '--verify', '--quiet', tracking]).then(() => true, () => false)) && !(await ancestor('HEAD', tracking))) return own
+    const listed = await git(repo, ['ls-remote', from.remote, `refs/heads/${from.branch}`], 30_000)
+    const target = listed.split(/\s+/)[0] ?? ''
+    if (!/^[0-9a-f]{40,64}$/.test(target)) throw new Error(`${from.remote} has no branch ${from.branch}`)
+    if (target === current.commit) return found
+    if (!(await git(repo, ['cat-file', '-e', `${target}^{commit}`]).then(() => true, () => false))) await git(repo, ['fetch', '--quiet', '--no-tags', from.remote, from.branch], 300_000)
+    // The remote is behind this checkout: nothing to install.
+    if (await ancestor(target, 'HEAD')) return found
+    if (!(await ancestor('HEAD', target))) return own
+    const changed = (await git(repo, ['status', '--porcelain', '--untracked-files=no'])).split('\n').filter(Boolean).map((l) => l.trim().replace(/^\S+\s+/, ''))
+    const blocked = changed.length ? `Files in this checkout were changed by hand (${changed.slice(0, 3).join(', ')}${changed.length > 3 ? ', …' : ''}). Undo those changes, or update by hand with git.` : null
+    return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked }
+  },
+
+  // Fast-forwards, installs the packages, builds and restarts.
+  async install(paths, repo, found, step) {
+    const { restartHub } = await import('./setup.ts')
+    step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
+    await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+    try {
+      step('build', 'Installing packages and building')
+      await build(repo)
+      step('restart', 'Restarting the hub')
+      await restartHub(paths, repo)
+    } catch (error) {
+      step('rollback', 'Putting the previous version back')
+      // Safe: look() refused hand-changed files, so only our own merge is undone.
+      await git(repo, ['reset', '--hard', '--quiet', found.current.commit]).catch(() => {})
+      await build(repo).catch(() => {})
+      await restartHub(paths, repo).catch((e: Error) => step('rollback', `The previous version did not start either: ${e.message}`))
+      throw error
+    }
+  },
 }
 
-// The checkout has a commit newer than its build (pulled by hand without building), so the
-// hub would run old code. A folder without git, or not built at all, is not "stale".
+const source = (repo: string): UpdateSource => updateSources.find((s) => s.runs(repo)) ?? gitCheckout
+
+// Looks for a newer version and remembers the answer for the app.
+export async function check(paths: HubPaths, repo: string): Promise<Checked> {
+  const found = await source(repo).look(repo)
+  const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found }
+  save(paths, { checked })
+  return checked
+}
+
+// The checkout moved to another commit after its last build (pulled by hand without building),
+// so the hub would run old code. A folder without git, or not built at all, is not "stale".
 export async function staleBuild(repo: string): Promise<boolean> {
   if (!fs.existsSync(path.join(repo, '.git'))) return false
   const times = ['dist/hub.mjs', 'web/dist/index.html'].map((f) => fs.statSync(path.join(repo, f), { throwIfNoEntry: false })?.mtimeMs)
   if (times.some((t) => t === undefined)) return false
-  const committed = Number(await git(repo, ['log', '-1', '--format=%ct']).catch(() => '0')) * 1000
-  return committed > Math.min(...(times as number[]))
+  // When HEAD last moved, from git's own record: a pulled commit can be older than the build.
+  const moved = /@\{(\d+)/.exec(await git(repo, ['log', '-g', '-1', '--date=unix', '--format=%gd', 'HEAD']).catch(() => ''))?.[1]
+  return Number(moved ?? 0) * 1000 > Math.min(...(times as number[]))
 }
 
 // Builds the app and the hub bundle (vocorum setup on a fresh clone, and every update).
@@ -158,9 +162,7 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     save(paths, { run: state })
     log(line)
   }
-  const { restartHub } = await import('./setup.ts')
-  const kept = path.join(paths.root, 'backups', `pre-update-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`)
-  let merged = false
+  const kept = path.join(paths.root, 'backups', `pre-update-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
   try {
     step('backup', 'Backing up the hub')
     const { backup } = await import('./backup.ts')
@@ -168,33 +170,20 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     // This one and two earlier ones are enough to go back with; each holds both databases.
     const older = fs.readdirSync(path.dirname(kept)).filter((d) => d.startsWith('pre-update-')).sort().slice(0, -3)
     for (const d of older) fs.rmSync(path.join(path.dirname(kept), d), { recursive: true, force: true })
-    step('download', `Getting ${checked.available.length === 1 ? 'the new version' : `${checked.available.length} new versions`}`)
-    await git(repo, ['merge', '--ff-only', '--quiet', checked.target])
-    merged = true
-    step('build', 'Installing packages and building')
-    await build(repo)
-    step('restart', 'Restarting the hub')
-    await restartHub(paths, repo)
+    await source(repo).install(paths, repo, { ...checked, target: checked.target }, step)
     state.status = 'done'
+    // What the app shows next: the newest of what was just installed, and nothing waiting.
+    save(paths, { checked: { ...checked, current: checked.available[0]!, target: null, available: [] } })
     log(`Updated. A backup from before is in ${kept}`)
   } catch (error) {
     const details = path.join(paths.root, 'update.log')
     fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
-    state.error = `${(error as Error).message}. Details: ${details}`
+    state.error = `${(error as Error).message.replace(/\.$/, '')}. Details: ${details}`
     state.status = 'failed'
-    log(`That did not work: ${state.error}`)
-    if (merged) {
-      step('rollback', 'Putting the previous version back')
-      // Safe: check() refused to start with hand-changed files, so only our own merge is undone.
-      await git(repo, ['reset', '--hard', '--quiet', state.from]).catch(() => {})
-      await build(repo).catch(() => {})
-      await restartHub(paths, repo).catch((e: Error) => log(`The previous version did not start either: ${e.message}`))
-      log(`The hub is back on the version it had. The backup from before is in ${kept}`)
-    } else log('Nothing was changed.')
+    log(`That did not work: ${state.error}\nThe hub is on the version it had.${fs.existsSync(kept) ? ` The backup from before is in ${kept}` : ''}`)
   }
   state.finished_at = Date.now()
   save(paths, { run: state })
-  if (state.status === 'done') await check(paths, repo).catch(() => {})
   return state
 }
 
@@ -231,11 +220,12 @@ export class Updates {
     // The admin agent's rules and limits belong to the version that runs: an update brings new ones.
     if (this.hub.options.config.adminGuildId) void import('./admin.ts').then(({ writeWorkspace }) => writeWorkspace(this.paths)).catch(() => {})
     if (this.mode === 'off') return
-    // Shortly after start, then every six hours. One request each; never keeps the process alive.
+    // Shortly after start, then every six hours (a git checkout: one small request each).
+    // Never keeps the process alive.
     const tick = () => void this.check().catch(() => {})
     this.timer = setTimeout(() => {
       tick()
-      this.timer = setInterval(tick, 6 * HOUR).unref()
+      this.timer = setInterval(tick, source(this.repo).every ?? 6 * HOUR).unref()
     }, 60_000).unref()
   }
 

@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { store } from './store.ts'
+import { byId, store } from './store.ts'
 import { native, setNativeAlerts } from './native.ts'
 
 // The app shows alerts itself from its own connection; the hub needs no push subscription.
@@ -66,14 +66,10 @@ export function useNotificationClicks(onOpen: (channelId: string, messageId: str
 }
 
 // The scopes a channel inherits from, nearest first: thread, channel, category, server.
+// Parents are channels and categories, never threads.
 function chain(state: HubState, channel: Channel): string[] {
-  const all = [...state.channels, ...state.threads]
   const out: string[] = []
-  let c: Channel | undefined = channel
-  while (c) {
-    out.push(c.id)
-    c = c.parent_id ? all.find((x) => x.id === c!.parent_id) : undefined
-  }
+  for (let c: Channel | undefined = channel; c; c = c.parent_id ? byId(state.channels, c.parent_id) : undefined) out.push(c.id)
   out.push(channel.guild_id ?? state.guild.id)
   return out
 }

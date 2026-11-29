@@ -102,8 +102,25 @@ test('denied readers get no snapshot, seen write or update; archive and lock pre
   await th.setArchived(true); expect((await publish(id, document(3), msg.id)).status).toBe(403); expect((await view(id)).board.versions.at(-1).v).toBe(2)
   await th.setArchived(false); await th.setLocked(true); expect((await publish(id, document(3), msg.id)).status).toBe(403); expect((await seen(id, 2)).status).toBe(204)
   expect((await fetch(`${t.hub.localUrl}/api/v10/channels/${id}/messages/${msg.id}`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })).status).toBe(403)
-  await th.setLocked(false); await owner.json(`/client/channels/${channel.id}/permissions/${bot.user.id}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.ATTACH_FILES) } })
-  expect((await publish(id, document(3), msg.id)).status).toBe(403); expect(versions(memberFrames, id)).toEqual([1])
+  expect(versions(memberFrames, id)).toEqual([1])
+})
+
+test("a board is kept wherever the machine's bot may post, also in a channel hidden from the bot's own user; readers still need their own rights", async () => {
+  const guildId = t.config.guildId
+  const hidden = (await t.hub.twin.simulateChannelCreate({ guildId, type: 0, name: 'private-project' })).id
+  await owner.json(`/client/channels/${hidden}/permissions/${guildId}`, { method: 'PUT', json: { type: 0, allow: '0', deny: String(P.VIEW_CHANNEL) } })
+  const thread = (await t.hub.twin.simulateChannelCreate({ guildId, parentId: hidden, type: 11, name: 'private-notes' })).id
+  expect(await t.hub.access.can(bot.user.id, thread, P.VIEW_CHANNEL)).toBe(false)
+  // A plain message from the bot is accepted there, so its board is too.
+  expect((await fetch(`${t.hub.localUrl}/api/v10/channels/${thread}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Working here.' }) })).status).toBe(200)
+  const posted = await publish(thread, document(1)); expect(posted.status).toBe(200)
+  expect((await view(thread)).board).toMatchObject({ machine, versions: [{ v: 1 }] })
+  // The bot reads its board file back; a person without the channel reads neither.
+  const boardFile = filePath(((await posted.json()) as { attachments: Array<{ url: string }> }).attachments[0]!.url)
+  expect((await fetch(`${t.hub.localUrl}${boardFile}`, { headers: { authorization: `Bot ${token}` } })).status).toBe(200)
+  expect((await member.fetch(route(thread))).status).toBe(404); expect((await member.fetch(boardFile)).status).toBe(404)
+  // Still one writer: another machine's bot cannot take it over.
+  expect((await publish(thread, document(2), undefined, peer)).status).toBe(403)
 })
 
 test('two registered machines with one visible bot cannot take over each other’s carrier', async () => {
@@ -439,25 +456,4 @@ test('a restarted hub returns the retained snapshot and per-device cursor', asyn
   await closeClients(); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, extensions: [] }); await t.hub.start()
   owner = new TestDevice(t.hub); owner.cookie = cookie
   expect(await view(id)).toEqual(before); expect(before.seen_version).toBe(1)
-})
-
-test("in a channel shared only with the machine's own Discord bot, that bot's rights let its Kimaki keep a board, and nobody else's do", async () => {
-  const guildId = t.config.guildId, mirrored = '960000000000000077'
-  const hidden = (await t.hub.twin.simulateChannelCreate({ guildId, type: 0, name: 'private-project' })).id
-  await t.hub.twin.mirrorUser({ id: mirrored, username: 'Desk PC', bot: true })
-  await t.hub.twin.mirrorMember({ guildId, userId: mirrored })
-  const see = String(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.ATTACH_FILES)
-  await owner.json(`/client/channels/${hidden}/permissions/${guildId}`, { method: 'PUT', json: { type: 0, allow: '0', deny: String(P.VIEW_CHANNEL) } })
-  for (const target of [mirrored, memberId]) await owner.json(`/client/channels/${hidden}/permissions/${target}`, { method: 'PUT', json: { type: 1, allow: see, deny: '0' } })
-  const thread = (await t.hub.twin.simulateChannelCreate({ guildId, parentId: hidden, type: 11, name: 'private-notes' })).id
-  const mapTo = (id: string) => t.hub.store.db.execute({ sql: 'INSERT INTO machine_bots (machine, discord_user_id, name) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET discord_user_id = excluded.discord_user_id', args: [machine, id, 'Desk PC'] })
-  expect((await publish(thread, document(1))).status).toBe(403)
-  await mapTo(memberId) // a person is not a machine's bot
-  expect((await publish(thread, document(1))).status).toBe(403)
-  await mapTo(mirrored)
-  const accepted = await publish(thread, document(1)); expect(accepted.status).toBe(200)
-  expect((await view(thread)).board).toMatchObject({ machine, versions: [{ v: 1 }] })
-  // Another machine's Kimaki gets nothing from this mapping.
-  expect((await publish(thread, document(2), undefined, peer)).status).toBe(403)
-  await t.hub.store.db.execute({ sql: 'DELETE FROM machine_bots WHERE machine = ?', args: [machine] })
 })

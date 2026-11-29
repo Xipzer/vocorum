@@ -8,7 +8,7 @@ import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from 
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { clock, leave } from './text.ts'
+import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 
 const IS_VOICE = 1 << 13
@@ -25,7 +25,7 @@ export function stamp(iso: string) {
   const day = d.toDateString()
   if (day === new Date().toDateString()) return `Today at ${clock(iso)}`
   if (day === new Date(Date.now() - 86_400_000).toDateString()) return `Yesterday at ${clock(iso)}`
-  return `${d.toLocaleDateString()} ${clock(iso)}`
+  return `${shortDate(d)} ${clock(iso)}`
 }
 
 const web = (url: unknown): string | undefined => (typeof url === 'string' && /^(https?:\/\/|\/)/i.test(url) ? url : undefined)

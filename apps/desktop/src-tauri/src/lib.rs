@@ -39,6 +39,8 @@ pub struct State {
   last_alert: Mutex<Option<(String, Option<String>, std::time::Instant)>>,
   #[cfg(desktop)]
   update: Mutex<Option<tauri_plugin_updater::Update>>,
+  #[cfg(desktop)]
+  resume: Mutex<Option<updates::Resume>>,
   show_update_check: std::sync::atomic::AtomicBool,
 }
 
@@ -152,7 +154,9 @@ pub fn show_main(app: &AppHandle) {
     #[cfg(desktop)]
     let _ = window.unminimize();
     let _ = window.show();
-    let _ = window.set_focus();
+    if data_dir().is_none() {
+      let _ = window.set_focus();
+    }
     return;
   }
   if let Err(error) = build_main(app) {
@@ -161,6 +165,9 @@ pub fn show_main(app: &AppHandle) {
 }
 
 fn build_main(app: &AppHandle) -> tauri::Result<()> {
+  // The first window after an update comes back the way the last one was.
+  #[cfg(desktop)]
+  let resume = app.state::<State>().resume.lock().ok().and_then(|mut r| r.take());
   let mut url = app_url();
   // Opened from an alert in the last half minute: go to its message.
   if let Some((channel, message, at)) = app.state::<State>().last_alert.lock().ok().and_then(|mut l| l.take()) {
@@ -209,8 +216,10 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     }
     None => builder,
   };
+  // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
   let builder = builder
+    .focused(data_dir().is_none() && resume.as_ref().is_none_or(|r| r.focus))
     .inner_size(1180.0, 780.0)
     .min_inner_size(380.0, 520.0)
     .background_color(tauri::window::Color(6, 6, 8, 255))
@@ -228,6 +237,10 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   #[cfg(target_os = "linux")]
   let builder = builder.theme(Some(tauri::Theme::Dark));
   let window = builder.build()?;
+  #[cfg(desktop)]
+  if let Some(resume) = &resume {
+    resume.apply(&window);
+  }
   #[cfg(target_os = "linux")]
   linux_media(&window);
   #[cfg(windows)]
@@ -437,6 +450,10 @@ pub fn set_update_item(app: &AppHandle, version: Option<&str>) {
     let _ = menu.restart.set_text(label);
     let _ = menu.restart.set_enabled(version.is_some());
   }
+  // The page shows a waiting update in its title bar; it reads which from /app/info.
+  if let Some(window) = app.get_webview_window(MAIN) {
+    let _ = window.eval("window.dispatchEvent(new Event('vocorum-update'))");
+  }
 }
 
 #[cfg(desktop)]
@@ -463,7 +480,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         let _ = if on { launcher.enable() } else { launcher.disable() };
       }
       "check" => open_update_check(app),
-      "update" => updates::install(app),
+      "update" => updates::install_in_background(app, true),
       "quit" => app.exit(0),
       _ => {}
     })
@@ -498,19 +515,14 @@ async fn check_app_update(app: AppHandle) -> Result<Value, String> {
   { let _ = app; Err("Check for updates in the App Store.".into()) }
 }
 
-// "Restart to update" in the update dialog: the same action as the tray item.
+// "Restart to update" in the update dialog, or (`quiet`) the page installing by itself
+// while the person is away. It answers only when the update failed.
 #[tauri::command]
-fn install_app_update(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
+async fn install_app_update(app: AppHandle, quiet: Option<bool>) -> Result<(), String> {
   #[cfg(desktop)]
-  {
-    if state.update.lock().map_err(|_| "Check again.")?.is_none() {
-      return Err("No update is waiting. Check again.".into());
-    }
-    updates::install(&app);
-    Ok(())
-  }
+  return updates::install(&app, quiet != Some(true)).await;
   #[cfg(mobile)]
-  { let _ = (app, state); Err("Update Vocorum in the App Store.".into()) }
+  { let _ = (app, quiet); Err("Update Vocorum in the App Store.".into()) }
 }
 
 // Reads the "Update automatically" switch, or sets it when given a value.
@@ -544,7 +556,7 @@ fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
 
 // VOCORUM_DATA_DIR keeps everything of one app run (pairing, web storage) in that
 // folder, so the end-to-end tests never touch the person's own app.
-fn data_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
   std::env::var_os("VOCORUM_DATA_DIR").filter(|d| !d.is_empty()).map(std::path::PathBuf::from)
 }
 
@@ -596,6 +608,8 @@ pub fn run() {
         show_update_check: Default::default(),
         #[cfg(desktop)]
         update: Mutex::new(None),
+        #[cfg(desktop)]
+        resume: Mutex::new(updates::Resume::take(&dir)),
       };
       app.manage(state);
       let handle = app.handle().clone();
@@ -655,10 +669,16 @@ pub fn run() {
         tray(&handle)?;
         updates::start(handle.clone());
       }
-      // Set by an automatic update that ran while the window was closed.
-      let after_update = std::env::var("VOCORUM_START_HIDDEN").is_ok_and(|v| v == "1");
-      std::env::remove_var("VOCORUM_START_HIDDEN");
-      let hidden = after_update || std::env::args().any(|a| a == "--hidden");
+      // After an update the app comes back as it was (see updates::Resume): the update
+      // restarts it with the arguments of its first start, which may no longer hold.
+      let hidden = std::env::args().any(|a| a == "--hidden");
+      #[cfg(desktop)]
+      let hidden = match app.state::<State>().resume.lock() {
+        // Back in the tray: the window the person opens later is an ordinary one.
+        Ok(mut resume) if resume.as_ref().is_some_and(|r| !r.open) => resume.take().is_some(),
+        Ok(resume) if resume.is_some() => false,
+        _ => hidden,
+      };
       if !hidden {
         show_main(&handle);
       }

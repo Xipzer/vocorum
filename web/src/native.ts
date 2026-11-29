@@ -4,7 +4,7 @@
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
 type Frame = { t: string; d: any }
-type Info = { version: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null }
+type Info = { version: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; update?: string | null }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 

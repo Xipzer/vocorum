@@ -19,7 +19,7 @@ import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, Mem
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
-import { DM_GUILD, dmName, dmUser, isDm, machineNamed, snowflakeGt, store, THREAD_TYPES, machineName, useMachineName, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
 import { bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace } from './TitleBar.tsx'
@@ -43,7 +43,7 @@ import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
-import { rendered } from './perf.ts'
+import { drawn, rendered } from './perf.ts'
 
 export function applyAccent(accent: string | null) {
   if (accent === 'pink') document.documentElement.dataset['accent'] = 'pink'
@@ -272,6 +272,7 @@ function UserPanel({ state }: { state: HubState }) {
 }
 
 const NO_MACHINES: never[] = []
+const NO_STATES: Record<string, SessionSummary['state']> = {}
 
 // The system light is connectivity: green when this device reaches the hub and every
 // machine is up, amber when a machine is offline, red when the hub can't be reached.
@@ -501,7 +502,9 @@ function threadMark(state: SessionSummary['state'] | undefined, unread: boolean)
 
 // Memoised: a message anywhere replaces the workspace state and redraws the sidebar, and
 // each row should redraw only when its own thread, session, unread or mention count does.
-const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, session, favourite, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; session?: SessionSummary; favourite: boolean; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, favourite, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; favourite: boolean; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
+  // Its own session: one changes with every message of its agent, and only this row shows it.
+  const session = useStore((d) => d.sessions[thread.id])
   const state = session?.state
   const mark = threadMark(state, unread)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -547,19 +550,19 @@ const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', parent: 'pare
 function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; threadId: string; title: (t: Channel) => string; unread: (t: Channel) => boolean; onOpen: (id: string) => void }) {
   const links = useStore((d) => d.linked[threadId])
   const threads = useStore((d) => d.state?.threads)
-  const sessions = useStore((d) => d.sessions)
+  const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, d.sessions[l.id]?.state])), sameValues)
   useEffect(() => {
     void store.loadLinks(threadId).catch(() => {})
   }, [threadId])
   if (!links?.length) return null
-  const eligible = mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(sessions[t.id]?.state,unread(t))) })
+  const eligible = mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(states[t.id],unread(t))) })
   if (!eligible.length) return null
   const shown = [...eligible].sort(newestThreadFirst).slice(0, LINKED_ROWS)
   return (
     <div className="linked" aria-label="Linked sessions">
       {shown.map((link) => {
         const thread = threads?.find((t) => t.id === link.id)
-        const state = sessions[link.id]?.state
+        const state = states[link.id]
         const isUnread = Boolean(thread && unread(thread))
         const mark = threadMark(state, isUnread)
         return (
@@ -855,8 +858,7 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
   return sameRows(a.state.channels, b.state.channels, a.seen, b.seen) && sameRows(a.state.threads, b.state.threads, a.seen, b.seen)
 }
 function sameSeen(a: SidebarProps, b: SidebarProps) {
-  const row = (state: HubState, id: string) => state.threads.find((c) => c.id === id) ?? state.channels.find((c) => c.id === id)
-  const unread = (p: SidebarProps, id: string) => snowflakeGt(row(p.state, id)?.last_message_id, p.seen[id])
+  const unread = (p: SidebarProps, id: string) => snowflakeGt((byId(p.state.threads, id) ?? byId(p.state.channels, id))?.last_message_id, p.seen[id])
   for (const id in b.seen) if (b.seen[id] !== a.seen[id] && unread(a, id) !== unread(b, id)) return false
   for (const id in a.seen) if (!(id in b.seen)) return false
   return true
@@ -887,9 +889,10 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   latestOpen.current = openLatest
   const onOpen = useCallback((id: string) => latestOpen.current(id), [])
   const listRef = useRef<HTMLDivElement>(null)
+  drawn('sidebar')
   const online = useStore((d) => d.online)
-  const sessions = useStore((d) => d.sessions)
-  const machines = useStore((d) => d.machines)
+  // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
+  const machines = useStore((d) => d.machines.map(({ name, online }) => ({ name, online })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const scheduledCount = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
@@ -899,6 +902,10 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const [query, setQuery] = useState('')
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
   const filtering = mask !== ALL_MARKS
+  // A session changes with every message of its agent, and each row reads its own. The list is
+  // drawn again for the count that need you, and for a change of state only while a filter sorts by it.
+  const waiting = useStore((d) => Object.values(d.sessions).filter((s) => s.state === 'waiting').length)
+  const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, s.state])) : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('collapsed') ?? '{}'))
   const [showOlder, setShowOlder] = useState<Record<string, boolean>>({})
@@ -923,7 +930,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const hideMuted = Boolean(state.notifications?.hide_muted?.includes(guild))
   const left = useMemo(() => new Set(state.left_threads), [state.left_threads])
   const kept = (c: Channel) => c.id === current || (mentionCounts[c.id] ?? 0) > 0 || (!left.has(c.id) && (!hideMuted || !muted(c)))
-  const passes = (t:Channel) => !filtering || Boolean(mask & markBit(sessions[t.id]?.state,unread(t)))
+  const passes = (t:Channel) => !filtering || Boolean(mask & markBit(states[t.id],unread(t)))
   const q = query.trim().toLowerCase()
   const hit = (c: Channel) => !q || title(c).toLowerCase().includes(q)
   const guilds = store.guilds()
@@ -948,7 +955,6 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, threadList.nextExpiry - Date.now())))
     return () => window.clearTimeout(timer)
   }, [threadList.nextExpiry, clock])
-  const waiting = Object.values(sessions).filter((s) => s.state === 'waiting').length
   // A machine that's down dims its category; the reason lives in the status light.
   const machineOf = (category: Channel) => {
     const machine = machineNamed(state, category.name ?? '')?.toLowerCase()
@@ -956,7 +962,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   }
   const row = (thread: Channel) => (
     <Fragment key={thread.id}>
-      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} session={sessions[thread.id]} favourite={favourites.includes(thread.id)} mentions={thread.id === current ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
+      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} favourite={favourites.includes(thread.id)} mentions={thread.id === current ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
       {thread.id === current && !q && <LinkedRows mask={mask} unread={unread} threadId={thread.id} title={title} onOpen={onOpen} />}
     </Fragment>
   )
@@ -1119,7 +1125,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
             const matching = threads.filter(t=>hit(t)&&passes(t)&&kept(t))
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
-            const listed = (t: Channel) => t.id === current || threadList.visible.has(t.id) || (filtering && markBit(sessions[t.id]?.state,unread(t)) !== 16)
+            const listed = (t: Channel) => t.id === current || threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
             const live = q ? matching : matching.filter(listed)
             const older = q ? [] : matching.filter((t) => !listed(t))
             const visible = hidden ? live.filter((t) => t.id === current || unread(t)) : showOlder[channel.id] ? matching : live
@@ -1339,6 +1345,12 @@ function OfflineNotice() {
   )
 }
 
+// Its children only for a thread that is a session. Asked here, so that a session changing
+// (every message of its agent) does not draw the whole app again.
+function ForSession({ id, children }: { id: string; children: ReactNode }) {
+  return useStore((d) => Boolean(d.sessions[id])) ? children : null
+}
+
 function Main() {
   const state = useStore((d) => d.state)
   const [current, setCurrent] = useRoute()
@@ -1374,7 +1386,6 @@ function Main() {
   const wide = useMediaQuery('(min-width: 2400px)')
   const wider = useMediaQuery('(min-width: 3200px)')
   const [autoBoard, setAutoBoard] = useState(() => localStorage.getItem('wide:workspace') !== 'off')
-  const sessionMap = useStore((d) => d.sessions)
   const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
   const account = state?.me.id
   useEffect(() => {
@@ -1851,7 +1862,7 @@ function Main() {
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
-      {wider && autoBoard && !panel && channel && sessionMap[channel.id] && <WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} />}
+      {wider && autoBoard && !panel && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {wide && !overview && !page && (!panel || (wider && panel.kind === 'workspace')) && <ActivityPane onOpen={open} />}

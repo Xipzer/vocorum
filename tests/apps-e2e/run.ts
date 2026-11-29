@@ -4,6 +4,10 @@
 //
 //   node --import tsx tests/apps-e2e/run.ts --platform linux|windows --release <dir> [--from <older AppImage|installer>] [--app <file>] [--report <file.json>] [--only main|update]
 //
+// On a Windows PC where the person has Vocorum installed, the release's built program
+// (VOCORUM_E2E_EXE) runs beside it from the test folder, and installing, updating and
+// the notification are reported as skipped: they would replace or speak as their app.
+//
 // --release is a folder as `max/scripts/build-apps.sh` or `apps/desktop/scripts/release.sh`
 // writes it (release.json and the files). Linux needs tauri-driver and WebKitWebDriver
 // (VOCORUM_E2E_WEBDRIVER); Windows runs from WSL with node on Windows.
@@ -57,8 +61,12 @@ async function until<T>(what: string, fn: () => Promise<T>, timeoutMs = 30_000):
   }
 }
 
-type Result = { check: string; ok: boolean; ms: number; detail: string }
+type Result = { check: string; ok: boolean; skipped?: true; ms: number; detail: string }
 const results: Result[] = []
+function skip(name: string, why: string) {
+  results.push({ check: name, ok: true, skipped: true, ms: 0, detail: why })
+  console.log(`skip  ${name}: ${why}`)
+}
 async function check(name: string, fn: () => Promise<string | void>) {
   const started = Date.now()
   try {
@@ -79,14 +87,13 @@ const channel = hub.demo.kimaki
 const tag = Date.now().toString(36)
 let run: AppRun | null = null
 
-// Refuses before anything is touched: the cleanup below uninstalls, so a refusal inside
-// the try would remove the person's own app.
+const beside = "the person's own Vocorum is installed on this PC"
+// Before the try: a refusal must not reach the cleanup.
 if (win) win.prepareWindows()
 
 try {
-  if (win) {
-    await check('installs', async () => `version ${win.installWindows(app)}`)
-  }
+  if (win?.occupied) skip('installs', beside)
+  else if (win) await check('installs', async () => `version ${win.installWindows(app)}`)
   const link = await hub.pairLink(`e2e ${platform}`)
   const paired = args.only !== 'update' && await check('pairs and signs in', async () => {
     run = linux ? await linux.launchLinux({ app, link }) : await win!.launchWindows({ link })
@@ -111,7 +118,8 @@ try {
       await channel.send(text)
       await until('the message on screen', () => page.eval<boolean>(`document.querySelector('.messages')?.innerText.includes(${JSON.stringify(text)}) ?? false`))
     })
-    await check('shows a native notification', async () => {
+    if (win?.occupied) skip('shows a native notification', beside)
+    else await check('shows a native notification', async () => {
       // As if the window were in the background: the hub only alerts devices not in use.
       await page.eval(`window.__TAURI_INTERNALS__.invoke('set_focus', { focus: { channel_id: null, visible: false } })`)
       await sleep(1500)
@@ -138,7 +146,8 @@ try {
     await page.stop()
     run = null
   }
-  if (args.from && args.only !== 'main') {
+  if (args.from && args.only !== 'main' && win?.occupied) skip(`updates itself from ${path.basename(args.from)} to ${release.version}`, beside)
+  else if (args.from && args.only !== 'main') {
     hub.publish(args.release)
     await check(`updates itself from ${path.basename(args.from)} to ${release.version}`, async () => {
       const link = await hub.pairLink(`e2e ${platform} update`)
@@ -156,11 +165,12 @@ try {
   }
 } finally {
   await (run as AppRun | null)?.stop().catch(() => {})
-  if (win) win.uninstallWindows()
+  if (win) win.cleanWindows()
   await hub.stop()
 }
 
 const failed = results.filter((r) => !r.ok)
-console.log(`\n${platform} ${release.version}: ${results.length - failed.length} of ${results.length} checks passed`)
+const skipped = results.filter((r) => r.skipped)
+console.log(`\n${platform} ${release.version}: ${results.length - failed.length - skipped.length} of ${results.length - skipped.length} checks passed${skipped.length ? `, ${skipped.length} skipped` : ''}`)
 if (args.report) fs.writeFileSync(args.report, JSON.stringify({ platform, version: release.version, results }, null, 2))
 process.exit(failed.length ? 1 : 0)

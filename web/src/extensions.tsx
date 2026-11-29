@@ -10,8 +10,9 @@ export type ClientExtension = {
   id: string
   title?: string
   ownerOnly?: boolean
-  // A hook: its own stage for a voice room it knows, in place of the tiles; null for any other room.
-  useVoiceStage?: (props: { channel: Channel; state: HubState; here: boolean }) => ReactNode | null
+  // A hook: a voice room this extension knows as its own gets its stage in place of the tiles and,
+  // if it has one, its chat in the room's chat pane; null for any other room.
+  useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode } | null
   Page?: (props: { onMenu: () => void; onOpen: (id: string) => void }) => ReactNode
   SidebarRow?: (props: { active: boolean; onOpen: () => void }) => ReactNode
   BeforeChannels?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode

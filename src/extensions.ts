@@ -6,6 +6,7 @@
 import type http from 'node:http'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
+import type { UpdateSource } from './updates.ts'
 
 export type HubExtension = {
   id: string
@@ -19,3 +20,7 @@ export type HubExtension = {
 export type HubExtensionFactory = (hub: Hub) => HubExtension
 
 export const extensions: HubExtensionFactory[] = []
+
+// Other ways this edition's hubs are put in place and updated, besides a git checkout
+// (src/updates.ts). The first that says it runs a folder updates it.
+export const updateSources: UpdateSource[] = []

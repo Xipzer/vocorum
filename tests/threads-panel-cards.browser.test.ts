@@ -222,9 +222,8 @@ test.skipIf(!after)('cards: sections, order, edges, lines and the meta line', as
   expect(await line(ids.tidy)).toBe('Tidy the README and fix the two broken badge links at the top')
   expect(await card(page, ids.cache).locator('.ov-line').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(2)
   // Count and age; a working thread shows its run clock, not the 20 seconds since its last step.
-  // A hub that keeps no run clock shows that age instead.
   const meta = (id: string) => card(page, id).locator('.result-where').innerText().then((s) => s.replace(/\s+/g, ' ').trim())
-  expect(await meta(ids.working)).toMatch('activity' in hub.sessions ? /^2 1[34]m$/ : /^2 just now$/)
+  expect(await meta(ids.working)).toMatch(/^2 1[34]m$/)
   expect(await meta(ids.tidy)).toBe('1 3d')
   expect(await meta(ids.archived)).toBe('1 6d')
   expect(await card(page, ids.buttons).locator('.action-row button').allInnerTexts()).toEqual(['Rebase', 'Squash'])

@@ -7,7 +7,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { Hub } from '../src/hub.ts'
-import { type ActivitySnapshot } from '../src/run-activity.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, phone: TestDevice, dir: string, A: string, B: string
@@ -15,7 +14,7 @@ const R = 'session_fixture_a',
   S = 'session_fixture_b',
   t0 = Date.now() - 240_000
 const sockets = new Set<WebSocket>()
-type Packet = { t: string; d: ActivitySnapshot & { watch?: number; id?: string } }
+type Packet = { t: string; d: { id?: string; runStartedAt?: number | null } }
 const record = (thread: string, ...events: unknown[]) =>
   fs.appendFileSync(
     path.join(dir, 'session-events', thread + '.jsonl'),
@@ -34,7 +33,7 @@ const snapshot = (root: string, offset: number, active: boolean) => ({
   activeSessionIds: active ? [root] : [],
   sessions: [{ sessionId: root, inbox: [], forms: [], permissions: [] }],
 })
-const view = (id: string) => t.hub.sessions.activity.read(id)
+const startedAt = (id: string) => t.hub.sessions.journal.startedAt(id)
 const overview = async (id: string) => (await phone.json('/client/overview')).sessions.find((s: { id: string }) => s.id === id)
 function bind(thread: string, root: string, home = dir) {
   const db = new DatabaseSync(path.join(home, 'kimaki.db'))
@@ -112,39 +111,22 @@ test('only a bound root start supplies elapsed time; an active snapshot, typing,
     ev(R, 3, 'session.tool.input.started', { assistantMessageID: 'answer', id: 'action', name: 'read' }),
     ev(R, 4, 'session.tool.called', { assistantMessageID: 'answer', id: 'action', input: { text: 'private-fixture-input' } }),
   )
-  expect((await view(A)).run).toMatchObject({ state: 'running', started_at: null, id: null })
+  expect(await startedAt(A)).toBeNull()
   expect((await overview(A)).runStartedAt).toBeNull()
-  record(
-    A,
-    ev(R, 5, 'session.execution.started'),
-    ev(R, 6, 'session.reasoning.ended', { text: 'private-fixture-input' }),
-    ev(R, 7, 'session.inbox.delivered', { inboxID: 'request_one' }),
-  )
-  const s = await view(A)
-  expect(s.run).toMatchObject({ id: `evt_${R}_5`, started_at: t0 + 5000 })
-  expect(s.pending).toEqual([])
-  expect(JSON.stringify(s)).not.toContain('private-fixture-input')
-  expect(s.events.find((e) => e.kind === 'session.tool.called')?.tool).toBe('read')
+  record(A, ev(R, 5, 'session.execution.started'), ev(R, 6, 'session.reasoning.ended', { text: 'private-fixture-input' }), ev(R, 7, 'session.inbox.delivered', { inboxID: 'request_one' }))
+  expect(await startedAt(A)).toBe(t0 + 5000)
   expect((await overview(A)).runStartedAt).toBe(t0 + 5000)
-  // Same start replayed late, followed by a real interrupt with a correction queued.
-  record(
-    A,
-    ev(R, 8, 'session.inbox.enqueued', { inboxID: 'correction', item: { type: 'user', delivery: 'queue' } }),
-    ev(R, 9, 'session.execution.interrupted', { reason: 'user' }),
-    ev(R, 5, 'session.execution.started'),
-  )
-  const after = await view(A)
-  expect(after.run).toMatchObject({ state: 'ended', started_at: t0 + 5000, ended_at: t0 + 9000, reason: 'user' })
-  expect(after.pending.map((r) => r.id)).toEqual(['correction'])
+  // The same start replayed late after a real interrupt does not restart the clock.
+  record(A, ev(R, 9, 'session.execution.interrupted', { reason: 'user' }), ev(R, 5, 'session.execution.started'))
+  expect(await startedAt(A)).toBeNull()
   expect((await overview(A)).runStartedAt).toBeNull()
-  record(A, ev(R, 10, 'session.execution.started'), ev(R, 11, 'session.inbox.delivered', { inboxID: 'correction' }))
-  expect((await view(A)).pending).toEqual([])
-  expect((await view(A)).run.started_at).toBe(t0 + 10000)
+  record(A, ev(R, 10, 'session.execution.started'))
+  expect(await startedAt(A)).toBe(t0 + 10000)
 })
 
 test('hub restart recovers the original clock; unknown, rotated and rebound journals cannot borrow another start', async () => {
   record(A, ev(R, 1, 'session.execution.started'))
-  expect((await view(A)).run.started_at).toBe(t0 + 1000)
+  expect(await startedAt(A)).toBe(t0 + 1000)
   const cookie = phone.cookie
   await t.hub.stop()
   t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, extensions: [] })
@@ -153,36 +135,39 @@ test('hub restart recovers the original clock; unknown, rotated and rebound jour
   phone.cookie = cookie
   const c = await listen()
   c.ws.send(JSON.stringify({ op: 'focus', d: { channel_id: A } }))
-  await waitFor(() => c.packets.some((p) => p.t === 'SESSION_STATE' && p.d.id === A && (p.d as any).runStartedAt === t0 + 1000))
-  expect(c.packets.some((p) => p.t === 'WORKSPACE_ACTIVITY')).toBe(false)
-  expect((await view(A)).run.started_at).toBe(t0 + 1000)
-  expect((await view(B)).available).toBe(false)
+  await waitFor(() => c.packets.some((p) => p.t === 'SESSION_STATE' && p.d.id === A && p.d.runStartedAt === t0 + 1000))
+  expect(await startedAt(A)).toBe(t0 + 1000)
+  expect(await startedAt(B)).toBeNull()
   const file = path.join(dir, 'session-events', A + '.jsonl')
   fs.writeFileSync(file, '')
   record(A, snapshot(R, 40000, true))
-  expect((await view(A)).run.started_at).toBeNull()
+  expect(await startedAt(A)).toBeNull()
   record(A, ev(R, 50, 'session.execution.started'))
-  expect((await view(A)).run.started_at).toBe(t0 + 50000)
+  expect(await startedAt(A)).toBe(t0 + 50000)
   record(A, snapshot(R, 51000, true))
-  expect((await view(A)).run.started_at).toBeNull()
+  expect(await startedAt(A)).toBeNull()
   record(A, ev(R, 55, 'session.execution.started'))
   const other = path.join(dir, 'peer')
   fs.mkdirSync(other)
   bind(A, S, other)
   vi.stubEnv('VOCORUM_KIMAKI_DIRS', [dir, other].join(':'))
-  expect((await view(A)).available).toBe(false)
+  expect(await startedAt(A)).toBeNull()
   vi.stubEnv('VOCORUM_KIMAKI_DIRS', dir)
-  expect((await view(A)).run.started_at).toBe(t0 + 55000)
+  expect(await startedAt(A)).toBe(t0 + 55000)
   bind(A, 'another_root')
-  expect((await view(A)).run.started_at).toBeNull()
+  expect(await startedAt(A)).toBeNull()
 })
 
-test('no client can read a thread journal: there is no route and no subscription', async () => {
+test('anyone who can read the thread starts its clock by opening it, not only the owner', async () => {
   record(A, ev(R, 1, 'session.execution.started'))
-  expect((await phone.fetch(`/client/channels/${A}/activity`)).status).toBe(404)
-  const c = await listen()
-  c.ws.send(JSON.stringify({ op: 'activity', d: { channel_id: A, watch: 1 } }))
+  const invite = await phone.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'sam' } }),
+    login = 'sam@example.test'
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: login })
+  await t.hub.refreshLogins()
+  const member = new TestDevice(t.hub, { 'tailscale-user-login': login })
+  await member.pair(invite.code)
+  const c = await listen(member, login)
   c.ws.send(JSON.stringify({ op: 'focus', d: { channel_id: A } }))
-  await waitFor(() => c.packets.some((p) => p.t === 'SESSION_STATE' && p.d.id === A))
-  expect(c.packets.some((p) => p.t === 'WORKSPACE_ACTIVITY')).toBe(false)
+  await waitFor(() => c.packets.some((p) => p.t === 'SESSION_STATE' && p.d.id === A && p.d.runStartedAt === t0 + 1000))
+  expect((await member.json('/client/overview')).sessions.find((s: { id: string }) => s.id === A).runStartedAt).toBe(t0 + 1000)
 })

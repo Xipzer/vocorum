@@ -190,7 +190,7 @@ export type HubRelease = { commit: string; date: string; title: string; notes: s
 export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
-  run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null } | null
+  run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number } | null
 }
 
 export class ApiError extends Error {

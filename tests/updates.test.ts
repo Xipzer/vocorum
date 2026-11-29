@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { hubPaths } from '../src/config.ts'
-import { check } from '../src/updates.ts'
+import { check, staleBuild } from '../src/updates.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-updates-'))
@@ -85,6 +85,33 @@ test('a checkout changed by hand is told so; a fork or a checkout with no remote
   git(alone, 'commit', '-q', '-m', 'Only commit')
   expect(await check(paths, alone)).toMatchObject({ supported: false, reason: expect.stringMatching(/no remote/) })
   expect(await check(paths, work)).toMatchObject({ supported: false, reason: expect.stringMatching(/not installed with git/) })
+})
+
+test('a checkout that moved after its build is stale, even to a commit dated before the build', async () => {
+  const repo = path.join(work, 'built')
+  fs.mkdirSync(path.join(repo, 'web/dist'), { recursive: true })
+  fs.mkdirSync(path.join(repo, 'dist'))
+  git(repo, 'init', '-q', '-b', 'main')
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n')
+  git(repo, 'add', 'a.txt')
+  git(repo, 'commit', '-q', '-m', 'One')
+  expect(await staleBuild(repo)).toBe(false)
+  // Built a few seconds from now, so the test does not wait for the clock.
+  const built = new Date(Date.now() + 5000)
+  for (const f of ['dist/hub.mjs', 'web/dist/index.html']) {
+    fs.writeFileSync(path.join(repo, f), '')
+    fs.utimesSync(path.join(repo, f), built, built)
+  }
+  expect(await staleBuild(repo)).toBe(false)
+  // A commit written last year, somewhere else, is pulled now.
+  const elsewhere = path.join(work, 'elsewhere')
+  execFileSync('git', ['clone', '-q', repo, elsewhere])
+  fs.writeFileSync(path.join(elsewhere, 'a.txt'), 'b\n')
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-am', 'Two'], { cwd: elsewhere, env: { ...process.env, GIT_COMMITTER_DATE: '2025-01-01T00:00:00Z', GIT_AUTHOR_DATE: '2025-01-01T00:00:00Z' } })
+  git(repo, 'pull', '-q', '--ff-only', elsewhere, 'main')
+  const older = new Date(Date.now() - 60_000)
+  for (const f of ['dist/hub.mjs', 'web/dist/index.html']) fs.utimesSync(path.join(repo, f), older, older)
+  expect(await staleBuild(repo)).toBe(true)
 })
 
 test('only the hub owner sees or starts updates, and nothing can be installed when nothing is new', async () => {

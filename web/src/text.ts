@@ -24,9 +24,24 @@ export function wallHue(name: string): string {
   return HUES[h % HUES.length]!
 }
 
-export function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+// Every message row shows a time, and toLocaleTimeString builds a new formatter on each call
+// (about a tenth of a millisecond). One is kept instead, and made again when the computer's
+// time zone or summer time changes, since a formatter keeps the zone it was made in.
+let offset = NaN
+let times: Intl.DateTimeFormat, dates: Intl.DateTimeFormat
+function formatted(date: Date, part: 'time' | 'date'): string {
+  if (Number.isNaN(date.getTime())) return 'Invalid Date'
+  const now = new Date().getTimezoneOffset()
+  if (now !== offset) {
+    offset = now
+    times = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+    dates = new Intl.DateTimeFormat()
+  }
+  return (part === 'time' ? times : dates).format(date)
 }
+export const clock = (iso: string) => formatted(new Date(iso), 'time')
+// The date as the computer writes it: "24/11/2026".
+export const shortDate = (date: Date) => formatted(date, 'date')
 
 // Machine names as people say them: "desktop" reads "Desktop".
 export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)

@@ -599,13 +599,12 @@ export class Hub {
           const thread = await this.boards.fileThread(attachmentId)
           if (!thread) throw new HttpError(404, 'Unknown attachment')
           if (machine) {
-            const key = botTokenKey((req.headers.authorization ?? '').replace(/^Bot\s+/i, ''))
-            const user = this.botUsers.get(key) ?? this.options.config.botUserId
+            // A bot reads a board in its machine's servers, as it reads any file there.
             const guild = (await this.twin.prisma.channel.findUnique({ where: { id: thread }, select: { guildId: true } }))?.guildId
             const { guildId, adminGuildId, adminBotReady } = this.options.config
             const memberships = (await this.store.botGuilds()).get(machine)?.filter(id => this.guildIds.has(id) && id !== adminGuildId)
             const allowed = machine === 'admin' ? Boolean(adminBotReady && guild === adminGuildId) : guild !== adminGuildId && (memberships?.length ? memberships.includes(guild ?? '') : guild === guildId)
-            if (!allowed || !await this.boards.canRead(user, thread)) throw new HttpError(404, 'Unknown attachment')
+            if (!allowed) throw new HttpError(404, 'Unknown attachment')
           } else {
             if (!device) throw new HttpError(404, 'Unknown attachment')
             await this.checkHuman(req, pathname)

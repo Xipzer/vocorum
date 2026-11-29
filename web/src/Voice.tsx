@@ -167,28 +167,32 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const over = useMedia('(max-width: 1100px)')
   const [sheet, setSheet] = useState(false)
   const [audio, setAudio] = useState<SheetSpec | null>(null)
-  // Beside the call, the choice is remembered on this device; until one is made, a room
-  // with messages shows them.
-  const [choice, setChoice] = useState(() => localStorage.getItem(CHAT_KEY))
-  const docked = choice ? choice === '1' : Boolean(channel.last_message_id)
-  const chatOpen = Boolean(chat) && (over ? sheet : docked)
+  const here = voice.channelId === channel.id && voice.status !== 'idle'
+  // A room an extension knows as its own: its stage, and its chat if it has one. Every
+  // extension's hook runs on every render (the list never changes); the first room offered wins.
+  const own =
+    extensions
+      .map((e) => {
+        const room = e.useVoiceRoom?.({ channel, state, here }) ?? null
+        return !e.ownerOnly || state.hub_owner === true ? room : null
+      })
+      .find((room) => room !== null) ?? null
+  const pane = own?.chat ? () => own.chat : chat
+  // Beside the call, the choice is remembered on this device (apart for an extension's chat);
+  // until one is made, a room with messages shows them, and an extension's chat shows.
+  const chatKey = own?.chat ? `${CHAT_KEY}:own` : CHAT_KEY
+  const [, chose] = useState(0)
+  const choice = localStorage.getItem(chatKey)
+  const docked = choice ? choice === '1' : Boolean(own?.chat || channel.last_message_id)
+  const chatOpen = Boolean(pane) && (over ? sheet : docked)
   const showChat = (open: boolean) => {
     if (over) return setSheet(open)
-    localStorage.setItem(CHAT_KEY, open ? '1' : '0')
-    setChoice(open ? '1' : '0')
+    localStorage.setItem(chatKey, open ? '1' : '0')
+    chose((n) => n + 1)
   }
-  const here = voice.channelId === channel.id && voice.status !== 'idle'
   const people = inVoice(state, channel.id)
   // Before the hub confirms the join, this device shows itself at once.
   const tiles = here && !people.some((v) => v.user_id === state.me.id) ? [...people, { user_id: state.me.id, channel_id: channel.id, self_mute: voice.mute, self_deaf: voice.deaf }] : people
-  // Every extension's hook runs on every render (the list never changes); the first stage offered wins.
-  const stage =
-    extensions
-      .map((e) => {
-        const node = e.useVoiceStage?.({ channel, state, here }) ?? null
-        return !e.ownerOnly || state.hub_owner === true ? node : null
-      })
-      .find((node) => node !== null) ?? null
   return (
     <section className="chat voice-view">
       <header className="chat-header">
@@ -229,14 +233,14 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               <Icon name="members" size={20} />
             </button>
           )}
-          {chat && here && (
+          {pane && here && (
             <button className="voice-chip" onClick={() => showChat(!chatOpen)} aria-pressed={chatOpen} aria-label={chatOpen ? 'Hide chat' : 'Show chat'} title={chatOpen ? 'Hide chat' : 'Show chat'}>
               <Icon name="chat" size={20} />
             </button>
           )}
         </span>
         {audio && <Sheet spec={audio} onClose={() => setAudio(null)} />}
-        {chat && (
+        {pane && (
           <span className="chat-actions">
             <button className="icon-button desk-only" onClick={() => showChat(!chatOpen)} aria-pressed={chatOpen} aria-label={chatOpen ? 'Hide chat' : 'Show chat'} title={chatOpen ? 'Hide chat' : 'Show chat'}>
               <Icon name="chat" />
@@ -246,7 +250,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       </header>
       <div className="voice-room">
       <div className="voice-main">
-      {stage ?? (
+      {own?.stage ?? (
         <div className="voice-stage">
           {tiles.length === 0 ? (
             <div className="voice-empty">
@@ -271,10 +275,10 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       )}
       {voice.error && (voice.channelId === channel.id || !voice.channelId) && <div className="voice-error" role="alert">{voice.error}</div>}
       <div className="voice-dock-bar">
-        <Controls state={state} channel={channel} here={here} chat={chat && { open: chatOpen, toggle: () => showChat(!chatOpen) }} />
+        <Controls state={state} channel={channel} here={here} chat={pane && { open: chatOpen, toggle: () => showChat(!chatOpen) }} />
       </div>
       </div>
-      {chat && chatOpen && (
+      {pane && chatOpen && (
         <aside className="side-panel voice-chat" role="complementary" aria-label="Chat">
           <header className="panel-head">
             <button className="icon-button panel-back" onClick={() => showChat(false)} aria-label="Close panel">
@@ -288,7 +292,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               <Icon name="close" size={18} />
             </button>
           </header>
-          {chat(() => showChat(false))}
+          {pane(() => showChat(false))}
         </aside>
       )}
       </div>

@@ -89,6 +89,10 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
   let state = app.state::<State>();
   let hub = state.hub();
   let pending = state.pending_link.lock().ok().and_then(|l| l.clone());
+  #[cfg(desktop)]
+  let update = crate::updates::waiting(app);
+  #[cfg(mobile)]
+  let update: Option<String> = None;
   let body = serde_json::json!({
     "version": app.package_info().version.to_string(),
     "platform": std::env::consts::OS,
@@ -97,6 +101,7 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "origin": hub.as_ref().map(|h| h.config.origin()),
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
+    "update": update,
   });
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }

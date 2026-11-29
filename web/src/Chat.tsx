@@ -16,7 +16,7 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import './voice-note.css'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
-import { agentName, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { agentName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { E, Emoji, emojify } from './emoji.tsx'
@@ -34,7 +34,7 @@ const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, isHubOwner, P } from './perms.ts'
-import { rendered } from './perf.ts'
+import { drawn, rendered, timed } from './perf.ts'
 import { isToolOnly, stepLines, stepText } from './steps.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
@@ -289,6 +289,7 @@ const MessageItem = memo(function MessageItem({
   onResult: (result: InteractionResult, messageId: string) => void
   onError: (text: string) => void
 }) {
+  drawn('message')
   const me = useStore((d) => d.state!.me.id)
   const users = useStore((d) => d.state!.users)
   const icons = useStore((d) => d.state!.machine_icons)
@@ -661,7 +662,7 @@ function replyTarget(message: Message) {
 // "X started a thread": the thread as a card you can open, like Discord's.
 function ThreadCreated({ message, name, ctx }: { message: Message; name: string; ctx: MarkdownContext }) {
   const id = message.message_reference?.channel_id
-  const thread = useStore((d) => (id ? d.state?.threads.find((t) => t.id === id) : undefined))
+  const thread = useStore((d) => (id && d.state ? byId(d.state.threads, id) : undefined))
   const threadName = plain(thread?.name ?? message.content, ctx.userName, ctx.channelName)
   return (
     <div id={`m-${message.id}`} className="message system thread-created">
@@ -679,7 +680,8 @@ function ThreadCreated({ message, name, ctx }: { message: Message; name: string;
 
 // A message that seeded a thread (the thread has the message's id) carries its card, as in Discord.
 function StarterThread({ messageId, threadId, ctx }: { messageId: string; threadId?: string; ctx: MarkdownContext }) {
-  const thread = useStore((d) => d.state?.threads.find((t) => t.id === (threadId ?? messageId)))
+  // Asked by every message row on every event.
+  const thread = useStore((d) => d.state && byId(d.state.threads, threadId ?? messageId))
   if (!thread) return null
   return <ThreadCard id={thread.id} name={plain(thread.name ?? '', ctx.userName, ctx.channelName)} thread={thread} />
 }
@@ -1099,6 +1101,13 @@ export function Chat({
   // A chat remounts on navigation. Keep the initial backlog bounded to what was
   // there on entry; later arrivals follow the live read cursor.
   const [onEntry] = useState(() => ({ after: seen, through: channel.last_message_id }))
+  // For the stall log: how long a chat that had to be fetched took to show its messages.
+  const fetching = useRef(entry?.list.length ? 0 : performance.now())
+  useLayoutEffect(() => {
+    if (!fetching.current || !entry || entry.loading) return
+    timed('chat-open', performance.now() - fetching.current)
+    fetching.current = 0
+  }, [entry])
   useEffect(() => () => store.release(channel.id), [channel.id])
   useEffect(() => store.show(channel.id), [channel.id])
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -1146,16 +1155,15 @@ export function Chat({
   // An arrival changes channel.last_message_id even when the reader is pages
   // back or in another app. Acknowledge only a committed, visible tail.
   const renderedTail = useRef<Message | undefined>(undefined)
-  const readVisibleEnd = useCallback(() => {
-    const el = scroller.current, last = renderedTail.current
-    if (!el?.clientHeight || !pinned.current || !last || last.channel_id !== channel.id) return
-    if (document.visibilityState !== 'visible' || !document.hasFocus()) return
-    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 3) store.markSeen(channel.id, last.id)
-  }, [channel.id])
-  useEffect(() => store.follow(channel.id, () => {
+  const atEnd = useCallback(() => {
     const el = scroller.current
     return Boolean(el?.clientHeight && pinned.current && document.visibilityState === 'visible' && document.hasFocus() && el.scrollHeight - el.scrollTop - el.clientHeight <= 3)
-  }), [channel.id])
+  }, [])
+  const readVisibleEnd = useCallback(() => {
+    const last = renderedTail.current
+    if (last?.channel_id === channel.id && atEnd()) store.markSeen(channel.id, last.id)
+  }, [channel.id, atEnd])
+  useEffect(() => store.follow(channel.id, atEnd), [channel.id, atEnd])
   useEffect(() => {
     window.addEventListener('focus', readVisibleEnd)
     document.addEventListener('visibilitychange', readVisibleEnd)

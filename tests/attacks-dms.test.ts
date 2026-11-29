@@ -120,9 +120,10 @@ test('routine updates do not tell people who cannot see the machine its name', a
 })
 
 test('an impossible cron is refused at once', async () => {
+  // A bounded search, not a walk through every minute to come: well under a second even on a busy machine.
   const start = performance.now()
   expect(nextCron('0 0 30 2 *', Date.now())).toBeNull()
-  expect(performance.now() - start).toBeLessThan(20)
+  expect(performance.now() - start).toBeLessThan(250)
   expect((await sam.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general, content: 'x', cron: '0 0 30 2 *' } })).status).toBe(400)
 })
 

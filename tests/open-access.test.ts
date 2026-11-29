@@ -120,6 +120,7 @@ test('doctor names the security level, and the listener cannot be removed from a
   const base = { localAccess: null, tailscaleLogin: null, privateListener: null } as const
   const listener = (address: string) => ({ address, port: 47443, httpPort: null, names: ['hub.home.arpa'], allowedCidrs: [] })
   expect(securityLevel({ ...t.config, ...base, localAccess: 'open' })).toMatch(/^level 1 of 4/)
+  expect(securityLevel({ ...t.config, ...base })).toMatch(/^no browser can get in yet/)
   expect(securityLevel({ ...t.config, ...base, localAccess: 'open', privateListener: listener('100.101.102.103') })).toMatch(/^level 2 of 4/)
   expect(securityLevel({ ...t.config, ...base, privateListener: listener('100.101.102.103') })).toMatch(/^level 3 of 4.*tailscaleLogin/)
   expect(securityLevel({ ...t.config, ...base, privateListener: listener('10.0.0.5') })).toBe('level 3 of 4, every browser pairs')

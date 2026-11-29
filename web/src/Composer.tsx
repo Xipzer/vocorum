@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
+import { busy } from './busy.ts'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { store, useStore } from './store.ts'
 import { loadVoice, saveVoice, type VoiceDraft } from './voiceDraft.ts'
@@ -554,6 +555,11 @@ export function Composer({
   const [command, setCommand] = useState<Command | null>(null)
   const [pick, setPick] = useState(0)
   const [recording, setRecording] = useState<{ started: number; cancel: boolean } | null>(null)
+  useEffect(() => {
+    if (!recording) return
+    busy.add('recording')
+    return () => void busy.delete('recording')
+  }, [recording])
   const [now, setNow] = useState(Date.now())
   const recorder = useRef<{ media: MediaRecorder; chunks: Blob[]; stream: MediaStream; cancelled: boolean } | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -899,17 +905,18 @@ export function Composer({
       const flags = silent ? SUPPRESS_NOTIFICATIONS : 0
       // Text alone shows at once and the box clears; files wait for the hub as before.
       const local = files.length ? undefined : store.sendLocal(channelId, expanded, replyTo ?? undefined, replyPing, flags)
-      if (local) {
+      // Once: what is typed or replied to while the hub answers belongs to the next message.
+      const clear = () => {
         setText((t) => (t === content ? '' : t))
         onCancelReply()
       }
+      if (local) clear()
       try {
         const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)) })
         store.confirmSent(posted, local)
-        setText((t) => (t === content ? '' : t))
+        if (!local) clear()
         drop(files)
         setUploads((list) => list.filter((x) => !files.some((u) => u.key === x.key)))
-        onCancelReply()
       } catch (e) {
         if (local) {
           store.dropLocal(channelId, local)

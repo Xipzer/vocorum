@@ -97,10 +97,14 @@ XWIN_ACCEPT_LICENSE=1 cargo tauri build --runner cargo-xwin --target x86_64-pc-w
 
 ## Releases
 
-Click the V in the Mac menu bar, or open the tray menu on Windows or Linux.
-The first line shows the running version. Choose **Check for Updates** to ask
-your hub now. If a signed update is available, choose **Restart to update**
-when you're ready to install it.
+The app asks its hub for a newer version when it starts and every hour. When a
+signed update is ready, a green button appears in the title bar (Windows and
+macOS) and the tray menu offers **Restart to update**; either installs it and
+restarts. **Check for Updates** in the tray menu, the Mac app menu or Settings
+asks the hub now and shows what changed. With **Update automatically** on, an
+update installs while the window is closed, or once nobody has touched the app
+for five minutes (never during a call or a recording). The app comes back as it
+was: in the tray, or with its window at the same place, without taking focus.
 
 `apps/desktop/scripts/release.sh linux|windows|macos [out-dir]` builds the
 installers and writes `SHA256SUMS`. Builds are repeatable: the Rust version is
@@ -130,9 +134,14 @@ node --import tsx tests/apps-e2e/run.ts --platform windows --release <dir> [--fr
 Linux drives the app with `tauri-driver` and `WebKitWebDriver`
 (`webkit2gtk-driver`), in its own D-Bus session. Windows runs from WSL with
 node installed on Windows: it installs the build, opens WebView2's debugging
-port on localhost only, and reads notifications back from Windows. It refuses
-to run over an installed Vocorum. Every run keeps its data in its own folder
-(`VOCORUM_DATA_DIR`), so it never touches your own app.
+port on localhost only, and reads notifications back from Windows. Every run
+keeps its data, device key included, in its own folder (`VOCORUM_DATA_DIR`),
+and its window opens behind what you are doing.
+
+On a PC where you have Vocorum installed, the Windows run never touches it: set
+`VOCORUM_E2E_EXE` to the release's built `vocorum-app.exe` and that program runs
+beside yours from the test folder. Installing, updating and the notification
+are then reported as skipped, because they would replace or speak as your app.
 
 ## Per system notes
 

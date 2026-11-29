@@ -133,7 +133,7 @@ With discord.js: `client.rest.put(`/channels/${thread}/board/blocks/now`, { body
 |---|---|
 | `200 {"v":7,"id":"now","updated_at":"…","redacted":true?}` | Stored and sent to readers. `redacted` when the hub masked a secret in it. |
 | `400` | Not JSON, `block.id` differs from the path, an invalid block (the message says why), or a kind that is not live. |
-| `403` | Not the board's writer (the machine and bot that published the board), or the thread is archived, locked or not writable. |
+| `403` | Not the board's writer (the machine and bot that published the board), or the thread is archived or locked. |
 | `404` | No board in the thread, or no block with that id in the latest version. |
 | `409` | `v` is not the latest version, or the block's kind differs from the published one. The kind is fixed by the publish: publish a new version to change it. |
 | `413` | The body is over 24 KiB, or the board with this block in it would pass 64 KiB. |

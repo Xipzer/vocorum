@@ -5,7 +5,7 @@
 
 import { Links } from './links.ts'
 import { Services } from './services.ts'
-import { RunActivity, type ActivitySnapshot } from './run-activity.ts'
+import { RunJournal } from './run-journal.ts'
 import { P } from './access.ts'
 import type { Hub } from './hub.ts'
 
@@ -202,7 +202,7 @@ export class Sessions {
   private byGuild = new Map<string, string>()
   readonly links: Links
   readonly services: Services
-  readonly activity: RunActivity
+  readonly journal: RunJournal
 
   constructor(
     private readonly hub: Hub,
@@ -210,31 +210,20 @@ export class Sessions {
   ) {
     this.links = new Links(hub, (counts) => emit('SESSION_LINKS', counts))
     this.services = new Services(hub, emit, this.links)
-    this.activity = new RunActivity(hub.options.paths.root,
+    this.journal = new RunJournal(hub.options.paths.root,
       (id) => this.summaries.has(id),
-      (id) => { void this.journalChanged(id).catch((error) => console.error('[activity]', error)) })
-  }
-
-  async mayReadActivity(userId: string, id: string) {
-    if (!/^\d{1,20}$/.test(id) || !this.hub.access.isHubOwner(userId) || !(await this.hub.access.can(userId, id, P.READ_MESSAGE_HISTORY))) return false
-    const thread = await this.prisma.channel.findUnique({ where: { id }, select: { type: true, guildId: true } })
-    return !!thread?.guildId && this.hub.guildIds.has(thread.guildId) && THREAD_TYPES.includes(thread.type)
+      (id) => { void this.journalChanged(id).catch((error) => console.error('[sessions]', error)) })
   }
 
   private async journalChanged(id: string) {
-    const snapshot = await this.activity.read(id)
+    const startedAt = await this.journal.startedAt(id)
     if (this.stopped) return
-    const summary = this.summaries.get(id)
-    if ((summary?.runStartedAt ?? null) !== this.activeStart(snapshot)) await this.recompute(id)
+    if ((this.summaries.get(id)?.runStartedAt ?? null) !== startedAt) await this.recompute(id)
   }
 
-  // A silent run need not have recent chat for warm() to find on a cold hub.
-  async focusClock(userId: string, id: string) {
-    if (await this.mayReadActivity(userId, id)) await this.journalChanged(id)
-  }
-
-  private activeStart(snapshot?: ActivitySnapshot) {
-    return snapshot?.run.state === 'running' ? snapshot.run.started_at : null
+  // Someone opened a thread. A silent run need not have recent chat for warm() to find on a cold hub.
+  async focused(userId: string, id: string) {
+    if (await this.hub.access.can(userId, id, P.READ_MESSAGE_HISTORY)) await this.journalChanged(id)
   }
 
   private get prisma() {
@@ -280,7 +269,7 @@ export class Sessions {
 
   async start() {
     this.stopped = false
-    this.activity.start()
+    this.journal.start()
     await this.reloadBots()
     void this.links.start()
     void this.services.start()
@@ -317,7 +306,7 @@ export class Sessions {
 
   stop() {
     this.stopped = true
-    this.activity.stop()
+    this.journal.stop()
     this.unobserve?.()
     this.links.stop()
     this.services.stop()
@@ -336,8 +325,7 @@ export class Sessions {
     for (const s of this.summaries.values()) {
       if (!visible.has(s.id)) continue
       if (s.state === 'busy' || s.runStartedAt != null) {
-        const runStartedAt = this.activeStart(await this.activity.read(s.id))
-        sessions.push({ ...s, runStartedAt })
+        sessions.push({ ...s, runStartedAt: await this.journal.startedAt(s.id) })
       } else sessions.push(s)
     }
     return sessions
@@ -389,9 +377,8 @@ export class Sessions {
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: this.typing.get(channelId) ?? 0 })
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.
-    const snapshot = derived.state === 'busy' || this.activity.cached(channelId) ? await this.activity.read(channelId) : undefined
+    const runStartedAt = derived.state === 'busy' || this.journal.cached(channelId) ? await this.journal.startedAt(channelId) : null
     if (this.stopped) return
-    const runStartedAt = this.activeStart(snapshot)
     if (runStartedAt !== null && (derived.state === 'idle' || derived.state === 'done')) {
       derived.state = 'busy'
     }

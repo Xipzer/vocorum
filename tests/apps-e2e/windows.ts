@@ -1,7 +1,11 @@
 // Windows, driven from WSL: the NSIS installer installs for the current user,
 // the app runs with WebView2's debugging port open to localhost only, and a
 // small node.exe bridge evaluates in its page. Notifications are read back from
-// Windows' toast history. Refuses to run over a Vocorum the person installed.
+// Windows' toast history.
+//
+// On a PC where the person has Vocorum installed, nothing of theirs is touched: the
+// release's program runs from the test folder with its own profile, and the checks
+// that need the installed app (installing, updating, the notification) are left out.
 
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
@@ -23,11 +27,23 @@ const work = `${local}\\VocorumE2E`
 const installed = `${local}\\Vocorum\\vocorum-app.exe`
 const node = ps('(Get-Command node).Source')
 
+// The person's own Vocorum is on this PC.
+export const occupied = fs.existsSync(toWsl(installed))
+// The program under test: the installed one, or a copy in the test folder.
+let program = installed
+// Only what this test started: the person's app has the same process name.
+const ours = `Get-Process vocorum-app -ErrorAction SilentlyContinue | ? { $_.Path -like ${quote(`${work}\\*`)}${occupied ? '' : ` -or $_.Path -eq ${quote(installed)}`} }`
+const stopOurs = () => ps(`${ours} | Stop-Process -Force; exit 0`)
+
 export function prepareWindows() {
-  if (fs.existsSync(toWsl(installed)) && process.env['VOCORUM_E2E_REPLACE_INSTALL'] !== '1') {
-    throw new Error(`Vocorum is already installed on Windows (${installed}). Uninstall it first, or set VOCORUM_E2E_REPLACE_INSTALL=1 to let the test replace it.`)
-  }
+  const exe = process.env['VOCORUM_E2E_EXE']
+  if (occupied && !exe) throw new Error(`Vocorum is installed on this PC (${installed}). Set VOCORUM_E2E_EXE to the release's built vocorum-app.exe to test beside it.`)
   fs.mkdirSync(toWsl(work), { recursive: true })
+  if (occupied) {
+    program = `${work}\\app\\vocorum-app.exe`
+    fs.mkdirSync(path.dirname(toWsl(program)), { recursive: true })
+    fs.copyFileSync(exe!, toWsl(program))
+  }
   for (const file of ['windows-bridge.mjs']) fs.copyFileSync(path.join(import.meta.dirname, file), path.join(toWsl(work), file))
   fs.copyFileSync(path.resolve(import.meta.dirname, '../../apps/desktop/scripts/measure.mjs'), path.join(toWsl(work), 'measure.mjs'))
 }
@@ -35,16 +51,23 @@ export function prepareWindows() {
 export function installWindows(installer: string) {
   const target = `${work}\\${path.basename(installer)}`
   fs.copyFileSync(installer, toWsl(target))
-  ps(`Stop-Process -Name vocorum-app -ErrorAction SilentlyContinue; Start-Process -Wait ${quote(target)} -ArgumentList '/S'; Start-Sleep 2; Stop-Process -Name vocorum-app -ErrorAction SilentlyContinue; exit 0`)
+  stopOurs()
+  ps(`Start-Process -Wait ${quote(target)} -ArgumentList '/S'; Start-Sleep 2; exit 0`)
+  stopOurs()
   if (!fs.existsSync(toWsl(installed))) throw new Error('the installer did not install the app')
   return ps(`(Get-Item ${quote(installed)}).VersionInfo.ProductVersion`)
 }
 
-export function uninstallWindows() {
-  ps(`Stop-Process -Name vocorum-app -ErrorAction SilentlyContinue; Start-Sleep 1; if (Test-Path ${quote(`${local}\\Vocorum\\uninstall.exe`)}) { Start-Process -Wait ${quote(`${local}\\Vocorum\\uninstall.exe`)} -ArgumentList '/S' }; exit 0`)
-  ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear('dev.xipz.vocorum')`)
-  // Device keys of test profiles in Credential Manager.
-  ps(`foreach ($c in (cmdkey /list | Select-String 'target=(\\S*dev\\.xipz\\.vocorum\\S*)' | % { $_.Matches[0].Groups[1].Value })) { cmdkey /delete:$c | Out-Null }; exit 0`)
+// Removes what the test put on the PC. The installed app, its notifications and its
+// saved keys are removed only when the test installed them.
+export function cleanWindows() {
+  stopOurs()
+  if (!occupied) {
+    ps(`Start-Sleep 1; if (Test-Path ${quote(`${local}\\Vocorum\\uninstall.exe`)}) { Start-Process -Wait ${quote(`${local}\\Vocorum\\uninstall.exe`)} -ArgumentList '/S' }; exit 0`)
+    ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear('dev.xipz.vocorum')`)
+    // Device keys that older releases kept in Credential Manager for their test profiles.
+    ps(`foreach ($c in (cmdkey /list | Select-String 'target=(\\S*dev\\.xipz\\.vocorum\\S*)' | % { $_.Matches[0].Groups[1].Value })) { cmdkey /delete:$c | Out-Null }; exit 0`)
+  }
   fs.rmSync(toWsl(work), { recursive: true, force: true })
 }
 
@@ -53,7 +76,7 @@ function start(link: string, env: Record<string, string>, dataDir: string, extra
     .map(([k, v]) => `$env:${k}=${quote(v)}`)
     .join('; ')
   const args = [...extra, '--pair', `"${link}"`].map(quote).join(',')
-  return Number(ps(`${vars}; (Start-Process ${quote(installed)} -ArgumentList ${args} -PassThru).Id`))
+  return Number(ps(`${vars}; (Start-Process ${quote(program)} -ArgumentList ${args} -PassThru).Id`))
 }
 
 export async function launchWindows({ link, env = {} }: { link: string; env?: Record<string, string> }): Promise<AppRun> {
@@ -116,7 +139,7 @@ export async function updateWindows({ from, version, link, timeoutMs = 300_000 }
     }
     return { before, after: ps(`(Get-Item ${quote(installed)}).VersionInfo.ProductVersion`), running: false }
   } finally {
-    ps('Stop-Process -Name vocorum-app -ErrorAction SilentlyContinue; exit 0')
+    stopOurs()
     await sleep(1500)
     for (const p of profiles) fs.rmSync(p, { recursive: true, force: true })
     for (const p of aside) fs.renameSync(`${p}.e2e-aside`, p)

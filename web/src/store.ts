@@ -1,7 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
@@ -313,8 +313,6 @@ class Store {
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
   }
 
-  // The POST and gateway acknowledge the same row in either order. A late
-  // HTTP receipt must never overwrite a newer edit or create a second row.
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
   // replaces it when it comes back (the reply to the send or its live event, whichever is first).
   sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number) {
@@ -335,6 +333,8 @@ class Store {
     if (page?.list.some((m) => m.id === id && m.local)) this.setMessages(channelId, { ...page, list: page.list.filter((m) => m.id !== id) })
   }
 
+  // The POST and gateway acknowledge the same row in either order. A late
+  // HTTP receipt must never overwrite a newer edit or create a second row.
   confirmSent(m: Message, local?: string) {
     if (local) this.dropLocal(m.channel_id, local)
     const page = this.data.messages[m.channel_id]
@@ -344,8 +344,11 @@ class Store {
   private receiveMessage(m: Message) {
     const page = this.data.messages[m.channel_id]
     if (!page) return
-    // The hub's copy of a message shown locally takes its place.
-    const local = m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content) : undefined
+    // The hub's copy of a message shown locally takes its place. A copy that is already here
+    // (its live event after the reply to the send) is not the copy of a later message with the
+    // same words.
+    const known = page.list.some((row) => row.id === m.id)
+    const local = !known && m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content) : undefined
     const list = local ? page.list.filter((row) => row !== local) : page.list
     const last = list.at(-1)
     const elapsed = Date.now() - Date.parse(m.timestamp)
@@ -439,7 +442,7 @@ class Store {
 
   channel(id: string): Channel | undefined {
     const state = this.data.state
-    return state?.channels.find((c) => c.id === id) ?? state?.threads.find((c) => c.id === id)
+    return state ? (byId(state.channels, id) ?? byId(state.threads, id)) : undefined
   }
 
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
@@ -907,8 +910,29 @@ function mergeById(base: Message[], incoming: Message[]) {
 
 export const store = new Store()
 
-export function useStore<T>(select: (data: Data) => T): T {
-  return useSyncExternalStore(store.subscribe, () => select(store.data))
+// A channel or thread by id. A workspace has hundreds, and rows ask on every event: each list
+// is indexed once, when first asked (the lists are replaced, never changed in place).
+const indexes = new WeakMap<Channel[], Map<string, Channel>>()
+export function byId(list: Channel[], id: string): Channel | undefined {
+  let index = indexes.get(list)
+  if (!index) indexes.set(list, (index = new Map(list.map((c) => [c.id, c]))))
+  return index.get(id)
+}
+
+// `same` keeps the earlier value while it holds, for a component that shows less of a part of
+// the store than changes in it: it is drawn again only for what it shows.
+export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => boolean): T {
+  const kept = useRef<{ value: T } | null>(null)
+  return useSyncExternalStore(store.subscribe, () => {
+    const value = select(store.data)
+    if (!same) return value
+    if (!kept.current || !same(kept.current.value, value)) kept.current = { value }
+    return kept.current.value
+  })
+}
+export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
 }
 
 // The machine whose agent posts in a channel: its project's category names it (Discord's

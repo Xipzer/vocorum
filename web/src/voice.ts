@@ -4,6 +4,7 @@
 // cancellation hears it and the output device can be chosen.
 
 import { useSyncExternalStore } from 'react'
+import { busy } from './busy.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -38,6 +39,8 @@ let ui: VoiceUi = {
 const listeners = new Set<() => void>()
 const set = (patch: Partial<VoiceUi>) => {
   ui = { ...ui, ...patch }
+  if (ui.status === 'idle') busy.delete('call')
+  else busy.add('call')
   for (const l of listeners) l()
 }
 export const useVoice = () =>

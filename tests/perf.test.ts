@@ -1,7 +1,7 @@
 // The stall log times the script an event costs and keeps only names, durations and sizes.
 // A test clock stands in for the page's, so machine load cannot change the result.
 import { expect, test } from 'vitest'
-import { eventApplied, eventSettled, measured, perfLog, useClock } from '../web/src/perf.ts'
+import { eventApplied, eventSettled, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
 
 let now = 0
 useClock(() => now)
@@ -27,4 +27,12 @@ test('a slow event is logged under its type with its duration; quick ones are on
   expect(slow).toHaveLength(1)
   expect(slow[0]).toMatchObject({ type: 'MESSAGE_CREATE', ms: 70, script: 30, batch: 2 })
   expect(Object.keys(slow[0]!).sort()).toEqual(['at', 'batch', 'hidden', 'ms', 'nodes', 'page', 'script', 'type'])
+})
+
+test('a key, click or chat opening is counted under its name, and kept when it could be felt', () => {
+  timed('keydown', 24, 3)
+  timed('keydown', 88, 61)
+  const { totals, slow } = perfLog()
+  expect(totals['keydown']).toMatchObject({ n: 2, ms: 112, max: 88, slow: 1 })
+  expect(slow.at(-1)).toMatchObject({ type: 'keydown', ms: 88, script: 61, batch: 1 })
 })

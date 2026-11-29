@@ -44,17 +44,15 @@ beforeAll(async () => {
   browser = await chromium.launch({ executablePath })
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
   page = await context.newPage()
-  // Count every emoji scan of message text (each one is a block reading its text again) and
-  // every redraw of a bot's message row (each one looks its text over for request links).
+  // Count every emoji scan of message text: each one is a block reading its text again.
   await page.addInitScript(() => {
-    const scans = { count: 0, rows: 0 }
+    const scans = { count: 0 }
     Object.assign(window, { emojiScans: scans })
     const matchAll = RegExp.prototype[Symbol.matchAll]
     Object.defineProperty(RegExp.prototype, Symbol.matchAll, {
       configurable: true,
       value(this: RegExp, text: string) {
         if (/RGI_Emoji|Emoji_Presentation/.test(this.source)) scans.count++
-        else if (this.source.includes('requests')) scans.rows++
         return matchAll.call(this, text)
       },
     })
@@ -78,7 +76,9 @@ afterAll(async () => {
 })
 
 const scans = () => page.evaluate(() => (window as unknown as { emojiScans: { count: number } }).emojiScans.count)
-const rowDraws = () => page.evaluate(() => (window as unknown as { emojiScans: { rows: number } }).emojiScans.rows)
+// How often the app drew a part, from its own stall log.
+const draws = (part: 'message' | 'sidebar') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
+const rowDraws = () => draws('message')
 
 test.skipIf(!ready)('a message or presence change elsewhere does not make the open chat read its text again; a rename still updates mentions', async () => {
   const named = await demo.kimaki.threads.create({ name: 'Before the rename' })
@@ -166,4 +166,18 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
   await page.waitForTimeout(600)
   const classes = await page.evaluate(() => (window as unknown as { rowClasses: string[] }).rowClasses)
   expect(classes.filter((c) => /\bunread\b/.test(c))).toEqual([])
+}, 60_000)
+
+test.skipIf(!ready)('a session\'s messages draw its own row, not the whole channel list', async () => {
+  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await page.locator('.messages .message').last().waitFor()
+  await page.waitForTimeout(600)
+  const before = await draws('sidebar')
+  // Each one changes the thread's session on the hub (its last message), which the app hears of.
+  for (let i = 0; i < 3; i++) {
+    await demo.thread.send(`Session line ${i}`)
+    await page.locator('.messages .message', { hasText: `Session line ${i}` }).waitFor()
+  }
+  await page.waitForTimeout(600)
+  expect((await draws('sidebar')) - before).toBe(0)
 }, 60_000)

@@ -35,3 +35,20 @@ dialog.update-check[open] { display: grid; place-items: center; }
 .update-notes h3 { font: 600 12px/16px var(--font); color: var(--text-muted); }
 .update-notes ul { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .update-notes :is(p, li) { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+
+/* The title bar's "update ready" button, left of the window buttons on Windows. */
+.titlebar-update {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  width: 28px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--ok);
+  transition: background var(--fast);
+}
+html[data-chrome='windows'] .titlebar-update { right: 146px; }
+.titlebar-update:hover { background: rgb(255 255 255 / 0.08); }
+.titlebar-update svg { width: 16px; height: 16px; fill: currentColor; }

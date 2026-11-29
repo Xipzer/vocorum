@@ -286,6 +286,7 @@ export class PrivateListener {
   // Servers waiting for the address to exist (after a boot, before the tailnet is up).
   private unbound: Array<{ server: http.Server | https.Server; port: number }> = []
   private retry: NodeJS.Timeout | null = null
+  private waiting = false
   // Every accepted socket, upgraded WebSockets included: close() would wait for them.
   private open = new Set<net.Socket>()
   private sockets = new WeakSet<object>()
@@ -450,7 +451,6 @@ export class PrivateListener {
     if (this.waiting) console.error(`[private] listening on ${this.config.address}`)
     this.waiting = false
   }
-  private waiting = false
 
   async stop() {
     if (this.retry) clearTimeout(this.retry)
