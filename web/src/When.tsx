@@ -2,7 +2,7 @@
 // and for a scheduled message how often it repeats. One host in the app shell.
 
 import { useEffect, useState } from 'react'
-import { Icon } from './icons.tsx'
+import { Dialog } from './Dialog.tsx'
 import { cronFor, remindTime, whenPicker, type Repeat, type WhenSpec } from './remind.ts'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -32,18 +32,13 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
   const valid = !Number.isNaN(at.getTime()) && (repeat !== 'once' || at.getTime() > Date.now())
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const weekday = Number.isNaN(at.getTime()) ? '' : at.toLocaleDateString(undefined, { weekday: 'long' })
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  const submit = async () => {
+  const submit = async (close: () => void) => {
     if (!valid) return setError(repeat === 'once' ? 'Pick a time in the future.' : 'Pick a date and a time.')
     setBusy(true)
     setError(null)
     try {
       await spec.onPick(repeat === 'once' ? { at: at.getTime() } : { cron: cronFor(at, repeat), at: at.getTime() })
-      onClose()
+      close()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -51,23 +46,9 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
     }
   }
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form
-        className="modal when"
-        role="dialog"
-        aria-label={spec.title}
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        <div className="grab" />
-        <div className="modal-header">
-          <h2>{spec.title}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+    <Dialog title={spec.title} className="when" grab onClose={onClose} onSubmit={(close) => void submit(close)}>
+      {(close) => (
+        <>
         <div className="modal-body">
           <div className="when-row">
             <label className="field">
@@ -97,14 +78,15 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
           {error && <div className="error">{error}</div>}
         </div>
         <div className="modal-footer">
-          <button type="button" className="button medium" onClick={onClose}>
+          <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary" disabled={busy}>
             {spec.action}
           </button>
         </div>
-      </form>
-    </div>
+        </>
+      )}
+    </Dialog>
   )
 }

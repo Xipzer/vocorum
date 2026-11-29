@@ -13,7 +13,7 @@ import { Avatar, machineIcon } from './Avatar.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { agentName, dmName, isDm, machineOf, snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useMachineName, useStore } from './store.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { can, P } from './perms.ts'
 import { clock, displayName, plain } from './text.ts'
@@ -24,6 +24,7 @@ import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import './threads-panel.css'
+import { useMediaQuery } from './viewport.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -74,16 +75,7 @@ export function Empty({ icon, title, children }: { icon: IconName; title: string
   )
 }
 
-function useDesk() {
-  const [desk, setDesk] = useState(() => window.matchMedia('(min-width: 768px)').matches)
-  useEffect(() => {
-    const query = window.matchMedia('(min-width: 768px)')
-    const on = () => setDesk(query.matches)
-    query.addEventListener('change', on)
-    return () => query.removeEventListener('change', on)
-  }, [])
-  return desk
-}
+const useDesk = () => useMediaQuery('(min-width: 768px)')
 
 // Discord's popout on desktop: it hangs from its trigger, right edge on the trigger's right edge,
 // under the header; a trigger low on the screen (the inbox bell) opens it upward from the user
@@ -186,7 +178,7 @@ export function SearchPanel({ onClose, onJump, initial = '' }: { onClose: () => 
   // A bot's result carries the name the chat shows for it: its machine's.
   const author = (r: SearchResult) => {
     const machine = r.message.author.bot && hubState ? machineOf(hubState, (hubState.threads.find((c) => c.id === r.channel.id) ?? hubState.channels.find((c) => c.id === r.channel.id)) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)) : null
-    return machine ? agentName(hubState!.machine_bots, machine) : (r.message.author.global_name ?? r.message.author.username)
+    return authorName(hubState?.machine_bots, r.message.author, machine)
   }
 
   useEffect(() => input.current?.focus(), [])
@@ -517,10 +509,10 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
   // A bot is named as the chat names it: by its machine.
   const machine = b.message.author.bot && state ? machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)) : null
   return (
-    <div className="reminder-row bookmark-row">
+    <div className="reminder-row">
       <button className="reminder-main" onClick={() => onJump(b.channel.id, b.message.id)}>
         <span className="reminder-text">
-          <b>{machine ? agentName(state!.machine_bots, machine) : displayName(b.message.author)}: </b>
+          <b>{authorName(state?.machine_bots, b.message.author, machine)}: </b>
           {text.slice(0, 140)}
         </span>
         <span className="reminder-when num">

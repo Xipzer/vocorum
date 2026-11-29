@@ -1,11 +1,11 @@
 // Your status, as Discord's: Online, Idle, Do Not Disturb and Invisible, picked from the
 // user panel, and a custom status that clears itself after a while.
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ChosenStatus, CustomStatus, HubState, PresenceStatus } from './api.ts'
+import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
-import { leave } from './text.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
 const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
@@ -32,7 +32,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
   const custom = liveCustom(state.user_status?.custom_status)
   const pick = (status: ChosenStatus) => {
     onDone()
-    void store.setUserStatus({ status }).catch(() => {})
+    void store.setUserStatus({ status }).catch(store.say)
   }
   return (
     <>
@@ -52,7 +52,7 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
           <span className="status-item-text">{custom ? custom.text : 'Set Custom Status'}</span>
         </button>
         {custom && (
-          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(() => {})}>
+          <button className="icon-button" aria-label="Clear Custom Status" title="Clear Custom Status" onClick={() => void store.setUserStatus({ custom_status: null }).catch(store.say)}>
             <Icon name="close" size={16} />
           </button>
         )}
@@ -66,11 +66,9 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
   const current = liveCustom(state.user_status?.custom_status)
   const me = state.users.find((u) => u.id === state.me.id)
   const [text, setText] = useState(current?.text ?? '')
-  const [after, setAfter] = useState(0)
+  const [after, setAfter] = useState(() => (current && current.expires_at === null ? CLEAR_AFTER.length - 1 : 0))
   const [error, setError] = useState<string | null>(null)
-  const overlay = useRef<HTMLDivElement>(null)
-  const close = () => leave(overlay.current, onClose)
-  const save = async () => {
+  const save = async (close: () => void) => {
     try {
       await store.setUserStatus({ custom_status: text.trim() ? { text: text.trim(), expires_at: CLEAR_AFTER[after]!.at() } : null })
       close()
@@ -79,23 +77,9 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
     }
   }
   return (
-    <div ref={overlay} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <form
-        className="modal"
-        role="dialog"
-        aria-label="Set a custom status"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <div className="grab" />
-        <div className="modal-header">
-          <h2>Set a custom status</h2>
-          <button type="button" className="icon-button" onClick={close} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+    <Dialog title="Set a custom status" grab onClose={onClose} onSubmit={(close) => void save(close)}>
+      {(close) => (
+        <>
         <div className="modal-body">
           <label className="field">
             <span className="field-label">What's cookin', {me?.global_name ?? me?.username ?? 'you'}?</span>
@@ -121,7 +105,8 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
             Save
           </button>
         </div>
-      </form>
-    </div>
+        </>
+      )}
+    </Dialog>
   )
 }

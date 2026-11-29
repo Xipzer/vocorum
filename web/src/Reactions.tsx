@@ -5,10 +5,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type User } from './api.ts'
 import { Avatar, machineIcon } from './Avatar.tsx'
-import { emojify } from './emoji.tsx'
+import { customName, emojify } from './emoji.tsx'
 import type { SheetSpec } from './Sheet.tsx'
-import { agentName, store, useStore } from './store.ts'
-import { displayName } from './text.ts'
+import { authorName, store, useStore } from './store.ts'
+import { isPhone } from './viewport.ts'
 
 export type ReactionSummary = { emoji: string; count: number; me: boolean }
 
@@ -18,8 +18,8 @@ const PAGE = 100
 // Discord names an emoji by its shortcode; standard ones here take their Unicode name.
 let names: Promise<Map<string, string>> | null = null
 export async function emojiName(emoji: string): Promise<string> {
-  const custom = /^<a?:(\w+):\d+>$/.exec(emoji)
-  if (custom) return `:${custom[1]}:`
+  const custom = customName(emoji)
+  if (custom) return `:${custom}:`
   names ??= import('./emoji-data.ts').then((m) => new Map(m.EMOJI_GROUPS.flatMap((g) => g.emoji)))
   const name = (await names).get(emoji) ?? (await names).get(emoji.replace(/\uFE0F/g, ''))
   return name ? `:${name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}:` : emoji
@@ -33,11 +33,16 @@ function useWho() {
   return (u: User) => {
     const machine = u.bot ? Object.keys(bots ?? {}).find((k) => bots![k]!.discord_user_id === u.id) : undefined
     const known = users?.find((x) => x.id === u.id)
-    return { name: machine ? agentName(bots, machine) : displayName(known ?? u), avatar: known?.avatar ?? u.avatar, src: u.bot ? machineIcon(icons, machine, 'avatar') : null }
+    return { name: authorName(bots, known ?? u, machine), avatar: known?.avatar ?? u.avatar, src: u.bot ? machineIcon(icons, machine, 'avatar') : null }
   }
 }
 
+// The first names per message and emoji, kept until that message's reactions change.
 const tipCache = new Map<string, Promise<User[]>>()
+store.onEvent((t, d) => {
+  if (t === 'RESYNC') tipCache.clear()
+  else if (t.startsWith('MESSAGE_REACTION')) for (const key of tipCache.keys()) if (key.startsWith(`${d.message_id} `)) tipCache.delete(key)
+})
 
 export function ReactionTip({ channelId, messageId, reaction, anchor }: { channelId: string; messageId: string; reaction: ReactionSummary; anchor: DOMRect }) {
   const who = useWho()
@@ -46,13 +51,14 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let live = true
-    const key = `${messageId} ${reaction.emoji} ${reaction.count} ${reaction.me}`
+    const key = `${messageId} ${reaction.emoji}`
     let list = tipCache.get(key)
     if (!list) tipCache.set(key, (list = api.reactors(channelId, messageId, reaction.emoji, undefined, TIP_NAMES)))
-    list.then((u) => live && setUsers(u), () => tipCache.delete(key))
+    list.then((u) => live && setUsers(u), () => tipCache.get(key) === list && tipCache.delete(key))
     void emojiName(reaction.emoji).then((n) => live && setName(n))
     return () => void (live = false)
-  }, [channelId, messageId, reaction.emoji, reaction.count, reaction.me])
+    // The summary is a new object whenever this emoji's reactions change.
+  }, [channelId, messageId, reaction])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -77,45 +83,53 @@ export function ReactionTip({ channelId, messageId, reaction, anchor }: { channe
   )
 }
 
-export function reactionsSheet(channelId: string, messageId: string, reactions: ReactionSummary[], first: string): SheetSpec {
-  const phone = window.matchMedia('(max-width: 767px)').matches
+export function reactionsSheet(channelId: string, messageId: string, first: string): SheetSpec {
   return {
     title: 'Reactions',
     groups: [],
     cardClass: 'reactions-sheet',
-    at: phone ? undefined : { x: window.innerWidth / 2 - 220, y: window.innerHeight / 2 - 200 },
-    card: () => <ReactionsList channelId={channelId} messageId={messageId} reactions={reactions} first={first} />,
+    at: isPhone() ? undefined : { x: window.innerWidth / 2 - 220, y: window.innerHeight / 2 - 200 },
+    card: () => <ReactionsList channelId={channelId} messageId={messageId} first={first} />,
   }
 }
 
-function ReactionsList({ channelId, messageId, reactions, first }: { channelId: string; messageId: string; reactions: ReactionSummary[]; first: string }) {
+const NONE: ReactionSummary[] = []
+
+function ReactionsList({ channelId, messageId, first }: { channelId: string; messageId: string; first: string }) {
   const who = useWho()
-  const [current, setCurrent] = useState(first)
-  const [lists, setLists] = useState<Record<string, User[]>>({})
-  const loading = useRef(new Set<string>())
-  const count = reactions.find((r) => r.emoji === current)?.count ?? 0
-  const list = lists[current]
-  const more = (emoji: string, after?: string) => {
-    if (loading.current.has(emoji)) return
-    loading.current.add(emoji)
+  // From the store, so the tabs and counts follow reactions as they change.
+  const reactions = useStore((d) => d.messages[channelId]?.list.find((m) => m.id === messageId)?.reactions_summary) ?? NONE
+  const [picked, setPicked] = useState(first)
+  const current = reactions.find((r) => r.emoji === picked) ?? reactions[0]
+  const [shown, setShown] = useState<{ emoji: string; users: User[] } | null>(null)
+  const [failed, setFailed] = useState<string | null>(null)
+  const job = useRef(0)
+  const busy = useRef(false)
+  const list = shown && shown.emoji === current?.emoji ? shown.users : null
+  // Only the request made last is shown: a tab switch or a live change supersedes one in flight.
+  const load = (emoji: string, after?: string) => {
+    const mine = ++job.current
+    busy.current = true
+    setFailed(null)
     api.reactors(channelId, messageId, emoji, after, PAGE).then(
-      (page) => setLists((l) => ({ ...l, [emoji]: after ? [...(l[emoji] ?? []), ...page] : page })),
-      (e: Error) => store.notice(e.message),
-    ).finally(() => loading.current.delete(emoji))
+      (page) => mine === job.current && setShown((s) => ({ emoji, users: after && s?.emoji === emoji ? [...s.users, ...page] : page })),
+      (e: Error) => mine === job.current && setFailed(e.message),
+    ).finally(() => mine === job.current && (busy.current = false))
   }
+  // The summary is a new object whenever this emoji's reactions change: its people are read again.
   useEffect(() => {
-    if (!lists[current]) more(current)
+    if (current) load(current.emoji)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current])
   const scrolled = (e: React.UIEvent<HTMLElement>) => {
     const el = e.currentTarget
-    if (list && list.length < count && list.length % PAGE === 0 && el.scrollTop + el.clientHeight > el.scrollHeight - 200) more(current, list.at(-1)!.id)
+    if (current && list && !busy.current && list.length < current.count && list.length % PAGE === 0 && el.scrollTop + el.clientHeight > el.scrollHeight - 200) load(current.emoji, list.at(-1)!.id)
   }
   return (
     <div className="reactions-list">
       <div className="reactions-tabs" role="tablist" aria-label="Reactions">
         {reactions.map((r) => (
-          <button key={r.emoji} role="tab" aria-selected={r.emoji === current} className={`reactions-tab${r.emoji === current ? ' on' : ''}`} onClick={() => setCurrent(r.emoji)}>
+          <button key={r.emoji} role="tab" aria-selected={r === current} className={`reactions-tab${r === current ? ' on' : ''}`} onClick={() => setPicked(r.emoji)}>
             <span className="reaction-emoji">{emojify(r.emoji, 'r')}</span>
             <span className="num">{r.count}</span>
           </button>
@@ -132,6 +146,20 @@ function ReactionsList({ channelId, messageId, reactions, first }: { channelId: 
             </li>
           )
         })}
+        {failed ? (
+          <li className="reactions-user" role="alert">
+            <span className="reactions-username">{failed}</span>
+            <button className="link-button" onClick={() => current && load(current.emoji)}>
+              Retry
+            </button>
+          </li>
+        ) : (
+          current && !list && (
+            <li className="reactions-user" role="status">
+              <span className="reactions-username">Loading…</span>
+            </li>
+          )
+        )}
       </ul>
     </div>
   )

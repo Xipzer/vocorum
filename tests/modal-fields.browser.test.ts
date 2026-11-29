@@ -50,6 +50,12 @@ const MODAL = {
   ],
 }
 
+const SURVEY = {
+  custom_id: 'survey',
+  title: 'Quick survey',
+  components: [{ type: 18, label: 'Mood', component: { type: 21, custom_id: 'mood', required: false, options: [{ label: 'Good', value: 'good' }, { label: 'Tired', value: 'tired' }] } }],
+}
+
 beforeAll(async () => {
   if (!ready) return
   t = await startTestHub()
@@ -65,15 +71,16 @@ beforeAll(async () => {
     if (packet.t === 'INTERACTION_CREATE' && packet.d?.type === 5) submits.push(packet.d.data!)
   })
   bot.on('interactionCreate', async (interaction) => {
-    if (interaction.isButton()) await interaction.showModal(MODAL as never)
-    if (interaction.isModalSubmit()) await interaction.reply({ content: `order for ${interaction.fields.getTextInputValue('name')}: ${interaction.fields.getStringSelectValues('flavours').join(', ')}` })
+    if (interaction.isButton()) await interaction.showModal((interaction.customId === 'survey' ? SURVEY : MODAL) as never)
+    if (interaction.isModalSubmit() && interaction.customId === 'survey') await interaction.reply({ content: 'survey received' })
+    else if (interaction.isModalSubmit()) await interaction.reply({ content: `order for ${interaction.fields.getTextInputValue('name')}: ${interaction.fields.getStringSelectValues('flavours').join(', ')}` })
   })
   const up = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
   await bot.login(`${minted.clientId}:${minted.secret}`)
   await up
   const guild = await bot.guilds.fetch(guildId)
   channel = (await guild.channels.create({ name: 'orders', type: ChannelType.GuildText })) as TextChannel
-  await channel.send({ content: 'Ready to order?', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('open').setLabel('Order').setStyle(ButtonStyle.Primary))] })
+  await channel.send({ content: 'Ready to order?', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('open').setLabel('Order').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('survey').setLabel('Survey').setStyle(ButtonStyle.Secondary))] })
   owner = await pairedDevice(hub, 'modal')
   browser = await chromium.launch({ executablePath })
   fs.mkdirSync(shots, { recursive: true })
@@ -87,15 +94,15 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-async function open(viewport: { width: number; height: number }, touch: boolean) {
+async function open(viewport: { width: number; height: number }, touch: boolean, button = 'Order', title = 'Place an order') {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
   await page.goto(`${owner.origin}/#/c/${channel.id}`)
-  await page.locator('.message').getByRole('button', { name: 'Order', exact: true }).click()
-  await page.locator('.modal', { hasText: 'Place an order' }).waitFor()
+  await page.locator('.message').getByRole('button', { name: button, exact: true }).click()
+  await page.locator('.modal', { hasText: title }).waitFor()
   return page
 }
 
@@ -153,5 +160,23 @@ test.skipIf(!ready)('phone: the modal select opens as a sheet', async () => {
   await page.screenshot({ path: path.join(shots, 'modal-fields-select-phone.png') })
   await page.getByRole('button', { name: 'Done' }).click()
   await expect.poll(() => page.locator('.modal').getByRole('button', { name: /^Flavours/ }).textContent()).toBe('Banana')
+  await page.context().close()
+})
+
+test.skipIf(!ready)('an optional radio group is cleared by clicking the picked option again', async () => {
+  const page = await open({ width: 1584, height: 991 }, false, 'Survey', 'Quick survey')
+  const good = page.locator('.modal').getByRole('radio', { name: 'Good' })
+  await page.locator('.modal').getByText('Good').click()
+  expect(await good.isChecked()).toBe(true)
+  await page.locator('.modal').getByText('Good').click()
+  await expect.poll(() => good.isChecked()).toBe(false)
+  await good.focus()
+  await page.keyboard.press('Space')
+  expect(await good.isChecked()).toBe(true)
+  await page.keyboard.press('Space')
+  expect(await good.isChecked()).toBe(false)
+  await submit(page).click()
+  await page.locator('.message', { hasText: 'survey received' }).waitFor()
+  expect(submits.at(-1)!['components']).toEqual([{ type: 18, id: 1, component: { type: 21, id: 2, custom_id: 'mood', value: null } }])
   await page.context().close()
 })

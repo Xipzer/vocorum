@@ -293,3 +293,15 @@ test('large JSON goes out compressed when the client accepts it', async () => {
     expect(raw.body.length).toBeLessThan(text.length)
   }
 })
+
+test('a body that is not a JSON object and a path with a broken percent-escape get 400', async () => {
+  for (const body of ['null', '5', '"read"']) {
+    for (const [route, method] of [['/client/read', 'PUT'], [`/client/channels/${general}/messages`, 'POST'], ['/client/commands', 'POST']] as const) {
+      expect((await phone.fetch(route, { method, body, headers: { 'content-type': 'application/json' } })).status).toBe(400)
+    }
+  }
+  const message = (await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'react to me' } })).id
+  expect((await phone.fetch(`/client/channels/${general}/messages/${message}/reactions/%E0%A4%A`, { method: 'PUT' })).status).toBe(400)
+  expect((await phone.fetch('/attachments/1/%E0%A4%A')).status).toBe(400)
+  expect((await phone.fetch('/client/app/update/linux/x86_64/%25E0%25A4%25A')).status).toBe(400)
+})

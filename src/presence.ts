@@ -31,6 +31,7 @@ function newestActivity(machines: NonNullable<UserPresence['machines']>) {
 }
 
 export class Presence {
+  // Per person: the presence and privacy last sent out, as JSON.
   private last = new Map<string, string>()
   private lastBots = new Map<string, string>()
   private timer: NodeJS.Timeout | null = null
@@ -70,7 +71,7 @@ export class Presence {
     const was = this.chosen.get(userId) ?? { status: 'online' as const, customStatus: null, at: 0 }
     this.chosen.set(userId, { status: update.status ?? was.status, customStatus: update.customStatus === undefined ? was.customStatus : update.customStatus, at: update.customStatus === undefined ? was.at : Date.now() })
     this.scheduleExpiry()
-    this.forget(userId)
+    this.changed()
   }
 
   // Wakes when the next custom status expires, so everyone sees it go.
@@ -148,12 +149,6 @@ export class Presence {
     return out
   }
 
-  // After a privacy change: send this user's presence again.
-  forget(userId: string) {
-    this.last.delete(userId)
-    this.changed()
-  }
-
   // Coalesced: a reconnect storm sends one update per user.
   changed() {
     if (this.timer) return
@@ -167,20 +162,26 @@ export class Presence {
   private async flush() {
     const profiles = await this.hub.store.profiles()
     const current = this.raw()
-    const ids = new Set([...current.keys(), ...this.last.keys()])
-    for (const id of ids) {
+    const viewers = new Set(this.hub.events.connections().map((c) => c.userId))
+    for (const id of new Set([...current.keys(), ...this.last.keys()])) {
       const presence = current.get(id) ?? { user_id: id, status: 'offline' as PresenceStatus }
-      const key = JSON.stringify(presence)
-      if (this.last.get(id) === key) continue
+      const privacy = { showPresence: profiles[id]?.showPresence ?? true, showActivity: profiles[id]?.showActivity ?? true }
+      const key = JSON.stringify([presence, privacy])
+      const was = this.last.get(id)
+      if (was === key) continue
       if (current.has(id)) this.last.set(id, key)
       else this.last.delete(id)
+      const [before, beforePrivacy] = was ? (JSON.parse(was) as [UserPresence, typeof privacy]) : [{ user_id: id, status: 'offline' as PresenceStatus }, privacy]
       const peers = presence.machines ? null : await this.hub.access.peers(id)
-      const shapes = new Map<string, UserPresence | null>()
-      for (const connection of this.hub.events.connections()) {
-        if (!shapes.has(connection.userId)) shapes.set(connection.userId, await this.shape(presence, connection.userId, profiles))
+      // Only to those who would see a difference: what an Invisible person does stays unseen.
+      const shapes = new Map<string, UserPresence>()
+      for (const viewer of viewers) {
+        if (peers && viewer !== id && !peers.has(viewer)) continue
+        const shaped = await this.shape(presence, viewer, { [id]: privacy })
+        if (shaped && JSON.stringify(shaped) !== JSON.stringify(await this.shape(before, viewer, { [id]: beforePrivacy }))) shapes.set(viewer, shaped)
       }
-      this.hub.events.send('PRESENCE_UPDATE', presence, { shape: (viewer) => (peers && viewer !== id && !peers.has(viewer) ? null : (shapes.get(viewer) ?? null)) })
-      if (!presence.machines) await this.toBots(presence, profiles[id]?.showPresence === false)
+      if (shapes.size) this.hub.events.send('PRESENCE_UPDATE', presence, { shape: (viewer) => shapes.get(viewer) ?? null })
+      if (!presence.machines) await this.toBots(presence, !privacy.showPresence)
     }
   }
 

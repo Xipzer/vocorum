@@ -8,19 +8,19 @@ import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { profileSheet } from './Profile.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { Components, uniqueGallery, type Interact } from './components.tsx'
+import { Components, unattached, type Interact } from './components.tsx'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
-import { Composer } from './Composer.tsx'
+import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import './voice-note.css'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
-import { agentName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { E, Emoji, emojify } from './emoji.tsx'
-import { clock, displayName, glide, pageStep, plain, wallHue, motion, type Glide } from './text.ts'
+import { customName, E, Emoji, emojify } from './emoji.tsx'
+import { clock, glide, pageStep, plain, wallHue, motion, type Glide } from './text.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
@@ -36,13 +36,13 @@ import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type 
 import { can, isHubOwner, P } from './perms.ts'
 import { drawn, rendered, timed } from './perf.ts'
 import { isToolOnly, stepLines, stepText } from './steps.ts'
+import { isPhone } from './viewport.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
 
 const IS_COMPONENTS_V2 = 1 << 15
 const IS_VOICE = 1 << 13
-const SILENT = 1 << 12
 const LOADING = 1 << 7
 // Discord gives up on a deferred reply when its interaction token expires.
 const DEFER_TTL_MS = 15 * 60_000
@@ -324,10 +324,10 @@ const MessageItem = memo(function MessageItem({
   const mine = message.author.id === me
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
   const bookmarks = useStore((d) => d.bookmarks !== null)
-  const bookmarked = useStore((d) => Boolean(d.bookmarks?.some((b) => b.message.id === message.id)))
+  const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch((e: Error) => onError(e.message))
   const profile = users.find((u) => u.id === message.author.id)
-  const name = (message.author.bot && botName && agentName(bots, botName)) || (message.author.global_name ?? message.author.username)
+  const name = authorName(bots, message.author, message.author.bot ? botName : null)
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
   const forward = message.message_reference?.type === 1 ? message.message_snapshots?.[0]?.message : undefined
@@ -347,7 +347,7 @@ const MessageItem = memo(function MessageItem({
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
-  const silent = Boolean((message.flags ?? 0) & SILENT)
+  const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
   const recording = spoken ? recordingOf(message) : undefined
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
@@ -400,7 +400,7 @@ const MessageItem = memo(function MessageItem({
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void api.remove(channelId, message.id).catch((e: Error) => onError(e.message)) }]],
     })
-  const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, message.reactions_summary, emoji))
+  const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
   const press = usePress(openMenu)
   // The author's name or picture opens their profile beside it, as in Discord.
   const author = profile && { user: profile, machine: message.author.bot ? botName : null }
@@ -488,7 +488,7 @@ const MessageItem = memo(function MessageItem({
             <span className="reply-avatar">
               <Avatar id={reference.author.id} name={reference.author.global_name ?? reference.author.username} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} src={reference.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
             </span>
-            <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{(reference.author.bot && botName && agentName(bots, botName)) || (reference.author.global_name ?? reference.author.username)}</strong>
+            <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</strong>
             <span className="reply-text">{plain(reference.content, ctx.userName, ctx.channelName) || attachmentLabel(reference)}</span>
             {!reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
           </div>
@@ -563,7 +563,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {message.components?.length && !ask ? <Components components={uniqueGallery(message.components, message.attachments)} ctx={ctx} interact={interact} /> : null}
+        {message.components?.length && !ask ? <Components components={unattached(message.components, message.attachments)} ctx={ctx} interact={interact} /> : null}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">
@@ -615,7 +615,7 @@ const MessageItem = memo(function MessageItem({
   )
 })
 
-// A reaction: click to add or remove yours; hover names who reacted, a long press lists them.
+// A reaction: click to add or remove yours; hover or keyboard focus names who reacted, a long press lists them.
 function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: { reaction: ReactionSummary; channelId: string; messageId: string; onToggle: () => void; onList: () => void }) {
   const [tip, setTip] = useState<DOMRect | null>(null)
   const timer = useRef(0)
@@ -628,7 +628,7 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
       className={`reaction${r.me ? ' me' : ''}`}
       onClick={onToggle}
       aria-pressed={r.me}
-      aria-label={`${r.emoji}, ${r.count} reaction${r.count === 1 ? '' : 's'}${r.me ? ', including yours' : ''}`}
+      aria-label={`${customName(r.emoji) ? `:${customName(r.emoji)}:` : r.emoji}, ${r.count} reaction${r.count === 1 ? '' : 's'}${r.me ? ', including yours' : ''}`}
       {...press}
       onPointerDown={(e) => ((touch.current = e.pointerType !== 'mouse'), hide(), press.onPointerDown(e))}
       // Right click is the message's menu; only a touch's long press lists the reactions.
@@ -639,6 +639,8 @@ function ReactionPill({ reaction: r, channelId, messageId, onToggle, onList }: {
         timer.current = window.setTimeout(() => setTip(el.getBoundingClientRect()), 150)
       }}
       onPointerLeave={hide}
+      onFocus={(e) => e.currentTarget.matches(':focus-visible') && setTip(e.currentTarget.getBoundingClientRect())}
+      onBlur={hide}
     >
       <span className="reaction-emoji">{emojify(r.emoji)}</span>
       <span className="num">{r.count}</span>
@@ -702,7 +704,7 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
     >
       <span className="thread-card-name">
         <i className={`st ${session?.state ?? 'idle'}`} />
-        <span className="thread-card-title">{name}</span>
+        <span>{name}</span>
         <span className="thread-card-count num">
           {count ? `${count} ${count === 1 ? 'message' : 'messages'}` : 'Open'}
           <Icon name="chevron" size={12} />
@@ -1043,7 +1045,6 @@ export function Chat({
   const serviceCount = useStore((d) => d.services?.filter((x) => x.threads.includes(channel.id) && !x.timer).length ?? 0)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
-  const phone = () => window.matchMedia('(max-width: 767px)').matches
   const header = useRef<HTMLElement>(null)
   // Matches the header's container query: below 640px of chat, some buttons live in More.
   const narrow = () => (header.current?.getBoundingClientRect().width ?? window.innerWidth) <= 640
@@ -1058,7 +1059,7 @@ export function Chat({
       subtitle: [parent ? `#${parent.name}` : null, project.topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         !selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : [],
-        (phone()
+        (isPhone()
           ? [
               { label: 'Threads', icon: 'threads', run: onThreads },
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast)) },
@@ -1074,7 +1075,7 @@ export function Chat({
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => setRenaming(title) }] : []),
-          { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id) },
+          { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) },
         ],
         alerts,
@@ -1433,7 +1434,7 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className="chat-title" onClick={(e) => phone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`}>
+              <button className="chat-title" onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -1736,7 +1737,7 @@ export function Chat({
           <Profiler id="composer" onRender={rendered}>
             <Composer
               channelId={channel.id}
-              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? clip(title, window.matchMedia('(max-width: 767px)').matches ? 22 : 36) : `#${channel.name ?? ''}`}`}
+              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? clip(title, isPhone() ? 22 : 36) : `#${channel.name ?? ''}`}`}
               commands={store.commandsFor(channel.id)}
               channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
               replyTo={replyTo}

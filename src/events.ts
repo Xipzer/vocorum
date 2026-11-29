@@ -57,7 +57,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; ids?: string[]; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true }
+type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true }
 
 export class ClientEvents {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
@@ -160,11 +160,12 @@ export class ClientEvents {
 
   private async dispatch(event: string, data: Data) {
     if (STRUCTURE.has(event) && !REMOVALS.has(event)) this.hub.access.invalidate()
+    if (event === 'THREAD_MEMBERS_UPDATE' && data.id) for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id: data.id, guildId: data.guild_id })
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.boards.removed(data.channel_id, data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.boards.removed(data.id)
-    if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.bookmarksGone({ messageIds: [data.id] })
-    if (event === 'MESSAGE_DELETE_BULK' && Array.isArray(data.ids)) await this.hub.api.bookmarksGone({ messageIds: data.ids })
-    if (REMOVALS.has(event) && data.id) await this.hub.api.bookmarksGone({ channelId: data.id })
+    if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
+    if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
+    if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
     if (!CLIENT_EVENTS.has(event) || this.sockets.size === 0) {
       if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') this.traceMessage(data, 0, false, event === 'MESSAGE_UPDATE')
       if (REMOVALS.has(event)) this.hub.access.invalidate()

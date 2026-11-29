@@ -85,6 +85,13 @@ export type IconName = keyof typeof PATHS
 
 const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked'])
 
+// The tick inside a checked box.
+export const Tick = () => (
+  <svg viewBox="0 0 16 16" width="14" height="14">
+    <path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" />
+  </svg>
+)
+
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {
   const filled = FILLED.has(name)
   return (

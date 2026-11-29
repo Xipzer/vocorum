@@ -3,20 +3,19 @@
 // picked channel, thread or DM; Cancel deletes them. Rows match the quick switcher's.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, type Channel } from './api.ts'
+import { api } from './api.ts'
+import { useDestinations } from './destinations.ts'
+import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
-import { can, P } from './perms.ts'
-import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
-import { recentVisits, score } from './Switcher.tsx'
-import { leave, plain } from './text.ts'
+import { store } from './store.ts'
 
-export const SHARE_CACHE = 'vocorum-share'
+const SHARE_CACHE = 'vocorum-share'
 const LIMIT = 2000
 
 export type Shared = { text: string; files: File[] }
 
 // A page shared from a browser is a title and a URL; a note is text that may hold the URL.
-export function sharedText(meta: { title?: string; text?: string; url?: string }) {
+function sharedText(meta: { title?: string; text?: string; url?: string }) {
   const text = meta.text?.trim() ?? ''
   const url = meta.url?.trim() ?? ''
   const lines = [text ? '' : (meta.title?.trim() ?? ''), text, url && !text.includes(url) ? url : '']
@@ -24,7 +23,8 @@ export function sharedText(meta: { title?: string; text?: string; url?: string }
 }
 
 export async function readShare(): Promise<Shared | null> {
-  if (!('caches' in window)) return null
+  // Asked on every boot: opening a cache that is not there would create it.
+  if (!('caches' in window) || !(await caches.has(SHARE_CACHE))) return null
   const cache = await caches.open(SHARE_CACHE)
   const meta = await cache.match('/share/meta')
   if (!meta) return null
@@ -39,43 +39,16 @@ export async function readShare(): Promise<Shared | null> {
 
 export const discardShare = () => ('caches' in window ? caches.delete(SHARE_CACHE).then(() => undefined) : Promise.resolve())
 
-const writable = (c: Channel) => {
-  if (THREAD_TYPES.has(c.type)) return !c.thread_metadata?.archived && !c.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, c)
-  return (c.type === 0 || c.type === 5 || isDm(c)) && can(P.SEND_MESSAGES, c)
-}
-
 export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
-  const state = useStore((d) => d.state)
-  const seen = useStore((d) => d.seen)
   const [query, setQuery] = useState('')
+  const rows = useDestinations(query)
+  const servers = store.guilds().length > 1
   const [target, setTarget] = useState<string | null>(null)
   const [text, setText] = useState(shared.text)
   const [files, setFiles] = useState(shared.files)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const overlay = useRef<HTMLDivElement>(null)
-  const close = () => leave(overlay.current, onClose)
-
-  const rows = useMemo(() => {
-    if (!state) return []
-    const guilds = store.guilds()
-    const q = query.trim().toLowerCase()
-    const recent = recentVisits()
-    const out = []
-    for (const c of [...state.channels, ...state.threads]) {
-      if (!writable(c)) continue
-      const dm = isDm(c)
-      const thread = THREAD_TYPES.has(c.type)
-      const label = dm ? dmName(c, state.me.id) : plain(c.name ?? '', () => null, () => null) || 'untitled'
-      const s = score(label, q)
-      if (!s) continue
-      const parent = thread ? state.channels.find((p) => p.id === c.parent_id) : state.channels.find((p) => p.id === c.parent_id && p.type === 4)
-      const side = dm ? 'Direct message' : guilds.length > 1 ? (guilds.find((g) => g.id === c.guild_id)?.name ?? '') : ''
-      const at = recent.indexOf(c.id)
-      out.push({ c, label, sub: dm ? '' : (parent?.name ?? ''), side, icon: dm ? ('at' as const) : thread ? ('thread' as const) : ('hash' as const), unread: snowflakeGt(c.last_message_id, seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0), last: c.last_message_id ?? '0' })
-    }
-    return out.sort((a, b) => b.rank - a.rank || (snowflakeGt(a.last, b.last) ? -1 : snowflakeGt(b.last, a.last) ? 1 : 0)).slice(0, 50)
-  }, [state, seen, query])
+  const uploaded = useRef(new Map<File, string>())
 
   const previews = useMemo(() => files.map((f) => (/^image\//.test(f.type) ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
@@ -86,9 +59,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
     setBusy(true)
     setError(null)
     try {
-      const ids = []
-      for (const file of files) ids.push((await api.upload(file, file.name)).id)
-      await api.send(target, { content: text.trim(), attachmentIds: ids })
+      for (const file of files) if (!uploaded.current.has(file)) uploaded.current.set(file, (await api.upload(file, file.name)).id)
+      await api.send(target, { content: text.trim(), attachmentIds: files.map((file) => uploaded.current.get(file)!) })
       onSent(target)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -97,28 +69,22 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   }
 
   return (
-    <div ref={overlay} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), close())}>
-      <div className="modal share" role="dialog" aria-label="Share to">
-        <div className="grab" />
-        <div className="modal-header">
-          <h2>Share to…</h2>
-          <button type="button" className="icon-button" onClick={close} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+    <Dialog title="Share to…" label="Share to" className="share" grab onClose={onClose}>
+      {(close) => (
+        <>
         <div className="share-search">
           <Icon name="search" size={16} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search channels and DMs" spellCheck={false} />
         </div>
         <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
           {rows.map((r) => (
-            <button key={r.c.id} role="option" aria-selected={target === r.c.id} className={`switcher-item${target === r.c.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.c.id)} onDoubleClick={() => void send()}>
-              <Icon name={r.icon} size={16} />
+            <button key={r.channel.id} role="option" aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
+              <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
               <span className="switcher-label">{r.label}</span>
-              {r.sub && <span className="switcher-sub">{r.sub}</span>}
+              {r.parent && <span className="switcher-sub">{r.parent}</span>}
               <span className="switcher-gap" />
-              {r.side && <span className="switcher-side">{r.side}</span>}
-              {target === r.c.id && <Icon name="check" size={16} />}
+              {(r.dm || servers) && <span className="switcher-side">{r.dm ? 'Direct message' : r.server}</span>}
+              {target === r.channel.id && <Icon name="check" size={16} />}
             </button>
           ))}
           {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
@@ -154,7 +120,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
             {busy ? 'Sending…' : 'Send'}
           </button>
         </div>
-      </div>
-    </div>
+        </>
+      )}
+    </Dialog>
   )
 }

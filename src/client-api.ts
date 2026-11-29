@@ -12,7 +12,7 @@ import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
 import { channelToAPI, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
-import { messageSnapshot } from 'discord-digital-twin/src/server'
+import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import { sendDownload } from './app-releases.ts'
@@ -409,8 +409,7 @@ export class ClientApi {
       links: Object.fromEntries(Object.entries(await this.hub.sessions.links.counts()).filter(([id]) => visible.has(id))),
       sessionThreads: (await this.hub.sessions.links.whenReady(), Object.fromEntries(Object.entries(this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread)))),
       favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)),
-      // Threads this person is a member of, and those they left (hidden from their sidebar).
-      thread_members: (await this.prisma.threadMember.findMany({ where: { userId: v.userId }, select: { channelId: true } })).map((m) => m.channelId).filter((id) => visible.has(id)),
+      // Threads this person left (hidden from their sidebar until they join again).
       left_threads: (await this.hub.store.leftThreads(v.userId)).filter((id) => visible.has(id)),
       presence: await this.hub.presence.snapshotFor(v.userId),
       // Who is in which voice channel (people and bots), where the viewer can see it.
@@ -455,13 +454,14 @@ export class ClientApi {
   }
 
   async notificationState(v: Viewer) {
+    const { guilds } = await this.hub.access.view(v.userId)
     return {
       settings: await this.hub.store.notificationSettings(v.userId),
       default_level: DEFAULT_LEVEL,
       vapid_public_key: this.hub.notifications.keys.publicKey,
       push_subscribed: (await this.hub.store.pushSubscriptions()).some((s) => s.deviceId === v.device.id),
       // Guilds where muted channels leave the sidebar (Discord's hide_muted_channels).
-      hide_muted: await this.hub.store.hideMutedGuilds(v.userId),
+      hide_muted: (await this.hub.store.hideMutedGuilds(v.userId)).filter((id) => guilds.has(id)),
     }
   }
 
@@ -469,10 +469,15 @@ export class ClientApi {
     const thread = await this.channel(v, threadId)
     if (!THREAD_TYPES.includes(thread.type)) throw new HttpError(400, 'Not a thread')
     if (joined && thread.archived) throw new HttpError(400, 'Cannot join a closed thread')
-    await this.hub.twin.simulateThreadMember({ channelId: threadId, userId: v.userId, joined })
     await this.hub.store.setLeftThread(v.userId, threadId, !joined)
+    await this.hub.twin.simulateThreadMember({ channelId: threadId, userId: v.userId, joined })
     this.hub.access.invalidate()
     this.hub.events.send('THREAD_MEMBER_UPDATE', { id: threadId, guild_id: thread.guildId, user_id: v.userId, joined }, { userId: v.userId })
+  }
+
+  // A member of a thread again (they posted in it, or were added) has not left it: their devices show it again.
+  async threadRejoined(userId: string, thread: { id: string; guildId?: string | null }) {
+    if (await this.hub.store.setLeftThread(userId, thread.id, false)) this.hub.events.send('THREAD_MEMBER_UPDATE', { id: thread.id, guild_id: thread.guildId, user_id: userId, joined: true }, { userId })
   }
 
   // Discord's PATCH /users/@me/guilds/{guild.id}/settings, the one field the hub keeps there.
@@ -558,12 +563,17 @@ export class ClientApi {
     return out
   }
 
-  // Deleted messages and channels take their bookmarks with them; only people who could read
-  // them hear of it.
-  async bookmarksGone(by: { messageIds: string[] } | { channelId: string }) {
+  // Deleted messages and channels take what was kept about them along: their bookmarks (only
+  // people who could read them hear of it), favourites, left threads and forwarded files.
+  async gone(by: { messageIds: string[] } | { channelId: string }) {
     for (const b of await this.hub.store.dropBookmarks(by)) {
       if (this.hub.access.cachedCan(b.userId, b.channelId)) this.hub.events.send('SAVED_MESSAGE_DELETE', { channel_id: b.channelId, message_id: b.messageId }, { userId: b.userId })
     }
+    if ('messageIds' in by) return this.hub.store.dropKept(by)
+    // A channel's messages go without an event each: the forwards among them are those no longer there.
+    const forwards = await this.hub.store.forwards()
+    const left = new Set((await this.prisma.message.findMany({ where: { id: { in: forwards } }, select: { id: true } })).map((m) => m.id))
+    await this.hub.store.dropKept({ ...by, messageIds: forwards.filter((id) => !left.has(id)) })
   }
 
   async pins(v: Viewer, channelId: string) {
@@ -655,6 +665,11 @@ export class ClientApi {
     const closed = this.hub.dms.closedNote(channelId)
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
+    // Sending a message in a thread joins it, as on Discord.
+    const sent = async <T>(message: T) => {
+      if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
+      return message
+    }
     // A forward (Discord's message_reference type 1): a snapshot of a message the viewer can read, and nothing else.
     const reference = body['message_reference'] as Body | undefined
     if (reference?.['type'] === 1) {
@@ -669,9 +684,8 @@ export class ClientApi {
         extra: { message_snapshots: [messageSnapshot(source)] },
       })
       // The forwarder could read the source: its files go with the forward, even to another server, and stay after the source is deleted.
-      const files = (JSON.parse(source.attachments) as Array<{ id?: unknown }>).flatMap((a) => (typeof a.id === 'string' ? [a.id] : []))
-      await this.hub.store.recordForwardedFiles(forwarded.id, files, from?.guildId ?? null, true)
-      return forwarded
+      await this.hub.noteForward(forwarded, true)
+      return sent(forwarded)
     }
     if (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length && !(await this.hub.access.can(v.userId, channelId, P.ATTACH_FILES))) throw new HttpError(403, 'You cannot attach files here')
     const content = typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
@@ -693,7 +707,7 @@ export class ClientApi {
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
     })
-    return message
+    return sent(message)
   }
 
   // Files this device uploaded, as Discord attachment objects with signed URLs.
@@ -772,7 +786,8 @@ export class ClientApi {
     if (!message || message.channelId !== channelId) throw new HttpError(404, 'Unknown message')
     const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 100) : ''
     if (!name) throw new HttpError(400, 'A thread needs a name')
-    if (await this.prisma.channel.findFirst({ where: { starterMessageId: messageId } })) throw new HttpError(400, 'A thread has already been created for this message')
+    if (!THREAD_STARTERS.includes(message.type) || message.flags & MessageFlags.Loading) throw new HttpError(400, 'A thread cannot start from this message')
+    if (await this.prisma.channel.findFirst({ where: { OR: [{ id: messageId }, { starterMessageId: messageId }] } })) throw new HttpError(400, 'A thread has already been created for this message')
     const thread = await this.hub.twin.simulateUserThreadFromMessage({ channelId, messageId, userId: v.userId, name, type: channel.type === ChannelType.GuildAnnouncement ? ChannelType.AnnouncementThread : ChannelType.PublicThread })
     this.hub.access.invalidate()
     return thread
@@ -950,16 +965,17 @@ export class ClientApi {
     const commands = await this.hub.twin.getRegisteredCommands({ guildId: channel.guildId })
     const command = commands.find((c) => c.name === name)
     const required = command?.default_member_permissions
-    if (required === undefined || required === null) return
+    if (required === undefined || required === null) return channel.guildId!
     // "0" means administrators only.
     const allowed = BigInt(required) === 0n ? await this.hub.access.canGuild(v.userId, channel.guildId!, P.ADMINISTRATOR) : await this.hub.access.can(v.userId, channelId, BigInt(required))
     if (!allowed) throw new HttpError(403, 'You do not have permission to use this command')
+    return channel.guildId!
   }
 
   async command(v: Viewer, body: Body) {
     const channelId = str(body['channelId'], 'channelId')
-    await this.checkCommand(v, channelId, str(body['name'], 'name'))
-    const options = await this.visibleOptions(v, commandOptions(body['options']))
+    const guildId = await this.checkCommand(v, channelId, str(body['name'], 'name'))
+    const options = await this.visibleOptions(v, guildId, commandOptions(body['options']))
     // Attachment options carry the id of a file this device uploaded.
     const fileIds = (list: CommandOption[]): string[] => list.flatMap((o) => [...(o.type === 11 && typeof o.value === 'string' ? [o.value] : []), ...fileIds(o.options ?? [])])
     const attachments = await this.attachmentsFor(v, fileIds(options))
@@ -968,12 +984,18 @@ export class ClientApi {
     return this.waitForAck(started.id, { channel: channelId, kind: 'command', command: /^[\w-]{1,32}$/.test(name) ? name : '(command)' })
   }
 
-  // A channel option can only name a channel the person can see, as a channel menu.
-  private async visibleOptions(v: Viewer, options: CommandOption[]) {
+  // A channel option can only name a channel the person can see, as a channel menu; a user,
+  // role or mentionable option only a member or role of the channel's guild.
+  private async visibleOptions(v: Viewer, guildId: string, options: CommandOption[]) {
     let visible: Set<string> | undefined
     const keep = async (list: CommandOption[]): Promise<CommandOption[]> => {
       const out: CommandOption[] = []
       for (const o of list) {
+        if (o.type === 6 || o.type === 8 || o.type === 9) {
+          const id = String(o.value)
+          const member = o.type !== 8 && (await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: id } } }))
+          if (!member && (o.type === 6 || !(await this.prisma.role.findFirst({ where: { id, guildId } })))) throw new HttpError(400, 'Unknown user or role')
+        }
         if (o.type === 7) {
           visible ??= await this.hub.access.visibleChannels(v.userId)
           if (typeof o.value !== 'string' || !visible.has(o.value)) continue
@@ -987,9 +1009,9 @@ export class ClientApi {
 
   async autocomplete(v: Viewer, body: Body) {
     const channelId = str(body['channelId'], 'channelId')
-    await this.checkCommand(v, channelId, str(body['name'], 'name'))
+    const guildId = await this.checkCommand(v, channelId, str(body['name'], 'name'))
     const choices = await this.hub.twin
-      .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, commandOptions(body['options'])), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
+      .simulateAutocomplete({ channelId, userId: v.userId, name: str(body['name'], 'name'), options: await this.visibleOptions(v, guildId, commandOptions(body['options'])), focused: str(body['focused'], 'focused'), timeout: INTERACTION_WAIT_MS })
       .catch(() => [])
     return { choices }
   }
@@ -1013,11 +1035,13 @@ function findComponent(components: unknown[], customId: string): Record<string, 
 }
 
 type CommandOption = { name: string; type: number; value?: string | number | boolean; options?: CommandOption[] }
-function commandOptions(value: unknown): CommandOption[] {
+// Discord's limits: 25 options at a level, and three levels (subcommand group, subcommand, its options).
+function commandOptions(value: unknown, level = 1): CommandOption[] {
   if (!Array.isArray(value)) return []
+  if (value.length > 25 || level > 3) throw new HttpError(400, 'Too many command options')
   return value.flatMap((option) => {
     if (!option || typeof option !== 'object' || typeof option.name !== 'string' || typeof option.type !== 'number') return []
     const v = option.value
-    return [{ name: option.name, type: option.type, ...((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && { value: v }), ...(Array.isArray(option.options) && { options: commandOptions(option.options) }) }]
+    return [{ name: option.name, type: option.type, ...((typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') && { value: v }), ...(Array.isArray(option.options) && { options: commandOptions(option.options, level + 1) }) }]
   })
 }

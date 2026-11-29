@@ -5,6 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Dialog } from './Dialog.tsx'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { busy } from './busy.ts'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
@@ -22,8 +23,10 @@ import type { CustomEmojiInfo } from './api.ts'
 type Upload = { key: string; file: File; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string }
 
 const LIMIT = 2000
+// Discord's "@silent " prefix: sent without push notifications, and left out of the text.
 const SILENT_PREFIX = /^@silent\s+/
-const SUPPRESS_NOTIFICATIONS = 1 << 12
+export const SUPPRESS_NOTIFICATIONS = 1 << 12
+const quiet = (text: string) => (SILENT_PREFIX.test(text) ? { body: text.replace(SILENT_PREFIX, ''), flags: SUPPRESS_NOTIFICATIONS } : { body: text, flags: 0 })
 
 const uploadName = (u: Pick<Upload, 'name' | 'spoiler'>) => (u.spoiler ? `SPOILER_${u.name}` : u.name)
 const reply = (id: string, ping: boolean) => ({ message_reference: { message_id: id }, allowed_mentions: { replied_user: ping } })
@@ -81,22 +84,10 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
   const [name, setName] = useState(upload.name)
   const [description, setDescription] = useState(upload.description)
   const valid = name.trim().length > 0
-  return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), onClose())}>
-      <form
-        className="modal upload-editor"
-        aria-label="Modify attachment"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (valid) onSave(name.trim(), description.trim())
-        }}
-      >
-        <div className="modal-header">
-          <h2>{upload.name}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+  return (
+    <Dialog title={upload.name} label="Modify attachment" className="upload-editor" onClose={onClose} onSubmit={() => valid && onSave(name.trim(), description.trim())}>
+      {(close) => (
+        <>
         <div className="modal-body">
           <label className="field">
             <span className="field-label">File name</span>
@@ -118,16 +109,16 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
           </label>
         </div>
         <div className="modal-footer">
-          <button type="button" className="button medium" onClick={onClose}>
+          <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary" disabled={!valid}>
             Save
           </button>
         </div>
-      </form>
-    </div>,
-    document.body,
+        </>
+      )}
+    </Dialog>
   )
 }
 
@@ -211,19 +202,24 @@ function SlashForm({
   const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id ?? ''
 
   // An attachment option uploads the file as soon as it is picked; its value is the attachment id.
+  // Only the file picked last counts: an earlier upload that finishes later is ignored.
+  const picked = useRef<Record<string, File>>({})
   const attach = async (option: CommandOption, file: File) => {
+    picked.current[option.name] = file
+    const latest = () => picked.current[option.name] === file
     setUploading((u) => ({ ...u, [option.name]: true }))
     setValues((v) => { const { [option.name]: _, ...rest } = v; return rest })
     setLabels((l) => ({ ...l, [option.name]: file.name }))
     setError(null)
     try {
       const attachment = await api.upload(file, file.name)
-      setValues((v) => ({ ...v, [option.name]: attachment.id }))
+      if (latest()) setValues((v) => ({ ...v, [option.name]: attachment.id }))
     } catch (e) {
+      if (!latest()) return
       setLabels((l) => { const { [option.name]: _, ...rest } = l; return rest })
       setError(`Could not upload ${file.name}: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
-      setUploading((u) => ({ ...u, [option.name]: false }))
+      if (latest()) setUploading((u) => ({ ...u, [option.name]: false }))
     }
   }
 
@@ -252,9 +248,11 @@ function SlashForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sub])
 
-  const missing = options.filter((o) => o.required && !values[o.name])
+  // Text typed into a picked option that was never chosen from the list counts as missing too.
+  const missing = options.filter((o) => !values[o.name] && (o.required || (PICKED_TYPES.has(o.type) && labels[o.name]?.trim())))
+  const waiting = Object.values(uploading).some(Boolean)
   const run = async () => {
-    if (submitting.current || missing.length) return
+    if (submitting.current || missing.length || waiting) return
     submitting.current = true
     setBusy(true)
     setError(null)
@@ -301,7 +299,7 @@ function SlashForm({
             : focusedOption.type === 8
               ? roles()
               : focusedOption.type === 9
-                ? [...people(), ...roles()].slice(0, 10)
+                ? [...people(), ...roles()]
                 : focusedOption.autocomplete
                   ? choices
                   : []
@@ -395,8 +393,8 @@ function SlashForm({
             )}
           </label>
         ))}
-        <span className="slash-hint muted" role="status">{busy ? `Sending /${command.name}…` : missing.length ? `${missing.length} required` : 'Enter to run'}</span>
-        <button type="submit" autoFocus={!options.length} className="icon-button send" disabled={busy || missing.length > 0} aria-label="Run command" title="Run (Enter)">
+        <span className="slash-hint muted" role="status">{busy ? `Sending /${command.name}…` : missing.length ? `${missing.length} required` : waiting ? 'Uploading…' : 'Enter to run'}</span>
+        <button type="submit" autoFocus={!options.length} className="icon-button send" disabled={busy || missing.length > 0 || waiting} aria-label="Run command" title="Run (Enter)">
           <Icon name="send" />
         </button>
         <button type="button" disabled={busy} className="icon-button" onClick={onCancel} aria-label="Cancel command" title="Cancel (Esc)">
@@ -827,7 +825,8 @@ export function Composer({
   const canSchedule = useStore((d) => d.reminders !== null)
   const schedule = async (when: { at: number } | { cron: string; at: number }) => {
     const content = text
-    const s = await api.schedule({ channel_id: channelId, content: await expandEmoji(content, guildId), ...('cron' in when ? { cron: when.cron } : { at: when.at }) })
+    const { body, flags } = quiet(content)
+    const s = await api.schedule({ channel_id: channelId, content: await expandEmoji(body, guildId), ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }) })
     store.upsertScheduled(s)
     setText((t) => (t === content ? '' : t))
     store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
@@ -883,9 +882,7 @@ export function Composer({
       return
     }
     const files = uploads
-    // Discord's "@silent " prefix: sent without push notifications, and left out of the text.
-    const silent = SILENT_PREFIX.test(text)
-    const body = silent ? text.replace(SILENT_PREFIX, '') : text
+    const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
     if (sending.current) return
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
@@ -902,7 +899,6 @@ export function Composer({
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
       }
       const expanded = await expandEmoji(body, guildId)
-      const flags = silent ? SUPPRESS_NOTIFICATIONS : 0
       // Text alone shows at once and the box clears; files wait for the hub as before.
       const local = files.length ? undefined : store.sendLocal(channelId, expanded, replyTo ?? undefined, replyPing, flags)
       // Once: what is typed or replied to while the hub answers belongs to the next message.

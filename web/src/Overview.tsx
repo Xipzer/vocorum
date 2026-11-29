@@ -125,7 +125,7 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: n
   const named = [...new Set([...machines.map((m) => m.name), ...list.map((s) => s.machine).filter((m): m is string => Boolean(m))])]
   return (
     <div className={`ovg${rail ? ' with-rail' : ''}`}>
-      <div className="ovg-main">
+      <div>
         <div className="ovg-band">
           <h3>Needs you{needs.length > 0 && <> · <span className="num">{needs.length}</span></>}</h3>
           <div className="ovg-cards">

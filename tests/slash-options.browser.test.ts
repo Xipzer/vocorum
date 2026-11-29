@@ -111,3 +111,72 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a chann
     expect((await offered(owner, LOGIN)).some((n) => n.includes('owners-only'))).toBe(true)
   } finally { await browser.close(); await bot.destroy(); await t.cleanup() }
 }, 60_000)
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run waits for an upload, a replaced upload is ignored, typed text that was never picked blocks Run, and a mentionable option lists roles', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  const minted = await t.hub.store.addBot('desktop'); await t.hub.reload()
+  const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
+  const ready = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
+  await bot.login(`${minted.clientId}:${minted.secret}`); await ready
+  try {
+    const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+    for (let i = 0; i < 10; i++) await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: `member${i}` } })
+    await bot.application!.commands.create({ name: 'note', description: 'note a file', options: [{ type: 11, name: 'file', description: 'the file' }] }, t.config.guildId)
+    await bot.application!.commands.create({ name: 'poke', description: 'poke someone', options: [{ type: 6, name: 'who', description: 'who' }] }, t.config.guildId)
+    await bot.application!.commands.create({ name: 'ping', description: 'ping a person or a role', options: [{ type: 9, name: 'target', description: 'target' }] }, t.config.guildId)
+    const noted: Array<string | null> = [], poked: Array<string | null> = []
+    bot.on('interactionCreate', async (i) => {
+      if (!i.isChatInputCommand()) return
+      if (i.commandName === 'note') noted.push(i.options.getAttachment('file')?.name ?? null)
+      if (i.commandName === 'poke') poked.push(i.options.getUser('who')?.id ?? null)
+      await i.reply(`${i.commandName} done`)
+    })
+
+    const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); await p.goto(`${owner.origin}/#/c/${general.id}`)
+    const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' })
+    const start = async (name: string) => {
+      await box.fill(`/${name}`)
+      await p.locator('.slash-item', { hasText: name }).first().waitFor()
+      await box.press('Enter')
+      await run.waitFor()
+    }
+
+    // The first upload is held back until the second one has finished.
+    let release = () => {}, held = 0
+    const first = new Promise<void>((resolve) => { release = resolve })
+    await p.route('**/client/uploads', async (route) => { if (held++ === 0) await first; await route.continue() })
+    await start('note')
+    const file = p.locator('.slash-arg input[type=file]')
+    await file.setInputFiles({ name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('one') })
+    await p.locator('.slash-file', { hasText: 'Uploading first.txt' }).waitFor()
+    expect(await run.isDisabled()).toBe(true)
+    await file.setInputFiles({ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('two') })
+    await p.locator('.slash-file', { hasText: /^second\.txt$/ }).waitFor()
+    const settled = p.waitForResponse((r) => r.url().endsWith('/client/uploads') && r.request().postDataBuffer()?.includes('first.txt') === true)
+    release(); await settled
+    await expect.poll(() => run.isDisabled()).toBe(false)
+    await run.click()
+    await p.getByText('note done').waitFor()
+    expect(noted).toEqual(['second.txt'])
+
+    await start('poke')
+    expect(await run.isDisabled()).toBe(false)
+    const who = p.locator('.slash-arg input[data-option="who"]')
+    await who.fill('nobody by this name')
+    await expect.poll(() => run.isDisabled()).toBe(true)
+    await who.press('Enter')
+    await who.fill('')
+    await expect.poll(() => run.isDisabled()).toBe(false)
+    await run.click()
+    await p.getByText('poke done').waitFor()
+    expect(poked).toEqual([null])
+
+    await start('ping')
+    await p.locator('.slash-arg input[data-option="target"]').focus()
+    await p.locator('.palette .slash-item').nth(9).waitFor()
+    expect(await p.locator('.palette .slash-item', { hasText: 'Role' }).count()).toBeGreaterThan(0)
+  } finally { await browser.close(); await bot.destroy(); await t.cleanup() }
+}, 90_000)

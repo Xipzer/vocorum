@@ -2,6 +2,9 @@
 // Validates that discord.js Client can receive INTERACTION_CREATE events and
 // respond via interaction callback, webhook follow-up, and edit endpoints.
 
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, test, expect, beforeAll, afterAll } from 'vitest'
 import {
   Client,
@@ -642,6 +645,26 @@ describe('interactions', () => {
     expect((await discord.channel(channelId).getInteractionResponse(prompt.id))?.acknowledged).toBe(true)
   })
 
+  test('two callbacks at once: one acknowledges, the others are refused and leave no message', async () => {
+    const { id, token } = await discord.simulateInteraction({ type: InteractionType.ApplicationCommand, channelId, userId: testUserId, data: { id: '1234567801', name: 'twice', type: 1 } })
+    const callback = () => fetch(`${discord.restUrl}/v10/interactions/${id}/${token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 5 }) })
+    const statuses = (await Promise.all([callback(), callback(), callback()])).map((r) => r.status)
+    expect(statuses.filter((status) => status === 204)).toHaveLength(1)
+    expect(statuses.filter((status) => status >= 400)).toHaveLength(2)
+    const thinking = (await discord.prisma.message.findMany({ where: { channelId } })).filter((m) => m.interactionMetadata?.includes(id))
+    expect(thinking.map((m) => m.id)).toEqual([(await discord.channel(channelId).getInteractionResponse(id))!.messageId])
+  })
+
+  test('a callback that fails leaves the interaction open for another answer', async () => {
+    const channel = client.channels.cache.get(channelId) as TextChannel
+    const target = await channel.send({ content: 'Soon gone' })
+    const { id, token } = await discord.simulateButtonClick({ channelId, userId: testUserId, messageId: target.id, customId: 'gone' })
+    await target.delete()
+    const callback = (body: unknown) => fetch(`${discord.restUrl}/v10/interactions/${id}/${token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    expect((await callback({ type: 7, data: { content: 'updated' } })).status).toBe(404)
+    expect((await callback({ type: 4, data: { content: 'answered instead' } })).status).toBe(204)
+  })
+
   test('guild commands are listed and autocomplete returns the bot choices', async () => {
     await client.application!.commands.set(
       [
@@ -671,4 +694,43 @@ describe('interactions', () => {
     client.off('interactionCreate', handler)
     expect(choices).toEqual([{ name: 'session: fix', value: 'ses_1' }])
   })
+})
+
+test('an ephemeral deferral is answered in private or refused, never in public', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'twin-test-'))
+  const discord = new DigitalDiscord({ dbUrl: `file:${path.join(dir, 'twin.db')}`, guild: { name: 'Private' }, channels: [{ name: 'general', type: ChannelType.GuildText }], users: [{ username: 'Caller' }] })
+  await discord.start()
+  try {
+    const channelId = (await discord.prisma.channel.findFirstOrThrow()).id
+    const userId = (await discord.prisma.user.findFirstOrThrow({ where: { bot: false } })).id
+    const api = (route: string, body: unknown, method = 'POST') => fetch(`${discord.restUrl}/v10${route}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const defer = async () => {
+      const { id, token } = await discord.simulateInteraction({ type: InteractionType.ApplicationCommand, channelId, userId, data: { id: '1234567800', name: 'vault', type: 1 } })
+      expect((await api(`/interactions/${id}/${token}/callback`, { type: 5, data: { flags: MessageFlags.Ephemeral } })).status).toBe(204)
+      return `/webhooks/${discord.botUserId}/${token}`
+    }
+    const mine = () => discord.privateReplies!.list(userId, channelId)
+
+    // The caller dismisses the private "is thinking…" reply before the answer comes.
+    const dismissed = await defer()
+    discord.privateReplies!.remove(mine()[0]!.id)
+    const answer = await api(dismissed, { content: 'the code is 1234' })
+    expect(answer.status).toBe(200)
+    expect(((await answer.json()) as { flags: number }).flags & MessageFlags.Ephemeral).toBe(MessageFlags.Ephemeral)
+    expect(mine().map((m) => m.content)).toEqual(['the code is 1234'])
+
+    // Private replies do not outlive the process: after a restart the answer has nowhere private to go.
+    const lost = await defer()
+    await discord.stop()
+    await discord.start()
+    for (const refused of [await api(lost, { content: 'the code is 5678' }), await api(`${lost}/messages/@original`, { content: 'the code is 5678' }, 'PATCH')]) {
+      expect(refused.status).toBe(404)
+      expect(await refused.json()).toMatchObject({ code: 10008 })
+    }
+    expect(await discord.prisma.message.count({ where: { channelId } })).toBe(0)
+  } finally {
+    await discord.stop()
+    await discord.prisma.$disconnect()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

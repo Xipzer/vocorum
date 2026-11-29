@@ -5,8 +5,8 @@
 import { useRef, useState } from 'react'
 import { api, type Component } from './api.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { Icon } from './icons.tsx'
-import { leave } from './text.ts'
+import { Dialog } from './Dialog.tsx'
+import { Tick } from './icons.tsx'
 import { SelectMenu, type Option } from './components.tsx'
 import { Radios } from './SettingsKit.tsx'
 
@@ -74,7 +74,16 @@ function fields(components: Component[], row?: Component): Field[] {
 // must fall within min and max.
 const answered = (field: Choice, count: number) => (count === 0 ? !field.required : count >= ('min' in field ? field.min : 1) && count <= ('max' in field ? field.max : 1))
 
-export function ModalDialog({ modal, ctx, onClose, onResult }: { modal: OpenModal; ctx: MarkdownContext; onClose: () => void; onResult: (result: Awaited<ReturnType<typeof api.interaction>>) => void }) {
+type Props = { modal: OpenModal; ctx: MarkdownContext; onClose: () => void; onResult: (result: Awaited<ReturnType<typeof api.interaction>>) => void }
+
+// A modal that answers another is a new dialog with its own fields, not the first one's.
+export function ModalDialog(props: Props) {
+  const shown = useRef({ modal: props.modal, serial: 0 })
+  if (shown.current.modal !== props.modal) shown.current = { modal: props.modal, serial: shown.current.serial + 1 }
+  return <ModalForm key={shown.current.serial} {...props} />
+}
+
+function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   const [list] = useState(() => fields(numbered(modal.data.components)))
   const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(list.flatMap((f) => (f.kind === 'text' ? [[f.customId, f.value]] : []))))
   const [picks, setPicks] = useState<Record<string, string[]>>(Object.fromEntries(list.flatMap((f) => ('picked' in f ? [[f.customId, f.picked]] : []))))
@@ -82,8 +91,6 @@ export function ModalDialog({ modal, ctx, onClose, onResult }: { modal: OpenModa
   const [files, setFiles] = useState<Record<string, File[]>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const overlay = useRef<HTMLDivElement>(null)
-  const close = () => leave(overlay.current, onClose)
   const firstText = list.find((f) => f.kind === 'text')
   const pick = (customId: string, next: string[]) => setPicks({ ...picks, [customId]: next })
 
@@ -139,21 +146,9 @@ export function ModalDialog({ modal, ctx, onClose, onResult }: { modal: OpenModa
   )
 
   return (
-    <div ref={overlay} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <form
-        className="modal"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit()
-        }}
-      >
-        <div className="grab" />
-        <div className="modal-header">
-          <h2>{modal.data.title}</h2>
-          <button type="button" className="icon-button" onClick={close} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
+    <Dialog title={modal.data.title} grab onClose={onClose} onSubmit={() => void submit()}>
+      {(close) => (
+        <>
         <div className="modal-body">
           {list.map((field, index) => {
             if (field.kind === 'display') return <Markdown key={index} text={field.content} ctx={ctx} />
@@ -177,7 +172,7 @@ export function ModalDialog({ modal, ctx, onClose, onResult }: { modal: OpenModa
               return (
                 <div key={field.customId} className="field">
                   {head(field)}
-                  <Radios name={field.customId} label={field.label} value={picks[field.customId]?.[0] ?? null} options={field.options.map((o) => ({ id: o.value, label: o.label, note: o.description }))} onChange={(value) => pick(field.customId, [value])} />
+                  <Radios name={field.customId} label={field.label} value={picks[field.customId]?.[0] ?? null} options={field.options.map((o) => ({ id: o.value, label: o.label, note: o.description }))} onChange={(value) => pick(field.customId, [value])} onClear={field.required ? undefined : () => pick(field.customId, [])} />
                 </div>
               )
             if (field.kind === 'checks') {
@@ -221,8 +216,9 @@ export function ModalDialog({ modal, ctx, onClose, onResult }: { modal: OpenModa
             {busy ? 'Submitting…' : 'Submit'}
           </button>
         </div>
-      </form>
-    </div>
+        </>
+      )}
+    </Dialog>
   )
 }
 
@@ -230,7 +226,7 @@ function Check({ label, note, checked, disabled, onChange }: { label: string; no
   return (
     <label className={`settings-radio modal-check${checked ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />
-      <i className="settings-dot" aria-hidden="true">{checked && <svg viewBox="0 0 16 16" width="14" height="14"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}</i>
+      <i className="settings-dot" aria-hidden="true">{checked && <Tick />}</i>
       <span className="settings-radio-text">
         <span>{label}</span>
         {note && <small>{note}</small>}

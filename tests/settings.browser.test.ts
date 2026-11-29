@@ -237,6 +237,20 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
   await user.waitFor({ state: 'detached' })
 })
 
+test.skipIf(!ready)('settings: Esc in the search field clears a query first, then closes', async () => {
+  await openSettings(page)
+  const user = dialog(page, 'User settings')
+  const search = user.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('colour')
+  await expect.poll(() => user.locator('.settings-nav-item').count()).toBe(2)
+  await search.press('Escape')
+  await expect.poll(() => search.inputValue()).toBe('')
+  expect(await user.locator('.settings-nav-item').count()).toBeGreaterThan(4)
+  expect(await user.count()).toBe(1)
+  await search.press('Escape')
+  await user.waitFor({ state: 'detached' })
+})
+
 test.skipIf(!ready)('settings: compact message display puts the name on the text line without an avatar, the group space applies, both kept on this device', async () => {
   await page.locator('.sidebar .channel', { hasText: 'kimaki' }).first().click()
   const head = page.locator('section.chat .message:has(.message-head)').first()

@@ -62,7 +62,7 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
     case 'status': return <dl className="bb-status">{block.items.map((x, i) => <div key={i} data-tone={x.tone}><dt>{x.label}</dt><dd>{md(x.value, ctx)}</dd></div>)}</dl>
     case 'progress': return <div className="bb-progress">{block.items.map((x, i) => {
       const pct = Math.max(0, Math.min(100, Math.round((x.value / x.max) * 100)))
-      return <div key={i} className="bb-bar"><div className="bb-bar-head"><span>{x.label}</span><span className="num">{x.detail ?? `${x.value} of ${x.max}`}</span></div>
+      return <div key={i}><div className="bb-bar-head"><span>{x.label}</span><span className="num">{x.detail ?? `${x.value} of ${x.max}`}</span></div>
         <div className="bb-track" role="progressbar" aria-label={x.label} aria-valuemin={0} aria-valuemax={x.max} aria-valuenow={x.value}><i style={{ width: `${pct}%` }} /></div></div>
     })}</div>
     case 'files': return <Files items={block.items} ctx={ctx} />
@@ -147,7 +147,7 @@ function Step({ block, ctx }: { block: Extract<Block, { kind: 'step' }>; ctx: Bl
     <Mark state={block.state} />
     <div className="bb-step-text"><span className={live ? 'bb-step-label shimmer' : 'bb-step-label'}>{block.label}</span>
       <span className="ws-meta">{[STATE_LABEL[block.state], block.tool].filter(Boolean).join(' · ')}{block.detail && <> · {md(block.detail, ctx)}</>}</span></div>
-    {time && <span className="ws-meta num bb-clock" role="timer" aria-label={`${live ? 'Running for' : 'Took'} ${time}`}>{time}</span>}
+    {time && <span className="ws-meta num" role="timer" aria-label={`${live ? 'Running for' : 'Took'} ${time}`}>{time}</span>}
   </div>
 }
 

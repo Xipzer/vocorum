@@ -123,6 +123,22 @@ test("a board is kept wherever the machine's bot may post, also in a channel hid
   expect((await publish(thread, document(2), undefined, peer)).status).toBe(403)
 })
 
+test("a machine publishes a board in a mirrored thread of its own session with its own credential", async () => {
+  const guild = '960000000000000001', project = '960000000000000011', thread = '960000000000000021', discordBot = '960000000000000031'
+  const mirror = (path: string, body: unknown, credential = token) => fetch(`${t.hub.localUrl}/hub/mirror${path}`, { method: 'PUT', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  // The machine copies its Discord server, a project channel and a session thread its Discord bot started.
+  expect((await mirror(`/guilds/${guild}`, { name: 'Sample server' })).status).toBe(200)
+  expect((await mirror('/machine-bot', { discord_user_id: discordBot, name: 'Fixture' })).status).toBe(200)
+  expect((await mirror(`/channels/${project}`, { guild_id: guild, type: 0, name: 'sample-project' })).status).toBe(200)
+  expect((await mirror(`/channels/${thread}`, { guild_id: guild, parent_id: project, type: 11, name: 'session', owner_id: discordBot })).status).toBe(200)
+  expect((await mirror('/messages/960000000000000041', { channel_id: thread, author: { id: discordBot, username: 'fixture', bot: true }, content: 'Working on it.', timestamp: new Date().toISOString() })).status).toBe(200)
+  const posted = await publish(thread, document(1)); expect(posted.status).toBe(200)
+  expect((await t.hub.store.db.execute({ sql: 'SELECT machine,v FROM panels WHERE thread=?', args: [thread] })).rows[0]).toMatchObject({ machine, v: 1 })
+  expect((await publish(thread, document(2), ((await posted.json()) as { id: string }).id)).status).toBe(200)
+  // A machine that has not joined that server posts nothing there, a board included.
+  expect((await publish(thread, document(3), undefined, peer)).status).toBe(403)
+})
+
 test('two registered machines with one visible bot cannot take over each other’s carrier', async () => {
   const th = await parent.threads.create({ name: 'single-writer' }), id = th.id
   const api = `${t.hub.localUrl}/api/v10/channels/${id}/messages`
@@ -403,6 +419,70 @@ test('a board action reaches the writer bot as a button click on the carrier, on
     finally { await owner.fetch(`/client/channels/${parent.id}/permissions/${memberId}`, { method: 'DELETE' }) }
     expect(clicks).toHaveLength(2)
   } finally { bot.off('interactionCreate', onClick) }
+})
+
+const connect = async (credential: string) => {
+  const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${t.hub.localUrl}/api` } })
+  const ready = once(client, 'clientReady'); await client.login(credential); await ready; return client as Client<true>
+}
+
+test("a click on a board reaches only its writer: another machine's connected bot gets no interaction, cannot answer for it, and cannot edit or delete the carrier with an interaction token", async () => {
+  const th = await parent.threads.create({ name: 'writer-only-clicks' }), id = th.id
+  const peerBot = await connect(peer)
+  const peerGot: import('discord.js').ButtonInteraction[] = [], writerGot: string[] = []
+  // A peer that acknowledges every button it sees, as a second agent bot would.
+  const onPeer = (i: import('discord.js').Interaction) => { if (i.isButton() && i.channelId === id) { peerGot.push(i); void i.deferUpdate().catch(() => {}) } }
+  let writerAck = 'none'
+  const onWriter = (i: import('discord.js').Interaction) => {
+    if (!i.isButton() || i.channelId !== id) return
+    writerGot.push(i.customId)
+    setTimeout(() => void i.deferUpdate().then(() => { writerAck = 'accepted' }, (e: { code?: number }) => { writerAck = `refused ${e.code}` }), 300)
+  }
+  peerBot.on('interactionCreate', onPeer); bot.on('interactionCreate', onWriter)
+  try {
+    const api = `${t.hub.localUrl}/api/v10`
+    const button = { type: 1, components: [{ type: 2, style: 1, label: 'Refresh', custom_id: 'refresh' }] }
+    // An ordinary message with a button: a click on it goes to every bot in the server, token included.
+    const plain = await th.send({ content: 'Status', components: [button] })
+    const generic = await member.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: id, messageId: plain.id, customId: 'refresh' } })
+    expect(generic.status).toBe(200); await waitFor(() => peerGot.length === 1 && writerGot.length === 1)
+    const held = peerGot[0]!, webhook = `${api}/webhooks/${held.applicationId}/${held.token}/messages/@original`
+    // That message becomes the carrier. The token the peer holds for it must not touch the board.
+    await plain.edit({ content: 'Board updated', files: [file(liveBoard(1))] })
+    expect((await view(id)).board).toMatchObject({ message_id: plain.id, machine })
+    expect((await fetch(webhook, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Taken over' }) })).status).toBe(403)
+    expect((await fetch(webhook, { method: 'DELETE' })).status).toBe(403)
+    expect((await view(id)).board).toMatchObject({ message_id: plain.id, machine, versions: [{ v: 1 }] })
+    expect((await t.hub.twin.prisma.message.findUnique({ where: { id: plain.id } }))?.content).toBe('Board updated')
+    // A choice on the board, and a click on the carrier's own button: the writer alone hears of them.
+    const answer = await member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option: 'yes' } })
+    expect(await answer.json()).toMatchObject({ acknowledged: true }); await waitFor(() => writerAck !== 'none')
+    expect(writerAck).toBe('accepted'); expect(writerGot).toEqual(['refresh', 'board:ask:yes'])
+    expect((await member.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: id, messageId: plain.id, customId: 'refresh' } })).status).toBe(200)
+    await waitFor(() => writerGot.length === 3); await t.hub.events.flush(); await new Promise(r => setTimeout(r, 200))
+    expect(peerGot).toHaveLength(1)
+    expect((await view(id)).board.versions.at(-1).choices).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String) }])
+    // The peer cannot publish next either: the board is where it was.
+    expect((await publish(id, document(2), undefined, peer)).status).toBe(403)
+    expect((await view(id)).board).toMatchObject({ message_id: plain.id, machine })
+  } finally { peerBot.off('interactionCreate', onPeer); bot.off('interactionCreate', onWriter); await peerBot.destroy() }
+}, 30_000)
+
+test('the writer may delete its carrier with a click it received, which clears the board as on the channel route', async () => {
+  const th = await parent.threads.create({ name: 'writer-webhook-delete' }), id = th.id
+  await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  let deleted = 0
+  const onWriter = async (i: import('discord.js').Interaction) => {
+    if (!i.isButton() || i.channelId !== id) return
+    await i.deferUpdate()
+    deleted = (await fetch(`${t.hub.localUrl}/api/v10/webhooks/${i.applicationId}/${i.token}/messages/@original`, { method: 'DELETE' })).status
+  }
+  bot.on('interactionCreate', onWriter)
+  try {
+    await member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option: 'yes' } })
+    await waitFor(() => deleted !== 0); expect(deleted).toBe(204)
+    await waitFor(async () => (await view(id)).board === null)
+  } finally { bot.off('interactionCreate', onWriter) }
 })
 
 test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s it is released and a late acknowledgement is refused', async () => {

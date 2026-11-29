@@ -4,11 +4,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { HubState } from './api.ts'
 import { Icon } from './icons.tsx'
+import { forever } from './notify.ts'
 import { store } from './store.ts'
 export { Switch } from './Switch.tsx'
 
 const PENDING = 'Coming with the hub update'
-const HOUR = 3_600_000
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -24,7 +24,7 @@ export function ago(value: number | string | null) {
 
 export function mutedText(until: number | null) {
   if (!until || until <= Date.now()) return null
-  return until > Date.now() + 365 * 24 * HOUR ? 'Muted' : `Muted until ${new Date(until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
+  return forever(until) ? 'Muted' : `Muted until ${new Date(until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
 }
 
 export const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
@@ -102,12 +102,13 @@ export function useFeedback() {
   return { text, run, set: setText }
 }
 
-export function Radios<T extends string>({ name, label, value, options, onChange, disabled }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; note?: string; swatch?: string }>; onChange?: (id: T) => void; disabled?: boolean }) {
+// With `onClear` the group may be left empty: picking the picked option again clears it.
+export function Radios<T extends string>({ name, label, value, options, onChange, onClear, disabled }: { name: string; label: string; value: T | null; options: Array<{ id: T; label: string; note?: string; swatch?: string }>; onChange?: (id: T) => void; onClear?: () => void; disabled?: boolean }) {
   return (
     <div className="settings-radios" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <label key={o.id} className={`settings-radio${value === o.id ? ' on' : ''}${disabled ? ' disabled' : ''}`}>
-          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} onChange={() => onChange?.(o.id)} />
+          <input type="radio" name={name} value={o.id} checked={value === o.id} disabled={disabled} onChange={() => onChange?.(o.id)} onClick={() => value === o.id && onClear?.()} onKeyDown={(e) => e.key === ' ' && value === o.id && onClear && (e.preventDefault(), onClear())} />
           <i className="settings-dot" aria-hidden="true" />
           {o.swatch && <i className="settings-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
           <span className="settings-radio-text">

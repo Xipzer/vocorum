@@ -32,6 +32,7 @@ import { WorkspacePanel } from './Workspace.tsx'
 import { BOARD_AUTO_OPEN, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
+import { isPhone, useMediaQuery } from './viewport.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
@@ -215,6 +216,14 @@ function UserPanel({ state }: { state: HubState }) {
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state)
   const custom = liveCustom(state.user_status?.custom_status)
+  // Drawn again when the custom status expires, whether or not the hub says so.
+  const expires = custom?.expires_at
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    if (!expires) return
+    const timer = window.setTimeout(() => redraw((n) => n + 1), Math.min(expires - Date.now() + 1, 2 ** 31 - 1))
+    return () => window.clearTimeout(timer)
+  }, [expires])
   useEffect(() => {
     if (!open) return
     const close = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
@@ -361,7 +370,7 @@ function ServicesButton() {
 // left to pull the member list in from the right as Discord's app does, and right on it to put it away.
 function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }) {
   useEffect(() => {
-    if (!enabled || !window.matchMedia('(max-width: 767px)').matches) return
+    if (!enabled || !isPhone()) return
     let start: { x: number; y: number; t: number } | null = null
     let mode: 'back' | 'members' | 'close' | null = null
     let dx = 0
@@ -375,7 +384,7 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
       return false
     }
-    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .lightbox, input, textarea, .composer, [data-swipe="off"]')) || scrolls(el)
+    const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrolls(el)
     const panel = (el: EventTarget | null) => (el instanceof Element ? el.closest('.side-panel') : null)
     const setPull = (open: number) => {
       const w = window.innerWidth
@@ -509,7 +518,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const mark = threadMark(state, unread)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
   const press = usePress((at) => {
-    const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet, () => {}) : []
+    const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet, (text) => store.notice(text)) : []
     onSheet({
       at,
       title,
@@ -517,7 +526,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
       badge: <i className={`st ${state ?? 'idle'}`} />,
       groups: [
         [{ label: 'Mark as read', icon: 'eye', run: () => store.markSeen(thread.id) }],
-        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(thread.id) }],
+        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(thread.id).catch(store.say) }],
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
         [
@@ -542,7 +551,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   )
 })
 
-export const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
+const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
 const LINKED_ROWS = 4
 const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', parent: 'parent', spawned: 'child', mentions: '', mentioned: '' }
 
@@ -594,7 +603,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
       subtitle: channel.topic ?? undefined,
       groups: [
         [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
-        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id) }],
+        [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) }],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
         [{ label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) }],
         [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(channel.id) }],
@@ -909,11 +918,13 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const search = useRef<HTMLInputElement>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('collapsed') ?? '{}'))
   const [showOlder, setShowOlder] = useState<Record<string, boolean>>({})
-  const toggle = (id: string) => {
-    const next = { ...collapsed, [id]: !collapsed[id] }
+  // Merged into the record: it also holds Favorites and the other servers' categories.
+  const fold = (patch: Record<string, boolean>) => {
+    const next = { ...collapsed, ...patch }
     setCollapsed(next)
     localStorage.setItem('collapsed', JSON.stringify(next))
   }
+  const toggle = (id: string) => fold({ [id]: !collapsed[id] })
   // A title is worked out once per thread object: a message anywhere redraws the sidebar,
   // and most of its rows have not changed.
   const titles = useMemo(() => new WeakMap<Channel, string>(), [ctx])
@@ -950,11 +961,14 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   ]
   const [clock, tick] = useState(0)
   const threadList = useMemo(() => indexThreads(state.threads, Date.now()), [state.threads, clock])
+  // The list redraws when a thread's time in it ends, and when a mute does.
+  const settings = state.notifications?.settings
+  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), threadList.nextExpiry), [settings, threadList.nextExpiry, clock])
   useEffect(() => {
-    if (!Number.isFinite(threadList.nextExpiry)) return
-    const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, threadList.nextExpiry - Date.now())))
+    if (!Number.isFinite(nextChange)) return
+    const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - Date.now())))
     return () => window.clearTimeout(timer)
-  }, [threadList.nextExpiry, clock])
+  }, [nextChange, clock])
   // A machine that's down dims its category; the reason lives in the status light.
   const machineOf = (category: Channel) => {
     const machine = machineNamed(state, category.name ?? '')?.toLowerCase()
@@ -974,11 +988,13 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     if (!channel || (q && !hit(channel)) || filtering) return []
     return [<ProjectRow key={channel.id} channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />]
   })
-  const favouritesHidden = Boolean(collapsed['favourites'] && !q && !filtering)
+  // Favorites folds per server.
+  const favouritesKey = `favourites:${guild}`
+  const favouritesHidden = Boolean(collapsed[favouritesKey] && !q && !filtering)
 
-  // Drag to reorder, as Discord, for people who can manage channels; not on phones.
-  const phone = useMediaQuery('(max-width: 767px)')
-  const arrange = !phone && !q && !filtering && can(P.MANAGE_CHANNELS, null, guild)
+  // Drag to reorder, as Discord, for people who can manage channels, with a mouse; not on phones.
+  const mouse = useMediaQuery('(min-width: 768px) and (pointer: fine)')
+  const arrange = mouse && !q && !filtering && can(P.MANAGE_CHANNELS, null, guild)
   const [drag, setDrag] = useState<{ id: string; category: boolean } | null>(null)
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null)
   const ended = () => (setDrag(null), setDrop(null))
@@ -987,7 +1003,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     onDragStart: (e) => {
       e.stopPropagation()
       e.dataTransfer.effectAllowed = 'move'
-      e.dataTransfer.setData('text/plain', c.id)
+      e.dataTransfer.setData('application/x-vocorum-channel', c.id)
       setDrag({ id: c.id, category: c.type === 4 })
     },
     onDragEnd: ended,
@@ -1047,15 +1063,15 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                   ...(can(P.MANAGE_GUILD, null, guild) || can(P.MANAGE_CHANNELS, null, guild) || can(P.MANAGE_ROLES, null, guild) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => sessionActions.settings?.('server') }] : []),
                 ],
                 [
-                  { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, () => {})) },
+                  { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text))) },
                   { label: 'Privacy settings', icon: 'eye', run: () => sessionActions.settings?.('server-privacy') },
                   { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
                 ],
                 [
-                  { label: 'Collapse all categories', icon: 'down', run: () => { const next = Object.fromEntries(categories.map((c) => [c.id, true])); setCollapsed(next); localStorage.setItem('collapsed', JSON.stringify(next)) } },
+                  { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
                   { label: 'Copy server ID', icon: 'copy', run: () => void navigator.clipboard?.writeText(guild) },
                 ],
-                [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: hideMuted, run: () => void store.setHideMuted(guild, !hideMuted) }],
+                [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: hideMuted, run: () => void store.setHideMuted(guild, !hideMuted).catch(store.say) }],
               ],
             })
           }}
@@ -1110,7 +1126,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
         {favouriteRows.length > 0 && (
           <div className="category">
-            <button className={`category-name${favouritesHidden ? ' collapsed' : ''}`} onClick={() => toggle('favourites')} aria-expanded={!favouritesHidden}>
+            <button className={`category-name${favouritesHidden ? ' collapsed' : ''}`} onClick={() => toggle(favouritesKey)} aria-expanded={!favouritesHidden}>
               <Icon name="down" size={14} />
               Favorites
             </button>
@@ -1120,9 +1136,11 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
         {groups.map(({ category, channels }) => {
           if (channels.length === 0 && !category) return null
           const hidden = Boolean(category && collapsed[category.id] && !q && !filtering)
+          let anyKept = false
           const rows = channels.flatMap((channel) => {
             const threads = threadList.byParent.get(channel.id) ?? []
             const matching = threads.filter(t=>hit(t)&&passes(t)&&kept(t))
+            anyKept ||= kept(channel) || matching.length > 0
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
             const listed = (t: Channel) => t.id === current || threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
@@ -1157,7 +1175,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
               </div>,
             ]
           })
-          if ((q || filtering || (hideMuted && channels.length > 0)) && rows.length === 0) return null
+          if (q || filtering ? rows.length === 0 : channels.length > 0 && !anyKept) return null
           return (
             <div
               key={category?.id ?? 'root'}
@@ -1354,12 +1372,12 @@ function ForSession({ id, children }: { id: string; children: ReactNode }) {
 function Main() {
   const state = useStore((d) => d.state)
   const [current, setCurrent] = useRoute()
-  const [drawer, setDrawer] = useState(() => !location.hash && window.matchMedia('(max-width: 767px)').matches)
+  const [drawer, setDrawer] = useState(() => !location.hash && isPhone())
   // On phones, arriving at a channel from outside the list (a notification, a link, Back)
   // shows that channel rather than leaving the list over it.
   useEffect(() => {
     const onHash = () => {
-      if (window.matchMedia('(max-width: 767px)').matches && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) setDrawer(false)
+      if (isPhone() && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) setDrawer(false)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -1368,7 +1386,7 @@ function Main() {
   const [linkSheet, setLinkSheet] = useState<SheetSpec | null>(null)
   useColumnKeys()
   // The header's back/list button: the drawer on phones, unfolds the channel list on desktop.
-  const showChannels = () => (window.matchMedia('(max-width: 767px)').matches ? setDrawer(true) : toggleColumn('side', false))
+  const showChannels = () => (isPhone() ? setDrawer(true) : toggleColumn('side', false))
   const [guildPick, setGuildPick] = useState(() => localStorage.getItem('guild') ?? '')
   // Opening a channel moves the sidebar to its server and remembers it as that server's last.
   const openGuild = current && store.guildOf(current)
@@ -1437,7 +1455,7 @@ function Main() {
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
-    if (window.matchMedia('(max-width: 767px)').matches || current === id) setCurrent(id)
+    if (isPhone() || current === id) setCurrent(id)
     else setPanel({ kind: 'split', channelId: id })
   }
   sessionActions.services = () => setPanel((p) => (p?.kind === 'services' ? null : { kind: 'services' }))
@@ -1479,17 +1497,15 @@ function Main() {
     return () => window.clearTimeout(timer)
   }, [shareAgain])
   useEffect(() => {
-    const onHash = () => {
-      if (location.hash === '#/share-again') {
-        history.replaceState(null, '', location.pathname + location.search)
-        setShareAgain(true)
-        return
-      }
-      if (location.hash !== '#/share') return
-      history.replaceState(null, '', location.pathname + location.search)
-      void readShare().then((s) => s && setShared(s)).catch(() => {})
+    const onHash = (boot?: unknown) => {
+      const at = location.hash
+      if (at === '#/share' || at === '#/share-again') history.replaceState(null, '', location.pathname + location.search)
+      if (at === '#/share-again') setShareAgain(true)
+      // A share kept on this device is offered until it is sent or cancelled: again on boot,
+      // after a reload or a relaunch with the dialog open.
+      else if (at === '#/share' || boot === true) void readShare().then((s) => s && setShared(s)).catch(() => {})
     }
-    onHash()
+    onHash(true)
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -1552,7 +1568,8 @@ function Main() {
         // Typing anywhere goes to the message box, as in Discord.
         document.querySelector<HTMLTextAreaElement>('.chat .composer textarea')?.focus()
       } else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-        const rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')].filter((r) => !e.shiftKey || r.classList.contains('unread') || r.dataset['nav'] === routeNow())
+        const stops = new Set<string>()
+        const rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')].filter((r) => (!e.shiftKey || r.classList.contains('unread') || r.dataset['nav'] === routeNow()) && !stops.has(r.dataset['nav']!) && stops.add(r.dataset['nav']!))
         const at = rows.findIndex((r) => r.dataset['nav'] === routeNow())
         const next = rows[at < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : at + (e.key === 'ArrowDown' ? 1 : -1)]
         if (next?.dataset['nav']) {
@@ -1682,7 +1699,7 @@ function Main() {
     setCurrent(channelId)
     setDrawer(false)
     // On a phone the panel covers the thread: close it so the jump is visible.
-    if (window.matchMedia('(max-width: 767px)').matches) setPanel(null)
+    if (isPhone()) setPanel(null)
   }
   const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current))
   // Direct messages picked with none open: their own empty page, not some server's channel.
@@ -1696,7 +1713,7 @@ function Main() {
     const state = store.data.state!
     setGuildPick(id)
     localStorage.setItem('guild', id)
-    if (window.matchMedia('(max-width: 767px)').matches) return
+    if (isPhone()) return
     const last = JSON.parse(localStorage.getItem('lastByGuild') ?? '{}')[id] as string | undefined
     const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(a.last_message_id ?? a.id, b.last_message_id ?? b.id) ? -1 : 1))[0]
     const target = [...state.channels, ...state.threads].find((c) => c.id === last) ?? (id === DM_GUILD ? newest(state.channels.filter(isDm)) : state.channels.find((c) => c.type === 0 && c.guild_id === id))
@@ -1828,7 +1845,7 @@ function Main() {
           onOpen={(id) => {
             setCurrent(id)
             setDrawer(false)
-            if (window.matchMedia('(max-width: 767px)').matches) setPanel(null)
+            if (isPhone()) setPanel(null)
           }}
         />
       )}
@@ -1857,7 +1874,7 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'scheduled' && <ScheduledPanel key={`sch${panel.channelId ?? ''}`} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false); if (window.matchMedia('(max-width: 767px)').matches) setPanel(null) }} />}
+      {panel?.kind === 'scheduled' && <ScheduledPanel key={`sch${panel.channelId ?? ''}`} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false); if (isPhone()) setPanel(null) }} />}
       {panel?.kind === 'inbox' && <InboxPanel onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
@@ -1896,7 +1913,11 @@ export function App() {
         await api.openSignIn()
         status = await api.status()
       }
-      if (!status.signedIn) return setPhase('login')
+      if (!status.signedIn) {
+        // Signed out, here or by the hub: the app's icon stops showing the last count.
+        if ('clearAppBadge' in navigator) void navigator.clearAppBadge().catch(() => {})
+        return setPhase('login')
+      }
       signedIn.local = Boolean(status.local)
       await store.loadState()
       setPhase('ready')
@@ -1951,15 +1972,4 @@ export function App() {
     )
   if (phase === 'login') return <Login onDone={() => void check()} />
   return <Main />
-}
-
-function useMediaQuery(query: string) {
-  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const list = window.matchMedia(query)
-    const change = () => setMatch(list.matches)
-    list.addEventListener('change', change)
-    return () => list.removeEventListener('change', change)
-  }, [query])
-  return match
 }

@@ -14,7 +14,7 @@ let cache: Groups | null = null
 const load = async () => (cache ??= (await import('./emoji-data.ts')).EMOJI_GROUPS)
 
 const RECENT_KEY = 'emoji:recent'
-export const recentEmoji = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
+const recentEmoji = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
 export function rememberEmoji(emoji: string) {
   const next = [emoji, ...recentEmoji().filter((e) => e !== emoji)].slice(0, 24)
   localStorage.setItem(RECENT_KEY, JSON.stringify(next))

@@ -22,6 +22,7 @@ import {
   ThreadMemberFlags,
 } from 'discord-api-types/v10'
 import type {
+  APIAttachment,
   APIUser,
   APIGuild,
   APIChannel,
@@ -206,6 +207,18 @@ export function interactionFields(stored: StoredInteraction) {
   }
 }
 
+export function attachmentsToAPI(message: { flags: number; attachments: string }): APIAttachment[] {
+  const attachments = JSON.parse(message.attachments) as Array<APIAttachment & { mirror_voice_source?: unknown; missing?: unknown }>
+  if (!(message.flags & MessageFlags.IsVoiceMessage)) return attachments
+  return attachments.flatMap((a) => {
+    // The mirror can be waiting for a later local file upload. Only expose a playable
+    // attachment once its bytes exist; its archive lookup key is not part of the API.
+    if (!('mirror_voice_source' in a)) return [a]
+    const { mirror_voice_source: _source, ...file } = a
+    return !file.url || file.missing ? [] : [file]
+  })
+}
+
 export function messageToAPI(
   message: Message,
   author: User,
@@ -227,13 +240,7 @@ export function messageToAPI(
     mention_everyone: message.mentionEveryone,
     mentions: parseMentions(message.mentions),
     mention_roles: JSON.parse(message.mentionRoles) as string[],
-    attachments: (message.flags & MessageFlags.IsVoiceMessage) ? (JSON.parse(message.attachments) as Array<Record<string, unknown>>).flatMap((a) => {
-      // The mirror can be waiting for a later local file upload. Only expose a playable
-      // attachment once its bytes exist; its archive lookup key is not part of the API.
-      if (!('mirror_voice_source' in a)) return [a]
-      const { mirror_voice_source: _source, ...file } = a
-      return !file.url || file.missing ? [] : [file]
-    }) : JSON.parse(message.attachments),
+    attachments: attachmentsToAPI(message),
     embeds: JSON.parse(message.embeds),
     pinned: message.pinned,
     type: message.type,

@@ -280,6 +280,45 @@ test('a deferral is forgotten when its reply is deleted or its token expires una
   }
 })
 
+test('a deferral still thinking when the hub starts is known again, for as long as its token lasts', async () => {
+  const deferred: ChatInputCommandInteraction[] = []
+  const listen = async (i: unknown) => {
+    const command = i as ChatInputCommandInteraction
+    if (!command.isChatInputCommand?.() || command.commandName !== 'stuck') return
+    await command.deferReply()
+    deferred.push(command)
+  }
+  bot.on('interactionCreate', listen)
+  // What a hub that starts now knows: nothing it saw, only what is stored.
+  const started = async (thinkingTtlMs?: number) => {
+    const notes = new Notifications(t.hub, `${t.paths.vapid}.started`, { thinkingTtlMs })
+    await notes.start()
+    return notes
+  }
+  const restarted: Notifications[] = []
+  try {
+    // Deferrals earlier tests left unanswered.
+    restarted.push(await started())
+    const others = restarted[0]!.unanswered
+    await phone.json('/client/commands', { method: 'POST', json: { channelId: general.id, name: 'stuck' } })
+    await waitFor(() => deferred.length === 1)
+    // Start well after the deferral, so expiry from the deferral (about 1 s later) and from the start (3 s later) are far apart.
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    restarted.push(await started(), await started(3000))
+    expect(restarted.map((notes) => notes.unanswered)).toEqual([others + 1, others + 1, 1])
+    // The token's time counts from the deferral, not from the start.
+    await waitFor(() => restarted[2]!.unanswered === 0, { timeout: 2500 })
+    await deferred[0]!.editReply('answered after the restart')
+    await waitFor(() => restarted[1]!.unanswered === others, { timeout: 2000 })
+    // Answered: nothing to know of at the next start.
+    restarted.push(await started())
+    expect(restarted[3]!.unanswered).toBe(others)
+  } finally {
+    bot.off('interactionCreate', listen)
+    for (const notes of restarted) notes.stop()
+  }
+})
+
 test('revoking a device removes its push subscription', async () => {
   const laptop = await pairedDevice(t.hub, 'laptop')
   await laptop.json('/client/push', { method: 'PUT', json: { endpoint: `${pushBase}/sub/laptop`, keys: { p256dh: browser.p256dh, auth: browser.auth } } })

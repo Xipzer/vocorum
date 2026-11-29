@@ -265,6 +265,28 @@ export class WorkspaceBoards {
     })
   }
 
+  // The machine that writes the board this message carries, or null when it carries none.
+  async writerOf(message: string) {
+    const { rows } = await this.db.execute({ sql: 'SELECT machine FROM panels WHERE message=?', args: [message] })
+    return rows[0] ? String(rows[0].machine) : null
+  }
+
+  // An interaction's callback or webhook edits or deletes a message. A carrier takes that only
+  // from an interaction delivered to its writer alone (`machines`: who received it; null when
+  // that is everyone or no longer known), under the rule of the channel routes.
+  async viaInteraction<T>(machines: Array<string | undefined> | null, m: { channelId: string; messageId: string; edit: boolean }, write: () => Promise<T>): Promise<T> {
+    return this.serial(m.channelId, async () => {
+      const { rows } = await this.db.execute({ sql: 'SELECT machine,v FROM panels WHERE thread=? AND message=?', args: [m.channelId, m.messageId] })
+      const head = rows[0]
+      if (!head) return write()
+      const thread = await this.thread(m.channelId)
+      if (!machines?.length || machines.some(machine => machine !== head.machine) || !thread || thread.locked || thread.archived) reject(403, 'Board is not writable by this bot')
+      const result = await write()
+      if (!m.edit) { await this.clear(m.channelId); this.changed(m.channelId, Number(head.v)) }
+      return result
+    })
+  }
+
   async removed(thread: string, message?: string) {
     await this.serial(thread, async () => {
       if (!message) return this.clear(thread)

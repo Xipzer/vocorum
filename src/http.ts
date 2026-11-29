@@ -23,11 +23,15 @@ export async function readBody(req: http.IncomingMessage, limit: number): Promis
 export async function readJson<T = Record<string, unknown>>(req: http.IncomingMessage): Promise<T> {
   const body = await readBody(req, JSON_LIMIT)
   if (body.length === 0) return {} as T
+  let value: unknown
   try {
-    return JSON.parse(body.toString('utf8')) as T
+    value = JSON.parse(body.toString('utf8'))
   } catch {
     throw new HttpError(400, 'Invalid JSON')
   }
+  // Routes index the body: an object or a list, never null or a bare value.
+  if (typeof value !== 'object' || value === null) throw new HttpError(400, 'Expected a JSON object')
+  return value as T
 }
 
 export function sendJson(res: http.ServerResponse, status: number, value: unknown, headers: Record<string, string> = {}) {
@@ -65,6 +69,11 @@ export function sendError(res: http.ServerResponse, error: unknown) {
   }
   if (error instanceof HttpError) {
     sendJson(res, error.status, { error: error.message })
+    return
+  }
+  // A malformed percent-escape in the path, wherever it was decoded.
+  if (error instanceof URIError) {
+    sendJson(res, 400, { error: 'Bad request' })
     return
   }
   console.error('[hub]', error)

@@ -13,6 +13,7 @@ import { extensions } from './extensions.tsx'
 import { can, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { canPickOutput, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
+import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import './voice-room.css'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
@@ -20,18 +21,6 @@ const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connectingâ
 const nameOf = (state: HubState, id: string) => {
   const u = state.users.find((x) => x.id === id)
   return u ? (u.global_name ?? u.username) : 'Someone'
-}
-
-function useMedia(query: string) {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
-  useEffect(() => {
-    const media = window.matchMedia(query)
-    const change = () => setMatches(media.matches)
-    change()
-    media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
-  }, [query])
-  return matches
 }
 
 // How long this device has been in the call.
@@ -103,7 +92,7 @@ function StateIcons({ v, tile }: { v: VoiceState; tile?: boolean }) {
 // Discord's: a heading over each group, a switch on Deafen, the choices by their own names.
 async function settingsSheet(at: SheetSpec['at'], voice: VoiceUi): Promise<SheetSpec> {
   const devices = canPickOutput ? await outputs() : []
-  const phone = window.matchMedia('(max-width: 767px)').matches
+  const phone = isPhone()
   const groups: SheetAction[][] = [
     [{ label: 'Deafen', sub: 'Turns off all sound', icon: 'headphones-off', toggle: true, checked: voice.deaf, run: () => setDeaf(!voice.deaf) }],
     [
@@ -164,7 +153,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const voice = useVoice()
   // Where side panels lie over the page (phones, narrow windows) the call keeps the screen:
   // the chat opens over it when asked, and closes again.
-  const over = useMedia('(max-width: 1100px)')
+  const over = useMediaQuery('(max-width: 1100px)')
   const [sheet, setSheet] = useState(false)
   const [audio, setAudio] = useState<SheetSpec | null>(null)
   const here = voice.channelId === channel.id && voice.status !== 'idle'
@@ -340,7 +329,7 @@ export function VoiceStrip({ state, onOpen }: { state: HubState; onOpen: (id: st
 // The room's name returns to it; mute and leave are in reach.
 export function CallPill({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
   const voice = useVoice()
-  const phone = useMedia('(max-width: 767px)')
+  const phone = useMediaQuery(PHONE)
   const id = voice.status === 'idle' ? null : voice.channelId
   if (!phone || !id || id === current) return null
   const channel = state.channels.find((c) => c.id === id)

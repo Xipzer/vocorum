@@ -106,3 +106,26 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md a
     await ctx.close()
   } finally { await browser.close(); await demo.stop(); await t.cleanup() }
 }, 90_000)
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md preview that only overflows once the window narrows gains its Expand button', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), demo = await startDemoBot(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  try {
+    const note = Array.from({ length: 28 }, (_, i) => `word${i} follows`).join(' ')
+    const sent = await demo.website.send({ content: 'Note attached.', files: [new AttachmentBuilder(Buffer.from(note), { name: 'note.md' })] })
+    const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
+    await page.goto(`${owner.origin}/#/c/${demo.website.id}`)
+    const card = page.locator(`#m-${sent.id} .text-file`), body = card.locator('.text-file-markdown')
+    await body.getByText('word0 follows').waitFor()
+    const fits = () => body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)
+    expect(await fits()).toBe(true)
+    expect(await card.getByRole('button', { name: 'Expand' }).count()).toBe(0)
+    await page.setViewportSize({ width: 800, height: 991 })
+    await expect.poll(fits).toBe(false)
+    await card.getByRole('button', { name: 'Expand' }).waitFor()
+    await page.setViewportSize({ width: 1584, height: 991 })
+    await card.getByRole('button', { name: 'Expand' }).waitFor({ state: 'detached' })
+  } finally { await browser.close(); await demo.stop(); await t.cleanup() }
+}, 60_000)

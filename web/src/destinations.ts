@@ -1,0 +1,41 @@
+// Where a person can send a message: the channels, threads and DMs they may post in,
+// best match first, then the ones they visited last.
+
+import { useMemo } from 'react'
+import type { Channel } from './api.ts'
+import { can, P } from './perms.ts'
+import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { recentVisits, score } from './Switcher.tsx'
+import { plain } from './text.ts'
+
+export type Destination = { channel: Channel; label: string; parent: string; server: string; dm: boolean; thread: boolean; unread: boolean }
+
+const writable = (c: Channel) => {
+  if (THREAD_TYPES.has(c.type)) return !c.thread_metadata?.archived && !c.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, c)
+  return (c.type === 0 || c.type === 5 || isDm(c)) && can(P.SEND_MESSAGES, c)
+}
+
+export function useDestinations(query: string): Destination[] {
+  const state = useStore((d) => d.state)
+  const seen = useStore((d) => d.seen)
+  return useMemo(() => {
+    if (!state) return []
+    const guilds = store.guilds()
+    const q = query.trim().toLowerCase().replace(/^[#@]/, '')
+    const recent = recentVisits()
+    const out: Array<Destination & { rank: number }> = []
+    for (const c of [...state.channels, ...state.threads]) {
+      if (!writable(c)) continue
+      const dm = isDm(c)
+      const thread = THREAD_TYPES.has(c.type)
+      const label = dm ? dmName(c, state.me.id) : plain(c.name ?? '', () => null, () => null) || 'untitled'
+      const s = score(label, q)
+      if (!s) continue
+      const parent = dm ? undefined : state.channels.find((p) => p.id === c.parent_id && (thread || p.type === 4))
+      const at = recent.indexOf(c.id)
+      out.push({ channel: c, label, parent: parent?.name ?? '', server: dm ? '' : (guilds.find((g) => g.id === c.guild_id)?.name ?? ''), dm, thread, unread: snowflakeGt(c.last_message_id, seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
+    }
+    const last = (d: Destination) => d.channel.last_message_id ?? '0'
+    return out.sort((a, b) => b.rank - a.rank || (snowflakeGt(last(a), last(b)) ? -1 : snowflakeGt(last(b), last(a)) ? 1 : 0)).slice(0, 50)
+  }, [state, seen, query])
+}

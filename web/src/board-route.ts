@@ -1,4 +1,5 @@
-const small = () => window.matchMedia('(max-width: 767px)').matches
+import { isPhone } from './viewport.ts'
+
 const key = (account: string, thread: string) => `board-open:${account}:${thread}`
 
 // Only navigation state is retained, never board content. An explicit Board
@@ -8,14 +9,14 @@ export function boardForLocation(account: string) {
   if (!m) return null
   const id = m[1]!
   if (new URLSearchParams(m[2] ?? '').get('p') === 'board') return id
-  if (small()) return null
+  if (isPhone()) return null
   const nav = history.state?.vocorumBoard
   if (nav?.thread === id) return nav.open ? id : null
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
 export function setBoardLocation(account: string, thread: string, open: boolean, push = true) {
-  if (!small()) {
+  if (!isPhone()) {
     if (open) localStorage.setItem(key(account, thread), 'open')
     else localStorage.removeItem(key(account, thread))
   }
@@ -37,7 +38,7 @@ const opened = new Map<string, number>(), held = new Set<string>()
 export function holdBoardShut(thread: string) { held.add(thread) }
 export function nextTurn(thread: string) { held.delete(thread) }
 export function shouldAutoOpen(thread: string, v: number, current: string | null) {
-  if (small() || current !== thread || document.visibilityState !== 'visible' || held.has(thread) || (opened.get(thread) ?? 0) >= v) return false
+  if (isPhone() || current !== thread || document.visibilityState !== 'visible' || held.has(thread) || (opened.get(thread) ?? 0) >= v) return false
   opened.set(thread, v)
   return true
 }

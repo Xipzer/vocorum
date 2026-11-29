@@ -43,6 +43,7 @@ import {
   type HttpExtension,
   type AttachmentStore,
   pinMessage,
+  setThreadMember,
   startThreadFromMessage,
 } from './server.js'
 import type { GatewayObserver, GatewayState } from './gateway.js'
@@ -55,7 +56,6 @@ import {
   channelToAPI,
   messageToAPI,
   isoTimestamp,
-  threadMemberToAPI,
 } from './serializers.js'
 
 const MAX_VITEST_WAIT_TIMEOUT_MS = 10_000
@@ -795,22 +795,10 @@ export class DigitalDiscord {
     return apiChannel
   }
 
-  // A user joins or leaves a thread in the Discord UI: THREAD_MEMBERS_UPDATE as Discord sends it.
-  // False when they already were (or were not) a member.
+  // A user joins or leaves a thread in the Discord UI. False when they already were (or were not) a member.
   async simulateThreadMember({ channelId, userId, joined }: { channelId: string; userId: string; joined: boolean }): Promise<boolean> {
     if (!this.server) throw new Error('Server not started')
-    const key = { channelId_userId: { channelId, userId } }
-    const existing = await this.prisma.threadMember.findUnique({ where: key })
-    if (Boolean(existing) === joined) return false
-    const member = joined ? await this.prisma.threadMember.create({ data: { channelId, userId } }) : (await this.prisma.threadMember.delete({ where: key }), null)
-    const thread = await this.prisma.channel.update({ where: { id: channelId }, data: { memberCount: joined ? { increment: 1 } : { decrement: 1 } } })
-    this.server.gateway.broadcast(GatewayDispatchEvents.ThreadMembersUpdate, {
-      id: channelId,
-      guild_id: thread.guildId,
-      member_count: Math.max(0, thread.memberCount),
-      ...(member ? { added_members: [threadMemberToAPI(member)] } : { removed_member_ids: [userId] }),
-    })
-    return true
+    return setThreadMember({ prisma: this.prisma, gateway: this.server.gateway, channelId, userId, joined })
   }
 
   // --- Scoped accessors ---
@@ -1275,11 +1263,15 @@ export class DigitalDiscord {
     // Kept for 15 minutes, as long as the token: its responses carry who triggered it.
     const commandName = type === InteractionType.ApplicationCommand && typeof data?.['name'] === 'string' ? data['name'] : undefined
     this.server.interactions.set(interactionId, { id: interactionId, type, user: userToAPI(user), ...(commandName && { name: commandName }), ...(messageId && { interacted_message_id: messageId }) })
-    setTimeout(() => this.server?.interactions.delete(interactionId), 15 * 60_000).unref?.()
+    // A click on a message goes to the clients the local application names for it, if it does.
+    const audience = messageId && this.options.extension?.interactionAudience ? await this.options.extension.interactionAudience({ channelId, messageId }) : null
+    if (audience) this.server.audiences.set(interactionId, audience)
+    setTimeout(() => { this.server?.interactions.delete(interactionId); this.server?.audiences.delete(interactionId) }, 15 * 60_000).unref?.()
 
     this.server.gateway.broadcast(
       GatewayDispatchEvents.InteractionCreate,
       interactionPayload,
+      audience ?? undefined,
     )
 
     return { id: interactionId, token: interactionToken }
@@ -1519,8 +1511,9 @@ export class DigitalDiscord {
   }
 
   private async resolveIds(ids: { users: string[]; roles: string[]; channels: string[] }, guildId: string | null) {
-    const users = ids.users.length ? await this.prisma.user.findMany({ where: { id: { in: ids.users } } }) : []
+    // Only members of the guild: a pick must not resolve people from elsewhere for the bot.
     const members = ids.users.length && guildId ? await this.prisma.guildMember.findMany({ where: { guildId, userId: { in: ids.users } }, include: { user: true } }) : []
+    const users = members.map((m) => m.user)
     const roles = ids.roles.length && guildId ? await this.prisma.role.findMany({ where: { guildId, id: { in: ids.roles } } }) : []
     const channels = ids.channels.length ? await this.prisma.channel.findMany({ where: { id: { in: ids.channels } } }) : []
     return {

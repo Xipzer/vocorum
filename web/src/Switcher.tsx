@@ -7,8 +7,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Channel, SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { Dialog } from './Dialog.tsx'
 import { native } from './native.ts'
-import { leave, plain } from './text.ts'
+import { plain } from './text.ts'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; hint: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
 
@@ -21,7 +22,7 @@ export function rememberVisit(id: string) {
 
 export const recentVisits = (): string[] => JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]')
 
-export function previousVisit(current: string | null): string | null {
+function previousVisit(current: string | null): string | null {
   return recentVisits().find((id) => id !== current && store.channel(id)) ?? null
 }
 
@@ -192,37 +193,16 @@ function Keys({ keys }: { keys: string }) {
 }
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
-  const overlay = useRef<HTMLDivElement>(null)
-  const close = () => leave(overlay.current, onClose)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        leave(overlay.current, onClose)
-      }
-    }
-    window.addEventListener('keydown', onKey, { capture: true })
-    return () => window.removeEventListener('keydown', onKey, { capture: true })
-  }, [onClose])
   return (
-    <div ref={overlay} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="modal shortcuts" role="dialog" aria-label="Keyboard shortcuts">
-        <div className="modal-header">
-          <h2>Keyboard shortcuts</h2>
-          <button type="button" className="icon-button" onClick={close} aria-label="Close">
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-        <div className="modal-body">
-          {SHORTCUTS.map(([keys, what]) => (
-            <div key={keys} className="shortcut-row">
-              <span>{what}</span>
-              <Keys keys={keys} />
-            </div>
-          ))}
-        </div>
+    <Dialog title="Keyboard shortcuts" className="shortcuts" onClose={onClose}>
+      <div className="modal-body">
+        {SHORTCUTS.map(([keys, what]) => (
+          <div key={keys} className="shortcut-row">
+            <span>{what}</span>
+            <Keys keys={keys} />
+          </div>
+        ))}
       </div>
-    </div>
+    </Dialog>
   )
 }

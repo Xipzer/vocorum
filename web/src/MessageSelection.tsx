@@ -2,7 +2,7 @@
 // backing history: one folded group can stand for many different messages.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Message } from './api.ts'
-import { Icon } from './icons.tsx'
+import { Icon, Tick } from './icons.tsx'
 import { leave, plain } from './text.ts'
 
 const LIMIT = 100
@@ -89,7 +89,7 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
   return <div className={`pick-row${checked ? ' picked' : ''}${allowed ? '' : ' unavailable'}`}>
     <div inert>{children}</div>
     {allowed && <button className="message-choice" role="checkbox" aria-checked={checked} aria-label={`${name}: ${excerpt}`} data-pick-id={message.id} disabled={selection.busy} onClick={(e) => selection.toggle(e.currentTarget, e.shiftKey)}>
-      <span className="pick-mark" aria-hidden="true">{checked && <svg viewBox="0 0 16 16" width="14" height="14"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}</span>
+      <span className="pick-mark" aria-hidden="true">{checked && <Tick />}</span>
     </button>}
   </div>
 }

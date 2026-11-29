@@ -139,7 +139,6 @@ export type HubState = {
   sessionThreads?: Record<string, string>
   favourites: string[]
   // Threads you are a member of, and those you left (out of the sidebar unless open).
-  thread_members?: string[]
   left_threads?: string[]
   user_aliases?: Record<string, string>
   output?: Record<string, boolean>
@@ -296,7 +295,7 @@ export const api = {
   markRead: (read: Record<string, string>) => call('/client/read', { method: 'PUT', json: { read } }),
   routines: () => call<{ machines: MachineRoutines[] }>('/client/routines'),
   schedules: () => call<{ schedules: Schedule[] }>('/client/schedules'),
-  schedule: (body: { channel_id: string; content: string; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }),
+  schedule: (body: { channel_id: string; content: string; flags?: number; at?: number; cron?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'message', ...body } }),
   remind: (body: { channel_id: string; message_id?: string | null; at: number; content?: string }) => call<Schedule>('/client/schedules', { method: 'POST', json: { kind: 'reminder', ...body } }),
   forget: (id: string) => call('/client/schedules/' + id, { method: 'DELETE' }),
   snooze: (id: string, at: number) => call<Schedule>('/client/schedules/' + id, { method: 'PATCH', json: { at } }),

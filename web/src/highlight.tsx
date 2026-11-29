@@ -161,7 +161,7 @@ function markdownSource(code: string): ReactNode[] {
       const stop = end === -1 ? lines.length : end
       const inner = lines.slice(i + 1, stop).join('\n')
       out.push(<span key={key} className="md-mark">{line}{'\n'}</span>)
-      if (stop > i + 1) out.push(<span key={`${key}c`} className="md-block">{highlight(fence[3] ?? '', inner)}{'\n'}</span>)
+      if (stop > i + 1) out.push(<span key={`${key}c`}>{highlight(fence[3] ?? '', inner)}{'\n'}</span>)
       if (end !== -1) out.push(<span key={`${key}e`} className="md-mark">{lines[end]}{end < lines.length - 1 ? '\n' : ''}</span>)
       i = stop
       continue

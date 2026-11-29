@@ -131,12 +131,14 @@ export class Community {
   async threadMembers(list: Array<{ thread_id: string; user_ids: string[] }>) {
     let added = 0
     for (const { thread_id, user_ids } of list ?? []) {
-      if (!ID.test(thread_id) || !(await this.prisma.channel.findUnique({ where: { id: thread_id } }))) continue
+      const thread = ID.test(thread_id) ? await this.prisma.channel.findUnique({ where: { id: thread_id } }) : null
+      if (!thread) continue
       for (const raw of user_ids ?? []) {
         if (!ID.test(raw)) continue
         const userId = this.userId(raw)
         if (!(await this.prisma.user.findUnique({ where: { id: userId } }))) continue
         await this.prisma.threadMember.upsert({ where: { channelId_userId: { channelId: thread_id, userId } }, create: { channelId: thread_id, userId }, update: {} })
+        await this.hub.api.threadRejoined(userId, thread)
         added++
       }
     }
@@ -193,10 +195,10 @@ export class Community {
     if (!content.trim()) throw new HttpError(400, 'A post needs a first message (content)')
     const id = generateSnowflake()
     const thread = await this.hub.twin.mirrorChannel({ id, guildId: forum.guildId!, type: 11, name, parentId: forumId, ownerId: v.userId })
-    await this.prisma.threadMember.create({ data: { channelId: id, userId: v.userId } })
+    await this.hub.twin.simulateThreadMember({ channelId: id, userId: v.userId, joined: true })
     const message = await this.hub.twin.simulateUserMessage({ id, channelId: id, userId: v.userId, content })
     this.hub.access.invalidate()
-    return { thread: { ...thread, owner_id: v.userId }, message }
+    return { thread: { ...thread, owner_id: v.userId, member_count: 1 }, message }
   }
 
   // People who have never had a device: imported from Discord, or invited and not yet joined.

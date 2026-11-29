@@ -48,21 +48,30 @@ function parseJson<T>(raw: string | null | undefined): T | null {
   }
 }
 
-// File ids in a message's attachments column.
-function attachmentIdsOf(raw: string | null | undefined): string[] {
-  const list = parseJson<Array<{ id?: unknown }>>(raw)
-  return Array.isArray(list) ? list.flatMap((a) => (typeof a?.id === 'string' ? [a.id] : [])) : []
+// File ids in a list of attachments.
+function fileIds(list: unknown): string[] {
+  return Array.isArray(list) ? list.flatMap((a: { id?: unknown } | null) => (typeof a?.id === 'string' ? [a.id] : [])) : []
 }
 
-// File ids in a forward's message_snapshots (its extra column).
+// File ids in a message's attachments column.
+function attachmentIdsOf(raw: string | null | undefined): string[] {
+  return fileIds(parseJson(raw))
+}
+
+// File ids in a forward's message_snapshots, as the API gives them or from the message's extra column.
+function snapshotIds(snapshots: unknown): string[] {
+  return Array.isArray(snapshots) ? snapshots.flatMap((s: { message?: { attachments?: unknown } } | null) => fileIds(s?.message?.attachments)) : []
+}
 function snapshotFiles(extra: string | null | undefined): string[] {
-  const snapshots = parseJson<{ message_snapshots?: Array<{ message?: { attachments?: Array<{ id?: unknown }> } }> }>(extra)?.message_snapshots
-  return Array.isArray(snapshots) ? snapshots.flatMap((s) => (Array.isArray(s?.message?.attachments) ? s.message.attachments.flatMap((a) => (typeof a?.id === 'string' ? [a.id] : [])) : [])) : []
+  return snapshotIds(parseJson<{ message_snapshots?: unknown }>(extra)?.message_snapshots)
 }
 
 function sameSecret(a: string, b: string) {
   return crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest())
 }
+
+// What tells which files a message gives its readers.
+const FILES = { id: true, attachments: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } as const
 
 const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
 
@@ -173,6 +182,13 @@ export class Hub {
       extension: {
         channelMessage: (input, write) => this.boards.write(this.activeBotTokens.get(input.clientKey), input, write),
         channelMessageDelete: (input, remove) => this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove),
+        // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
+        // edits or deletes the carrier through an interaction.
+        interactionAudience: async ({ messageId }) => {
+          const machine = await this.boards.writerOf(messageId)
+          return machine === null ? null : new Set([...this.activeBotTokens].flatMap(([key, m]) => (m === machine ? [key] : [])))
+        },
+        interactionMessageWrite: (input, write) => this.boards.viaInteraction(input.clients && [...input.clients].map((key) => this.activeBotTokens.get(key)), input, write),
         // The board writer's partial updates: PUT /api/v10/channels/{thread}/board/blocks/{id}.
         apiRoute: async ({ clientKey, authorId, method, pathname, body }) => {
           const m = /^\/api\/v10\/channels\/(\d{1,20})\/board\/blocks\/([^/]{1,64})$/.exec(pathname)
@@ -341,7 +357,7 @@ export class Hub {
     await timed('sessions', () => this.sessions.start())
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
-    this.notifications.start()
+    await this.notifications.start()
     this.unobserveForwards = this.twin.observeDispatches((event, data) => {
       if (event === 'MESSAGE_CREATE') void this.noteForward(data as Parameters<Hub['noteForward']>[0]).catch((error) => console.error('[forwards]', error))
     })
@@ -510,37 +526,44 @@ export class Hub {
   // Messages that carry a file: in their own attachments, or in a forward's message_snapshots
   // (Discord shows a forwarded file to whoever can read the forward, not only the source).
   private async messagesWithAttachment(attachmentId: string) {
-    const own = await this.twin.prisma.message.findMany({ where: { attachments: { contains: `"${attachmentId}"` } }, select: { channelId: true, channel: { select: { guildId: true } } }, take: 20 })
-    const forwards = await this.twin.prisma.message.findMany({ where: { AND: [{ extra: { contains: '"message_snapshots"' } }, { extra: { contains: `"${attachmentId}"` } }] }, select: { id: true, channelId: true, extra: true, messageReference: true, channel: { select: { guildId: true } } }, take: 20 })
+    const named = await this.twin.prisma.message.findMany({ where: { attachments: { contains: `"${attachmentId}"` } }, select: { channelId: true, attachments: true, channel: { select: { guildId: true } } } })
+    const own = named.filter((m) => attachmentIdsOf(m.attachments).includes(attachmentId))
+    const forwards = await this.twin.prisma.message.findMany({ where: { AND: [{ extra: { contains: '"message_snapshots"' } }, { extra: { contains: `"${attachmentId}"` } }] }, select: { id: true, channelId: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } })
     const carried = []
     for (const m of forwards) if (snapshotFiles(m.extra).includes(attachmentId) && (await this.forwardCarries(m, attachmentId))) carried.push(m)
     return [...own, ...carried]
   }
 
   // A snapshot names any file id it likes (bots and the mirror write them), so it counts only
-  // when tied to its source: the referenced message holds the file in its own attachments and
-  // is in the forward's guild (or the hub made the forward for someone who could read it). If
-  // the source is gone, only a file recorded when the forward was made: in any guild if the hub
-  // made it (Discord keeps forwarded files), otherwise from the same guild.
-  private async forwardCarries(m: { id: string; messageReference: string | null; channel: { guildId: string | null } }, attachmentId: string) {
+  // when tied to its source: the referenced message gives the file (holds it, or carries it as
+  // a forward itself) and is in the forward's guild (or the hub made the forward for someone
+  // who could read it). If the source is gone, only a file recorded when the forward was made:
+  // in any guild if the hub made it (Discord keeps forwarded files), otherwise from the same guild.
+  private async forwardCarries(m: { id: string; messageReference: string | null; channel: { guildId: string | null } }, attachmentId: string, depth = 0): Promise<boolean> {
     const sourceId = parseJson<{ type?: number; message_id?: unknown }>(m.messageReference)?.message_id
     const recorded = await this.store.forwardedFile(m.id, attachmentId)
-    const source = typeof sourceId === 'string' ? await this.twin.prisma.message.findUnique({ where: { id: sourceId }, select: { attachments: true, channel: { select: { guildId: true } } } }) : null
-    if (source) return attachmentIdsOf(source.attachments).includes(attachmentId) && ((source.channel.guildId ?? '') === (m.channel.guildId ?? '') || recorded !== null)
+    const source = typeof sourceId === 'string' ? await this.twin.prisma.message.findUnique({ where: { id: sourceId }, select: FILES }) : null
+    if (source) return (await this.gives(source, attachmentId, depth)) && ((source.channel.guildId ?? '') === (m.channel.guildId ?? '') || recorded !== null)
     return recorded !== null && (recorded.hubMade || recorded.guildId === (m.channel.guildId ?? ''))
   }
 
-  // A new forward whose source holds its files in the same guild: recorded, so the files stay
-  // visible after the source is deleted.
-  private async noteForward(m: { id?: string; channel_id?: string; message_reference?: { type?: number; message_id?: string }; message_snapshots?: unknown }) {
+  // A message gives its readers a file it holds, or as a forward one it carries (through a few forwards at most).
+  private async gives(m: { id: string; attachments: string; extra: string | null; messageReference: string | null; channel: { guildId: string | null } }, attachmentId: string, depth = 0): Promise<boolean> {
+    return attachmentIdsOf(m.attachments).includes(attachmentId) || (depth < 5 && snapshotFiles(m.extra).includes(attachmentId) && (await this.forwardCarries(m, attachmentId, depth + 1)))
+  }
+
+  // A new forward: the files its source gives are recorded, so they stay visible after the source is
+  // deleted. From the same guild only, unless the hub made the forward for someone who could read the source.
+  async noteForward(m: { id?: string; channel_id?: string; message_reference?: { type?: number; message_id?: string }; message_snapshots?: unknown }, hubMade = false) {
     if (!m.id || !m.channel_id || m.message_reference?.type !== 1 || !m.message_reference.message_id || !m.message_snapshots) return
-    const files = snapshotFiles(JSON.stringify({ message_snapshots: m.message_snapshots }))
+    const files = snapshotIds(m.message_snapshots)
     if (!files.length) return
-    const source = await this.twin.prisma.message.findUnique({ where: { id: m.message_reference.message_id }, select: { attachments: true, channel: { select: { guildId: true } } } })
+    const source = await this.twin.prisma.message.findUnique({ where: { id: m.message_reference.message_id }, select: FILES })
     const forward = await this.twin.prisma.channel.findUnique({ where: { id: m.channel_id }, select: { guildId: true } })
-    if (!source || !forward || source.channel.guildId !== forward.guildId) return
-    const held = attachmentIdsOf(source.attachments)
-    await this.store.recordForwardedFiles(m.id, files.filter((id) => held.includes(id)), source.channel.guildId)
+    if (!source || !forward || (!hubMade && source.channel.guildId !== forward.guildId)) return
+    const given = []
+    for (const id of files) if (await this.gives(source, id)) given.push(id)
+    await this.store.recordForwardedFiles(m.id, given, source.channel.guildId, hubMade)
   }
 
   // A machine's bot reads files from messages in its own guilds (and files bots uploaded, before they are posted).

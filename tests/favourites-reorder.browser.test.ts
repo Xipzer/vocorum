@@ -103,3 +103,46 @@ check('a drag puts a channel where the line shows, for good; a person without Ma
   expect(await member.locator('.sidebar [draggable="true"]').count()).toBe(0)
   expect((await reader.fetch(`/client/guilds/${t.config.guildId}/channels`, { method: 'PATCH', json: [{ id: ids['beta'], position: 0 }] })).status).toBe(403)
 }, 60_000)
+
+check('Alt+Down passes a favourited channel once and reaches the channels below it', async () => {
+  await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'PUT' })
+  const desk = await view(LOGIN, await t.hub.store.createPairing('keys'))
+  await group(desk, 'Favorites').locator('.channel', { hasText: 'alpha' }).waitFor()
+  await desk.goto(`${owner.origin}/#/c/${ids['alpha']}`)
+  const seen: string[] = []
+  for (let i = 0; i < 4 && !seen.includes(ids['gamma']!); i++) {
+    await desk.keyboard.press('Alt+ArrowDown')
+    seen.push(await desk.evaluate(() => location.hash.slice(4)))
+  }
+  expect(seen).toContain(ids['gamma'])
+  expect(new Set(seen).size).toBe(seen.length)
+  await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'DELETE' })
+})
+
+check('Favorites folds per server, and Collapse all categories leaves a folded Favorites folded', async () => {
+  const friends = await t.hub.store.addGuild('Friends')
+  await t.hub.reload()
+  const lounge = (await owner.json(`/client/guilds/${friends.id}/channels`, { method: 'POST', json: { name: 'lounge' } })).id
+  await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'PUT' })
+  await owner.json(`/client/favourites/${lounge}`, { method: 'PUT' })
+  const p = await view(LOGIN, await t.hub.store.createPairing('fold'))
+  const folded = (name: string) => group(p, name).locator('.category-name').evaluate((el) => el.classList.contains('collapsed'))
+  await group(p, 'Favorites').locator('.channel', { hasText: 'alpha' }).waitFor()
+  await group(p, 'Favorites').locator('.category-name').click()
+  await expect.poll(() => folded('Favorites')).toBe(true)
+
+  await p.locator('.rail').getByRole('button', { name: 'Friends' }).click()
+  await p.locator('.sidebar .channel', { hasText: 'lounge' }).first().waitFor()
+  expect(await folded('Favorites')).toBe(false)
+  await group(p, 'Favorites').locator('.channel', { hasText: 'lounge' }).waitFor()
+
+  await p.locator('.rail').getByRole('button', { name: (await owner.json('/client/state')).guild.name, exact: true }).click()
+  await group(p, 'Projects').locator('.channel', { hasText: 'beta' }).waitFor()
+  expect(await folded('Favorites')).toBe(true)
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitem', { name: 'Collapse all categories' }).click()
+  await expect.poll(() => folded('Projects')).toBe(true)
+  expect(await folded('Favorites')).toBe(true)
+  await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'DELETE' })
+  await owner.json(`/client/favourites/${lounge}`, { method: 'DELETE' })
+}, 60_000)

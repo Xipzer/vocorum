@@ -23,6 +23,7 @@ const ownerEvents: Array<{ t: string; d: any }> = []
 const alexEvents: Array<{ t: string; d: any }> = []
 const botPresences: any[] = []
 const sockets: WebSocket[] = []
+let mine: WebSocket
 
 function listen(device: TestDevice, login: string, into: Array<{ t: string; d: any }>) {
   const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: device.origin, cookie: device.cookie!, 'tailscale-user-login': login } })
@@ -70,7 +71,7 @@ beforeAll(async () => {
   alex = new TestDevice(t.hub, { 'tailscale-user-login': ALEX_LOGIN })
   await alex.pair(invite.code)
   await listen(alex, ALEX_LOGIN, alexEvents)
-  const mine = await listen(owner, LOGIN, ownerEvents)
+  mine = await listen(owner, LOGIN, ownerEvents)
   // The owner's window is open but not in front: pushes would go out.
   mine.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false } }))
   await waitFor(async () => (await seenBy(alex))?.status === 'idle')
@@ -115,6 +116,27 @@ test('Invisible: offline to others and bots, the person still sees their own sta
   expect(toBot.client_status).toEqual({})
   await setStatus({ status: 'online' })
   await waitFor(async () => (await seenBy(alex)).status === 'idle')
+})
+
+test('Invisible: what the person does reaches nobody else, not even as offline again', async () => {
+  const ofOwner = (events: Array<{ t: string; d: any }>) => events.filter((e) => e.t === 'PRESENCE_UPDATE' && e.d.user_id === t.config.ownerUserId)
+  await setStatus({ status: 'invisible' })
+  await waitFor(() => ofOwner(alexEvents).at(-1)?.d.status === 'offline')
+  await settle()
+  const [seen, own] = [alexEvents.length, ownerEvents.length]
+  mine.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await settle()
+  mine.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false } }))
+  await settle()
+  const second = await listen(owner, LOGIN, [])
+  await settle()
+  second.close()
+  await settle()
+  // Their own devices followed each step.
+  expect(ofOwner(ownerEvents.slice(own)).length).toBeGreaterThanOrEqual(4)
+  expect(ofOwner(alexEvents.slice(seen))).toEqual([])
+  await setStatus({ status: 'online' })
+  await waitFor(() => ofOwner(alexEvents.slice(seen)).at(-1)?.d.status === 'idle')
 })
 
 test('a custom status shows to others and bots, then clears itself when it expires', async () => {

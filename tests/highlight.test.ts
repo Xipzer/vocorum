@@ -52,6 +52,10 @@ test('markdown blocks: footers, raw callouts, mixed lists, jumbo emoji, mentions
   expect(out('*proj ⋅ master ⋅ 7m 16s ⋅ 19% ⋅ model*')).toContain('meta-line')
   expect(out('-# *master ⋅ 2s ⋅ 3% ⋅ claude*')).toContain('meta-line')
   expect(out('*just italic*')).not.toContain('meta-line')
+  // Bold inside italics closes on the italic's own star, not on the bold's.
+  expect(out('*Renamed to **Ultra** in October.*')).toContain('<em>Renamed to <strong>Ultra</strong> in October.</em>')
+  expect(out('*foo **bar***')).toContain('<em>foo <strong>bar</strong></em>')
+  expect(out('2 * 3 * 4')).not.toContain('<em>')
   expect(out('<callout accent="#ef4444">\n## Title\nbody\n</callout>')).toContain('--bar:#ef4444')
   expect(out('- a\n1. b')).toMatch(/<ul>[\s\S]*<\/ul><ol/)
   expect(out('🎉🔥')).toContain('markdown jumbo')
@@ -142,4 +146,23 @@ test('words joined by slashes stay prose; only real paths get the path style', a
   expect(render('read /home/harbour/ledger and /var/log/')).toBe(`read ${path('/home/harbour/ledger')} and ${path('/var/log/')}`)
   expect(render('wrote /harbour/ledger.csv (see /client/auth/register)')).toBe(`wrote ${path('/harbour/ledger.csv')} (see ${path('/client/auth/register')})`)
   expect(render('edited why/when/how.md and web/src/styles.css')).toBe(`edited ${path('why/when/how.md')} and ${path('web/src/styles.css')}`)
+})
+
+// A file a message carries as an attachment is shown once, by the attachment's preview.
+test('a File component or gallery entry for an attached file is left to the attachment', async () => {
+  const { unattached } = await import('../web/src/components.tsx')
+  const url = 'https://hub.test/attachments/11/report.md?ex=1&hm=2'
+  const report = { id: '11', filename: 'report.md', size: 9, url, proxy_url: url }
+  const photo = { id: '12', filename: 'photo.png', size: 9, url: 'https://hub.test/attachments/12/photo.png', proxy_url: 'https://hub.test/attachments/12/photo.png', content_type: 'image/png' }
+  const file = (u: string) => ({ type: 13, file: { url: u } })
+  const elsewhere = file('https://cdn.test/attachments/1/99/report.md')
+  expect(unattached([file(url)], [report] as never)).toEqual([])
+  expect(unattached([file('attachment://report.md'), elsewhere], [report] as never)).toEqual([elsewhere])
+  // Inside a container too, and a gallery keeps only what is not attached.
+  const text = { type: 10, content: 'Notes' }
+  expect(unattached([{ type: 17, components: [text, file(url), { type: 12, items: [{ media: { url: photo.url } }, { media: { url: 'https://cdn.test/other.png' } }] }] }], [report, photo] as never)).toEqual([
+    { type: 17, components: [text, { type: 12, items: [{ media: { url: 'https://cdn.test/other.png' } }] }] },
+  ])
+  // A missing attachment has no preview: its component stays.
+  expect(unattached([file(url)], [{ ...report, missing: true }] as never)).toEqual([file(url)])
 })

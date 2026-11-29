@@ -79,20 +79,15 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   await p.getByRole('menuitemradio', { name: 'All messages' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.level).toBe('all')
 
-  // The bot started the thread: the owner is not a member yet.
+  // The bot started the thread and the owner never joined it: it can be left all the same,
+  // and only a left thread offers Join.
   expect(await member()).toBeNull()
   await menu()
-  await p.getByRole('menuitem', { name: 'Join thread' }).click()
-  await expect.poll(member).not.toBeNull()
-  expect((await owner.json('/client/state')).thread_members).toContain(id)
-
-  await menu()
+  expect(await p.getByRole('menuitem', { name: 'Join thread' }).count()).toBe(0)
   await p.getByRole('menuitem', { name: 'Leave thread' }).click()
   await row.waitFor({ state: 'detached' })
   expect(await member()).toBeNull()
-  const state = await owner.json('/client/state')
-  expect(state.left_threads).toEqual([id])
-  expect(state.thread_members).not.toContain(id)
+  expect((await owner.json('/client/state')).left_threads).toEqual([id])
 
   // Open, a left thread shows; its More menu joins it again and it stays after you move on.
   await p.goto(`${owner.origin}/#/c/${id}`)

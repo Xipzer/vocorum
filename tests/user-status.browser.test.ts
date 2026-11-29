@@ -69,3 +69,25 @@ check('the user panel menu sets Do Not Disturb and a custom status that clears i
   await expect.poll(async () => (await owner.json('/client/me')).user_status.custom_status).toBeNull()
   await context.close()
 }, 60_000)
+
+check('a custom status leaves the user panel when it expires, even when the hub cannot say so', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } })
+  const k = owner.cookie!.indexOf('=')
+  await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const p = await context.newPage()
+  p.setDefaultTimeout(6000)
+  // The hub announces an expiry to connected devices: this one stops hearing it, as on a stalled connection.
+  let deaf = false
+  await p.routeWebSocket(/\/client\/events/, (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((message) => { if (!deaf) ws.send(message) })
+  })
+  await p.goto(owner.origin)
+  const panel = p.locator('.user-panel-me')
+  await panel.waitFor()
+  await owner.json('/client/me', { method: 'PATCH', json: { status: 'online', custom_status: { text: 'Back in a moment', expires_at: Date.now() + 3000 } } })
+  await panel.getByText('Back in a moment').waitFor()
+  deaf = true
+  await panel.getByText('Back in a moment').waitFor({ state: 'detached', timeout: 6000 })
+  await context.close()
+})

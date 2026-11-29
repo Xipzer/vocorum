@@ -90,6 +90,16 @@ test.skipIf(!ready)('a silent message shows the crossed bell, and "@silent " sen
   await p.context().close()
 }, 45_000)
 
+test.skipIf(!ready)('scheduling "@silent " text asks for a silent message without the prefix', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.locator('.composer textarea').fill('@silent Ship it later.')
+  const asked = p.waitForRequest((r) => r.url().endsWith('/client/schedules') && r.method() === 'POST')
+  await p.getByRole('button', { name: 'Send', exact: true }).click({ button: 'right' })
+  await p.getByRole('menuitem', { name: /In 1 hour/ }).click()
+  expect((await asked).postDataJSON()).toMatchObject({ kind: 'message', content: 'Ship it later.', flags: MessageFlags.SuppressNotifications })
+  await p.context().close()
+}, 45_000)
+
 test.skipIf(!ready)('the app icon badge shows the inbox count and clears with it', async () => {
   const p = await open(`#/c/${demo.website.id}`, 1584, 991, () => {
     const w = window as unknown as { badges: Array<number | null> }
@@ -105,6 +115,26 @@ test.skipIf(!ready)('the app icon badge shows the inbox count and clears with it
   await expect.poll(last, { timeout: 15_000 }).toBe(before + 1)
   expect(await inbox()).toBe(before + 1)
   await p.context().close()
+}, 45_000)
+
+test.skipIf(!ready)('signing out clears the app icon badge', async () => {
+  const device = await pairedDevice(t.hub, 'badge')
+  const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const k = device.cookie!.indexOf('=')
+  await c.addCookies([{ name: device.cookie!.slice(0, k), value: device.cookie!.slice(k + 1), url: device.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const p = await c.newPage()
+  await p.addInitScript(() => {
+    const w = window as unknown as { badges: Array<number | null> }
+    w.badges = []
+    Object.assign(navigator, { setAppBadge: async (n: number) => void w.badges.push(n), clearAppBadge: async () => void w.badges.push(null) })
+  })
+  await p.goto(`${device.origin}/#/c/${demo.website.id}`)
+  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await p.getByRole('button', { name: 'Sign out' }).click()
+  // The page reloads on the sign-in screen: the badge of the session that ended is cleared there.
+  await p.getByLabel('Pairing code').waitFor()
+  await expect.poll(() => p.evaluate(() => (window as unknown as { badges: Array<number | null> }).badges.at(-1))).toBe(null)
+  await c.close()
 }, 45_000)
 
 test.skipIf(!ready)('a message that lands while the state reloads keeps its unread mark and mention', async () => {

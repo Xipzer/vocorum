@@ -77,3 +77,36 @@ test.skipIf(!ready)('Hide muted channels hides a muted channel until it mentions
   expect((await owner.fetch(`/client/guilds/${guild}/settings`, { method: 'PATCH', json: { hide_muted_channels: 'yes' } })).status).toBe(400)
   expect((await owner.fetch('/client/guilds/123/settings', { method: 'PATCH', json: { hide_muted_channels: true } })).status).toBe(404)
 }, 60_000)
+
+test.skipIf(!ready)('with muted channels hidden: a collapsed category keeps its header, an ended mute brings its channel back, and a refused choice is put back', async () => {
+  const guild = t.config.guildId
+  await owner.json(`/client/guilds/${guild}/settings`, { method: 'PATCH', json: { hide_muted_channels: true } })
+  const p = await open(`#/c/${demo.thread.id}`)
+  const row = (name: RegExp) => p.locator('.sidebar .channel', { has: p.locator('.channel-name', { hasText: name }) })
+  const header = p.locator('.sidebar .category-name', { hasText: 'workstation' })
+
+  // Nothing unread and nothing open inside: collapsed, the category shows only its header.
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitem', { name: 'Mark server as read' }).click()
+  await p.goto(`${owner.origin}/#/overview`)
+  await row(/^kimaki$/).waitFor()
+  await header.click()
+  await row(/^kimaki$/).waitFor({ state: 'detached' })
+  expect(await header.getAttribute('aria-expanded')).toBe('false')
+  await header.click()
+  await row(/^kimaki$/).waitFor()
+
+  // A mute that runs out returns the channel with no other event.
+  await owner.json(`/client/notifications/${demo.website.id}`, { method: 'PUT', json: { muted_until: Date.now() + 2500 } })
+  await row(/^website$/).waitFor({ state: 'detached' })
+  await row(/^website$/).waitFor()
+
+  // The hub refuses: the tick goes back and the reason shows.
+  await p.goto(`${owner.origin}/#/c/${demo.thread.id}`)
+  await p.route('**/client/guilds/*/settings', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The hub is restarting"}' }))
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' }).click()
+  await p.getByText('The hub is restarting').waitFor()
+  await p.locator('.side-title').click()
+  expect(await p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' }).getAttribute('aria-checked')).toBe('true')
+}, 60_000)

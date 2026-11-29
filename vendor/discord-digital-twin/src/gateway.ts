@@ -271,7 +271,8 @@ export class DiscordGateway {
     }
   }
 
-  broadcast<T>(event: string, data: T): void {
+  // `only`: deliver to these client keys alone (an event that carries a credential for one client).
+  broadcast<T>(event: string, data: T, only?: ReadonlySet<string>): void {
     this.notifyObservers(event, data)
     // gateway-proxy forwards guild events only to clients authorized for that guild.
     const guildId =
@@ -285,6 +286,7 @@ export class DiscordGateway {
       if (guildId && client.guilds && !client.guilds.has(guildId)) continue
       if (event === GatewayDispatchEvents.PresenceUpdate && !(client.intents & GatewayIntentBits.GuildPresences)) continue
       if (direct && !(client.token && direct.has(client.token))) continue
+      if (only && !(client.token && only.has(client.token))) continue
       // Still sending READY: deliver after it and after the missed events, in order.
       if (client.held) {
         client.held.push({ event, data })

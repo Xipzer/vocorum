@@ -139,7 +139,7 @@ export class Settings {
       if (body[field] === undefined) continue
       if (typeof body[field] !== 'boolean') throw new HttpError(400, `${field} must be true or false`)
       await this.hub.store.setProfile(v.userId, { [key]: body[field] })
-      this.hub.presence.forget(v.userId)
+      this.hub.presence.changed()
     }
     const status = body['status']
     const custom = body['custom_status'] as { text?: unknown; expires_at?: unknown } | null | undefined
@@ -245,11 +245,12 @@ export class Settings {
     return this.hub.guilds.find((g) => g.id === id)
   }
 
-  private async parent(guildId: string, parentId: unknown) {
+  // A category the person manages. One they cannot see or manage is answered like one that does not exist.
+  private async parent(v: Viewer, guildId: string, parentId: unknown) {
     if (parentId === null || parentId === undefined) return null
     if (typeof parentId !== 'string') throw new HttpError(400, 'parent_id must be a category id or null')
     const parent = await this.prisma.channel.findUnique({ where: { id: parentId } })
-    if (!parent || parent.guildId !== guildId || parent.type !== 4) throw new HttpError(400, 'parent_id must be a category in this guild')
+    if (!parent || parent.guildId !== guildId || parent.type !== 4 || !(await this.hub.access.can(v.userId, parentId, P.MANAGE_CHANNELS))) throw new HttpError(400, 'parent_id must be a category in this guild')
     return parent.id
   }
 
@@ -258,7 +259,7 @@ export class Settings {
   private async createChannel(v: Viewer, guildId: string, body: Record<string, unknown>) {
     const type = body['type'] === undefined ? 0 : body['type']
     if (typeof type !== 'number' || !CHANNEL_TYPES.has(type)) throw new HttpError(400, 'type must be 0 (text), 2 (voice), 4 (category), 5 (announcement) or 15 (forum)')
-    const parentId = type === 4 ? null : await this.parent(guildId, body['parent_id'])
+    const parentId = type === 4 ? null : await this.parent(v, guildId, body['parent_id'])
     const topic = body['topic'] == null ? null : text(body['topic'], 'topic', 1024)
     const position = body['position'] === undefined ? undefined : this.position(body['position'])
     const id = generateSnowflake()
@@ -304,7 +305,7 @@ export class Settings {
     if (body['name'] !== undefined) update.name = thread ? text(body['name'], 'name', 100) : channelName(text(body['name'], 'name', 100), channel.type)
     if (!thread) {
       if (body['topic'] !== undefined) update.topic = body['topic'] === null || body['topic'] === '' ? null : text(body['topic'], 'topic', 1024)
-      if (body['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(channel.guildId!, body['parent_id'])
+      if (body['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(v, channel.guildId!, body['parent_id'])
       if (body['position'] !== undefined) update.position = this.position(body['position'])
     }
     return this.hub.twin.simulateChannelUpdate(update)
@@ -320,7 +321,7 @@ export class Settings {
       if (channel.guildId !== guildId || THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Only this guild\'s channels and categories can be moved')
       const update: { channelId: string; parentId?: string | null; position?: number } = { channelId: channel.id }
       if (entry['position'] !== undefined) update.position = this.position(entry['position'])
-      if (entry['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(guildId, entry['parent_id'])
+      if (entry['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(v, guildId, entry['parent_id'])
       if ((update.position ?? channel.position) !== channel.position || (update.parentId !== undefined && update.parentId !== channel.parentId)) updates.push(update)
     }
     const updated = []

@@ -15,7 +15,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
 const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
 const memberLogin = 'reader@example.test'
 let t: Awaited<ReturnType<typeof startTestHub>>
-let browser: Browser, owner: TestDevice, reader: TestDevice, channel: string, message: string
+let browser: Browser, owner: TestDevice, reader: TestDevice, channel: string, message: string, botAuth: string
 const contexts: BrowserContext[] = []
 
 async function view(phone = false): Promise<Page> {
@@ -45,6 +45,7 @@ beforeAll(async () => {
   await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: memberLogin }); await t.hub.refreshLogins()
   reader = new TestDevice(t.hub, { 'tailscale-user-login': memberLogin }); await reader.pair(invite.code)
   const bot = await t.hub.store.addBot('builder')
+  botAuth = `Bot ${bot.clientId}:${bot.secret}`
   await t.hub.reload()
   channel = (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'release' } })).id
   message = (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'Release notes are ready for review.' } })).id
@@ -94,4 +95,76 @@ check('a long press on a reaction opens the list as a sheet on a phone', async (
   expect(await sheet.getByRole('tab', { selected: true }).innerText()).toContain('3')
   await p.waitForTimeout(400)
   await p.screenshot({ path: path.join(shots, 'reactions-sheet-phone.png') })
+})
+
+const reactPath = (id: string, emoji: string) => `/client/channels/${channel}/messages/${id}/reactions/${encodeURIComponent(emoji)}`
+const post = async (content: string) => (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content } })).id as string
+const botReact = (id: string, emoji: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/messages/${id}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'PUT', headers: { authorization: botAuth } })
+
+check('a custom reaction is announced by its name, and keyboard focus shows who reacted', async () => {
+  const id = await post('Named for screen readers.')
+  await owner.json(reactPath(id, '<:party:123456789012345678>'), { method: 'PUT' })
+  const p = await view()
+  const pill = p.locator(`#m-${id} .reaction:not(.add)`)
+  expect(await pill.getAttribute('aria-label')).toBe(':party:, 1 reaction, including yours')
+  // A key press first: focus moved after one counts as keyboard focus.
+  await p.keyboard.press('Shift')
+  await pill.focus()
+  // Its own line under the emoji, which shows as its name while the picture is unknown.
+  await expect.poll(() => p.locator('.reaction-tip').innerText().catch(() => '')).toMatch(/(^|\n)owner reacted with :party:$/)
+  await pill.blur()
+  await p.locator('.reaction-tip').waitFor({ state: 'detached' })
+})
+
+check('the tooltip names who reacts now when one person leaves and another joins', async () => {
+  const id = await post('Who is in.')
+  await owner.json(reactPath(id, '🎉'), { method: 'PUT' })
+  await reader.json(reactPath(id, '🎉'), { method: 'PUT' })
+  const p = await view()
+  const pill = p.locator(`#m-${id} .reaction:not(.add)`), tip = p.locator('.reaction-tip')
+  await pill.hover()
+  await expect.poll(() => tip.innerText().catch(() => '')).toMatch(/^(?=.*owner)(?=.*reader).+ and .+ reacted with :party_popper:$/)
+  await p.mouse.move(0, 0)
+  await tip.waitFor({ state: 'detached' })
+  await reader.json(reactPath(id, '🎉'), { method: 'DELETE' })
+  await pill.locator('.num', { hasText: /^1$/ }).waitFor()
+  await botReact(id, '🎉')
+  await pill.locator('.num', { hasText: /^2$/ }).waitFor()
+  await pill.hover()
+  await expect.poll(() => tip.innerText().catch(() => '')).toMatch(/^(?=.*owner)(?=.*Kimaki).+ and .+ reacted with :party_popper:$/)
+})
+
+check('the Reactions list follows live reactions, says it is loading, and offers a retry when it fails', async () => {
+  const id = await post('Live list.')
+  await owner.json(reactPath(id, '🎉'), { method: 'PUT' })
+  await reader.json(reactPath(id, '🎉'), { method: 'PUT' })
+  const p = await view()
+  let release = () => {}, mode: 'hold' | 'fail' | 'pass' = 'hold'
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await p.route(`**/messages/${id}/reactions/**`, async (route) => {
+    if (route.request().method() !== 'GET' || mode === 'pass') return route.continue()
+    if (mode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) })
+    await held
+    await route.continue()
+  })
+  await p.locator(`#m-${id} .markdown, #m-${id} .message-body`).first().click({ button: 'right' })
+  await p.getByRole('menuitem', { name: 'Reactions', exact: true }).click()
+  const dialog = p.getByRole('dialog', { name: 'Reactions' })
+  const names = async () => (await dialog.locator('.reactions-name').allInnerTexts()).sort()
+  await dialog.getByRole('status').filter({ hasText: 'Loading' }).waitFor()
+  mode = 'pass'; release()
+  await expect.poll(names).toEqual(['owner', 'reader'])
+
+  await reader.json(reactPath(id, '🎉'), { method: 'DELETE' })
+  await expect.poll(names).toEqual(['owner'])
+  expect(await dialog.getByRole('tab', { selected: true }).innerText()).toContain('1')
+  await botReact(id, '🚀')
+  await dialog.getByRole('tab', { name: /🚀/ }).waitFor()
+
+  mode = 'fail'
+  await dialog.getByRole('tab', { name: /🚀/ }).click()
+  await dialog.getByRole('alert').filter({ hasText: 'The hub is busy' }).waitFor()
+  mode = 'pass'
+  await dialog.getByRole('button', { name: 'Retry' }).click()
+  await expect.poll(names).toEqual(['Kimaki'])
 })

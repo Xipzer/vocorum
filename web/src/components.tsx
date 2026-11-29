@@ -209,11 +209,12 @@ function Comparison({ table, ctx }: { table: NonNullable<ReturnType<typeof compa
   )
 }
 
-// Discord may supply both the attachment and a gallery entry for the same
-// image. Keep the existing attachment preview; leave unrelated items alone.
-export function uniqueGallery(components: Component[], attachments: Attachment[]): Component[] {
-  const images = attachments.filter(a => !a.missing && a.url && (a.content_type?.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif)$/i.test(a.filename)))
-  if (!images.length) return components
+// A message may carry a file both as an attachment and in a gallery entry or File
+// component. Keep the attachment's preview; leave unrelated items alone.
+export function unattached(components: Component[], attachments: Attachment[]): Component[] {
+  const files = attachments.filter(a => !a.missing && a.url)
+  if (!files.length) return components
+  const images = files.filter(a => a.content_type?.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif)$/i.test(a.filename))
   const same = (url: unknown, a: Attachment) => {
     if (typeof url !== 'string') return false
     if ([a.url,a.proxy_url,`attachment://${a.filename}`].includes(url)) return true
@@ -224,7 +225,8 @@ export function uniqueGallery(components: Component[], attachments: Attachment[]
       const items = (c['items'] ?? []).filter((i: { media?: { url?: string; proxy_url?: string }; spoiler?: boolean; description?: string }) => i.spoiler || !images.some(a => (!i.description || i.description === a.description || i.description === a.filename) && (same(i.media?.url,a) || same(i.media?.proxy_url,a))))
       return items.length ? [{ ...c, items }] : []
     }
-    return [Array.isArray(c['components']) ? { ...c, components: uniqueGallery(c['components'], images) } : c]
+    if (c.type === 13) return files.some(a => same(c['file']?.url, a)) ? [] : [c]
+    return [Array.isArray(c['components']) ? { ...c, components: unattached(c['components'], files) } : c]
   })
 }
 
@@ -270,7 +272,7 @@ function ComponentView({ c, ctx, interact, disabled }: { c: Component; ctx: Mark
             <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} />
           </div>
           {c['accessory'] && (
-            <div className="section-accessory">
+            <div>
               <ComponentView c={c['accessory']} ctx={ctx} interact={interact} disabled={disabled} />
             </div>
           )}

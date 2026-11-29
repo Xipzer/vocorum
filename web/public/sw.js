@@ -15,21 +15,21 @@ self.addEventListener('activate', (event) => {
 })
 
 // The share sheet POSTs here (see share_target in the manifest). The hub never sees it:
-// the files stay in Cache Storage and the app opens on its "Share to…" screen.
+// the files stay in Cache Storage and the app opens on its "Share to…" screen. A body that
+// cannot be read keeps nothing, and the app asks for the share again.
 async function stashShare(request) {
   const form = await request.formData().catch(() => null)
   await caches.delete(SHARE)
-  if (form) {
-    const cache = await caches.open(SHARE)
-    const files = form.getAll('files').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name))
-    await Promise.all(
-      files.map((file, i) =>
-        cache.put(`/share/file/${i}`, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name || `file-${i + 1}`) } })),
-      ),
-    )
-    const field = (name) => String(form.get(name) ?? '')
-    await cache.put('/share/meta', new Response(JSON.stringify({ title: field('title'), text: field('text'), url: field('url'), files: files.length }), { headers: { 'content-type': 'application/json' } }))
-  }
+  if (!form) return Response.redirect(new URL('/#/share-again', self.location.origin).href, 303)
+  const cache = await caches.open(SHARE)
+  const files = form.getAll('files').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name))
+  await Promise.all(
+    files.map((file, i) =>
+      cache.put(`/share/file/${i}`, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name || `file-${i + 1}`) } })),
+    ),
+  )
+  const field = (name) => String(form.get(name) ?? '')
+  await cache.put('/share/meta', new Response(JSON.stringify({ title: field('title'), text: field('text'), url: field('url'), files: files.length }), { headers: { 'content-type': 'application/json' } }))
   return Response.redirect(new URL('/#/share', self.location.origin).href, 303)
 }
 

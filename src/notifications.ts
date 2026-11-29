@@ -16,6 +16,8 @@ const DEFAULT_SUBJECT = 'mailto:hub@vocorum.invalid'
 const REPEAT_MS = 3000
 const SUPPRESS_NOTIFICATIONS = 1 << 12
 const LOADING = 1 << 7
+// Discord's deferred reply to an interaction (DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE).
+const DEFERRED = 5
 // Discord's interaction tokens last 15 minutes: a deferral still thinking by then is never answered.
 const THINKING_TTL_MS = 15 * 60_000
 
@@ -70,16 +72,22 @@ export class Notifications {
     return (this.options.allowEndpoint ?? isPushEndpoint)(url)
   }
 
-  start() {
+  async start() {
     for (const s of this.hub.sessions.list()) if (s.state === 'waiting') this.waiting.add(s.id)
+    const ttl = this.options.thinkingTtlMs ?? THINKING_TTL_MS
+    const think = (id: string, since = Date.now()) => this.thinking.set(id, setTimeout(() => this.thinking.delete(id), since + ttl - Date.now()).unref())
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
       const message = data as MessageData
-      if (event === 'MESSAGE_CREATE' && (message.flags ?? 0) & LOADING) {
-        const ttl = this.options.thinkingTtlMs ?? THINKING_TTL_MS
-        this.thinking.set(message.id, setTimeout(() => this.thinking.delete(message.id), ttl).unref())
-      } else if (event === 'MESSAGE_DELETE') this.answered(message.id)
+      if (event === 'MESSAGE_CREATE' && (message.flags ?? 0) & LOADING) think(message.id)
+      else if (event === 'MESSAGE_DELETE') this.answered(message.id)
       else if (event === 'MESSAGE_CREATE' || (event === 'MESSAGE_UPDATE' && !((message.flags ?? 0) & LOADING) && this.answered(message.id))) this.enqueue(() => this.onMessage(message))
     })
+    // Deferrals from before this start (a restart) that are stored as still thinking: their answer notifies too.
+    const prisma = this.hub.twin.prisma
+    const deferred = await prisma.interactionResponse.findMany({ where: { type: DEFERRED, messageId: { not: null }, createdAt: { gt: new Date(Date.now() - ttl) } }, select: { messageId: true } })
+    for (const m of await prisma.message.findMany({ where: { id: { in: deferred.map((d) => d.messageId!) } }, select: { id: true, flags: true, timestamp: true } })) {
+      if (m.flags & LOADING && !this.thinking.has(m.id)) think(m.id, m.timestamp.getTime())
+    }
   }
 
   stop() {

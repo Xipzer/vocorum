@@ -131,6 +131,34 @@ test.skipIf(!ready)('Cancel drops the shared files on a phone', async () => {
   await page.close()
 }, 120_000)
 
+test.skipIf(!ready)('a share is offered again after a reload with the dialog open, until it is cancelled', async () => {
+  const page = await context.newPage()
+  await share(page, { text: 'Still here after a reload' })
+  await page.reload()
+  const dialog = page.getByRole('dialog', { name: 'Share to' })
+  await dialog.waitFor()
+  await expect.poll(() => dialog.getByLabel('Message').inputValue()).toBe('Still here after a reload')
+  await dialog.getByRole('listitem', { name: 'shot.png' }).waitFor()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(() => page.evaluate(() => caches.has('vocorum-share'))).toBe(false)
+  await page.reload()
+  await page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).waitFor()
+  expect(await dialog.count()).toBe(0)
+  expect(await page.evaluate(() => caches.has('vocorum-share'))).toBe(false)
+  await page.close()
+}, 120_000)
+
+test.skipIf(!ready)('a share the worker cannot read asks to share again', async () => {
+  const page = await context.newPage()
+  await page.goto('about:blank')
+  await page.setContent(`<form method="post" enctype="text/plain" action="${origin}/share"><input name="text" value="not a form the worker reads"></form>`)
+  await Promise.all([page.waitForURL(`${origin}/**`), page.locator('form').evaluate((f: HTMLFormElement) => f.submit())])
+  await page.getByRole('status').filter({ hasText: 'share it again' }).waitFor()
+  expect(await page.getByRole('dialog', { name: 'Share to' }).count()).toBe(0)
+  await page.close()
+}, 120_000)
+
 test.skipIf(!ready)('without the service worker the hub keeps nothing and the app asks to share again', async () => {
   const bare = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
   const sent: string[] = []

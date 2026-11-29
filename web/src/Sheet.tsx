@@ -2,9 +2,10 @@
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Icon, type IconName } from './icons.tsx'
+import { Icon, Tick, type IconName } from './icons.tsx'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
+import { PHONE, useMediaQuery } from './viewport.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string }
@@ -28,8 +29,6 @@ if (typeof window !== 'undefined') {
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
 export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void } = {}
 
-const phone = () => window.matchMedia('(max-width: 767px)').matches
-
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
 export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () => void; picker?: Picker }) {
@@ -43,13 +42,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
-  const [isPhone, setPhone] = useState(phone)
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 767px)')
-    const change = () => setPhone(media.matches)
-    media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
-  }, [])
+  const isPhone = useMediaQuery(PHONE)
 
   useEffect(() => {
     const url = location.href
@@ -223,7 +216,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
                     {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
                   </span>
                   {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
-                  {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <svg viewBox="0 0 16 16" width="14" height="14"><path d="m3 8 3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" /></svg>}</i>}
+                  {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <Tick />}</i>}
                   {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
                 </button>
                 )

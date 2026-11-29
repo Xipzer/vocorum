@@ -13,7 +13,7 @@ import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { disablePush, effective, enablePush, pushSupported } from './notify.ts'
+import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
@@ -22,16 +22,14 @@ import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, me
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import './settings.css'
+import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
-const HOUR = 3_600_000
-const FOREVER = 100 * 365 * 24 * HOUR
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
   { id: 'mentions', label: 'Only mentions', note: 'Only messages that mention you.' },
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
 ]
-const LEVEL_TEXT: Record<NotifyLevel, string> = { all: 'All messages', mentions: 'Only mentions', nothing: 'Nothing' }
 const CHANNEL_TYPES: Array<{ id: 0 | 2 | 5 | 15; label: string }> = [
   { id: 0, label: 'Text' },
   { id: 2, label: 'Voice' },
@@ -42,17 +40,7 @@ const CHANNEL_TYPES: Array<{ id: 0 | 2 | 5 | 15; label: string }> = [
 type NavItem = { id: string; label: string; icon?: IconName; red?: boolean; run?: () => void; keywords?: string }
 type NavGroup = { heading?: string; items: NavItem[] }
 
-const PHONE = '(max-width: 767px)'
-function usePhone() {
-  const [phone, setPhone] = useState(() => window.matchMedia(PHONE).matches)
-  useEffect(() => {
-    const query = window.matchMedia(PHONE)
-    const on = () => setPhone(query.matches)
-    query.addEventListener('change', on)
-    return () => query.removeEventListener('change', on)
-  }, [])
-  return phone
-}
+const usePhone = () => useMediaQuery(PHONE)
 
 // --- the shell
 
@@ -84,7 +72,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, chil
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      close()
+      // In the search field Esc clears what was typed first.
+      if (e.target instanceof HTMLInputElement && e.target.closest('.settings-search') && e.target.value) setQuery('')
+      else close()
     }
     window.addEventListener('popstate', onPop)
     window.addEventListener('keydown', onKey, true)
@@ -513,13 +503,7 @@ function AppearancePage() {
   const [theme, setTheme] = useState(savedTheme)
   const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
   const columns = useColumns()
-  const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const on = () => setReduced(query.matches)
-    query.addEventListener('change', on)
-    return () => query.removeEventListener('change', on)
-  }, [])
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   const pick = (value: 'cyan' | 'pink') => {
     setAccent(value)
     localStorage.setItem('accent', value)
@@ -860,10 +844,9 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
         ) : (
           <select className="settings-input settings-select" aria-label={label} value="" onChange={(e) => e.target.value && set(Date.now() + Number(e.target.value))}>
             <option value="">Mute for…</option>
-            <option value={15 * 60_000}>15 minutes</option>
-            <option value={HOUR}>1 hour</option>
-            <option value={8 * HOUR}>8 hours</option>
-            <option value={24 * HOUR}>24 hours</option>
+            {(['15 minutes', '1 hour', '8 hours', '24 hours'] as const).map((d) => (
+              <option key={d} value={MUTE_FOR[d]}>{d}</option>
+            ))}
             <option value={FOREVER}>Until I turn it back on</option>
           </select>
         )}
@@ -900,7 +883,7 @@ const toSection = (id?: string) => {
 export function Settings({ initial, onClose }: { initial?: string; onClose: () => void }) {
   const state = useStore((d) => d.state)
   const phone = usePhone()
-  const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (window.matchMedia(PHONE).matches ? null : 'account'))
+  const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (isPhone() ? null : 'account'))
   if (!state) return null
   const section = picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
@@ -1139,7 +1122,7 @@ export function ChannelSettings({ channelId, initial, onClose }: { channelId: st
   const state = useStore((d) => d.state)
   const channel = useStore(() => store.channel(channelId))
   const phone = usePhone()
-  const [picked, setPicked] = useState<string | null>(() => initial ?? (window.matchMedia(PHONE).matches ? null : 'overview'))
+  const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
   const closing = useRef(false)
   // Deleted here or elsewhere: nothing left to edit.
   useEffect(() => {

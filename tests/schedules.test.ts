@@ -54,6 +54,12 @@ test('a scheduled message is posted as its author at the time, and the agent rec
   const [after] = (await owner.json('/client/schedules')).schedules.filter((x: { id: string }) => x.id === s.id)
   expect(after).toMatchObject({ status: 'done', next_at: null })
   expect(after.last_result).toMatch(/^posted \d+$/)
+  // A silent message stays silent when it is posted later, and carries no other flag.
+  await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'quiet report', flags: 4096 | 64, at } })
+  await t.hub.schedules.runDue(at)
+  await waitFor(() => seen.find((m) => m.content === 'quiet report'))
+  const posted = (await owner.json(`/client/channels/${general.id}/messages`)).messages.find((m: { content: string }) => m.content === 'quiet report')
+  expect(posted.flags).toBe(4096)
 })
 
 test('a recurring message keeps its next time after each run; cancelling stops it', async () => {

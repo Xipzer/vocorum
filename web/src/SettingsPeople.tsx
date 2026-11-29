@@ -652,7 +652,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
               </select>
             )}
           </div>
-          <div className="settings-overwrite-bits">
+          <div>
             <div className="settings-overwrite-head">
               <span className="settings-heading">{label(target)}</span>
               {editable && target.id !== guildId && (

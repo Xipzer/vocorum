@@ -99,6 +99,41 @@ test.skipIf(!ready)('desktop: Forward sends the message and an optional note to 
   await page.context().close()
 })
 
+test.skipIf(!ready)('Forward: Esc closes it with the focus anywhere, and a place already sent to is not sent to again', async () => {
+  const from = await chat('release-notes')
+  const first = await chat('retry-first')
+  const second = await chat('retry-second')
+  const message = await post(from, 'Version nine is out')
+  const page = await open({ width: 1584, height: 991 }, false, from)
+  const dialog = page.getByRole('dialog', { name: 'Forward To' })
+  const forward = async () => {
+    await page.locator(`#m-${message}`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Forward' }).click()
+    await dialog.waitFor()
+  }
+  // A click on the quote leaves the focus on the page: Esc still closes, and the chat keeps its channel.
+  await forward()
+  await dialog.locator('.message-quote').click()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => dialog.count()).toBe(0)
+  expect(await page.evaluate(() => location.hash)).toContain(from)
+
+  await forward()
+  for (const name of ['retry-first', 'retry-second']) {
+    await dialog.getByRole('textbox', { name: 'Search' }).fill(name)
+    await dialog.getByRole('option', { name: new RegExp(name) }).click()
+  }
+  let refuse = true
+  await page.route(`**/client/channels/${second}/messages`, (route) => (refuse && route.request().method() === 'POST' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The hub is restarting"}' }) : route.continue()))
+  await dialog.getByRole('button', { name: 'Send' }).click()
+  await dialog.getByText('The hub is restarting').waitFor()
+  refuse = false
+  await dialog.getByRole('button', { name: 'Send' }).click()
+  await expect.poll(() => dialog.count()).toBe(0)
+  for (const to of [first, second]) expect((await owner.json(`/client/channels/${to}/messages`)).messages.length).toBe(1)
+  await page.context().close()
+})
+
 test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Thread', async () => {
   const channel = await chat('phone-chat')
   const message = await post(channel, 'Long press me')

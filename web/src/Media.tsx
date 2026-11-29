@@ -10,6 +10,7 @@ import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
+import { isPhone } from './viewport.ts'
 
 const IS_VOICE = 1 << 13
 const IS_SPOILER = 1 << 3
@@ -97,7 +98,7 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   zoomed.current = zoom !== null
   useEffect(() => {
     const box = layer.current
-    if (!box || !window.matchMedia('(max-width: 767px)').matches) return
+    if (!box || !isPhone()) return
     let start: { x: number; y: number } | null = null
     let dy = 0
     let still = false
@@ -361,9 +362,15 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
   }, [a.url])
   const lang = TEXT_LANG[ext(a.filename)] ?? ''
   const md = lang === 'md' && !source && text !== null
+  // Measured again whenever the box or what it holds changes size: a narrower window, a code block unfolded.
   useLayoutEffect(() => {
     const el = rendered.current
-    if (md && !open && el) setClipped(el.scrollHeight > el.clientHeight + 1)
+    if (!md || open || !el) return
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    const watch = new ResizeObserver(measure)
+    for (const box of [el, ...el.children]) watch.observe(box)
+    return () => watch.disconnect()
   }, [md, open, text])
   if (failed)
     return (
@@ -399,7 +406,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
           </span>
         </span>
         {lang === 'md' && text !== null && (
-          <button className="icon-button text-file-source" onClick={() => setSource(!source)} aria-pressed={source} aria-label={source ? 'View formatted' : 'View source'} title={source ? 'View formatted' : 'View source'}>
+          <button className="icon-button" onClick={() => setSource(!source)} aria-pressed={source} aria-label={source ? 'View formatted' : 'View source'} title={source ? 'View formatted' : 'View source'}>
             <Icon name={source ? 'eye' : 'code'} size={24} />
           </button>
         )}
@@ -763,7 +770,7 @@ export function PollCard({ poll }: { poll: Poll }) {
           return (
             <div key={a.answer_id} className={`poll-answer${c?.me_voted ? ' mine' : ''}${closed && top > 0 && c?.count === top ? ' winner' : ''}`} style={{ '--pct': `${pct}%` } as CSSProperties}>
               <span className="poll-fill" />
-              {a.poll_media.emoji?.name && !a.poll_media.emoji.id && <span className="poll-emoji">{a.poll_media.emoji.name}</span>}
+              {a.poll_media.emoji?.name && !a.poll_media.emoji.id && <span>{a.poll_media.emoji.name}</span>}
               <span className="poll-text">{a.poll_media.text}</span>
               {c?.me_voted && <Icon name="check" size={18} className="poll-mine" />}
               <span className="poll-count num">

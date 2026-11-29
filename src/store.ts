@@ -311,7 +311,7 @@ export class HubStore {
       await this.db.execute("UPDATE devices SET local = 1 WHERE name = 'This computer' AND kind = 'web' AND revoked_at IS NULL AND id NOT IN (SELECT device_id FROM credentials)")
   }
 
-  private async addColumn(table: string, column: string, type: string) {
+  async addColumn(table: string, column: string, type: string) {
     const columns = (await this.rows(`PRAGMA table_info(${table})`)).map((row) => String(row['name']))
     if (columns.includes(column)) return false
     await this.db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
@@ -376,6 +376,11 @@ export class HubStore {
     for (const id of attachmentIds) await this.db.execute({ sql, args: [messageId, id, guildId ?? ''] })
   }
 
+  // The forwards recorded as carrying a file.
+  async forwards(): Promise<string[]> {
+    return (await this.rows('SELECT DISTINCT message_id FROM forwarded_files')).map((row) => String(row['message_id']))
+  }
+
   // How a forward's file was recorded (the source's guild, and whether the hub made it), or null.
   async forwardedFile(messageId: string, attachmentId: string): Promise<{ guildId: string; hubMade: boolean } | null> {
     const [row] = await this.rows('SELECT guild_id, hub_made FROM forwarded_files WHERE message_id = ? AND attachment_id = ?', [messageId, attachmentId])
@@ -421,6 +426,14 @@ export class HubStore {
     const rows = (await this.rows(`SELECT user_id, message_id, channel_id FROM user_bookmarks WHERE ${where}`, args)).map((row) => ({ userId: String(row['user_id']), messageId: String(row['message_id']), channelId: String(row['channel_id']) }))
     if (rows.length) await this.db.execute({ sql: `DELETE FROM user_bookmarks WHERE ${where}`, args })
     return rows
+  }
+
+  // What else was kept about a deleted channel or thread (favourites, who left it) and about deleted forwards (their files).
+  async dropKept({ channelId, messageIds }: { channelId?: string; messageIds: string[] }) {
+    await this.db.batch([
+      ...(channelId ? [{ sql: 'DELETE FROM user_favourites WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_left_threads WHERE thread_id = ?', args: [channelId] }] : []),
+      { sql: 'DELETE FROM forwarded_files WHERE message_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(messageIds)] },
+    ], 'write')
   }
 
   // --- channel permission overwrites
@@ -630,13 +643,21 @@ export class HubStore {
     })
   }
 
+  // A person who is no longer in a guild keeps no settings for it.
+  async dropGuildSettings(userId: string, guildId: string) {
+    await this.db.execute({ sql: 'DELETE FROM user_guild_settings WHERE user_id = ? AND guild_id = ?', args: [userId, guildId] })
+  }
+
   async leftThreads(userId: string): Promise<string[]> {
     return (await this.rows('SELECT thread_id FROM user_left_threads WHERE user_id = ?', [userId])).map((row) => String(row['thread_id']))
   }
 
+  // True when it changed.
   async setLeftThread(userId: string, threadId: string, left: boolean) {
-    if (left) await this.db.execute({ sql: 'INSERT OR IGNORE INTO user_left_threads (user_id, thread_id, left_at) VALUES (?, ?, ?)', args: [userId, threadId, Date.now()] })
-    else await this.db.execute({ sql: 'DELETE FROM user_left_threads WHERE user_id = ? AND thread_id = ?', args: [userId, threadId] })
+    const result = left
+      ? await this.db.execute({ sql: 'INSERT OR IGNORE INTO user_left_threads (user_id, thread_id, left_at) VALUES (?, ?, ?)', args: [userId, threadId, Date.now()] })
+      : await this.db.execute({ sql: 'DELETE FROM user_left_threads WHERE user_id = ? AND thread_id = ?', args: [userId, threadId] })
+    return result.rowsAffected > 0
   }
 
   async setPushSubscription(deviceId: string, target: { endpoint: string; p256dh: string; auth: string }) {

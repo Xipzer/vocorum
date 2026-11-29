@@ -171,3 +171,24 @@ test('a channel option names only channels the caller can see, in commands and a
     bot.off('interactionCreate', answer)
   }
 })
+
+test('command options keep Discord\'s limits, and a user or role option names a member or role of this server', async () => {
+  const send = (options: unknown) => phone.fetch('/client/commands', { method: 'POST', json: { channelId: general.id, name: 'grant', options } })
+  const nested = (levels: number): unknown[] => [levels > 1 ? { name: 'level', type: levels > 2 ? 2 : 1, options: nested(levels - 1) } : { name: 'leaf', type: 3, value: 'x' }]
+  expect((await send(Array.from({ length: 26 }, (_, i) => ({ name: `o${i}`, type: 3, value: 'x' })))).status).toBe(400)
+  expect((await send(nested(4))).status).toBe(400)
+  expect((await send(nested(3))).status).toBe(200)
+
+  const elsewhere = (await t.hub.store.addGuild('Elsewhere')).id
+  await t.hub.reload()
+  const stranger = await t.hub.twin.createUser({ username: 'stranger' })
+  await t.hub.twin.addGuildMember({ userId: stranger, guildId: elsewhere })
+  for (const option of [{ name: 'to', type: 6, value: stranger }, { name: 'to', type: 9, value: stranger }, { name: 'role', type: 8, value: elsewhere }, { name: 'to', type: 9, value: elsewhere }]) {
+    expect((await send([option])).status).toBe(400)
+  }
+  expect((await phone.fetch('/client/autocomplete', { method: 'POST', json: { channelId: general.id, name: 'grant', focused: 'to', options: [{ name: 'to', type: 6, value: stranger }] } })).status).toBe(400)
+  // A user menu resolves members of this server only.
+  const sent = await general.send({ content: 'who?', components: [{ type: 1, components: [{ type: 5, custom_id: 'who' }] }] })
+  await phone.json('/client/interactions', { method: 'POST', json: { type: 'select', channelId: general.id, messageId: sent.id, customId: 'who', values: [stranger] } })
+  await waitFor(async () => (await phone.json(`/client/channels/${general.id}/messages`)).messages.find((m: { content: string }) => m.content === 'picked user undefined'))
+})

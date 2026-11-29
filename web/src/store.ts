@@ -9,14 +9,14 @@ import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
 import { forgetMissingImages } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { displayName, machineLabel } from './text.ts'
-import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus } from './api.ts'
+import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept.
 export type Gap = { after: string; before: string }
 export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; arrival?: string; gaps?: Gap[] }
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
-export const KEEP_HIDDEN = 100
+const KEEP_HIDDEN = 100
 export const KEEP_AT_BOTTOM = 200
 
 type Data = {
@@ -156,7 +156,7 @@ class Store {
         }),
       () => this.set({ reminders: null, scheduled: [] }),
     )
-    void api.bookmarks().then(({ bookmarks }) => this.set({ bookmarks }), () => {})
+    void this.loadBookmarks().catch(() => {})
     void api.routines().then(({ machines }) => this.set({ routines: machines }), () => this.set({ routines: [] }))
     // Services and machine health are the hub owner's alone.
     if (state.hub_owner !== false) {
@@ -184,19 +184,30 @@ class Store {
     this.set({ sessions, machines: overview.machines })
   }
 
-  async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {
+  // A choice shows at once; if the hub does not take it, it is put back and the caller hears why.
+  private async choose(show: () => void, putBack: () => void, send: () => Promise<unknown>) {
+    show()
+    try {
+      await send()
+    } catch (error) {
+      putBack()
+      throw error
+    }
+  }
+
+  private notification(scopeId: string, to: (was: NotifySetting) => NotifySetting) {
     const state = this.data.state
     const n = state?.notifications
-    if (state && n) {
-      const prev = n.settings[scopeId] ?? { level: null, muted_until: null }
-      this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [scopeId]: { ...prev, ...body } } } } })
-    }
-    await api.setNotification(scopeId, body)
+    if (state && n) this.set({ state: { ...state, notifications: { ...n, settings: { ...n.settings, [scopeId]: to(n.settings[scopeId] ?? { level: null, muted_until: null }) } } } })
+  }
+
+  async setNotification(scopeId: string, body: { level?: 'all' | 'mentions' | 'nothing' | null; muted_until?: number | null }) {
+    const was = this.data.state?.notifications?.settings[scopeId] ?? { level: null, muted_until: null }
+    await this.choose(() => this.notification(scopeId, (now) => ({ ...now, ...body })), () => this.notification(scopeId, () => was), () => api.setNotification(scopeId, body))
   }
 
   async setHideMuted(guildId: string, on: boolean) {
-    this.hideMuted(guildId, on)
-    await api.setGuildSettings(guildId, { hide_muted_channels: on })
+    await this.choose(() => this.hideMuted(guildId, on), () => this.hideMuted(guildId, !on), () => api.setGuildSettings(guildId, { hide_muted_channels: on }))
   }
 
   private hideMuted(guildId: string, on: boolean) {
@@ -209,12 +220,12 @@ class Store {
 
   // Your status and custom status; your own presence follows from the hub.
   async setUserStatus(body: { status?: ChosenStatus; custom_status?: CustomStatus | null }) {
-    const state = this.data.state
-    const was = state?.user_status ?? { status: 'online' as const, custom_status: null }
-    if (state) this.set({ state: { ...state, user_status: { ...was, ...body } } })
-    const me = await api.patchMe(body)
-    const now = this.data.state
-    if (now && me.user_status) this.set({ state: { ...now, user_status: me.user_status } })
+    const was = this.data.state?.user_status ?? { status: 'online' as const, custom_status: null }
+    const show = (status: typeof was) => this.data.state && this.set({ state: { ...this.data.state, user_status: status } })
+    await this.choose(() => show({ ...was, ...body }), () => show(was), async () => {
+      const me = await api.patchMe(body)
+      if (me.user_status) show(me.user_status)
+    })
   }
 
   setPushSubscribed(on: boolean) {
@@ -224,22 +235,20 @@ class Store {
 
   async toggleFavourite(channelId: string) {
     const on = !this.data.favourites.includes(channelId)
-    this.set({ favourites: on ? [...this.data.favourites, channelId] : this.data.favourites.filter((id) => id !== channelId) })
-    await api.favourite(channelId, on)
+    const show = (listed: boolean) => this.set({ favourites: [...this.data.favourites.filter((id) => id !== channelId), ...(listed ? [channelId] : [])] })
+    await this.choose(() => show(on), () => show(!on), () => api.favourite(channelId, on))
   }
 
   // Join Thread or Leave Thread.
   async setThreadMember(threadId: string, joined: boolean) {
-    this.threadMember(threadId, joined)
-    await api.threadMember(threadId, joined)
+    await this.choose(() => this.threadMember(threadId, joined), () => this.threadMember(threadId, !joined), () => api.threadMember(threadId, joined))
   }
 
   private threadMember(threadId: string, joined: boolean) {
     const state = this.data.state
     if (!state) return
-    const members = (state.thread_members ?? []).filter((id) => id !== threadId)
     const left = (state.left_threads ?? []).filter((id) => id !== threadId)
-    this.set({ state: { ...state, thread_members: joined ? [...members, threadId] : members, left_threads: joined ? left : [...left, threadId] } })
+    this.set({ state: { ...state, left_threads: joined ? left : [...left, threadId] } })
   }
 
   setOnline(online: boolean) {
@@ -482,7 +491,7 @@ class Store {
     const gone = new Set(ids)
     const remove = (list: Message[]) => list.filter((m) => !(m.channel_id === channelId && gone.has(m.id)))
     this.patchMessages(channelId, remove)
-    if (this.data.bookmarks?.some((b) => gone.has(b.message.id))) this.set({ bookmarks: this.data.bookmarks.filter((b) => !gone.has(b.message.id)) })
+    if (this.data.bookmarks?.some((b) => gone.has(b.message.id))) this.setBookmarks(this.data.bookmarks.filter((b) => !gone.has(b.message.id)))
     // A loaded thread can also show its parent's starter.
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
@@ -578,7 +587,7 @@ class Store {
           // Full replacement: Discord omits empty fields (components: []).
           const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
           this.patchMessages(d.channel_id, replace)
-          if (this.data.bookmarks?.some((b) => b.message.id === d.id)) this.set({ bookmarks: this.data.bookmarks.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)) })
+          if (this.data.bookmarks?.some((b) => b.message.id === d.id)) this.setBookmarks(this.data.bookmarks.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.
           for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === d.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === d.id)) this.patchMessages(thread.id, replace)
         }
@@ -588,7 +597,7 @@ class Store {
         this.upsertBookmark(d as Bookmark)
         break
       case 'SAVED_MESSAGE_DELETE':
-        this.set({ bookmarks: this.data.bookmarks?.filter((b) => b.message.id !== d.message_id) ?? null })
+        this.setBookmarks(this.data.bookmarks?.filter((b) => b.message.id !== d.message_id) ?? null)
         break
       case 'MESSAGE_DELETE':
         this.removeMessages(d.channel_id, [d.id])
@@ -795,6 +804,9 @@ class Store {
   }
 
   private noticeTimer = 0
+  // For a choice made from a menu, which has nowhere else to say why it failed.
+  readonly say = (error: Error) => this.notice(error.message)
+
   notice(text: string) {
     window.clearTimeout(this.noticeTimer)
     this.set({ notice: text })
@@ -810,25 +822,45 @@ class Store {
     this.set({ reminders: sortReminders([reminder, ...(this.data.reminders ?? []).filter((r) => r.id !== reminder.id)]) })
   }
 
+  // The bookmarked message ids, built once per change of the list: every message row asks.
+  private saved: { of: Bookmark[] | null; ids: Set<string> } = { of: null, ids: new Set() }
   isBookmarked(messageId: string) {
-    return Boolean(this.data.bookmarks?.some((b) => b.message.id === messageId))
+    const list = this.data.bookmarks
+    if (this.saved.of !== list) this.saved = { of: list, ids: new Set(list?.map((b) => b.message.id)) }
+    return this.saved.ids.has(messageId)
+  }
+
+  // Counts bookmark changes made here or heard live, and toggles on their way to the hub.
+  private bookmarkEdits = 0
+  private setBookmarks(bookmarks: Bookmark[] | null) {
+    this.bookmarkEdits++
+    this.set({ bookmarks })
+  }
+
+  // A list read while a bookmark changed may predate the change: it is read again.
+  private async loadBookmarks(): Promise<void> {
+    const edits = this.bookmarkEdits
+    const { bookmarks } = await api.bookmarks()
+    if (edits !== this.bookmarkEdits) return this.loadBookmarks()
+    this.set({ bookmarks })
   }
 
   upsertBookmark(bookmark: Bookmark) {
-    this.set({ bookmarks: [bookmark, ...(this.data.bookmarks ?? []).filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at)) })
+    this.setBookmarks([bookmark, ...(this.data.bookmarks ?? []).filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at)))
   }
 
   async toggleBookmark(channelId: string, messageId: string) {
-    if (this.isBookmarked(messageId)) {
-      const before = this.data.bookmarks
-      this.set({ bookmarks: before!.filter((b) => b.message.id !== messageId) })
-      await api.bookmark(channelId, messageId, false).catch((e: Error) => {
-        this.set({ bookmarks: before })
-        throw e
-      })
-    } else {
-      const saved = await api.bookmark(channelId, messageId, true)
-      if (saved) this.upsertBookmark(saved)
+    this.bookmarkEdits++
+    try {
+      if (this.isBookmarked(messageId)) {
+        const before = this.data.bookmarks!
+        await this.choose(() => this.setBookmarks(before.filter((b) => b.message.id !== messageId)), () => this.setBookmarks(before), () => api.bookmark(channelId, messageId, false))
+      } else {
+        const saved = await api.bookmark(channelId, messageId, true)
+        if (saved) this.upsertBookmark(saved)
+      }
+    } finally {
+      this.bookmarkEdits++
     }
   }
 
@@ -953,6 +985,8 @@ export function machineNamed(state: HubState, category: string): string | null {
 
 // How a machine's agent is named: its Discord bot's name ("Desk PC"), else the machine's.
 export const agentName = (bots: HubState['machine_bots'], machine: string) => bots?.[machine]?.name ?? machineLabel(machine)
+// Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
+export const authorName = (bots: HubState['machine_bots'], user: { username: string; global_name?: string | null }, machine: string | null | undefined) => (machine ? agentName(bots, machine) : displayName(user))
 // A machine named as its messages show it: once, from the loaded state, or in a component that follows changes.
 export const machineName = (machine: string) => agentName(store.data.state?.machine_bots, machine)
 export function useMachineName() {

@@ -11,11 +11,17 @@ let owner: TestDevice, member: TestDevice, memberId: string
 const memberLogin = 'sam@example.test'
 const sockets: WebSocket[] = []
 const botEvents: Packet[] = []
+let botToken = ''
 
 const chat = async (name: string): Promise<string> => (await owner.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name } })).id
 const post = async (by: TestDevice, channel: string, content: string): Promise<string> => (await by.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content } })).id
 const deny = (channel: string, bits: bigint) => owner.json(`/client/channels/${channel}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(bits) } })
 const startThread = (by: TestDevice, channel: string, message: string, name: string) => by.fetch(`/client/channels/${channel}/messages/${message}/threads`, { method: 'POST', json: { name } })
+const upload = async (name: string, by = owner) => {
+  const form = new FormData()
+  form.append('file', new Blob([`file ${name}`], { type: 'text/plain' }), name)
+  return by.json<{ id: string; url: string }>('/client/uploads', { method: 'POST', body: form })
+}
 const forward = (by: TestDevice, to: string, from: string, message: string, extra = {}) => by.fetch(`/client/channels/${to}/messages`, { method: 'POST', json: { message_reference: { type: 1, channel_id: from, message_id: message }, ...extra } })
 
 beforeAll(async () => {
@@ -25,6 +31,7 @@ beforeAll(async () => {
   memberId = invite.user.id
   await t.hub.store.setProfile(memberId, { tailscaleLogin: memberLogin })
   const localBot = await t.hub.store.addBot('test-worker')
+  botToken = `${localBot.clientId}:${localBot.secret}`
   await t.hub.reload()
   member = new TestDevice(t.hub, { 'tailscale-user-login': memberLogin })
   await member.pair(invite.code)
@@ -32,7 +39,7 @@ beforeAll(async () => {
   sockets.push(gateway)
   gateway.on('message', (raw) => {
     const p = JSON.parse(raw.toString())
-    if (p.op === 10) gateway.send(JSON.stringify({ op: 2, d: { token: `${localBot.clientId}:${localBot.secret}`, intents: 513 | 32768, properties: { os: 'linux', browser: 'test', device: 'test' } } }))
+    if (p.op === 10) gateway.send(JSON.stringify({ op: 2, d: { token: botToken, intents: 513 | 32768, properties: { os: 'linux', browser: 'test', device: 'test' } } }))
     if (p.op === 0) botEvents.push(p)
   })
   await waitFor(() => botEvents.find((p) => p.t === 'GUILD_CREATE'))
@@ -77,6 +84,24 @@ test('Create Thread needs Create Public Threads and a message in that channel', 
   expect((await startThread(owner, channel, message, 'owner thread')).status).toBe(200)
 })
 
+test('Create Thread is refused where a thread already has the message\'s id, and from system or thinking messages', async () => {
+  const channel = await chat('thread-refusals')
+  const prisma = t.hub.twin.prisma
+  // A thread as an older database has it: the message's id, with no starter message noted.
+  const old = await post(owner, channel, 'an older thread')
+  await prisma.channel.create({ data: { id: old, guildId: t.config.guildId, type: 11, name: 'Older', parentId: channel } })
+  const pinned = await post(owner, channel, 'pin me')
+  await owner.json(`/client/channels/${channel}/pins/${pinned}`, { method: 'PUT' })
+  const system = (await prisma.message.findFirstOrThrow({ where: { channelId: channel, type: 6 } })).id
+  const thinking = (await prisma.message.create({ data: { id: generateSnowflake(), channelId: channel, authorId: t.config.botUserId, flags: 1 << 7 } })).id
+  const byBot = (message: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${channel}/messages/${message}/threads`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'from a bot' }) })
+  for (const message of [old, system, thinking]) {
+    expect((await startThread(owner, channel, message, 'refused')).status).toBe(400)
+    expect((await byBot(message)).status).toBe(400)
+  }
+  expect((await prisma.channel.findMany({ where: { parentId: channel } })).map((c) => c.name)).toEqual(['Older'])
+})
+
 test('Forward sends a type 1 reference with a snapshot of the message', async () => {
   const from = await chat('forward-from')
   const to = await chat('forward-to')
@@ -119,11 +144,6 @@ test('Forward needs read access to the source and send access to the target', as
 test('forwarded files load for whoever can read the forward, and nothing else of the source does', async () => {
   const from = await chat('forward-files-from')
   const to = await chat('forward-files-to')
-  const upload = async (name: string) => {
-    const form = new FormData()
-    form.append('file', new Blob([`file ${name}`], { type: 'text/plain' }), name)
-    return owner.json<{ id: string; url: string }>('/client/uploads', { method: 'POST', body: form })
-  }
   const shared = await upload('shared.txt')
   const other = await upload('other.txt')
   const source = (await owner.json(`/client/channels/${from}/messages`, { method: 'POST', json: { content: 'with a file', attachmentIds: [shared.id] } })).id
@@ -150,11 +170,6 @@ test('a snapshot file counts only when its source holds it: forged claims stay h
   await t.hub.reload()
   await owner.json(`/client/guilds/${other}/invites`, { method: 'POST', json: { user_id: memberId } })
   const elsewhere = (await owner.json(`/client/guilds/${other}/channels`, { method: 'POST', json: { name: 'elsewhere-open' } })).id
-  const upload = async (name: string) => {
-    const form = new FormData()
-    form.append('file', new Blob([`file ${name}`], { type: 'text/plain' }), name)
-    return owner.json<{ id: string; url: string }>('/client/uploads', { method: 'POST', body: form })
-  }
   const load = async (file: { url: string }) => (await member.fetch(file.url.split('?')[0]!)).status
   const postFile = async (channel: string, file: { id: string }) => (await owner.json(`/client/channels/${channel}/messages`, { method: 'POST', json: { content: 'a file', attachmentIds: [file.id] } })).id
   const remove = (channel: string, id: string) => owner.fetch(`/client/channels/${channel}/messages/${id}`, { method: 'DELETE' })
@@ -209,4 +224,59 @@ test('a snapshot file counts only when its source holds it: forged claims stay h
   expect(await load(claimed)).toBe(404)
   expect((await remove(from, claimedSource)).ok).toBe(true)
   expect(await load(claimed)).toBe(404)
+})
+
+test('a file is reached only through a message that holds it, and through every forward of it', async () => {
+  const secret = await chat('file-secret')
+  const open = await chat('file-open')
+  const file = await upload('held.txt')
+  const source = (await owner.json(`/client/channels/${secret}/messages`, { method: 'POST', json: { content: 'a file', attachmentIds: [file.id] } })).id
+  await deny(secret, P.VIEW_CHANNEL)
+  const load = async () => (await member.fetch(file.url.split('?')[0]!)).status
+  // Another message that only names the file's id (as alt text) does not hold it.
+  const decoy = await upload('decoy.txt', member)
+  await member.json(`/client/channels/${open}/messages`, { method: 'POST', json: { attachmentIds: [decoy.id], descriptions: { [decoy.id]: file.id } } })
+  expect(await load()).toBe(404)
+  // Forwarded many times where Sam cannot read, then once where he can.
+  for (let i = 0; i < 20; i++) expect((await forward(owner, secret, secret, source)).status).toBe(200)
+  expect(await load()).toBe(404)
+  expect((await forward(owner, open, secret, source)).status).toBe(200)
+  expect(await load()).toBe(200)
+})
+
+test('forwarding a forward forwards the message it carries, with its files and nothing the API hides', async () => {
+  const [from, middle, to, hidden] = [await chat('twice-from'), await chat('twice-middle'), await chat('twice-to'), await chat('twice-hidden')]
+  const load = async (file: { url: string }) => (await member.fetch(file.url.split('?')[0]!)).status
+  const file = await upload('twice.txt')
+  const source = (await owner.json(`/client/channels/${from}/messages`, { method: 'POST', json: { content: 'passed on', attachmentIds: [file.id] } })).id
+  const first: any = await (await forward(owner, middle, from, source)).json()
+  const second: any = await (await forward(owner, to, middle, first.id)).json()
+  expect(second.message_snapshots).toEqual(first.message_snapshots)
+  expect(second.message_snapshots[0].message).toMatchObject({ content: 'passed on', attachments: [{ id: file.id }] })
+  // Sam reads only where it ended up; the file stays when the messages before it are gone.
+  await deny(from, P.VIEW_CHANNEL)
+  await deny(middle, P.VIEW_CHANNEL)
+  expect(await load(file)).toBe(200)
+  await owner.fetch(`/client/channels/${middle}/messages/${first.id}`, { method: 'DELETE' })
+  await owner.fetch(`/client/channels/${from}/messages/${source}`, { method: 'DELETE' })
+  expect(await load(file)).toBe(200)
+
+  // A forward that only claims a file hands nothing on.
+  const secret = await upload('unclaimed.txt')
+  await owner.json(`/client/channels/${hidden}/messages`, { method: 'POST', json: { content: 'kept', attachmentIds: [secret.id] } })
+  await deny(hidden, P.VIEW_CHANNEL)
+  const decoy = await post(owner, to, 'nothing attached')
+  const claim = generateSnowflake()
+  await t.hub.twin.mirrorMessage(
+    { id: claim, channelId: to, authorId: t.config.botUserId, content: '', timestamp: new Date(), messageReference: { type: 1, channel_id: to, message_id: decoy },
+      passthrough: { message_snapshots: [{ message: { type: 0, content: '', attachments: [{ id: secret.id, filename: 'unclaimed.txt' }], embeds: [], components: [], timestamp: new Date().toISOString(), edited_timestamp: null, flags: 0, mentions: [], mention_roles: [] } }] } },
+  )
+  expect((await forward(owner, to, to, claim)).status).toBe(200)
+  expect(await load(secret)).toBe(404)
+
+  // A voice message waiting for its file keeps its archive key to itself, in a snapshot too.
+  const voice = generateSnowflake()
+  await t.hub.twin.mirrorMessage({ id: voice, channelId: from, authorId: t.config.ownerUserId, content: '', timestamp: new Date(), flags: 1 << 13, attachments: [{ id: generateSnowflake(), filename: 'voice-message.ogg', url: 'https://example.test/voice.ogg', mirror_voice_source: 'archive-key' }] })
+  const carried: any = await (await forward(owner, to, from, voice)).json()
+  expect(carried.message_snapshots[0].message.attachments).toEqual([expect.not.objectContaining({ mirror_voice_source: expect.anything() })])
 })

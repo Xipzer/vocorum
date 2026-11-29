@@ -13,6 +13,7 @@ import { machineName, snowflakeGt, store, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
 import { Switch } from './SettingsKit.tsx'
+import { isPhone } from './viewport.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -162,7 +163,7 @@ export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServ
         </button>
       </header>
       <div className="panel-body ws-body">
-        {thread && [10, 11, 12].includes(thread.type) && can(P.READ_MESSAGE_HISTORY, thread) ? <AgentBoard key={channelId} thread={channelId} ctx={{ ...ctx, openMessage: onJump }} writable={!outputOnly && !thread.thread_metadata?.archived && !thread.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, thread)} onCarrier={setBoardMessage} file={file} onCorrect={() => { if (window.matchMedia('(max-width: 767px)').matches) onClose() }}>{derivedNow}</AgentBoard> : derivedNow}
+        {thread && [10, 11, 12].includes(thread.type) && can(P.READ_MESSAGE_HISTORY, thread) ? <AgentBoard key={channelId} thread={channelId} ctx={{ ...ctx, openMessage: onJump }} writable={!outputOnly && !thread.thread_metadata?.archived && !thread.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, thread)} onCarrier={setBoardMessage} file={file} onCorrect={() => { if (isPhone()) onClose() }}>{derivedNow}</AgentBoard> : derivedNow}
         {thread && [10, 11, 12].includes(thread.type) && <Reasoning channelId={channelId} />}
         {waiting.length > 0 && (
           <Section title="Waiting on you" count={waiting.length}>
@@ -241,7 +242,7 @@ function Reasoning({ channelId }: { channelId: string }) {
   const on = reasoningShown()
   const live = thoughts.findLast((t) => t.live)
   return (
-    <section className={`ws-section ws-reasoning${on ? ' on' : ''}`}>
+    <section className={`ws-section${on ? ' on' : ''}`}>
       <div className="ws-reasoning-head">
         <h3 className="ws-label">Reasoning</h3>
         <Switch label="Show reasoning" checked={on} onChange={showReasoning} />
