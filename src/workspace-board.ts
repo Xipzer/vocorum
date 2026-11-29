@@ -256,7 +256,7 @@ export class WorkspaceBoards {
       const head = rows[0]
       if (!head) return remove()
       const thread = await this.thread(m.channelId)
-      if (!machine || machine !== head.machine || m.authorId !== head.author || !thread || thread.locked || thread.archived || !await this.hub.access.can(m.authorId, m.channelId, WRITE)) reject(403, 'Board is not writable by this bot')
+      if (!machine || machine !== head.machine || m.authorId !== head.author || !thread || thread.locked || thread.archived || !await this.writable(machine, m.authorId, m.channelId)) reject(403, 'Board is not writable by this bot')
       const result = await remove()
       await this.clear(m.channelId)
       this.changed(m.channelId, Number(head.v))
@@ -275,6 +275,17 @@ export class WorkspaceBoards {
   // The writer is the registered machine AND its bot user: the first accepted board
   // fixes both. Bots can share one visible user, so the user alone is not proof.
   // Any other message passes straight through.
+  // Every machine's Kimaki posts as the hub's bot, but a mirrored server shares its channels
+  // with that machine's own Discord bot (often privately, by a member overwrite). The writer may
+  // use its own rights or those of the Discord bot mirrored for its machine, never anyone else's.
+  private async writable(machine: string | undefined, author: string, thread: string) {
+    if (await this.hub.access.can(author, thread, WRITE)) return true
+    const mirrored = machine ? (await this.hub.mirror.machineBots())[machine]?.discord_user_id : undefined
+    if (!mirrored || mirrored === author) return false
+    const user = await this.hub.twin.prisma.user.findUnique({ where: { id: mirrored }, select: { bot: true } })
+    return Boolean(user?.bot) && this.hub.access.can(mirrored, thread, WRITE)
+  }
+
   async write(machine: string | undefined, m: ChannelMessageWrite, write: () => Promise<APIMessage>): Promise<APIMessage> {
     const board = m.uploaded.filter(isBoard), carrier = m.previous.some(isBoard) || board.length !== 0
     if (!carrier) return write()
@@ -283,7 +294,7 @@ export class WorkspaceBoards {
       if (!machine) reject(403, 'Registered thread bot required')
       const thread = await this.thread(id)
       if (!thread) reject(403, 'Boards belong to threads')
-      if (thread.archived || thread.locked || !(await this.hub.access.can(author, id, WRITE))) reject(403, 'Thread is not writable')
+      if (thread.archived || thread.locked || !(await this.writable(machine, author, id))) reject(403, 'Thread is not writable')
       const head = (await this.db.execute({ sql: 'SELECT * FROM panels WHERE thread=?', args: [id] })).rows[0]
       if (head && (head.machine !== machine || head.author !== author)) reject(403, 'Board belongs to another bot')
       if (head && m.edit && head.message !== m.messageId) reject(409, 'Edit the existing board message')
@@ -351,7 +362,7 @@ export class WorkspaceBoards {
     if (!head) reject(404, 'This thread has no board')
     if (!machine || head.machine !== machine || head.author !== authorId) reject(403, 'Board belongs to another bot')
     const channel = await this.thread(thread)
-    if (!channel || channel.archived || channel.locked || !(await this.hub.access.can(authorId, thread, WRITE))) reject(403, 'Thread is not writable')
+    if (!channel || channel.archived || channel.locked || !(await this.writable(machine, authorId, thread))) reject(403, 'Thread is not writable')
     this.limit(thread)
     let body: unknown
     try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await read(BLOCK_BYTES + 1024))) } catch (error) { if (error instanceof Response) throw error; reject(400, 'Body must be JSON') }

@@ -440,3 +440,24 @@ test('a restarted hub returns the retained snapshot and per-device cursor', asyn
   owner = new TestDevice(t.hub); owner.cookie = cookie
   expect(await view(id)).toEqual(before); expect(before.seen_version).toBe(1)
 })
+
+test("in a channel shared only with the machine's own Discord bot, that bot's rights let its Kimaki keep a board, and nobody else's do", async () => {
+  const guildId = t.config.guildId, mirrored = '960000000000000077'
+  const hidden = (await t.hub.twin.simulateChannelCreate({ guildId, type: 0, name: 'private-project' })).id
+  await t.hub.twin.mirrorUser({ id: mirrored, username: 'Desk PC', bot: true })
+  await t.hub.twin.mirrorMember({ guildId, userId: mirrored })
+  const see = String(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY | P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.ATTACH_FILES)
+  await owner.json(`/client/channels/${hidden}/permissions/${guildId}`, { method: 'PUT', json: { type: 0, allow: '0', deny: String(P.VIEW_CHANNEL) } })
+  for (const target of [mirrored, memberId]) await owner.json(`/client/channels/${hidden}/permissions/${target}`, { method: 'PUT', json: { type: 1, allow: see, deny: '0' } })
+  const thread = (await t.hub.twin.simulateChannelCreate({ guildId, parentId: hidden, type: 11, name: 'private-notes' })).id
+  const mapTo = (id: string) => t.hub.store.db.execute({ sql: 'INSERT INTO machine_bots (machine, discord_user_id, name) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET discord_user_id = excluded.discord_user_id', args: [machine, id, 'Desk PC'] })
+  expect((await publish(thread, document(1))).status).toBe(403)
+  await mapTo(memberId) // a person is not a machine's bot
+  expect((await publish(thread, document(1))).status).toBe(403)
+  await mapTo(mirrored)
+  const accepted = await publish(thread, document(1)); expect(accepted.status).toBe(200)
+  expect((await view(thread)).board).toMatchObject({ machine, versions: [{ v: 1 }] })
+  // Another machine's Kimaki gets nothing from this mapping.
+  expect((await publish(thread, document(2), undefined, peer)).status).toBe(403)
+  await t.hub.store.db.execute({ sql: 'DELETE FROM machine_bots WHERE machine = ?', args: [machine] })
+})
