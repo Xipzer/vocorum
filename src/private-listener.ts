@@ -395,9 +395,8 @@ export class PrivateListener {
     })
     tls.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => relay.emit('upgrade', req, socket, head))
     this.unbound.push({ server: tls, port: this.config.port })
-    let plain: http.Server | null = null
     if (this.config.httpPort !== null) {
-      plain = http.createServer((req, res) => {
+      const plain = http.createServer((req, res) => {
         this.enrol(req, res).catch((error: { status?: number }) => {
           if (!res.headersSent) res.writeHead(typeof error?.status === 'number' ? error.status : 500).end()
         })
@@ -405,15 +404,15 @@ export class PrivateListener {
       this.guard(plain)
       this.unbound.push({ server: plain, port: this.config.httpPort ?? 0 })
     }
+    const servers = [...this.unbound]
     await this.bind()
-    if (!['127.0.0.1', '::1'].includes(this.config.address)) await this.onLoopback([{ server: tls, port: this.config.port }, ...(plain && this.config.httpPort !== null ? [{ server: plain, port: this.config.httpPort }] : [])])
+    if (!['127.0.0.1', '::1'].includes(this.config.address)) await this.onLoopback(servers)
   }
 
-  private async onLoopback(targets: Array<{ server: net.Server; port: number }>) {
-    for (const target of targets) {
-      const { server } = target
+  private async onLoopback(servers: Array<{ server: net.Server; port: number }>) {
+    for (const { server, port: configured } of servers) {
       // Port 0 (tests): the one the private address got.
-      const port = target.port || ((server.address() as net.AddressInfo | null)?.port ?? 0)
+      const port = configured || ((server.address() as net.AddressInfo | null)?.port ?? 0)
       if (!port) continue
       const front = net.createServer((socket) => {
         this.viaLoopback.add(socket)

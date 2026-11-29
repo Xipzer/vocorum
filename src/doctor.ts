@@ -82,7 +82,7 @@ export function securityLevel(config: HubConfig): string {
   const open = config.localAccess === 'open'
   const tailnet = listener ? /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(listener.address) || /^fd7a:115c:a1e0:/i.test(listener.address) : false
   if (!listener && open) return 'level 1 of 4, open on this computer: no other device can connect (next: vocorum setup adds your devices)'
-  if (!listener) return 'level 3 of 4, this computer only, and every browser pairs (next: vocorum setup adds your devices)'
+  if (!listener) return 'no browser can get in yet: nothing is open and no device can connect (next: vocorum setup adds your devices, or vocorum setup --open opens this computer)'
   if (open) return 'level 2 of 4, your paired devices, and this computer with no sign-in (next: vocorum config set localAccess off)'
   if (config.tailscaleLogin && tailnet) return 'level 4 of 4, paired devices that are also on your Tailscale account (or a friend\'s)'
   return `level 3 of 4, every browser pairs${tailnet ? ' (next: vocorum config set tailscaleLogin <your Tailscale login>)' : ''}`
@@ -159,11 +159,15 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     if (locals !== null) {
       const lines = locals.filter((local) => [listener.port, listener.httpPort].some((p) => p && local.endsWith(`:${p}`)))
       const wild = lines.filter((local) => /^(0\.0\.0\.0|\*|\[::\]):/.test(local))
-      const ours = lines.filter((local) => local.replace(/^\[|\]?:\d+$/g, '') === listener.address)
+      const on = (address: string) => lines.filter((local) => local.replace(/^\[|\]?:\d+$/g, '') === address)
+      const ours = on(listener.address)
+      // The same ports on loopback are the hub's too, for an app on this computer (vocorum pair --here).
+      const here = ours.length ? on('127.0.0.1').filter((l) => !ours.includes(l)) : []
       const ports = [listener.port, listener.httpPort].filter((p): p is number => p !== null)
       const missing = ports.filter((p) => !ours.some((local) => local.endsWith(`:${p}`)))
+      const others = lines.filter((l) => !ours.includes(l) && !here.includes(l))
       const status = wild.length || missing.length ? 'fail' : 'ok'
-      const detail = wild.length ? 'a hub port listens on every address' : missing.length ? `port ${missing.join(' and ')} is not listening on ${listener.address}${lines.length > ours.length ? ` (held on ${lines.filter((l) => !ours.includes(l)).join(', ')}: another hub?)` : ''}` : `ports ${ports.join(' and ')} only on ${listener.address}`
+      const detail = wild.length ? 'a hub port listens on every address' : missing.length ? `port ${missing.join(' and ')} is not listening on ${listener.address}${others.length ? ` (held on ${others.join(', ')}: another hub?)` : ''}` : `ports ${ports.join(' and ')} only on ${listener.address}${here.length ? ' and this computer itself (127.0.0.1)' : ''}`
       add('listen-address', status, detail, status === 'ok' ? undefined : `vocorum restart; if another hub holds the ports, give this one others: vocorum private setup --address <ip> --port <n> --http-port <n>`)
     }
     if (fs.existsSync(certFile) && fs.existsSync(caFile)) {
@@ -202,14 +206,19 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
         // Who can drive agents (and so gets a shell on the machines): Kimaki role, Administrator, Manage Server.
         const roles = new Map((await twin.execute('SELECT id, name, permissions FROM Role')).rows.map((r) => [String(r['id']), { name: String(r['name']), perms: BigInt(String(r['permissions'] ?? '0')) }]))
         const members = (await twin.execute({ sql: 'SELECT m.userId, m.roles, u.username FROM GuildMember m JOIN User u ON u.id = m.userId WHERE u.bot = 0 AND m.userId != ?', args: [config.ownerUserId] })).rows
+        // Only someone with a device gets in at all: a member brought from Discord has none until they pair.
+        const paired = new Set((await hubDb.execute('SELECT DISTINCT user_id FROM devices WHERE revoked_at IS NULL AND user_id IS NOT NULL').catch(() => ({ rows: [] }))).rows.map((r) => String(r['user_id'])))
         const shell = new Set<string>()
+        const later = new Set<string>()
         for (const m of members) {
           for (const id of JSON.parse(String(m['roles'] ?? '[]')) as string[]) {
             const role = roles.get(id)
-            if (role && (KIMAKI_ROLE.test(role.name) || role.perms & ADMINISTRATOR || role.perms & MANAGE_GUILD)) shell.add(String(m['username']))
+            if (role && (KIMAKI_ROLE.test(role.name) || role.perms & ADMINISTRATOR || role.perms & MANAGE_GUILD)) (paired.has(String(m['userId'])) ? shell : later).add(String(m['username']))
           }
         }
-        add('agent-access', shell.size ? 'warn' : 'ok', shell.size ? `besides you, these people can drive agents (a shell on your machines): ${[...shell].join(', ')}` : 'only you can drive agents', shell.size ? 'Remove the Kimaki role, Administrator or Manage Server from anyone who should not have a shell' : undefined)
+        const fix = 'Remove the Kimaki role, Administrator or Manage Server from anyone who should not have a shell'
+        if (shell.size) add('agent-access', 'warn', `besides you, these people can drive agents (a shell on your machines): ${[...shell].join(', ')}`, fix)
+        else add('agent-access', 'ok', `only you can drive agents${later.size ? `; ${[...later].join(', ')} could too once they pair a device (their role allows it)` : ''}`)
       }
     } finally {
       hubDb.close()

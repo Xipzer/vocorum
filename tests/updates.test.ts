@@ -44,11 +44,12 @@ test('a hub learns what is new from where it was cloned, with each release\'s no
   expect(first).toMatchObject({ supported: true, source: 'origin/main', target: null, available: [], blocked: null, current: { title: 'First release', notes: ['Everything so far.'] } })
 
   publish('Voice channels', ['Join a voice channel.', 'Bots can speak.'])
-  publish('Faster search', ['Search answers in 12 ms.'])
+  // A bullet that wraps onto indented lines is one note.
+  publish('Faster search', ['Search answers in 12 ms,\n  even with 400,000 messages.'])
   const found = await check(paths, hubRepo)
   if (!found.supported) throw new Error(found.reason)
   // Newest first, bullet lines only: the sign-off is not a note.
-  expect(found.available.map((r) => [r.title, r.notes])).toEqual([['Faster search', ['Search answers in 12 ms.']], ['Voice channels', ['Join a voice channel.', 'Bots can speak.']]])
+  expect(found.available.map((r) => [r.title, r.notes])).toEqual([['Faster search', ['Search answers in 12 ms, even with 400,000 messages.']], ['Voice channels', ['Join a voice channel.', 'Bots can speak.']]])
   expect(found.target).toBe(git(upstream, 'rev-parse', 'HEAD'))
   expect(found.blocked).toBeNull()
   // Checking changed nothing in the checkout.

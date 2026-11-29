@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
+import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { readJson } from './http.ts'
@@ -48,11 +49,10 @@ export class CommandError extends Error {
   }
 }
 
-function run(cmd: string, args: string[], cwd: string, timeout = 600_000, searchPath = process.env['PATH'] ?? ''): Promise<string> {
-  // git must never stop to ask for a password: a hub nobody is watching would hang. node's own
-  // folder goes on the PATH so package scripts find pnpm from a service's bare environment.
+function run(cmd: string, args: string[], cwd: string, timeout = 600_000, PATH = process.env['PATH'] ?? ''): Promise<string> {
+  // git must never stop to ask for a password: a hub nobody is watching would hang.
   return new Promise((resolve, reject) =>
-    execFile(cmd, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${searchPath}`, GIT_TERMINAL_PROMPT: '0', CI: '1' }, shell: process.platform === 'win32' && cmd !== 'git' }, (error, stdout, stderr) => {
+    execFile(cmd, args, { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: { ...process.env, PATH, GIT_TERMINAL_PROMPT: '0', CI: '1' }, shell: process.platform === 'win32' && cmd !== 'git' }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout)
       const what = `${path.basename(cmd).replace(/\.cmd$/, '')} ${args.find((a) => !a.startsWith('-')) ?? ''}`.trim()
       const said = (stderr || '').trim().split('\n').filter(Boolean)
@@ -66,8 +66,20 @@ const FORMAT = '%H%x1f%cI%x1f%s%x1f%b%x1e'
 function releases(log: string): Release[] {
   return log.split('\x1e').map((entry) => entry.trim()).filter(Boolean).map((entry) => {
     const [commit = '', date = '', title = '', body = ''] = entry.split('\x1f')
-    return { commit, date, title, notes: body.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ')).map((l) => l.slice(2)) }
+    return { commit, date, title, notes: bullets(body) }
   })
+}
+
+// The "- " lines of a commit message, each with the indented lines it wraps onto.
+function bullets(body: string): string[] {
+  const notes: string[] = []
+  let open = false
+  for (const line of body.split('\n')) {
+    if (line.startsWith('- ')) notes.push(line.slice(2).trim())
+    else if (open && /^\s+\S/.test(line)) notes[notes.length - 1] += ` ${line.trim()}`
+    open = line.startsWith('- ') || (open && /^\s+\S/.test(line))
+  }
+  return notes
 }
 
 // Where this checkout updates from, or why it cannot.
@@ -113,26 +125,6 @@ export async function check(paths: HubPaths, repo: string): Promise<Checked> {
   return done({ ...base, target, available, blocked })
 }
 
-// pnpm for a hub whose service has a bare PATH: the one on the PATH, the one beside node, or
-// corepack's. Package scripts call pnpm again by name, so the one that works gets a small
-// launcher of that name inside node_modules, first on the PATH for everything that is run.
-async function pnpmPath(repo: string): Promise<string> {
-  const node = path.dirname(process.execPath)
-  const win = process.platform === 'win32'
-  const tries: Array<[string, string[]]> = [['pnpm', []], [path.join(node, win ? 'pnpm.cmd' : 'pnpm'), []], [path.join(node, win ? 'corepack.cmd' : 'corepack'), ['pnpm']]]
-  for (const [cmd, prefix] of tries) {
-    if (!(await run(cmd, [...prefix, '--version'], repo, 120_000).then(() => true, () => false))) continue
-    if (cmd === 'pnpm') return process.env['PATH'] ?? ''
-    const dir = path.join(repo, 'node_modules', '.cache', 'vocorum-bin')
-    fs.mkdirSync(dir, { recursive: true })
-    const quoted = [cmd, ...prefix].map((part) => `"${part}"`).join(' ')
-    if (win) fs.writeFileSync(path.join(dir, 'pnpm.cmd'), `@${quoted} %*\r\n`)
-    else fs.writeFileSync(path.join(dir, 'pnpm'), `#!/bin/sh\nexec ${quoted} "$@"\n`, { mode: 0o700 })
-    return `${dir}${path.delimiter}${process.env['PATH'] ?? ''}`
-  }
-  throw new Error('pnpm is not installed where the hub can find it. Run: corepack enable')
-}
-
 // The checkout has a commit newer than its build (pulled by hand without building), so the
 // hub would run old code. A folder without git, or not built at all, is not "stale".
 export async function staleBuild(repo: string): Promise<boolean> {
@@ -144,20 +136,22 @@ export async function staleBuild(repo: string): Promise<boolean> {
 }
 
 // Builds the app and the hub bundle (vocorum setup on a fresh clone, and every update).
-export async function build(repo: string, { install = true } = {}) {
-  const searchPath = await pnpmPath(repo)
-  if (install) await run('pnpm', ['install', '--frozen-lockfile'], repo, 900_000, searchPath)
+export async function build(repo: string) {
+  // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.
+  const searchPath = pnpmPath(repo)
+  if (!searchPath) throw new Error('pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
+  await run('pnpm', ['install', '--frozen-lockfile'], repo, 900_000, searchPath)
   await run('pnpm', ['build'], repo, 900_000, searchPath)
 }
 
-// Installs what check() found. Returns what happened; throws only before anything changed.
+// Installs what check() found. Returns what happened (null: nothing to install); throws only
+// before anything was started.
 export async function apply(paths: HubPaths, repo: string, { log = () => {} }: { log?: (line: string) => void } = {}): Promise<Run | null> {
   const checked = await check(paths, repo)
   if (!checked.supported) throw new Error(checked.reason)
   if (!checked.target || checked.available.length === 0) return null
   if (checked.blocked) throw new Error(checked.blocked)
-  const active = load(paths).run
-  if (active?.status === 'running' && Date.now() - active.started_at < 30 * 60_000) throw new Error('An update is already running. Follow it with: vocorum update --status')
+  if (running(load(paths).run)) throw new Error('An update is already running.')
   const state: Run = { from: checked.current.commit, to: checked.target, started_at: Date.now(), finished_at: null, status: 'running', step: 'backup', error: null }
   const step = (name: string, line: string) => {
     state.step = name
@@ -165,42 +159,47 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     log(line)
   }
   const { restartHub } = await import('./setup.ts')
-  step('backup', 'Backing up the hub')
-  const { backup } = await import('./backup.ts')
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)
-  const kept = path.join(paths.root, 'backups', `pre-update-${stamp}`)
-  await backup(paths, kept)
-  // Two earlier ones are enough to go back with; each holds a copy of both databases.
-  const older = fs.readdirSync(path.join(paths.root, 'backups')).filter((d) => d.startsWith('pre-update-')).sort().slice(0, -3)
-  for (const d of older) fs.rmSync(path.join(paths.root, 'backups', d), { recursive: true, force: true })
+  const kept = path.join(paths.root, 'backups', `pre-update-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`)
+  let merged = false
   try {
+    step('backup', 'Backing up the hub')
+    const { backup } = await import('./backup.ts')
+    await backup(paths, kept)
+    // This one and two earlier ones are enough to go back with; each holds both databases.
+    const older = fs.readdirSync(path.dirname(kept)).filter((d) => d.startsWith('pre-update-')).sort().slice(0, -3)
+    for (const d of older) fs.rmSync(path.join(path.dirname(kept), d), { recursive: true, force: true })
     step('download', `Getting ${checked.available.length === 1 ? 'the new version' : `${checked.available.length} new versions`}`)
     await git(repo, ['merge', '--ff-only', '--quiet', checked.target])
+    merged = true
     step('build', 'Installing packages and building')
     await build(repo)
     step('restart', 'Restarting the hub')
     await restartHub(paths, repo)
     state.status = 'done'
-    state.step = 'done'
+    log(`Updated. A backup from before is in ${kept}`)
   } catch (error) {
     const details = path.join(paths.root, 'update.log')
     fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
     state.error = `${(error as Error).message}. Details: ${details}`
-    log(`That did not work: ${state.error}`)
-    step('rollback', 'Putting the previous version back')
-    // Safe: check() refused to start with hand-changed files, so only our own merge is undone.
-    await git(repo, ['reset', '--hard', '--quiet', state.from]).catch(() => {})
-    await build(repo).catch(() => {})
-    await restartHub(paths, repo).catch((e: Error) => log(`The previous version did not start either: ${e.message}`))
     state.status = 'failed'
-    state.step = 'failed'
+    log(`That did not work: ${state.error}`)
+    if (merged) {
+      step('rollback', 'Putting the previous version back')
+      // Safe: check() refused to start with hand-changed files, so only our own merge is undone.
+      await git(repo, ['reset', '--hard', '--quiet', state.from]).catch(() => {})
+      await build(repo).catch(() => {})
+      await restartHub(paths, repo).catch((e: Error) => log(`The previous version did not start either: ${e.message}`))
+      log(`The hub is back on the version it had. The backup from before is in ${kept}`)
+    } else log('Nothing was changed.')
   }
   state.finished_at = Date.now()
   save(paths, { run: state })
   if (state.status === 'done') await check(paths, repo).catch(() => {})
-  log(state.status === 'done' ? `Updated. A backup from before is in ${kept}` : `The hub is back on the version it had. The backup from before is in ${kept}`)
   return state
 }
+
+// An update that started less than half an hour ago and has not said how it ended.
+const running = (run: Run | undefined) => run?.status === 'running' && Date.now() - run.started_at < 30 * 60_000
 
 export const modeOf = (config: { updates?: string | null } | null): UpdateMode => (config?.updates === 'off' || config?.updates === 'auto' ? config.updates : 'notify')
 
@@ -212,6 +211,8 @@ export class Updates {
   private timer: NodeJS.Timeout | null = null
   private repo = path.resolve(import.meta.dirname, '..')
   private checking: Promise<Checked> | null = null
+  private quiet: NodeJS.Timeout | null = null
+  private begun = 0
 
   constructor(private readonly hub: Hub) {}
 
@@ -226,7 +227,7 @@ export class Updates {
   start() {
     // A restart from the app's own update can end the updater before it wrote its last line.
     const last = load(this.paths).run
-    if (last?.status === 'running' && last.step === 'restart') void git(this.repo, ['rev-parse', 'HEAD']).then((head) => head === last.to && save(this.paths, { run: { ...last, status: 'done', step: 'done', finished_at: Date.now() } }), () => {})
+    if (last?.status === 'running' && last.step === 'restart') void git(this.repo, ['rev-parse', 'HEAD']).then((head) => head === last.to && save(this.paths, { run: { ...last, status: 'done', finished_at: Date.now() } }), () => {})
     // The admin agent's rules and limits belong to the version that runs: an update brings new ones.
     if (this.hub.options.config.adminGuildId) void import('./admin.ts').then(({ writeWorkspace }) => writeWorkspace(this.paths)).catch(() => {})
     if (this.mode === 'off') return
@@ -239,13 +240,13 @@ export class Updates {
   }
 
   stop() {
-    if (this.timer) clearTimeout(this.timer)
-    this.timer = null
+    for (const timer of [this.timer, this.quiet]) if (timer) clearTimeout(timer)
+    this.timer = this.quiet = null
   }
 
   summary() {
     const saved = load(this.paths)
-    const run = saved.run && saved.run.status === 'running' && Date.now() - saved.run.started_at > 30 * 60_000 ? { ...saved.run, status: 'failed' as const, error: 'The update stopped without finishing.' } : (saved.run ?? null)
+    const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: 'The update stopped without finishing.' } : (saved.run ?? null)
     return { mode: this.mode, checked: saved.checked ?? null, run }
   }
 
@@ -256,9 +257,7 @@ export class Updates {
         const checked = await check(this.paths, this.repo)
         const had = before?.supported ? before.target : null
         if (checked.supported && checked.target && checked.target !== had) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
-        // Automatic installs do not retry a version that failed: the owner can, by hand.
-        const failed = load(this.paths).run
-        if (checked.supported && checked.target && !checked.blocked && this.mode === 'auto' && this.idle() && !(failed?.status === 'failed' && failed.to === checked.target)) await this.begin()
+        this.installWhenQuiet()
         return checked
       } finally {
         this.checking = null
@@ -267,15 +266,24 @@ export class Updates {
     return this.checking
   }
 
-  // Nobody's agent is in the middle of a turn.
-  private idle() {
-    return this.hub.sessions.list().every((s) => s.state !== 'busy')
+  // Automatic mode: installs what the last check found as soon as nobody's agent is in the
+  // middle of a turn, looking again every five minutes. A version that failed is not tried
+  // again by itself: the owner can, by hand.
+  private installWhenQuiet() {
+    if (this.quiet) clearTimeout(this.quiet)
+    this.quiet = null
+    const { checked, run } = load(this.paths)
+    if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return
+    if (run?.status === 'failed' && run.to === checked.target) return
+    if (this.hub.sessions.list().every((s) => s.state !== 'busy')) return void this.begin().catch(() => {})
+    this.quiet = setTimeout(() => this.installWhenQuiet(), 5 * 60_000).unref()
   }
 
   // The update runs as its own process: it has to outlive the hub it restarts.
   private async begin() {
-    const active = load(this.paths).run
-    if (active?.status === 'running' && Date.now() - active.started_at < 30 * 60_000) return
+    // Not twice: the updater takes a moment to write that it runs.
+    if (running(load(this.paths).run) || Date.now() - this.begun < 60_000) return
+    this.begun = Date.now()
     const { detach } = await import('./discord/local.ts')
     const { backgroundPid } = await import('./setup.ts')
     // A hub run as a service is restarted by its service manager, so the updater needs a unit of
@@ -310,6 +318,7 @@ export class Updates {
       this.hub.options.config.updates = loadConfig(this.paths)?.updates ?? null
       this.stop()
       this.start()
+      this.installWhenQuiet()
       return this.summary()
     }
     throw new HttpError(404, 'Not found')
