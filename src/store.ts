@@ -4,6 +4,12 @@
 import crypto from 'node:crypto'
 import { openSqlite, type InValue, type SqliteDb } from './sqlite.ts'
 import { snowflake } from './config.ts'
+import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
+
+// How many messages a person can keep saved: the whole list is sent to each of their devices.
+export const BOOKMARKS_MAX = 500
+// How long a modal a bot opened may still be submitted.
+export const MODAL_OPEN_MS = 24 * 60 * 60_000
 
 const SCHEMA = [
   // Each machine's own Discord bot (its Kimaki on Discord), shown as that machine.
@@ -168,7 +174,8 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL
   )`,
   // Files a forward carries in message_snapshots, recorded when it was made while its source
-  // held them, with the source's guild ('' for a DM): they stay visible if the source goes.
+  // held them, with the source's guild ('' for a DM): they stay visible if the source goes or
+  // is edited.
   // hub_made (added later): the hub's Forward made it for someone who could read the source.
   `CREATE TABLE IF NOT EXISTS forwarded_files (
     message_id TEXT NOT NULL,
@@ -176,6 +183,17 @@ const SCHEMA = [
     guild_id TEXT NOT NULL,
     PRIMARY KEY (message_id, attachment_id)
   )`,
+  // Modals a bot opened for a person in a channel (its answer to their click or command):
+  // only these may be submitted. Kept for a day.
+  `CREATE TABLE IF NOT EXISTS opened_modals (
+    user_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    custom_id TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, channel_id, custom_id)
+  )`,
+  // Asked by file on every file request (the key above starts with the message).
+  'CREATE INDEX IF NOT EXISTS forwarded_files_attachment ON forwarded_files (attachment_id)',
   `CREATE TABLE IF NOT EXISTS attachments (
     id TEXT PRIMARY KEY,
     filename TEXT NOT NULL,
@@ -303,10 +321,10 @@ export class HubStore {
     await this.addColumn('sessions', 'kind', "TEXT NOT NULL DEFAULT 'cookie'")
     // A second app key for approving requests: P-256, kept where the OS asks for Touch ID, Face ID or Windows Hello.
     await this.addColumn('app_keys', 'approval_key', 'BLOB')
-    // The row open access signs this computer's browsers in as. Before the mark it was found
-    // by its name; a paired browser always has a passkey, so a passkey-less one is that row.
     // Older records were not hub-made: they keep the same-guild limit.
     await this.addColumn('forwarded_files', 'hub_made', 'INTEGER NOT NULL DEFAULT 0')
+    // The row open access signs this computer's browsers in as. Before the mark it was found
+    // by its name; a paired browser always has a passkey, so a passkey-less one is that row.
     if (await this.addColumn('devices', 'local', 'INTEGER NOT NULL DEFAULT 0'))
       await this.db.execute("UPDATE devices SET local = 1 WHERE name = 'This computer' AND kind = 'web' AND revoked_at IS NULL AND id NOT IN (SELECT device_id FROM credentials)")
   }
@@ -360,8 +378,7 @@ export class HubStore {
       entries.map(([channelId, messageId]) => ({
         sql: `INSERT INTO user_read_state (user_id, channel_id, message_id) VALUES (?, ?, ?)
               ON CONFLICT(user_id, channel_id) DO UPDATE SET message_id = excluded.message_id
-              WHERE length(excluded.message_id) > length(user_read_state.message_id)
-                 OR (length(excluded.message_id) = length(user_read_state.message_id) AND excluded.message_id > user_read_state.message_id)`,
+              WHERE ${sqlSnowflakeNewer('excluded.message_id', 'user_read_state.message_id')}`,
         args: [userId, channelId, messageId],
       })),
       'write',
@@ -387,6 +404,23 @@ export class HubStore {
     return row ? { guildId: String(row['guild_id']), hubMade: Number(row['hub_made']) === 1 } : null
   }
 
+  async modalOpened(userId: string, channelId: string, customId: string, now = Date.now()) {
+    await this.db.batch([
+      { sql: 'DELETE FROM opened_modals WHERE opened_at < ?', args: [now - MODAL_OPEN_MS] },
+      { sql: 'INSERT INTO opened_modals (user_id, channel_id, custom_id, opened_at) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, channel_id, custom_id) DO UPDATE SET opened_at = excluded.opened_at', args: [userId, channelId, customId, now] },
+    ], 'write')
+  }
+
+  async modalIsOpen(userId: string, channelId: string, customId: string, now = Date.now()) {
+    return (await this.rows('SELECT 1 FROM opened_modals WHERE user_id = ? AND channel_id = ? AND custom_id = ? AND opened_at >= ?', [userId, channelId, customId, now - MODAL_OPEN_MS])).length > 0
+  }
+
+  // Every forward recorded as carrying this file, by message id.
+  async forwardsOfFile(attachmentId: string): Promise<Map<string, { guildId: string; hubMade: boolean }>> {
+    const rows = await this.rows('SELECT message_id, guild_id, hub_made FROM forwarded_files WHERE attachment_id = ?', [attachmentId])
+    return new Map(rows.map((row) => [String(row['message_id']), { guildId: String(row['guild_id']), hubMade: Number(row['hub_made']) === 1 }]))
+  }
+
   async favourites(userId: string): Promise<string[]> {
     return (await this.rows('SELECT channel_id FROM user_favourites WHERE user_id = ? ORDER BY created_at', [userId])).map((row) => String(row['channel_id']))
   }
@@ -407,14 +441,18 @@ export class HubStore {
 
   // --- bookmarks (newest first)
 
-  async bookmarks(userId: string): Promise<Array<{ messageId: string; channelId: string; savedAt: number }>> {
-    return (await this.rows('SELECT message_id, channel_id, created_at FROM user_bookmarks WHERE user_id = ? ORDER BY created_at DESC, rowid DESC', [userId])).map((row) => ({ messageId: String(row['message_id']), channelId: String(row['channel_id']), savedAt: Number(row['created_at']) }))
+  // The newest BOOKMARKS_MAX, or the one for `only`.
+  async bookmarks(userId: string, only?: string): Promise<Array<{ messageId: string; channelId: string; savedAt: number }>> {
+    const rows = only === undefined
+      ? await this.rows('SELECT message_id, channel_id, created_at FROM user_bookmarks WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', [userId, BOOKMARKS_MAX])
+      : await this.rows('SELECT message_id, channel_id, created_at FROM user_bookmarks WHERE user_id = ? AND message_id = ?', [userId, only])
+    return rows.map((row) => ({ messageId: String(row['message_id']), channelId: String(row['channel_id']), savedAt: Number(row['created_at']) }))
   }
 
-  // True when it changed.
+  // True when it changed. A person keeps at most BOOKMARKS_MAX: one more is not added.
   async setBookmark(userId: string, channelId: string, messageId: string, on: boolean, savedAt = Date.now()) {
     const result = on
-      ? await this.db.execute({ sql: 'INSERT OR IGNORE INTO user_bookmarks (user_id, message_id, channel_id, created_at) VALUES (?, ?, ?, ?)', args: [userId, messageId, channelId, savedAt] })
+      ? await this.db.execute({ sql: 'INSERT OR IGNORE INTO user_bookmarks (user_id, message_id, channel_id, created_at) SELECT ?, ?, ?, ? WHERE (SELECT count(*) FROM user_bookmarks WHERE user_id = ?) < ?', args: [userId, messageId, channelId, savedAt, userId, BOOKMARKS_MAX] })
       : await this.db.execute({ sql: 'DELETE FROM user_bookmarks WHERE user_id = ? AND message_id = ?', args: [userId, messageId] })
     return result.rowsAffected > 0
   }

@@ -219,12 +219,19 @@ export function attachmentsToAPI(message: { flags: number; attachments: string }
   })
 }
 
+const HAS_SNAPSHOT = 1 << 14
+
 export function messageToAPI(
   message: Message,
   author: User,
   guildId?: string,
   member?: GuildMember & { user: User },
 ): APIMessage {
+  const extra = message.extra ? (JSON.parse(message.extra) as Record<string, unknown>) : {}
+  // Discord sets HAS_SNAPSHOT on every forward. Here it follows from the snapshot the message
+  // carries, so forwards stored before this have it too.
+  const snapshots = extra['message_snapshots']
+  const flags = message.flags | (Array.isArray(snapshots) && snapshots.length ? HAS_SNAPSHOT : 0)
   // Build with all required fields in the literal, then spread optional
   // fields conditionally. The `as APIMessage` at the end is needed because
   // the optional fields (guild_id, member, webhook_id, etc.) aren't part
@@ -244,7 +251,7 @@ export function messageToAPI(
     embeds: JSON.parse(message.embeds),
     pinned: message.pinned,
     type: message.type,
-    ...(message.flags ? { flags: message.flags } : {}),
+    ...(flags ? { flags } : {}),
     ...(message.components && message.components !== '[]'
       ? { components: JSON.parse(message.components) }
       : {}),
@@ -262,7 +269,7 @@ export function messageToAPI(
     // (interaction_metadata, plus the older interaction field discord.js still reads).
     ...(message.interactionMetadata ? interactionFields(JSON.parse(message.interactionMetadata) as StoredInteraction) : {}),
     // Fields kept as they came from Discord or a bot (forwards, polls, stickers, calls).
-    ...(message.extra ? (JSON.parse(message.extra) as Record<string, unknown>) : {}),
+    ...extra,
     ...(message.messageReference
       ? { message_reference: JSON.parse(message.messageReference) }
       : {}),

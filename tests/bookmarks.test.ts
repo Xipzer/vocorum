@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { WebSocket } from 'ws'
+import { generateSnowflake } from 'discord-digital-twin/src'
 import { P } from '../src/access.ts'
 import { HubStore } from '../src/store.ts'
 import { startDemoBot } from './demo-bot.ts'
@@ -158,3 +159,35 @@ test('a hub database from before bookmarks gains the table and keeps everything 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a person keeps at most a fixed number of bookmarks; one more is refused until one is removed', async () => {
+  const { BOOKMARKS_MAX } = await import('../src/store.ts')
+  const room = (await laptop.json(`/client/guilds/${t.config.guildId}/channels`, { method: 'POST', json: { name: 'many-bookmarks' } })).id as string
+  const base = BigInt(generateSnowflake())
+  const many = Array.from({ length: BOOKMARKS_MAX + 2 }, (_, i) => String(base + BigInt(i + 1)))
+  await t.hub.twin.prisma.message.createMany({ data: many.map((id, i) => ({ id, channelId: room, authorId: t.config.ownerUserId, content: `note ${i}` })) })
+  const mine = (await laptop.json('/client/bookmarks')).bookmarks.length as number
+  const put = (id: string) => laptop.fetch(`/client/bookmarks/${room}/${id}`, { method: 'PUT' })
+  // Saved the way an earlier release let them be: as many as there was room for, one by one for the last.
+  const room_left = BOOKMARKS_MAX - mine
+  await t.hub.store.db.batch(many.slice(0, room_left - 1).map((id, i) => ({ sql: 'INSERT INTO user_bookmarks (user_id, message_id, channel_id, created_at) VALUES (?, ?, ?, ?)', args: [t.config.ownerUserId, id, room, Date.now() + i] })), 'write')
+  expect((await put(many[room_left - 1]!)).status).toBe(200)
+  const full = (await laptop.json('/client/bookmarks')).bookmarks as Array<{ message: { id: string } }>
+  expect(full).toHaveLength(BOOKMARKS_MAX)
+  // One more is refused and says why; saving one already saved is still fine.
+  const refused = await put(many[room_left]!)
+  expect(refused.status).toBe(400)
+  expect(((await refused.json()) as { error: string }).error).toContain(String(BOOKMARKS_MAX))
+  expect((await put(many[0]!)).status).toBe(200)
+  expect((await laptop.json('/client/bookmarks')).bookmarks).toHaveLength(BOOKMARKS_MAX)
+  // Room again after removing one.
+  expect((await laptop.fetch(`/client/bookmarks/${room}/${many[0]}`, { method: 'DELETE' })).status).toBe(204)
+  expect((await put(many[room_left]!)).status).toBe(200)
+  // More rows than the limit, from before there was one: the newest are listed, and the rest can still be removed.
+  await t.hub.store.db.execute({ sql: 'INSERT INTO user_bookmarks (user_id, message_id, channel_id, created_at) VALUES (?, ?, ?, 1)', args: [t.config.ownerUserId, many[room_left + 1]!, room] })
+  const listed = (await laptop.json('/client/bookmarks')).bookmarks as Array<{ message: { id: string } }>
+  expect(listed).toHaveLength(BOOKMARKS_MAX)
+  expect(listed.some((b) => b.message.id === many[room_left + 1])).toBe(false)
+  expect((await laptop.fetch(`/client/bookmarks/${room}/${many[room_left + 1]}`, { method: 'DELETE' })).status).toBe(204)
+  await laptop.fetch(`/client/channels/${room}`, { method: 'DELETE' })
+}, 60_000)

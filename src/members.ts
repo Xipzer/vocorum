@@ -9,14 +9,13 @@ import type http from 'node:http'
 import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { ALL, P, parseBits } from './access.ts'
+import { ALL, P, parseBits, THREAD_TYPES } from './access.ts'
 import type { Viewer } from './client-api.ts'
 
 const INVITE_TTL_MS = 24 * 3600_000
 // Kimaki gives agent (shell) access to members with a role of this name, and
 // takes it away with the other: only the hub owner may create or name them.
 const RESERVED_ROLE_NAMES = new Set(['kimaki', 'no-kimaki'])
-const THREAD_TYPES = new Set([10, 11, 12])
 
 const bits = (value: unknown, field: string) => {
   try {
@@ -33,7 +32,15 @@ export class Members {
     return this.hub.twin.prisma
   }
 
+  // A change of members, roles or overwrites is answered after voice connections were asked
+  // again: whoever lost Connect or Speak is out, or silent, with the reply.
   async handle(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
+    const result = await this.route(req, pathname, v)
+    await this.hub.voice.settled()
+    return result
+  }
+
+  private async route(req: http.IncomingMessage, pathname: string, v: Viewer): Promise<unknown | undefined> {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
     if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req))
@@ -234,8 +241,7 @@ export class Members {
 
   // { type: 0 role | 1 member, allow, deny } or null to remove.
   private async setOverwrite(v: Viewer, channelId: string, targetId: string, body: Record<string, unknown> | null) {
-    const channel = await this.prisma.channel.findUnique({ where: { id: channelId } })
-    if (!channel || !(await this.hub.access.can(v.userId, channelId, 0n))) throw new HttpError(404, 'Unknown channel')
+    const channel = await this.hub.access.viewable(v.userId, channelId)
     if (THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Threads follow their channel\'s permissions')
     const guildId = channel.guildId!
     const actor = await this.me(v, guildId, 0n)

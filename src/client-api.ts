@@ -11,6 +11,7 @@ import type http from 'node:http'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import { generateSnowflake, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
+import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { channelToAPI, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
 import { toOggOpus } from './attachments.ts'
@@ -18,12 +19,11 @@ import { HttpError } from './auth.ts'
 import { sendDownload } from './app-releases.ts'
 import { endJson, match, readBody, readJson, sendJson, UPLOAD_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import type { DeviceRow, NotificationSetting } from './store.ts'
+import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
-import { P } from './access.ts'
+import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
 
-const THREAD_TYPES = [ChannelType.PublicThread, ChannelType.PrivateThread, ChannelType.AnnouncementThread]
 const INTERACTION_WAIT_MS = 3000
 const MAX_SELECTED_MESSAGES = 100
 
@@ -177,9 +177,9 @@ export class ClientApi {
       const message = await this.messageIn(v, params['id']!, params['mid']!, P.READ_MESSAGE_HISTORY)
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       const limit = Math.min(Math.max(Number(query.get('limit')) || 25, 1), 100)
-      const after = /^\d{1,20}$/.test(query.get('after') ?? '') ? BigInt(query.get('after')!) : -1n
+      const after = /^\d{1,20}$/.test(query.get('after') ?? '') ? query.get('after')! : ''
       const ids = (await this.prisma.reaction.findMany({ where: { messageId: message.id, emoji: params['emoji']! }, select: { userId: true } }))
-        .map((r) => r.userId).filter((id) => BigInt(id) > after).sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1)).slice(0, limit)
+        .map((r) => r.userId).filter((id) => compareSnowflakes(id, after) > 0).sort(compareSnowflakes).slice(0, limit)
       const users = new Map((await this.prisma.user.findMany({ where: { id: { in: ids } } })).map((u) => [u.id, u]))
       return send(200, ids.flatMap((id) => (users.has(id) ? [userToAPI(users.get(id)!)] : [])))
     }
@@ -266,6 +266,7 @@ export class ClientApi {
       const message = await this.messageIn(v, params['id']!, params['mid']!, P.READ_MESSAGE_HISTORY)
       const added = await this.hub.store.setBookmark(v.userId, message.channelId, message.id, true)
       const [entry] = await this.bookmarks(v, message.id)
+      if (!entry && !added) throw new HttpError(400, `You can keep ${BOOKMARKS_MAX} bookmarks. Remove one to save another.`)
       if (!entry) throw new HttpError(404, 'Unknown message')
       if (added) this.hub.events.send('SAVED_MESSAGE_CREATE', entry, { userId: v.userId })
       return send(200, entry)
@@ -393,8 +394,8 @@ export class ClientApi {
       guilds: guilds.map((g) => ({ id: g.id, name: g.name, icon: g.icon, owner_id: config.ownerUserId, permissions: String(view.guilds.get(g.id)!.perms) })),
       // Primary guild only: kept for older clients, use guilds and guildCommands.
       guild: primary ? { id: primary.id, name: primary.name } : null,
-      channels: channels.filter((c) => !THREAD_TYPES.includes(c.type)).map(withPerms),
-      threads: channels.filter((c) => THREAD_TYPES.includes(c.type)).map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId })),
+      channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
+      threads: channels.filter((c) => THREAD_TYPES.has(c.type)).map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId })),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(pending.has(u.id) && { pending: true }) })),
@@ -467,7 +468,7 @@ export class ClientApi {
 
   async threadMembership(v: Viewer, threadId: string, joined: boolean) {
     const thread = await this.channel(v, threadId)
-    if (!THREAD_TYPES.includes(thread.type)) throw new HttpError(400, 'Not a thread')
+    if (!THREAD_TYPES.has(thread.type)) throw new HttpError(400, 'Not a thread')
     if (joined && thread.archived) throw new HttpError(400, 'Cannot join a closed thread')
     await this.hub.store.setLeftThread(v.userId, threadId, !joined)
     await this.hub.twin.simulateThreadMember({ channelId: threadId, userId: v.userId, joined })
@@ -536,16 +537,15 @@ export class ClientApi {
     const channels = new Set([...view.channels].filter(([id, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n && (!channelId || id === channelId) && (!guildChannels || guildChannels.has(id))).map(([id]) => id))
     const read = await this.hub.store.readState(v.userId)
     const mentions = await this.hub.search.mentions(v.userId, channels, read)
-    const newer = (a: string, b: string | undefined) => !b || a.length > b.length || (a.length === b.length && a > b)
     const found = await this.withChannels(v, mentions.map((m) => m.messageId))
     const final = await this.hub.access.view(v.userId)
-    return { mentions: found.filter(e => channels.has(e.channel.id) && ((final.channels.get(e.channel.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n).map((entry) => ({ ...entry, read: !newer(entry.message.id, read[entry.channel.id]) })) }
+    return { mentions: found.filter(e => channels.has(e.channel.id) && ((final.channels.get(e.channel.id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n).map((entry) => ({ ...entry, read: compareSnowflakes(entry.message.id, read[entry.channel.id] ?? '') <= 0 })) }
   }
 
   // Newest first. A bookmark the person cannot read now is left out but kept, so it comes back
   // with their access; one whose message no longer exists is dropped for good.
   async bookmarks(v: Viewer, only?: string) {
-    const saved = (await this.hub.store.bookmarks(v.userId)).filter((b) => !only || b.messageId === only)
+    const saved = await this.hub.store.bookmarks(v.userId, only)
     const view = await this.hub.access.view(v.userId)
     const readable = (channelId: string) => ((view.channels.get(channelId) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n
     const found = new Map((await this.withChannels(v, saved.filter((b) => readable(b.channelId)).map((b) => b.messageId))).map((e) => [e.message.id, e]))
@@ -615,12 +615,26 @@ export class ClientApi {
   async messages(v: Viewer, channelId: string, query: URLSearchParams) {
     const channel = await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), 100)
-    const before = query.get('before')
+    const cursor = (name: string) => {
+      const id = query.get(name)
+      if (id && !/^\d{1,20}$/.test(id)) throw new HttpError(400, `${name} must be a message id`)
+      return id || null
+    }
+    const before = cursor('before')
     // Discord's after=: the oldest messages newer than it, and hasMore says newer ones remain.
-    const after = before ? null : query.get('after')
+    const after = before ? null : cursor('after')
     const order = after ? 'asc' : 'desc'
+    // A page is cut where it is ordered: at the cursor message's time, then its id. Not at its
+    // id alone, which as text puts every 19-digit id below most 18-digit ones. A cursor that
+    // is no message of this channel (deleted since) stands at the time its id was made.
+    const anchor = before ?? after
+    const at = anchor ? ((await this.prisma.message.findFirst({ where: { id: anchor, channelId }, select: { timestamp: true } }))?.timestamp ?? snowflakeDate(anchor)) : null
     const rows = await this.prisma.message.findMany({
-      where: { channelId, ...(before && { id: { lt: before } }), ...(after && { id: { gt: after } }) },
+      where: {
+        channelId,
+        ...(before && at && { timestamp: { lte: at }, NOT: { timestamp: at, id: { gte: before } } }),
+        ...(after && at && { timestamp: { gte: at }, NOT: { timestamp: at, id: { lte: after } } }),
+      },
       orderBy: [{ timestamp: order }, { id: order }],
       take: limit,
     })
@@ -635,12 +649,8 @@ export class ClientApi {
 
   // A channel the viewer can view (404 otherwise, so hidden channels do not
   // even exist for them) and where they hold `perm` (403 otherwise).
-  private async channel(v: Viewer, channelId: string, perm = 0n) {
-    const channel = await this.prisma.channel.findUnique({ where: { id: channelId } })
-    const inHub = this.hub.guildIds.has(channel?.guildId ?? '') || this.hub.dms.isMember(v.userId, channelId)
-    if (!channel || !inHub || !(await this.hub.access.can(v.userId, channelId, 0n))) throw new HttpError(404, 'Unknown channel')
-    if (perm && !(await this.hub.access.can(v.userId, channelId, perm))) throw new HttpError(403, 'Missing permissions')
-    return channel
+  private channel(v: Viewer, channelId: string, perm = 0n) {
+    return this.hub.access.viewable(v.userId, channelId, perm)
   }
 
   private async messageIn(v: Viewer, channelId: string, messageId: string, perm = 0n) {
@@ -661,7 +671,7 @@ export class ClientApi {
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
     if (channel.type === ChannelType.GuildCategory) throw new HttpError(400, 'Cannot post here')
-    const thread = THREAD_TYPES.includes(channel.type)
+    const thread = THREAD_TYPES.has(channel.type)
     const closed = this.hub.dms.closedNote(channelId)
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
@@ -796,7 +806,7 @@ export class ClientApi {
   // The thread's starter, or anyone with Manage Threads.
   async patchThread(v: Viewer, channelId: string, body: Body) {
     const channel = await this.channel(v, channelId)
-    if (!THREAD_TYPES.includes(channel.type)) throw new HttpError(400, 'Only threads can be renamed or archived here')
+    if (!THREAD_TYPES.has(channel.type)) throw new HttpError(400, 'Only threads can be renamed or archived here')
     if (channel.ownerId !== v.userId && !(await this.hub.access.can(v.userId, channelId, P.MANAGE_THREADS))) throw new HttpError(403, 'You cannot manage this thread')
     if (typeof body['name'] === 'string' && body['name'].trim()) {
       await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
@@ -843,7 +853,9 @@ export class ClientApi {
 
   // Discord gives a bot 3 seconds to acknowledge. Returns the ack (a modal
   // to open, a message update, a deferral) or {acknowledged: false}.
-  private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }) {
+  // `by`: whose click, command or form this was. A bot that answers with a modal has opened it
+  // for that person in that channel, and only then may they submit it.
+  private async waitForAck(interactionId: string, trace: { channel: string; kind: string; command?: string }, by?: string) {
     const started = Date.now()
     traceInteraction('dispatched', interactionId, trace)
     const deadline = started + INTERACTION_WAIT_MS
@@ -851,7 +863,10 @@ export class ClientApi {
       const row = await this.prisma.interactionResponse.findUnique({ where: { interactionId } })
       if (row?.acknowledged) {
         traceInteraction('acknowledged', interactionId, { ...trace, responseType: row.type, elapsedMs: Date.now() - started })
-        return { interactionId, acknowledged: true, type: row.type, data: row.data ? (JSON.parse(row.data) as unknown) : null }
+        const data = row.data ? (JSON.parse(row.data) as unknown) : null
+        const modal = row.type === 9 ? (data as { custom_id?: unknown } | null)?.custom_id : undefined
+        if (by && typeof modal === 'string') await this.hub.store.modalOpened(by, trace.channel, modal)
+        return { interactionId, acknowledged: true, type: row.type, data }
       }
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
@@ -875,7 +890,7 @@ export class ClientApi {
     }
     // Discord's 3 s: not acknowledged by then, the interaction expires (a late acknowledgement
     // gets Unknown interaction) and the choice is released, unless it was acknowledged just now.
-    const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' })
+    const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' }, v.userId)
     const acknowledged = ack.acknowledged || !(await this.hub.twin.expireInteraction(started.id))
     await choice.settle(acknowledged)
     return { custom_id: choice.customId, chosen_at: choice.at, ...ack, acknowledged, ...(!acknowledged && { released: true }) }
@@ -884,7 +899,7 @@ export class ClientApi {
   async interaction(v: Viewer, body: Body) {
     const channelId = str(body['channelId'], 'channelId')
     if (this.hub.dms.get(channelId)) throw new HttpError(400, 'Agents do not take direct messages')
-    await this.channel(v, channelId)
+    const { guildId } = await this.channel(v, channelId)
     const customId = str(body['customId'], 'customId')
     const messageId = typeof body['messageId'] === 'string' ? body['messageId'] : undefined
     const privateSource = messageId && this.hub.twin.privateReplies?.forUser(v.userId, channelId, messageId)
@@ -902,38 +917,49 @@ export class ClientApi {
         let values = Array.isArray(body['values']) ? body['values'].filter((value): value is string => typeof value === 'string').slice(0, 25) : []
         const componentType = findComponent(components, customId)?.['type']
         const entity = componentType === 5 || componentType === 6 || componentType === 7 || componentType === 8 ? componentType : undefined
-        // A channel menu can only pick channels the person can see.
-        if (entity === 8) {
-          const visible = await this.hub.access.visibleChannels(v.userId)
-          values = values.filter((id) => visible.has(id))
+        // A user, role or channel menu can only pick what the person may name in this server.
+        if (entity) {
+          const allowed = await this.pickable(v, guildId, entity, values)
+          values = values.filter((id) => allowed.has(id))
         }
         started = await this.hub.twin.simulateSelectMenu({ ...base, messageId: str(messageId, 'messageId'), values, ...(entity && { componentType: entity }) })
         break
       }
       case 'modal': {
-        const fields = Array.isArray(body['fields'])
-          ? body['fields'].flatMap((field) => (field && typeof field === 'object' && typeof field.customId === 'string' && typeof field.value === 'string' ? [{ customId: field.customId, value: field.value.slice(0, 4000) }] : []))
-          : []
-        // File upload fields (a Label with a FileUpload): [{customId, attachmentIds}].
-        const files = []
-        for (const field of Array.isArray(body['files']) ? body['files'] : []) {
-          if (field && typeof field === 'object' && typeof field.customId === 'string') files.push({ customId: field.customId, attachments: await this.attachmentsFor(v, field.attachmentIds) })
-        }
-        const components = await this.modalComponents(v, body['components'])
-        started = await this.hub.twin.simulateModalSubmit({ ...base, fields, messageId, files, components })
+        // Only a modal the bot opened for this person here: a form nobody was shown is not delivered.
+        if (!(await this.hub.store.modalIsOpen(v.userId, channelId, customId))) throw new HttpError(400, 'This form is no longer open')
+        // The answers come as `components`, at most 40 of them (modalComponents).
+        const components = await this.modalComponents(v, guildId, body['components'])
+        started = await this.hub.twin.simulateModalSubmit({ ...base, messageId, components })
         break
       }
       default:
         throw new HttpError(400, 'type must be button, select or modal')
     }
-    return this.waitForAck(started.id, { channel: channelId, kind: String(body['type']) })
+    return this.waitForAck(started.id, { channel: channelId, kind: String(body['type']) }, v.userId)
+  }
+
+  // What a person may hand a bot by id in a server: its members (people and bots), its roles,
+  // and its channels they can see. Nothing of another server is resolved for a bot, whoever asks.
+  // `kind` is the component type: 5 users, 6 roles, 7 users and roles, 8 channels.
+  private async pickable(v: Viewer, guildId: string | null, kind: 5 | 6 | 7 | 8, ids: string[]): Promise<Set<string>> {
+    const allowed = new Set<string>()
+    const wanted = [...new Set(ids.filter((id) => /^\d{1,20}$/.test(id)))]
+    if (!guildId || !wanted.length) return allowed
+    if (kind === 8) {
+      const visible = await this.hub.access.visibleChannels(v.userId)
+      for (const c of await this.prisma.channel.findMany({ where: { id: { in: wanted }, guildId }, select: { id: true } })) if (visible.has(c.id)) allowed.add(c.id)
+      return allowed
+    }
+    if (kind !== 6) for (const m of await this.prisma.guildMember.findMany({ where: { guildId, userId: { in: wanted } }, select: { userId: true } })) allowed.add(m.userId)
+    if (kind !== 5) for (const r of await this.prisma.role.findMany({ where: { guildId, id: { in: wanted } }, select: { id: true } })) allowed.add(r.id)
+    return allowed
   }
 
   // A modal's answers in its order, as the client sends them: [{type, customId, id?, parentId?, row?, value | values | attachmentIds}].
-  private async modalComponents(v: Viewer, raw: unknown) {
+  private async modalComponents(v: Viewer, guildId: string | null, raw: unknown) {
     const strings = (value: unknown) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, 25).map((id) => id.slice(0, 100)) : [])
     const int = (value: unknown) => (Number.isInteger(value) ? (value as number) : undefined)
-    let visible: Set<string> | undefined
     const out: DigitalDiscordModalComponent[] = []
     for (const item of Array.isArray(raw) ? raw.slice(0, 40) : []) {
       if (!item || typeof item !== 'object') continue
@@ -946,11 +972,11 @@ export class ClientApi {
       const base = { customId: item.customId.slice(0, 100), id: int(item.id), parentId: int(item.parentId), row: item.row === true }
       if (type === 4) out.push({ ...base, type, value: typeof item.value === 'string' ? item.value.slice(0, 4000) : '' })
       else if (type === 19) out.push({ ...base, type, attachments: await this.attachmentsFor(v, item.attachmentIds) })
-      else if (type === 3 || type === 5 || type === 6 || type === 7 || type === 22) out.push({ ...base, type, values: strings(item.values) })
-      // A channel menu can only pick channels the person can see.
-      else if (type === 8) {
-        visible ??= await this.hub.access.visibleChannels(v.userId)
-        out.push({ ...base, type, values: strings(item.values).filter((id) => visible!.has(id)) })
+      else if (type === 3 || type === 22) out.push({ ...base, type, values: strings(item.values) })
+      // A user, role or channel menu can only pick what the person may name in this server.
+      else if (type === 5 || type === 6 || type === 7 || type === 8) {
+        const allowed = await this.pickable(v, guildId, type, strings(item.values))
+        out.push({ ...base, type, values: strings(item.values).filter((id) => allowed.has(id)) })
       } else if (type === 21) out.push({ ...base, type, value: typeof item.value === 'string' ? item.value.slice(0, 100) : null })
       else if (type === 23) out.push({ ...base, type, value: item.value === true })
     }
@@ -981,13 +1007,12 @@ export class ClientApi {
     const attachments = await this.attachmentsFor(v, fileIds(options))
     const started = await this.hub.twin.simulateSlashCommand({ channelId, userId: v.userId, name: str(body['name'], 'name'), options, attachments })
     const name = String(body['name'])
-    return this.waitForAck(started.id, { channel: channelId, kind: 'command', command: /^[\w-]{1,32}$/.test(name) ? name : '(command)' })
+    return this.waitForAck(started.id, { channel: channelId, kind: 'command', command: /^[\w-]{1,32}$/.test(name) ? name : '(command)' }, v.userId)
   }
 
-  // A channel option can only name a channel the person can see, as a channel menu; a user,
-  // role or mentionable option only a member or role of the channel's guild.
+  // A channel option can only name a channel of this server that the person can see, as a
+  // channel menu; a user, role or mentionable option only a member or role of the channel's guild.
   private async visibleOptions(v: Viewer, guildId: string, options: CommandOption[]) {
-    let visible: Set<string> | undefined
     const keep = async (list: CommandOption[]): Promise<CommandOption[]> => {
       const out: CommandOption[] = []
       for (const o of list) {
@@ -996,10 +1021,7 @@ export class ClientApi {
           const member = o.type !== 8 && (await this.prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: id } } }))
           if (!member && (o.type === 6 || !(await this.prisma.role.findFirst({ where: { id, guildId } })))) throw new HttpError(400, 'Unknown user or role')
         }
-        if (o.type === 7) {
-          visible ??= await this.hub.access.visibleChannels(v.userId)
-          if (typeof o.value !== 'string' || !visible.has(o.value)) continue
-        }
+        if (o.type === 7 && (typeof o.value !== 'string' || !(await this.pickable(v, guildId, 8, [o.value])).has(o.value))) continue
         out.push(o.options ? { ...o, options: await keep(o.options) } : o)
       }
       return out

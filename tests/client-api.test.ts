@@ -176,7 +176,7 @@ test('buttons, selects and modals round-trip through the bot', async () => {
   const click = await phone.json('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general, messageId: prompt.id, customId: 'open' } })
   expect({ type: click.type, modal: click.data.custom_id, title: click.data.title }).toEqual({ type: 9, modal: 'ask', title: 'Question' })
 
-  const submit = await phone.json('/client/interactions', { method: 'POST', json: { type: 'modal', channelId: general, messageId: prompt.id, customId: 'ask', fields: [{ customId: 'answer', value: '42' }] } })
+  const submit = await phone.json('/client/interactions', { method: 'POST', json: { type: 'modal', channelId: general, messageId: prompt.id, customId: 'ask', components: [{ type: 4, customId: 'answer', row: true, value: '42' }] } })
   expect({ type: submit.type, content: submit.data.content }).toEqual({ type: 4, content: 'answer: 42' })
 
   const select = await phone.json('/client/interactions', { method: 'POST', json: { type: 'select', channelId: general, messageId: prompt.id, customId: 'pick', values: ['b'] } })
@@ -195,8 +195,12 @@ test('modal selects, radio groups and checkboxes reach the bot in Discord shape,
     bot.on('raw', on)
   })
   bot.on('interactionCreate', async (interaction) => {
+    if (interaction.isButton() && interaction.customId === 'open-form') await interaction.showModal(new ModalBuilder().setCustomId('form').setTitle('Form').addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Name').setStyle(TextInputStyle.Short))))
     if (interaction.isModalSubmit() && interaction.customId === 'form') await interaction.reply({ content: 'form received' })
   })
+  // The bot opens the form for this person: only then can it be submitted.
+  const opener = await ((await bot.channels.fetch(general)) as TextChannel).send({ content: 'a form', components: [new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId('open-form').setLabel('Open').setStyle(ButtonStyle.Primary))] })
+  expect((await phone.json('/client/interactions', { method: 'POST', json: { type: 'button', channelId: general, messageId: opener.id, customId: 'open-form' } })).type).toBe(9)
   const owner = t.config.ownerUserId
   const components = [
     { type: 3, customId: 'flavours', id: 11, parentId: 10, values: ['apple', 'cherry'] },
@@ -207,7 +211,7 @@ test('modal selects, radio groups and checkboxes reach the bot in Discord shape,
     { type: 22, customId: 'extras', values: ['sprinkles'] },
     { type: 23, customId: 'gift', value: true },
   ]
-  const submit = await phone.json('/client/interactions', { method: 'POST', json: { type: 'modal', channelId: general, customId: 'form', fields: [], components } })
+  const submit = await phone.json('/client/interactions', { method: 'POST', json: { type: 'modal', channelId: general, customId: 'form', components } })
   expect(submit.data.content).toBe('form received')
   const data = await raw
   expect(data['components']).toEqual([

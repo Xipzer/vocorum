@@ -13,7 +13,7 @@ import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import type { Viewer } from './client-api.ts'
-import { P } from './access.ts'
+import { P, THREAD_TYPES } from './access.ts'
 
 export type ScheduleKind = 'message' | 'reminder'
 export type Schedule = {
@@ -232,14 +232,14 @@ export class Schedules {
     const kind = body['kind'] === 'reminder' ? 'reminder' : body['kind'] === 'message' ? 'message' : null
     if (!kind) throw new HttpError(400, 'kind must be message or reminder')
     const channelId = typeof body['channel_id'] === 'string' && /^\d{1,20}$/.test(body['channel_id']) ? body['channel_id'] : null
-    if (!channelId || !(await this.hub.access.can(v.userId, channelId, 0n))) throw new HttpError(404, 'Unknown channel')
+    if (!channelId) throw new HttpError(404, 'Unknown channel')
+    const channel = await this.hub.access.viewable(v.userId, channelId)
     const content = typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
     if (kind === 'message') {
       if (!content.trim()) throw new HttpError(400, 'content is required')
-      const thread = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId } }))?.type
-      if (!(await this.hub.access.can(v.userId, channelId, thread === 11 || thread === 12 || thread === 10 ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
+      if (!(await this.hub.access.can(v.userId, channelId, THREAD_TYPES.has(channel.type) ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
     }
     if (kind === 'reminder' && messageId) {
       const target = await this.hub.twin.prisma.message.findUnique({ where: { id: messageId } })

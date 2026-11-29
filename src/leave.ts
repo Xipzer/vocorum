@@ -9,10 +9,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { THREAD_TYPES } from './access.ts'
 import type { HubConfig, HubPaths } from './config.ts'
 
 type Row = Record<string, unknown>
-const THREADS = new Set([10, 11, 12])
 const safe = (name: string) => (name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '').slice(0, 80) || 'unnamed')
 
 export async function exportHub(config: HubConfig, paths: HubPaths, dir: string) {
@@ -85,17 +85,17 @@ export async function exportHub(config: HubConfig, paths: HubPaths, dir: string)
       }
       fs.writeFileSync(`${base}.md`, `${md.join('\n')}\n`, { mode: 0o600 })
       fs.writeFileSync(`${base}.jsonl`, `${jsonl.join('\n')}\n`, { mode: 0o600 })
-      if (THREADS.has(Number(channel['type']))) written.threads++
+      if (THREAD_TYPES.has(Number(channel['type']))) written.threads++
       else if (Number(channel['type']) !== 1) written.channels++
     }
 
     for (const g of guilds) {
       const root = path.join(dir, 'servers', safe(String(g['name'])))
-      for (const c of channels.filter((c) => c['guildId'] === g['id'] && !THREADS.has(Number(c['type'])) && Number(c['type']) !== 4)) {
+      for (const c of channels.filter((c) => c['guildId'] === g['id'] && !THREAD_TYPES.has(Number(c['type'])) && Number(c['type']) !== 4)) {
         const category = c['parentId'] ? byId.get(String(c['parentId'])) : null
         const folder = category ? path.join(root, safe(String(category['name']))) : root
         await write(folder, c, `#${c['name']} in ${g['name']}`)
-        for (const t of channels.filter((t) => THREADS.has(Number(t['type'])) && t['parentId'] === c['id'])) await write(path.join(folder, `${safe(String(c['name']))} threads`), t, `${t['name']} (a thread in #${c['name']})`)
+        for (const t of channels.filter((t) => THREAD_TYPES.has(Number(t['type'])) && t['parentId'] === c['id'])) await write(path.join(folder, `${safe(String(c['name']))} threads`), t, `${t['name']} (a thread in #${c['name']})`)
       }
     }
     for (const dm of dms) {

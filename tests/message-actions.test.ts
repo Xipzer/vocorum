@@ -23,6 +23,7 @@ const upload = async (name: string, by = owner) => {
   return by.json<{ id: string; url: string }>('/client/uploads', { method: 'POST', body: form })
 }
 const forward = (by: TestDevice, to: string, from: string, message: string, extra = {}) => by.fetch(`/client/channels/${to}/messages`, { method: 'POST', json: { message_reference: { type: 1, channel_id: from, message_id: message }, ...extra } })
+const botForward = (to: string, from: string, message: string) => fetch(`${t.hub.localUrl}/api/v10/channels/${to}/messages`, { method: 'POST', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ message_reference: { type: 1, channel_id: from, message_id: message } }) })
 
 beforeAll(async () => {
   t = await startTestHub({ extensions: [] })
@@ -117,6 +118,11 @@ test('Forward sends a type 1 reference with a snapshot of the message', async ()
   const event = await waitFor(() => botEvents.find((p) => p.t === 'MESSAGE_CREATE' && p.d?.id === message.id))
   expect(event!.d!['message_reference'].type).toBe(1)
   expect(event!.d!['message_snapshots'][0].message.content).toBe('Worth reading **twice**')
+  // Discord's HAS_SNAPSHOT flag (1 << 14) is on every forward: in the reply, the history, the
+  // event, and on a bot's own forward; and on no other message.
+  const byBot: any = await (await botForward(to, from, source)).json()
+  for (const forwarded of [message, stored, event!.d!, byBot]) expect(forwarded.flags & (1 << 14)).toBe(1 << 14)
+  expect((await owner.json(`/client/channels/${from}/messages`)).messages.find((m: { id: string }) => m.id === source).flags ?? 0).toBe(0)
   // The note is a message of its own; a forward carries nothing else.
   expect((await forward(member, to, from, source, { content: 'see this' })).status).toBe(400)
 })
@@ -279,4 +285,79 @@ test('forwarding a forward forwards the message it carries, with its files and n
   await t.hub.twin.mirrorMessage({ id: voice, channelId: from, authorId: t.config.ownerUserId, content: '', timestamp: new Date(), flags: 1 << 13, attachments: [{ id: generateSnowflake(), filename: 'voice-message.ogg', url: 'https://example.test/voice.ogg', mirror_voice_source: 'archive-key' }] })
   const carried: any = await (await forward(owner, to, from, voice)).json()
   expect(carried.message_snapshots[0].message.attachments).toEqual([expect.not.objectContaining({ mirror_voice_source: expect.anything() })])
+})
+
+test('a forward keeps its file when its source is edited or deleted; a copy with no record of its own follows its source', async () => {
+  const from = await chat('kept-from'), byPerson = await chat('kept-person'), byBot = await chat('kept-bot'), copied = await chat('kept-copied')
+  await deny(from, P.VIEW_CHANNEL)
+  const api = `${t.hub.localUrl}/api/v10/channels/${from}/messages`
+  const bot = { authorization: `Bot ${botToken}` }
+  // A bot's message with one file, which the bot can later edit out of it.
+  const sourceWith = async (name: string) => {
+    const form = new FormData()
+    form.set('payload_json', JSON.stringify({ content: name, attachments: [{ id: 0, filename: name }] }))
+    form.set('files[0]', new Blob([`file ${name}`], { type: 'text/plain' }), name)
+    const message: any = await (await fetch(api, { method: 'POST', headers: bot, body: form })).json()
+    return { id: message.id as string, file: message.attachments[0] as { id: string; url: string } }
+  }
+  const load = async (file: { url: string }) => (await member.fetch(new URL(file.url).pathname)).status
+  const editOut = async (id: string) => expect((await fetch(`${api}/${id}`, { method: 'PATCH', headers: { ...bot, 'content-type': 'application/json' }, body: JSON.stringify({ attachments: [] }) })).status).toBe(200)
+  const remove = async (id: string) => expect((await fetch(`${api}/${id}`, { method: 'DELETE', headers: bot })).status).toBe(204)
+
+  for (const make of [
+    (source: string) => forward(owner, byPerson, from, source).then((r) => r.status),
+    (source: string) => botForward(byBot, from, source).then((r) => r.status),
+  ]) {
+    const edited = await sourceWith('edited.txt'), deleted = await sourceWith('deleted.txt')
+    expect(await load(edited.file)).toBe(404)
+    expect(await make(edited.id)).toBe(200)
+    expect(await make(deleted.id)).toBe(200)
+    await waitFor(async () => (await load(edited.file)) === 200 && (await load(deleted.file)) === 200)
+    await editOut(edited.id)
+    await remove(deleted.id)
+    expect([await load(edited.file), await load(deleted.file)]).toEqual([200, 200])
+    // And when the edited source goes too.
+    await remove(edited.id)
+    expect(await load(edited.file)).toBe(200)
+  }
+
+  // Written as a bulk copy is, with no record: its file shows only while its source holds it.
+  const copy = async (source: { id: string; file: { id: string } }) => t.hub.twin.prisma.message.create({ data: { id: generateSnowflake(), channelId: copied, authorId: t.config.botUserId, content: '', messageReference: JSON.stringify({ type: 1, channel_id: from, message_id: source.id }), extra: JSON.stringify({ message_snapshots: [{ message: { content: '', attachments: [{ id: source.file.id, filename: 'x.txt' }] } }] }) } })
+  const edited = await sourceWith('copy-edited.txt'), deleted = await sourceWith('copy-deleted.txt')
+  await copy(edited)
+  await copy(deleted)
+  expect([await load(edited.file), await load(deleted.file)]).toEqual([200, 200])
+  await editOut(edited.id)
+  await remove(deleted.id)
+  expect([await load(edited.file), await load(deleted.file)]).toEqual([404, 404])
+})
+
+test('a bot forwarding a forward passes on the message it carries and its file', async () => {
+  const [from, middle, to] = [await chat('bot-twice-from'), await chat('bot-twice-middle'), await chat('bot-twice-to')]
+  const file = await upload('bot-twice.txt')
+  const source = (await owner.json(`/client/channels/${from}/messages`, { method: 'POST', json: { content: 'passed on by a bot', attachmentIds: [file.id] } })).id
+  const first: any = await (await forward(member, middle, from, source)).json()
+  const sent = await botForward(to, middle, first.id)
+  expect(sent.status).toBe(200)
+  const second: any = await sent.json()
+  expect(second.message_reference.message_id).toBe(first.id)
+  expect(second.message_snapshots[0].message).toMatchObject({ content: 'passed on by a bot', attachments: [{ id: file.id }] })
+  // Read only where the bot put it, and after everything before it is gone.
+  await deny(from, P.VIEW_CHANNEL)
+  await deny(middle, P.VIEW_CHANNEL)
+  const load = async () => (await member.fetch(file.url.split('?')[0]!)).status
+  await waitFor(async () => (await load()) === 200)
+  for (const [channel, id] of [[middle, first.id], [from, source]]) expect((await owner.fetch(`/client/channels/${channel}/messages/${id}`, { method: 'DELETE' })).ok).toBe(true)
+  expect(await load()).toBe(200)
+  await deny(to, P.VIEW_CHANNEL)
+  expect(await load()).toBe(404)
+})
+
+test('a bot editing a message it did not write is refused as on Discord: 403 with code 50005', async () => {
+  const room = await chat('edit-by-another')
+  const written = await post(owner, room, 'by a person')
+  const response = await fetch(`${t.hub.localUrl}/api/v10/channels/${room}/messages/${written}`, { method: 'PATCH', headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ content: 'changed' }) })
+  expect(response.status).toBe(403)
+  expect(await response.json()).toEqual({ message: 'Cannot edit a message authored by another user', code: 50005 })
+  expect((await owner.json(`/client/channels/${room}/messages`)).messages.find((m: { id: string }) => m.id === written).content).toBe('by a person')
 })

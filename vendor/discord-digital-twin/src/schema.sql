@@ -140,3 +140,9 @@ CREATE UNIQUE INDEX "InteractionResponse_interactionToken_key" ON "InteractionRe
 CREATE INDEX "Message_channelId_id_idx" ON "Message"("channelId", "id");
 CREATE INDEX "Channel_parentId_idx" ON "Channel"("parentId");
 CREATE INDEX "Channel_guildId_idx" ON "Channel"("guildId");
+-- A channel's messages by time, then id: the order of every history page and where it is cut.
+CREATE INDEX "Message_channelId_timestamp_id_idx" ON "Message"("channelId", "timestamp", "id");
+-- The thread a message started: asked for every message of a page.
+CREATE INDEX "Channel_starterMessageId_idx" ON "Channel"("starterMessageId");
+-- The threads a person is a member of (the key starts with the channel).
+CREATE INDEX "ThreadMember_userId_idx" ON "ThreadMember"("userId");

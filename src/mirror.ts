@@ -9,13 +9,13 @@
 
 import type http from 'node:http'
 import { generateSnowflake } from 'discord-digital-twin/src'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { HttpError } from './auth.ts'
 import { match, readBody, readJson, UPLOAD_LIMIT } from './http.ts'
 import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
 import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
 import type { Hub } from './hub.ts'
 
-const THREAD_TYPES = new Set([10, 11, 12])
 
 type DiscordUser = { id: string; username?: string; global_name?: string | null; avatar?: string | null; bot?: boolean }
 type DiscordAttachment = MirrorFile
@@ -421,8 +421,8 @@ export class Mirror {
     for (const [channelId, channel] of channels) {
       const added = fresh.filter((r) => r.channelId === channelId)
       if (!added.length) continue
-      const newest = added.reduce((a, b) => (BigInt(a.id) > BigInt(b.id) ? a : b)).id
-      const later = !channel.lastMessageId || BigInt(newest) > BigInt(channel.lastMessageId)
+      const newest = added.reduce((a, b) => (compareSnowflakes(a.id, b.id) > 0 ? a : b)).id
+      const later = !channel.lastMessageId || compareSnowflakes(newest, channel.lastMessageId) > 0
       await prisma.channel.update({ where: { id: channelId }, data: { messageCount: { increment: added.length }, totalMessageSent: { increment: added.length }, ...(later && { lastMessageId: newest }) } })
     }
     if (fresh.length) await this.hub.store.db.batch(fresh.map((r) => ({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [r.id] })), 'write')

@@ -5,6 +5,7 @@
 // parent channel. Every client route and every event fan-out asks this, so a
 // person never receives a channel they cannot view.
 
+import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { Overwrite } from './store.ts'
 
@@ -35,7 +36,8 @@ export const ALL = Object.values(P).reduce((a, b) => a | b, 0n)
 // What a new person gets through @everyone in a new guild.
 export const DEFAULT_EVERYONE = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.ADD_REACTIONS | P.ATTACH_FILES | P.READ_MESSAGE_HISTORY | P.USE_APPLICATION_COMMANDS | P.CONNECT | P.SPEAK
 
-const THREAD_TYPES = new Set([10, 11, 12])
+// Discord's thread channel types: announcement, public and private threads.
+export const THREAD_TYPES: ReadonlySet<number> = new Set([10, 11, 12])
 
 export function parseBits(value: unknown): bigint {
   if (typeof value === 'string' && /^\d{1,20}$/.test(value)) return BigInt(value)
@@ -85,10 +87,19 @@ export class Access {
     return userId === this.owner
   }
 
-  // Anything that changes roles, members, channels or overwrites.
+  // Anything that changes roles, members, channels or overwrites. Called after the change is
+  // written, so a listener that asks again gets the new answer.
   invalidate() {
     this.version++
     this.overwriteCache = null
+    for (const listener of this.listeners) listener()
+  }
+
+  // What stays open across requests (a voice connection) asks again when access changes.
+  private listeners = new Set<() => void>()
+  onChange(listener: () => void) {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
   }
 
   // A write using a previously computed permission view must not outlive its grants.
@@ -157,6 +168,17 @@ export class Access {
   // Permissions in a channel or thread; 0n when the user cannot view it.
   async channel(userId: string, channelId: string): Promise<bigint> {
     return (await this.view(userId)).channels.get(channelId) ?? 0n
+  }
+
+  // A channel this person can view (404 otherwise, so a hidden channel does not even exist for
+  // them) where they hold `perm` (403 otherwise). Only a channel of one of the hub's guilds, or
+  // a direct message of theirs. Every route that takes a channel id asks this.
+  async viewable(userId: string, channelId: string, perm = 0n) {
+    const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId } })
+    const inHub = this.hub.guildIds.has(channel?.guildId ?? '') || this.hub.dms.isMember(userId, channelId)
+    if (!channel || !inHub || !(await this.can(userId, channelId, 0n))) throw new HttpError(404, 'Unknown channel')
+    if (perm && !(await this.can(userId, channelId, perm))) throw new HttpError(403, 'Missing permissions')
+    return channel
   }
 
   async can(userId: string, channelId: string, perm: bigint) {

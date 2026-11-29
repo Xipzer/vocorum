@@ -1005,7 +1005,7 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        if (existing.authorId !== actor()) throw Response.json({ message: 'Cannot edit another author’s message' }, { status: 403 })
+        if (existing.authorId !== actor()) throw Response.json({ message: 'Cannot edit a message authored by another user', code: 50005 }, { status: 403 })
         const body = await readMessageBody(request, storeAttachment, uploadTo(request, channel.id))
         const previous: APIAttachment[] = JSON.parse(existing.attachments)
         // Only retain attachments already on THIS message, using their stored metadata.

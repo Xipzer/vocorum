@@ -30,6 +30,7 @@ import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
+import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
 import { Requests } from './requests.ts'
 import { DirectMessages } from './dms.ts'
@@ -39,7 +40,6 @@ import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 
-// Constant time, whatever the lengths.
 function parseJson<T>(raw: string | null | undefined): T | null {
   try {
     return raw ? (JSON.parse(raw) as T) : null
@@ -66,6 +66,7 @@ function snapshotFiles(extra: string | null | undefined): string[] {
   return snapshotIds(parseJson<{ message_snapshots?: unknown }>(extra)?.message_snapshots)
 }
 
+// Constant time, whatever the lengths.
 function sameSecret(a: string, b: string) {
   return crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest())
 }
@@ -104,6 +105,7 @@ export class Hub {
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
+  readonly files: MessageFiles
   readonly events: ClientEvents
   readonly privateListener: PrivateListener | null
   readonly search: SearchIndex
@@ -140,6 +142,7 @@ export class Hub {
     assertLoopback(host)
     this.store = new HubStore(`file:${paths.hubDb}`)
     this.boards = new WorkspaceBoards(this)
+    this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
     this.auth = new HubAuth(this.store, {
@@ -345,6 +348,9 @@ export class Hub {
       await this.boards.init()
     })
     await timed('twin', () => this.twin.start())
+    // The file index is made here; messages from before it are read in the background.
+    await timed('file index', () => this.files.init())
+    void this.files.fill()
     await timed('direct messages', () => this.dms.start())
     await this.routines.start()
     await timed('guilds, bots, logins', async () => {
@@ -385,6 +391,7 @@ export class Hub {
       }
     }
     this.schedules.stop()
+    await this.files.stop()
     await this.privateListener?.stop()
     this.search.stop()
     this.notifications.stop()
@@ -523,28 +530,39 @@ export class Hub {
     return false
   }
 
-  // Messages that carry a file: in their own attachments, or in a forward's message_snapshots
+  // Every message that carries a file: in its own attachments, or in a forward's message_snapshots
   // (Discord shows a forwarded file to whoever can read the forward, not only the source).
+  // The index names the candidates; each is read again and judged here, however many there are.
   private async messagesWithAttachment(attachmentId: string) {
-    const named = await this.twin.prisma.message.findMany({ where: { attachments: { contains: `"${attachmentId}"` } }, select: { channelId: true, attachments: true, channel: { select: { guildId: true } } } })
+    const ids = await this.files.naming(attachmentId)
+    const named = []
+    for (let i = 0; i < ids.length; i += 500) named.push(...(await this.twin.prisma.message.findMany({ where: { id: { in: ids.slice(i, i + 500) } }, select: { ...FILES, channelId: true } })))
     const own = named.filter((m) => attachmentIdsOf(m.attachments).includes(attachmentId))
-    const forwards = await this.twin.prisma.message.findMany({ where: { AND: [{ extra: { contains: '"message_snapshots"' } }, { extra: { contains: `"${attachmentId}"` } }] }, select: { id: true, channelId: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } })
+    const forwards = named.filter((m) => snapshotFiles(m.extra).includes(attachmentId))
+    if (!forwards.length) return own
+    // The records of every forward of this file at once: only a forward without one is traced to its source.
+    const recorded = await this.store.forwardsOfFile(attachmentId)
     const carried = []
-    for (const m of forwards) if (snapshotFiles(m.extra).includes(attachmentId) && (await this.forwardCarries(m, attachmentId))) carried.push(m)
+    for (const m of forwards) if (await this.forwardCarries(m, attachmentId, 0, recorded.get(m.id) ?? null)) carried.push(m)
     return [...own, ...carried]
   }
 
-  // A snapshot names any file id it likes (bots and the mirror write them), so it counts only
-  // when tied to its source: the referenced message gives the file (holds it, or carries it as
-  // a forward itself) and is in the forward's guild (or the hub made the forward for someone
-  // who could read it). If the source is gone, only a file recorded when the forward was made:
-  // in any guild if the hub made it (Discord keeps forwarded files), otherwise from the same guild.
-  private async forwardCarries(m: { id: string; messageReference: string | null; channel: { guildId: string | null } }, attachmentId: string, depth = 0): Promise<boolean> {
+  // A snapshot names any file id it likes (bots and the mirror write them), so the name alone
+  // never counts.
+  // - A record does: it was made when the forward was, after its source was found to give the
+  //   file. The hub's own Forward (made for someone who could read the source) carries the file
+  //   anywhere; any other recorded forward within the source's guild. The record decides
+  //   whatever became of the source since: deleted, or edited so the file is gone from it, the
+  //   forward keeps its copy, as on Discord.
+  // - With no record (a message copied in bulk, or older than the records), only while the
+  //   source exists, is in the forward's guild and gives the file (holds it, or carries it as
+  //   a forward itself).
+  private async forwardCarries(m: { id: string; messageReference: string | null; channel: { guildId: string | null } }, attachmentId: string, depth = 0, known?: { guildId: string; hubMade: boolean } | null): Promise<boolean> {
+    const recorded = known !== undefined ? known : await this.store.forwardedFile(m.id, attachmentId)
+    if (recorded) return recorded.hubMade || recorded.guildId === (m.channel.guildId ?? '')
     const sourceId = parseJson<{ type?: number; message_id?: unknown }>(m.messageReference)?.message_id
-    const recorded = await this.store.forwardedFile(m.id, attachmentId)
     const source = typeof sourceId === 'string' ? await this.twin.prisma.message.findUnique({ where: { id: sourceId }, select: FILES }) : null
-    if (source) return (await this.gives(source, attachmentId, depth)) && ((source.channel.guildId ?? '') === (m.channel.guildId ?? '') || recorded !== null)
-    return recorded !== null && (recorded.hubMade || recorded.guildId === (m.channel.guildId ?? ''))
+    return source !== null && (source.channel.guildId ?? '') === (m.channel.guildId ?? '') && (await this.gives(source, attachmentId, depth))
   }
 
   // A message gives its readers a file it holds, or as a forward one it carries (through a few forwards at most).
@@ -552,8 +570,8 @@ export class Hub {
     return attachmentIdsOf(m.attachments).includes(attachmentId) || (depth < 5 && snapshotFiles(m.extra).includes(attachmentId) && (await this.forwardCarries(m, attachmentId, depth + 1)))
   }
 
-  // A new forward: the files its source gives are recorded, so they stay visible after the source is
-  // deleted. From the same guild only, unless the hub made the forward for someone who could read the source.
+  // A new forward: the files its source gives are recorded, so they stay with it whatever becomes of
+  // the source. From the same guild only, unless the hub made the forward for someone who could read the source.
   async noteForward(m: { id?: string; channel_id?: string; message_reference?: { type?: number; message_id?: string }; message_snapshots?: unknown }, hubMade = false) {
     if (!m.id || !m.channel_id || m.message_reference?.type !== 1 || !m.message_reference.message_id || !m.message_snapshots) return
     const files = snapshotIds(m.message_snapshots)
@@ -638,7 +656,8 @@ export class Hub {
           }
           return await this.attachments.serve(req, res, { authorized: true, cache: false })
         }
-        const authorized = machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId))
+        // A valid signed URL grants the file by itself: nothing is looked up for it.
+        const authorized = this.attachments.signed(req) || (machine ? await this.botCanSeeAttachment(machine, attachmentId) : device !== null && (await this.canSeeAttachment(this.userOf(device), attachmentId)))
         return await this.attachments.serve(req, res, { authorized })
       }
       // Everything else is for humans: the private listener or a proxy on loopback.
@@ -828,6 +847,7 @@ export class Hub {
     await this.store.setProfile(user.id, { tailscaleLogin: null })
     await this.refreshLogins()
     this.access.invalidate()
+    await this.voice.settled()
     return { removed: user.username }
   }
 

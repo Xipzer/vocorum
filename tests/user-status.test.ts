@@ -159,3 +159,91 @@ test('a custom status shows to others and bots, then clears itself when it expir
   await setStatus({ custom_status: null })
   await waitFor(async () => !(await seenBy(alex)).custom_status)
 })
+
+// What another person's socket receives about the owner from here on.
+const toAlex = (from: number, kind?: string) => alexEvents.slice(from).filter((e) => (e.t === 'PRESENCE_UPDATE' && e.d.user_id === t.config.ownerUserId) || (e.t === 'USER_UPDATE' && e.d.id === t.config.ownerUserId)).filter((e) => !kind || e.t === kind)
+const idle = () => new Promise((r) => setTimeout(r, 400))
+// Opening the app on another window, moving between channels, hiding it and closing it.
+async function activity() {
+  const window = await listen(owner, LOGIN, [])
+  await idle()
+  window.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await idle()
+  window.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false } }))
+  await idle()
+  window.close()
+  await idle()
+}
+
+test('while Invisible, or with presence hidden, nothing a person does is sent to others', async () => {
+  await activity()
+  // Seen: opening, looking and leaving each reach the other person.
+  const shown = alexEvents.length
+  await activity()
+  expect(toAlex(shown, 'PRESENCE_UPDATE').length).toBeGreaterThanOrEqual(2)
+
+  await setStatus({ status: 'invisible' })
+  await waitFor(() => toAlex(shown).at(-1)?.d.status === 'offline')
+  let at = alexEvents.length
+  await activity()
+  expect(toAlex(at)).toEqual([])
+  expect(await seenBy(alex)).toEqual({ user_id: t.config.ownerUserId, status: 'offline' })
+  // Their own windows still follow it.
+  const mine = ownerEvents.length
+  await activity()
+  expect(ownerEvents.slice(mine).filter((e) => e.t === 'PRESENCE_UPDATE' && e.d.user_id === t.config.ownerUserId).length).toBeGreaterThanOrEqual(2)
+
+  // Hidden presence on top of Invisible changes nothing others are sent; then hidden alone.
+  await setStatus({ show_presence: false })
+  await setStatus({ status: 'online' })
+  await idle()
+  await activity()
+  expect(toAlex(at)).toEqual([])
+
+  // Shown again: one update, with what they may see now.
+  at = alexEvents.length
+  await setStatus({ show_presence: true })
+  await waitFor(() => toAlex(at).length === 1)
+  expect(toAlex(at)[0]).toMatchObject({ t: 'PRESENCE_UPDATE', d: { status: 'idle' } })
+})
+
+test('choosing Invisible reaches others exactly as closing the app does', async () => {
+  const window = await listen(owner, LOGIN, [])
+  window.send(JSON.stringify({ op: 'focus', d: { channel_id: general.id, visible: true } }))
+  await waitFor(async () => (await seenBy(alex)).status === 'online')
+  await idle()
+  let at = alexEvents.length
+  await setStatus({ status: 'invisible' })
+  await idle()
+  const invisible = toAlex(at).map((e) => [e.t, e.d])
+  expect(invisible).toEqual([['PRESENCE_UPDATE', { user_id: t.config.ownerUserId, status: 'offline' }]])
+
+  // The same person, seen again, then closing every window.
+  await setStatus({ status: 'online' })
+  await waitFor(async () => (await seenBy(alex)).status === 'online')
+  await idle()
+  at = alexEvents.length
+  for (const ws of sockets.filter((ws) => ws !== sockets[0])) ws.close()
+  await idle()
+  expect(toAlex(at).map((e) => [e.t, e.d])).toEqual(invisible)
+})
+
+test('others are told of a profile change, and not of a status or privacy choice', async () => {
+  await listen(owner, LOGIN, ownerEvents)
+  await idle()
+  let at = alexEvents.length
+  await setStatus({ status: 'dnd' })
+  await setStatus({ show_activity: false })
+  await setStatus({ custom_status: { text: 'Reading', expires_at: null } })
+  await idle()
+  expect(toAlex(at, 'USER_UPDATE')).toEqual([])
+  at = alexEvents.length
+  await setStatus({ global_name: 'The Owner' })
+  await waitFor(() => toAlex(at, 'USER_UPDATE').length === 1)
+  expect(toAlex(at, 'USER_UPDATE')[0]!.d).toMatchObject({ id: t.config.ownerUserId, global_name: 'The Owner' })
+  // The same name again is no change.
+  await setStatus({ global_name: 'The Owner', color: null })
+  await idle()
+  expect(toAlex(at, 'USER_UPDATE')).toHaveLength(1)
+  await setStatus({ status: 'online', show_activity: true, custom_status: null })
+})

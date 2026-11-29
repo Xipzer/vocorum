@@ -46,6 +46,7 @@ model Channel {
 
   @@index([parentId])
   @@index([guildId])
+  @@index([starterMessageId])
 }
 
 model Message {
@@ -78,6 +79,7 @@ model Message {
   createdAt        DateTime  @default(now())
 
   @@index([channelId, id])
+  @@index([channelId, timestamp, id])
 }
 
 model User {
@@ -138,6 +140,7 @@ model ThreadMember {
   joinedAt  DateTime @default(now())
 
   @@id([channelId, userId])
+  @@index([userId])
 }
 
 model ApplicationCommand {

@@ -1515,7 +1515,8 @@ export class DigitalDiscord {
     const members = ids.users.length && guildId ? await this.prisma.guildMember.findMany({ where: { guildId, userId: { in: ids.users } }, include: { user: true } }) : []
     const users = members.map((m) => m.user)
     const roles = ids.roles.length && guildId ? await this.prisma.role.findMany({ where: { guildId, id: { in: ids.roles } } }) : []
-    const channels = ids.channels.length ? await this.prisma.channel.findMany({ where: { id: { in: ids.channels } } }) : []
+    // Like Discord: a channel is resolved only within the interaction's guild.
+    const channels = ids.channels.length && guildId ? await this.prisma.channel.findMany({ where: { guildId, id: { in: ids.channels } } }) : []
     return {
       ...(users.length && { users: Object.fromEntries(users.map((u) => [u.id, userToAPI(u)])) }),
       ...(members.length && { members: Object.fromEntries(members.map((m) => { const { user: _, ...rest } = memberToAPI(m); return [m.userId, rest] })) }),
@@ -1528,7 +1529,7 @@ export class DigitalDiscord {
     channelId,
     userId,
     customId,
-    fields,
+    fields = [],
     guildId,
     messageId,
     files = [],
@@ -1537,7 +1538,7 @@ export class DigitalDiscord {
     channelId: string
     userId: string
     customId: string
-    fields: DigitalDiscordModalField[]
+    fields?: DigitalDiscordModalField[]
     guildId?: string
     // Set when the modal was opened from a message component: Discord then
     // includes that message, so the bot can update it.
@@ -2441,7 +2442,7 @@ export class ScopedUserActor {
 }
 
 export { DiscordGateway } from './gateway.js'
-export { generateSnowflake } from './snowflake.js'
+export { compareSnowflakes, generateSnowflake, snowflakeDate, sqlSnowflakeNewer } from './snowflake.js'
 export type { GatewayState } from './gateway.js'
 export { resolveRouteScope, withThreads } from './server.js'
 export type { RouteScope } from './server.js'

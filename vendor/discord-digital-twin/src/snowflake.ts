@@ -16,3 +16,13 @@ export function generateSnowflake(): string {
   increment = (increment + 1n) & 0xfffn
   return id.toString()
 }
+
+// The order of two snowflakes as numbers, without parsing them: the longer one is the larger,
+// and equal lengths compare as text. Ids are never compared as text alone: they have 18
+// digits until July 2022 and 19 since, and as text "1…" (19 digits) sorts below "9…" (18).
+export function compareSnowflakes(a: string, b: string): number {
+  return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)
+}
+
+// The same order in SQL, for two column or parameter expressions: true when `a` is the newer.
+export const sqlSnowflakeNewer = (a: string, b: string) => `(length(${a}) > length(${b}) OR (length(${a}) = length(${b}) AND ${a} > ${b}))`

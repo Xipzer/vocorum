@@ -23,8 +23,22 @@ beforeAll(async () => {
   await t.hub.stop()
   // The private address stands in as 127.0.0.2, allowing only itself.
   const config = initHub(t.paths, { localAccess: 'open', privateListener: { address: '127.0.0.2', port: 0, httpPort: 0, names: [NAME], allowedCidrs: ['127.0.0.2/32'] } })
-  hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
-  await hub.start()
+  // The listener takes whatever ports the private address gets (port 0) and the same numbers on
+  // 127.0.0.1. In a full run another test's hub can hold one of those there; the hub then says
+  // so and goes on, as it should, and this test starts another one for a free pair.
+  const log = console.error
+  for (let attempt = 0; ; attempt++) {
+    let taken = false
+    console.error = (...args: unknown[]) => (String(args[0]).includes('is taken') ? void (taken = true) : log(...args))
+    hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
+    try {
+      await hub.start()
+    } finally {
+      console.error = log
+    }
+    if (!taken || attempt === 4) break
+    await hub.stop()
+  }
   ca = fs.readFileSync(hub.privateListener!.files.caCert)
 }, 60_000)
 

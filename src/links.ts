@@ -8,13 +8,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
+import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
 export type Link = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string }
 export type Ref = { thread?: string; session?: string; parent?: boolean }
 
-const THREAD_TYPES = [10, 11, 12]
 const SESSION = /\bses_[A-Za-z0-9]{24,28}\b/g
 const THREAD_REFS = [/discord\.com\/channels\/\d+\/(\d{17,20})/g, /<#(\d{17,20})>/g, /--(?:thread|session)[= ]['"]?(\d{17,20})/g, /kimaki session (?:read|wait|url|archive) ['"]?(\d{17,20})/g]
 const PARENT = /parentSessionId: ['"]?(ses_[A-Za-z0-9]{24,28})/g
@@ -130,7 +130,7 @@ export class Links {
   }
 
   private async load() {
-    this.threads = new Set((await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: THREAD_TYPES } }, select: { id: true } })).map((c) => c.id))
+    this.threads = new Set((await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] } }, select: { id: true } })).map((c) => c.id))
     await this.loadSessions()
     await this.reindex()
   }

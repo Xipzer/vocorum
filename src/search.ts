@@ -6,6 +6,7 @@
 // has:file|image|link|pin, mentions:me, before:, after:, during: (YYYY-MM-DD).
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import type { InStatement } from './sqlite.ts'
 import type { Hub } from './hub.ts'
 
@@ -362,10 +363,9 @@ export class SearchIndex {
       args: [userId, JSON.stringify([...channels])],
     })
     const since = Date.now() - days * DAY
-    const newer = (a: string, b: string | undefined) => !b || a.length > b.length || (a.length === b.length && a > b)
     return rows.rows
       .map((r) => ({ messageId: String(r['message_id']), channelId: String(r['channel_id']), ts: Number(r['ts']) }))
-      .filter((m) => newer(m.messageId, read[m.channelId]) || m.ts >= since)
+      .filter((m) => compareSnowflakes(m.messageId, read[m.channelId] ?? '') > 0 || m.ts >= since)
       .slice(0, limit)
   }
 
@@ -373,10 +373,9 @@ export class SearchIndex {
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>): Promise<Record<string, number>> {
     const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER}`, args: [userId] })
     const counts: Record<string, number> = {}
-    const newer = (a: string, b: string | undefined) => !b || a.length > b.length || (a.length === b.length && a > b)
     for (const r of rows.rows) {
       const channel = String(r['channel_id'])
-      if (channels.has(channel) && newer(String(r['message_id']), read[channel])) counts[channel] = (counts[channel] ?? 0) + 1
+      if (channels.has(channel) && compareSnowflakes(String(r['message_id']), read[channel] ?? '') > 0) counts[channel] = (counts[channel] ?? 0) + 1
     }
     return counts
   }

@@ -6,8 +6,9 @@
 import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
-import { P } from './access.ts'
+import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
+import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type Choice = { customId: string; label: string; style: number }
@@ -39,7 +40,6 @@ export type LiteMessage = {
   timestamp: string
 }
 
-const THREAD_TYPES = [10, 11, 12]
 const TOOL_LINE = /^-# (.*(┣|◼︎|◼|■)|\*?_?thinking\b)/
 // An agent's turn footer: "-# *project ⋅ branch ⋅ 2m 30s ⋅ 31% ⋅ model*", or
 // "> *project ⋅ 12s ⋅ 4% ⋅ model* <@owner>" (Kimaki pings the owner at the end of a turn).
@@ -302,7 +302,7 @@ export class Sessions {
   async warm() {
     // Threads active in the last 30 days; an older one joins when something happens in it.
     const since = String((BigInt(Date.now() - WARM_DAYS * 86_400_000) - 1420070400000n) << 22n)
-    const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] }, archived: false }, orderBy: { lastMessageId: 'desc' }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && (t.lastMessageId.length > since.length || (t.lastMessageId.length === since.length && t.lastMessageId >= since)))
+    const threads = (await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: { in: [...THREAD_TYPES] }, archived: false }, select: { id: true, lastMessageId: true } })).filter((t) => t.lastMessageId && compareSnowflakes(t.lastMessageId, since) >= 0).sort((a, b) => compareSnowflakes(b.lastMessageId!, a.lastMessageId!))
     for (const thread of threads) {
       if (this.stopped) return
       await this.recompute(thread.id, { quiet: true }).catch((error) => console.error('[sessions]', error))
@@ -358,7 +358,7 @@ export class Sessions {
   private async compute(channelId: string, quiet: boolean) {
     const { config } = this.hub.options
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
-    if (!thread || !THREAD_TYPES.includes(thread.type) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
+    if (!thread || !THREAD_TYPES.has(thread.type) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }

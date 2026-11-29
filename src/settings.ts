@@ -9,7 +9,7 @@ import path from 'node:path'
 import { HttpError, isLocalDevice } from './auth.ts'
 import { match, readBody, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
-import { P, parseBits } from './access.ts'
+import { P, parseBits, THREAD_TYPES } from './access.ts'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
@@ -17,7 +17,6 @@ import type { Viewer } from './client-api.ts'
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const STATUSES = new Set(['online', 'idle', 'dnd', 'invisible'])
 const CHANNEL_TYPES = new Set([0, 2, 4, 5, 15]) // text, voice, category, announcement, forum
-const THREAD_TYPES = new Set([10, 11, 12])
 
 // Only real images, by their first bytes (never the declared type).
 export function imageType(data: Buffer): string | null {
@@ -98,11 +97,8 @@ export class Settings {
     return id
   }
 
-  private async channel(v: Viewer, id: string, perm = 0n) {
-    const channel = await this.prisma.channel.findUnique({ where: { id } })
-    if (!channel || !(await this.hub.access.can(v.userId, id, 0n))) throw new HttpError(404, 'Unknown channel')
-    if (perm && !(await this.hub.access.can(v.userId, id, perm))) throw new HttpError(403, 'Missing permissions')
-    return channel
+  private channel(v: Viewer, id: string, perm = 0n) {
+    return this.hub.access.viewable(v.userId, id, perm)
   }
 
   // --- profile
@@ -126,6 +122,7 @@ export class Settings {
   // { global_name?: string | null, color?: 0xRRGGBB | null, show_presence?: boolean, show_activity?: boolean,
   //   status?: 'online' | 'idle' | 'dnd' | 'invisible', custom_status?: { text: string, expires_at: ms | null } | null }
   private async patchMe(body: Record<string, unknown>, v: Viewer) {
+    const before = JSON.stringify(await this.profile(v.userId))
     if (body['global_name'] !== undefined) {
       const name = body['global_name'] === null ? null : text(body['global_name'], 'global_name', 32)
       await this.hub.twin.simulateUserUpdate({ userId: v.userId, globalName: name })
@@ -151,12 +148,14 @@ export class Settings {
       await this.hub.presence.choose(v.userId, { ...(status !== undefined && { status: status as ChosenStatus }), ...(customStatus !== undefined && { customStatus }) })
       this.hub.events.send('USER_SETTINGS_UPDATE', this.hub.presence.settingsOf(v.userId), { userId: v.userId })
     }
-    return this.userChanged(v)
+    // Others are told only when what they see of the person changed (name, colour): a status
+    // or privacy choice must not be told apart from closing the app by an extra event.
+    return this.userChanged(v, before)
   }
 
-  private async userChanged(v: Viewer) {
+  private async userChanged(v: Viewer, before?: string) {
     const user = await this.profile(v.userId)
-    this.hub.events.send('USER_UPDATE', user, { users: await this.hub.access.peers(v.userId) })
+    if (JSON.stringify(user) !== before) this.hub.events.send('USER_UPDATE', user, { users: await this.hub.access.peers(v.userId) })
     return { user, privacy: await this.privacy(v.userId), user_status: this.hub.presence.settingsOf(v.userId), device: { id: v.device.id, name: v.device.name } }
   }
 

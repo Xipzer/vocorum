@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
-import { P } from './access.ts'
+import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, admit, blockText, findBlock, mapStrings, parseBlock, splitBoard, withLive, type Block, type Parsed } from './board-blocks.ts'
 import { NAMED_SECRET, SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
@@ -14,7 +14,6 @@ export const BOARD_FILE = 'board.panel.md'
 export const BOARD_UPLOAD = 'panel:board'
 const BYTES = BOARD_BYTES
 const LIMIT = `Board exceeds ${BYTES / 1024} KiB`
-const THREADS = [10, 11, 12]
 const isBoard = (a: APIAttachment) => a.filename === BOARD_FILE
 const validVersion = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 
@@ -151,7 +150,7 @@ export class WorkspaceBoards {
 
   private async thread(id: string) {
     const row = await this.hub.twin.prisma.channel.findUnique({ where: { id }, select: { guildId: true, type: true, archived: true, locked: true } })
-    return row?.guildId && this.hub.guildIds.has(row.guildId) && THREADS.includes(row.type) ? row : null
+    return row?.guildId && this.hub.guildIds.has(row.guildId) && THREAD_TYPES.has(row.type) ? row : null
   }
 
   async canRead(userId: string, thread: string) {

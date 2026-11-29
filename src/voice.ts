@@ -48,6 +48,9 @@ export class VoiceRooms {
   private byUser = new Map<string, Connection>()
   private speaking = new Map<string, { channelId: string; timer: NodeJS.Timeout }>()
   private check: NodeJS.Timeout | null = null
+  private unwatch: (() => void) | null = null
+  private rechecking: Promise<void> | null = null
+  private changedAgain = false
 
   constructor(private readonly hub: Hub) {}
 
@@ -61,12 +64,15 @@ export class VoiceRooms {
       voice.record = false
       voice.onAudio = (frame) => this.relay(frame.userId, frame.guildId, frame.channelId, frame.opus, { fromBot: true })
     }
-    // Someone who lost access to a voice channel (removed, role taken) leaves it.
-    this.check = setInterval(() => void this.recheck().catch((error) => console.error('[voice]', error)), 30_000)
+    // Someone who lost access to a voice channel (removed, role taken) leaves it when access
+    // changes. The timer is a backstop for a change that reached the database another way.
+    this.unwatch = this.hub.access.onChange(() => void this.recheck())
+    this.check = setInterval(() => void this.recheck(), 30_000)
     this.check.unref()
   }
 
   stop() {
+    this.unwatch?.()
     if (this.check) clearInterval(this.check)
     for (const c of this.connections) c.ws.terminate()
     this.connections.clear()
@@ -218,11 +224,34 @@ export class VoiceRooms {
     for (const c of this.connections) if (c.channelId === channelId && this.byUser.get(c.userId) === c) c.ws.send(message)
   }
 
-  private async recheck() {
-    for (const c of [...this.connections]) {
-      if (!(await this.hub.access.can(c.userId, c.channelId, P.CONNECT))) c.ws.close(4003, 'No longer allowed in this voice channel')
-      else c.canSpeak = await this.hub.access.can(c.userId, c.channelId, P.SPEAK)
+  // Every open connection is asked again: one that may no longer connect is out of the room
+  // before its socket has closed, and Speak follows the answer. One pass runs at a time; a
+  // change during a pass starts another after it.
+  recheck(): Promise<void> {
+    if (this.rechecking) {
+      this.changedAgain = true
+      return this.rechecking
     }
+    if (this.connections.size === 0) return Promise.resolve()
+    this.rechecking = (async () => {
+      do {
+        this.changedAgain = false
+        for (const c of [...this.connections]) {
+          if (!(await this.hub.access.can(c.userId, c.channelId, P.CONNECT))) {
+            this.leave(c)
+            c.ws.close(4003, 'No longer allowed in this voice channel')
+          } else c.canSpeak = await this.hub.access.can(c.userId, c.channelId, P.SPEAK)
+        }
+      } while (this.changedAgain)
+    })()
+      .catch((error) => console.error('[voice]', error))
+      .finally(() => { this.rechecking = null })
+    return this.rechecking
+  }
+
+  // Resolves once no re-check is running: a reply sent after this is sent after the room changed.
+  settled(): Promise<void> {
+    return this.rechecking ?? Promise.resolve()
   }
 }
 

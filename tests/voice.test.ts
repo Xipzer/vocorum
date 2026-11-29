@@ -223,3 +223,40 @@ test('a bot in the voice channel hears people, and people hear the bot', async (
     await client.destroy()
   }
 }, 60_000)
+
+test('whoever loses Speak, Connect or their place in the server is silent or out of voice with the reply', async () => {
+  const { device: kit, id: kitId } = await person('kit', 'kit@example.com')
+  const overwrite = `/client/channels/${room}/permissions/${kitId}`
+  const a = await join(owner, room)
+  let b = await join(kit, room, 'kit@example.com')
+  a.ws.send(opusFrame(packets[0]!))
+  b.ws.send(opusFrame(packets[0]!))
+  await waitFor(() => a.audio.length === 1 && b.audio.length === 1)
+
+  // Speak taken: the next frame is refused, and nobody hears it.
+  await owner.json(overwrite, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.SPEAK) } })
+  b.ws.send(opusFrame(packets[1]!))
+  await waitFor(() => b.text.find((m) => m.op === 'error'))
+  expect(a.audio).toHaveLength(1)
+
+  // Connect taken: out of the room when the reply arrives, and what is said next is not heard.
+  await owner.json(overwrite, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.CONNECT) } })
+  expect((await owner.json('/client/state')).voice_states.map((s: { user_id: string }) => s.user_id)).toEqual([t.config.ownerUserId])
+  for (const packet of packets.slice(0, 5)) a.ws.send(opusFrame(packet))
+  expect(await b.closed).toBe(4003)
+  expect(b.audio).toHaveLength(1)
+
+  // Removed from the server: the same.
+  await owner.fetch(overwrite, { method: 'DELETE' })
+  b = await join(kit, room, 'kit@example.com')
+  await waitFor(async () => (await owner.json('/client/state')).voice_states.length === 2)
+  expect((await owner.fetch(`/client/guilds/${t.config.guildId}/members/${kitId}`, { method: 'DELETE' })).ok).toBe(true)
+  expect((await owner.json('/client/state')).voice_states.map((s: { user_id: string }) => s.user_id)).toEqual([t.config.ownerUserId])
+  for (const packet of packets.slice(0, 5)) a.ws.send(opusFrame(packet))
+  b.ws.send(opusFrame(packets[0]!))
+  expect(await b.closed).toBe(4003)
+  expect(b.audio).toEqual([])
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(a.audio).toHaveLength(1)
+  a.ws.close()
+})

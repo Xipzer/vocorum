@@ -82,6 +82,6 @@ export class DiscordRest {
 // Discord snowflake to milliseconds since the epoch.
 export const snowflakeTime = (id: string) => Number(BigInt(id) >> 22n) + 1420070400000
 
-export const THREAD_TYPES = new Set([10, 11, 12])
+export { THREAD_TYPES } from '../access.ts'
 // Text, announcement, forum and media channels hold messages or threads.
 export const TEXT_TYPES = new Set([0, 5, 15, 16])

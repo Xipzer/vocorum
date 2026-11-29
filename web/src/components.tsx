@@ -210,15 +210,15 @@ function Comparison({ table, ctx }: { table: NonNullable<ReturnType<typeof compa
 }
 
 // A message may carry a file both as an attachment and in a gallery entry or File
-// component. Keep the attachment's preview; leave unrelated items alone.
-export function unattached(components: Component[], attachments: Attachment[]): Component[] {
-  const files = attachments.filter(a => !a.missing && a.url)
+// component. Keep the attachment's preview, or its note that the file is gone; leave
+// unrelated items alone.
+export function unattached(components: Component[], files: Attachment[]): Component[] {
   if (!files.length) return components
   const images = files.filter(a => a.content_type?.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif)$/i.test(a.filename))
   const same = (url: unknown, a: Attachment) => {
-    if (typeof url !== 'string') return false
+    if (typeof url !== 'string' || !url) return false
     if ([a.url,a.proxy_url,`attachment://${a.filename}`].includes(url)) return true
-    try { const u = new URL(url,location.origin); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
+    try { const u = new URL(url,'https://hub.invalid'); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
   }
   return components.flatMap(c => {
     if (c.type === 12) {

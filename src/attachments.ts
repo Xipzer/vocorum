@@ -172,6 +172,15 @@ export class AttachmentStore {
     return { ...row, url: this.url(row.id, row.filename) }
   }
 
+  // Whether this request's URL carries a valid signature for its file.
+  signed(req: http.IncomingMessage): boolean {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const [, , id = '', rawName = ''] = url.pathname.split('/')
+    let filename: string
+    try { filename = decodeURIComponent(rawName) } catch { return false }
+    return this.verify(id, filename, url.searchParams.get('ex'), url.searchParams.get('hm'))
+  }
+
   // GET /attachments/:id/:name. `authorized` = device session or bot token.
   async serve(req: http.IncomingMessage, res: http.ServerResponse, { authorized, cache = true }: { authorized: boolean; cache?: boolean }): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')

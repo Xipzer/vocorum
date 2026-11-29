@@ -163,6 +163,21 @@ test('a File component or gallery entry for an attached file is left to the atta
   expect(unattached([{ type: 17, components: [text, file(url), { type: 12, items: [{ media: { url: photo.url } }, { media: { url: 'https://cdn.test/other.png' } }] }] }], [report, photo] as never)).toEqual([
     { type: 17, components: [text, { type: 12, items: [{ media: { url: 'https://cdn.test/other.png' } }] }] },
   ])
-  // A missing attachment has no preview: its component stays.
-  expect(unattached([file(url)], [{ ...report, missing: true }] as never)).toEqual([file(url)])
+})
+
+test('a mirrored file is shown once before it is copied, once copied, and when it could not be copied', async () => {
+  const { unattached } = await import('../web/src/components.tsx')
+  const { pointAtCopies, withComponentFiles } = await import('../src/mirror-files.ts')
+  const cdn = 'https://cdn.discordapp.com/attachments/21/31/notes.md?ex=1&is=2&hm=3'
+  const components = () => [{ type: 17, components: [{ type: 13, file: { url: cdn, attachment_id: '31' }, name: 'notes.md', size: 9 }] }]
+  const empty = [{ type: 17, components: [] }]
+  const [waiting] = withComponentFiles({ components: components() })
+  expect(waiting).toMatchObject({ id: '31', filename: 'notes.md' })
+  expect(unattached(components(), [waiting] as never)).toEqual(empty)
+  const copied = { ...waiting!, url: 'https://hub.test/attachments/31/notes.md?ex=1&hm=2', proxy_url: 'https://hub.test/attachments/31/notes.md?ex=1&hm=2' }
+  expect(unattached(pointAtCopies(components(), [copied]), [copied] as never)).toEqual(empty)
+  // Gone from Discord before the copy: the attachment says so, and the dead link is not offered beside it.
+  const gone = { ...waiting!, url: '', proxy_url: '', missing: true }
+  expect(unattached(pointAtCopies(components(), [gone]), [gone] as never)).toEqual(empty)
+  expect(unattached([{ type: 12, items: [{ media: { url: 'https://cdn.discordapp.com/attachments/21/32/a.png' } }] }], [{ id: '32', filename: 'a.png', size: 9, url: '', proxy_url: '', missing: true }] as never)).toEqual([])
 })
