@@ -907,6 +907,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const machines = useStore((d) => d.machines.map(({ name, online }) => ({ name, online })), (a, b) => a.length === b.length && a.every((m, i) => m.name === b[i]!.name && m.online === b[i]!.online))
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
+  const held = useStore((d) => d.held)
   const scheduledCount = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
   // This server's mentions only; the inbox bell in the user panel counts every server.
   const totalMentions = Object.entries(mentionCounts).reduce((a, [id, n]) => (store.guildOf(id) === guild ? a + n : a), 0)
@@ -938,7 +939,8 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   }
   // Discord greys a muted row and gives it no unread mark; its mentions still count.
   const muted = (c: Channel) => effective(state, c).mutedUntil !== null
-  const unread = (c: Channel) => (THREAD_TYPES.has(c.type) || c.id !== current) && snowflakeGt(c.last_message_id, seen[c.id]) && !muted(c)
+  // The open channel's own row shows nothing new, unless it was marked unread by hand.
+  const unread = (c: Channel) => (THREAD_TYPES.has(c.type) || c.id !== current || c.id in held) && snowflakeGt(c.last_message_id, seen[c.id]) && !muted(c)
   // Hide Muted Channels, as Discord's: a muted channel or thread leaves the list unless it is open or
   // mentions you. A thread you left leaves it the same way.
   const hideMuted = Boolean(state.notifications?.hide_muted?.includes(guild))
@@ -979,7 +981,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   }
   const row = (thread: Channel) => (
     <Fragment key={thread.id}>
-      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} favourite={favourites.includes(thread.id)} mentions={thread.id === current ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
+      <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} favourite={favourites.includes(thread.id)} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
       {thread.id === current && !q && <LinkedRows mask={mask} unread={unread} threadId={thread.id} title={title} onOpen={onOpen} />}
     </Fragment>
   )
@@ -989,7 +991,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     if (thread) return inGuild(thread) && hit(thread) && passes(thread) ? [row(thread)] : []
     const channel = text.find((c) => c.id === id)
     if (!channel || (q && !hit(channel)) || filtering) return []
-    return [<ProjectRow key={channel.id} channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />]
+    return [<ProjectRow key={channel.id} channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />]
   })
   // Favorites folds per server.
   const favouritesKey = `favourites:${guild}`
@@ -1154,7 +1156,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
             if (!kept(channel) && visible.length === 0) return []
             return [
               <div key={channel.id} className={drag && !drag.category ? `drop-target${line(channel.id)}` : undefined} onDragOver={drag && !drag.category ? (e) => over(e, channel.id, e.currentTarget.firstElementChild!) : undefined} onDrop={drag ? place : undefined}>
-                <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current ? 0 : (mentionCounts[channel.id] ?? 0)} favourite={favourites.includes(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />
+                <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite={favourites.includes(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />
                 {channel.type === 2 && <VoicePeople state={state} channel={channel} />}
                 {(visible.length > 0 || (!hidden && older.length > 0)) && (
                   <Tree>
@@ -1224,6 +1226,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
 function DmList({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
   const seen = useStore((d) => d.seen)
   const mentions = useStore((d) => d.mentions)
+  const held = useStore((d) => d.held)
   const machines = useStore((d) => d.machines)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -1257,8 +1260,9 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
             </button>
           </div>
           {dms.map(({ c, user, name }) => {
-            const unread = c.id !== current && snowflakeGt(c.last_message_id, seen[c.id])
-            const count = c.id === current ? 0 : (mentions[c.id] ?? 0)
+            const open = c.id === current && !(c.id in held)
+            const unread = !open && snowflakeGt(c.last_message_id, seen[c.id])
+            const count = open ? 0 : (mentions[c.id] ?? 0)
             const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (state.presence?.[user.id]?.status ?? 'offline') : 'offline'
             return (
               <button key={c.id} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>

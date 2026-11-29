@@ -8,7 +8,7 @@ import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { profileSheet } from './Profile.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { Components, unattached, type Interact } from './components.tsx'
+import { Components, unattached, unshown, type Interact } from './components.tsx'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
@@ -16,11 +16,12 @@ import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import './voice-note.css'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { customName, E, Emoji, emojify } from './emoji.tsx'
-import { clock, glide, pageStep, plain, summary, topicText, wallHue, motion, type Glide } from './text.ts'
+import { clock, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
+import { Following, fromEnd, isEnd } from './follow.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
@@ -333,6 +334,9 @@ const MessageItem = memo(function MessageItem({
   const allRequests = useStore((d) => (requestIds.length ? d.requests : NO_REQUESTS))
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
+  // A file is shown once: by its attachment, or by the component that places it.
+  const components = message.components?.length && !ask ? unattached(message.components, message.attachments) : null
+  const attachments = components ? unshown(message.attachments, components) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
@@ -540,7 +544,7 @@ const MessageItem = memo(function MessageItem({
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} />}
         <Embeds embeds={embeds} ctx={ctx} />
         {recording && <VoiceMessage key={recording.url} url={recording.url} duration={recording.duration_secs ?? message.voice_note?.duration_secs} waveform={recording.waveform} />}
-        <Attachments attachments={spoken ? message.attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : message.attachments} ctx={ctx} />
+        <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard poll={message.poll} />}
         {linked.length > 0 && (
@@ -550,7 +554,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {message.components?.length && !ask ? <Components components={unattached(message.components, message.attachments)} ctx={ctx} interact={interact} /> : null}
+        {components && <Components components={components} ctx={ctx} interact={interact} />}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">
@@ -761,19 +765,21 @@ const when = (iso: string) => {
 
 type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[] } | { kind: 'day'; id: string; label: string; count?: number }
 
-// `breaks`: messages a gap follows, so no group runs across it.
-function items(list: Message[], breaks?: Set<string>): Item[] {
+// `gaps`: no group runs across one. A gap lies between the rows on either side of the message
+// it was recorded after, whether or not that message is a row here.
+function items(list: Message[], gaps?: Gap[]): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
-  let cut = false
+  let before: Message | undefined
   for (const message of list) {
     if (!prev || new Date(prev.timestamp).toDateString() !== new Date(message.timestamp).toDateString()) {
       out.push({ kind: 'day', id: `day-${message.id}`, label: dayLabel(message.timestamp) })
       prev = undefined
     }
+    const cut = Boolean(before && gaps?.some((g) => !snowflakeGt(before!.id, g.after) && snowflakeGt(message.id, g.after)))
+    before = message
     if (cut) prev = undefined
     const last = cut ? undefined : out.at(-1)
-    cut = Boolean(breaks?.has(message.id))
     if (!message.private_reply && !message.interaction_metadata && isToolOnly(message)) {
       if (last?.kind === 'steps') last.messages.push(message)
       else out.push({ kind: 'steps', id: message.id, messages: [message] })
@@ -1019,17 +1025,15 @@ export function Chat({
   const [caughtUp, setCaughtUp] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  // Where the last keep-at-bottom scroll left the list, to tell its scroll event from a reader's.
-  const keptAt = useRef(-1)
-  const lastArrival = useRef(entry?.arrival)
-  // Paging keys and Jump to present: Discord's 580 ms glide.
-  const paging = useRef<Glide>({ frame: 0, to: 0 })
-  // A glide away from the bottom is under way: its first frames are still within a few px of
-  // the bottom, and must not pin the reader again.
-  const leaving = useRef(false)
-  useEffect(() => () => cancelAnimationFrame(paging.current.frame), [])
-  const history = useMessageHistory(channel.id, entry, scroller, pinned)
+  // Who places the list: the reader, the list keeping them at the newest message, or a glide.
+  const [follow] = useState(() => new Following())
+  const lastSent = useRef(entry?.sent)
+  const jumping = useRef(0)
+  useEffect(() => () => {
+    follow.stop(null)
+    jumping.current++
+  }, [])
+  const history = useMessageHistory(channel.id, entry, scroller, follow)
   const isThread = THREAD_TYPES.has(channel.type)
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const sendOk = can(isThread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES, channel)
@@ -1139,20 +1143,16 @@ export function Chat({
     }
   }, [channel.id, channel.name])
 
-  useEffect(() => {
-    pinned.current = true
-    setReplyTo(null)
-    setAway(false)
-    void store.loadMessages(channel.id).catch((e: Error) => setToast(e.message))
-  }, [channel.id])
-
   // An arrival changes channel.last_message_id even when the reader is pages
   // back or in another app. Acknowledge only a committed, visible tail.
   const renderedTail = useRef<Message | undefined>(undefined)
+  // Back from a sleep, until the newest page is in: messages may be missing above the newest
+  // one shown (the person's own send), so reaching it reads nothing yet.
+  const stale = useCallback(() => Boolean(store.data.messages[channel.id]?.staleFrom), [channel.id])
   const atEnd = useCallback(() => {
     const el = scroller.current
-    return Boolean(el?.clientHeight && pinned.current && document.visibilityState === 'visible' && document.hasFocus() && el.scrollHeight - el.scrollTop - el.clientHeight <= 3)
-  }, [])
+    return Boolean(el?.clientHeight && follow.state === 'end' && !stale() && document.visibilityState === 'visible' && document.hasFocus() && isEnd(el))
+  }, [stale])
   const readVisibleEnd = useCallback(() => {
     const last = renderedTail.current
     if (last?.channel_id === channel.id && atEnd()) store.markSeen(channel.id, last.id)
@@ -1173,83 +1173,64 @@ export function Chat({
   useEffect(() => {
     const inPlace = opened.current === channel.id
     opened.current = channel.id
-    void store.loadMessages(channel.id, { inPlace }).catch(() => {})
+    void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => { if (!inPlace) setToast(e.message) })
   }, [channel.id, channel.last_message_id])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
   // even if that was the bottom, and the jump bar takes them to the newest.
   const gapKey = entry?.gaps?.map((g) => g.after).join() ?? ''
   const seenGaps = useRef(gapKey)
   if (seenGaps.current !== gapKey) {
-    if (gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after))) pinned.current = false
+    if (gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after))) follow.release()
     seenGaps.current = gapKey
   }
-  const [filling, setFilling] = useState<string | null>(null)
-  const fillGap = async (after: string) => {
-    const el = scroller.current
-    if (!el) return
-    // New rows go in below the bar; what is above it, and on screen, stays put.
-    pinned.current = false
-    el.dataset.prepending = 'true'
-    setFilling(after)
-    try { await store.fillGap(channel.id, after) }
-    catch (e) { setToast((e as Error).message) }
-    finally {
-      setFilling(null)
-      requestAnimationFrame(() => { delete el.dataset.prepending; measure(el) })
-    }
-  }
+  const fillGap = (after: string) => history.fill(after).catch((e: Error) => setToast(e.message))
 
   useLayoutEffect(() => {
-    renderedTail.current = entry?.list.findLast((m) => !m.local)
+    renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
     if (!el) return
-    const fresh = entry?.arrival && entry.arrival !== lastArrival.current
-    lastArrival.current = entry?.arrival
     // As Discord, new messages land on one frame. Sending from this window also brings a
     // reader who scrolled up straight to the bottom.
-    if (fresh && entry?.list.find((m) => m.id === entry.arrival)?.local) {
-      stopGlide()
-      pinned.current = true
+    if (entry?.sent && entry.sent !== lastSent.current) {
+      follow.stop(el)
+      follow.settle(el, 'end')
       setCaughtUp(true)
     }
-    if (pinned.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1) el.scrollTop = el.scrollHeight
+    lastSent.current = entry?.sent
+    follow.keep(el)
     measure(el)
     readVisibleEnd()
-  }, [list, entry?.list, entry?.arrival, readVisibleEnd])
+  }, [list, entry?.list, entry?.sent, readVisibleEnd])
 
+  const glidingToEnd = () => typeof follow.state === 'object' && follow.state.glide === 'end'
   const measure = (el: HTMLDivElement) => {
-    setAway(el.scrollHeight - el.scrollTop - el.clientHeight > Math.max(el.clientHeight, 400))
+    // On the way to the end by a glide the reader has already asked for the present: no bar offers it again.
+    setAway(!glidingToEnd() && fromEnd(el) > Math.max(el.clientHeight, 400))
     const divider = el.querySelector('.new-divider')
     setNewAbove(Boolean(divider && divider.getBoundingClientRect().bottom < el.getBoundingClientRect().top))
   }
   const toPresent = () => {
     const el = scroller.current
     if (!el) return
-    pinned.current = true
-    leaving.current = false
     setCaughtUp(true)
     setAway(false)
-    glide(el, () => el.scrollHeight - el.clientHeight, paging.current)
+    follow.glide(el, 'end')
   }
+  // Input stops a glide. One that was going to the end leaves the reader short of it: the bar is back.
   const stopGlide = () => {
-    cancelAnimationFrame(paging.current.frame)
-    paging.current.frame = 0
-    leaving.current = false
+    const el = scroller.current, toEnd = glidingToEnd()
+    follow.stop(el)
+    if (toEnd && el) measure(el)
   }
   const page = (el: HTMLDivElement, key: string) => {
-    const max = () => el.scrollHeight - el.clientHeight
-    const base = paging.current.frame ? paging.current.to : el.scrollTop
-    const to = Math.min(max(), Math.max(0, base + (key === 'PageUp' ? -1 : 1) * pageStep(el)))
-    // A step that reaches the end lands on the end as it is then, pinned. One that leaves it is
-    // no longer following, from the key on: keep-at-bottom must not pull the glide back down
-    // when history lands above, nor the anchoring hold skip it.
-    const end = key === 'End' || (key === 'PageDown' && to >= max() - 1)
-    pinned.current &&= end
-    leaving.current = !end
-    glide(el, key === 'Home' ? () => 0 : end ? max : () => to, paging.current, () => {
-      leaving.current = false
-      if (end) pinned.current = true
-    })
+    const max = el.scrollHeight - el.clientHeight
+    const to = Math.min(max, Math.max(0, follow.heading(el) + (key === 'PageUp' ? -1 : 1) * pageStep(el)))
+    // A step that reaches the end lands on the end as it is then, and is kept there. One that
+    // leaves it is on a glide from the key on: the list must not pull it back down when
+    // history lands above, nor the hold for that history skip it.
+    const end = key === 'End' || (key === 'PageDown' && to >= max - 1)
+    if (end) setAway(false)
+    follow.glide(el, key === 'Home' ? 0 : end ? 'end' : to)
   }
 
   // Late images, expanding steps and the keyboard change heights: keep a reader at the bottom.
@@ -1257,12 +1238,7 @@ export function Chat({
     const el = scroller.current
     const inner = content.current
     if (!el || !inner) return
-    const observer = new ResizeObserver(() => {
-      if (pinned.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
-        el.scrollTop = el.scrollHeight
-        keptAt.current = el.scrollTop
-      }
-    })
+    const observer = new ResizeObserver(() => follow.keep(el))
     observer.observe(inner)
     observer.observe(el)
     return () => observer.disconnect()
@@ -1280,8 +1256,11 @@ export function Chat({
   }
 
   // Scroll to a message, loading older pages until it is there (search, pins, replies).
+  // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string) => {
-    for (let pages = 0, i = 0; pages < 40 && i < 400 && !document.getElementById(`m-${id}`); i++) {
+    const mine = ++jumping.current
+    stopGlide()
+    for (let pages = 0, i = 0; jumping.current === mine && pages < 40 && i < 400 && !document.getElementById(`m-${id}`); i++) {
       const loaded = store.data.messages[channel.id]
       if (!loaded || loaded.loading) {
         await new Promise((r) => setTimeout(r, 50))
@@ -1293,26 +1272,27 @@ export function Chat({
       }
       const gap = loaded.gaps?.find((g) => snowflakeGt(id, g.after) && snowflakeGt(g.before, id))
       if (gap) {
-        pinned.current = false
+        follow.release()
         pages++
         await store.fillGap(channel.id, gap.after).catch(() => {})
         continue
       }
       if (!loaded.hasMore) break
-      pinned.current = false
+      follow.release()
       pages++
       await store.loadMessages(channel.id, { older: true }).catch(() => {})
     }
+    if (jumping.current !== mine) return
     const el = document.getElementById(`m-${id}`)
     if (!el) return setToast('That message is no longer here')
     const pane = scroller.current
     if (!pane?.contains(el)) return
-    // Highlighting the last row can be a no-op scroll. No scroll event will
-    // arrive to restore following if the reader is already at the visible tail.
-    const atTail = id === renderedTail.current?.id && pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 3
-      && el.getBoundingClientRect().top >= pane.getBoundingClientRect().top
-    pinned.current = atTail
-    if (!atTail) el.scrollIntoView({ block: 'center', behavior: motion() })
+    // From the end, centring a row in the lower half of the view cannot move the list, and
+    // no scroll event will come to say the reader is still there: they stay followed.
+    const row = el.getBoundingClientRect(), view = pane.getBoundingClientRect()
+    const stays = isEnd(pane) && row.top + row.height / 2 >= view.top + view.height / 2
+    follow.settle(pane, stays ? 'end' : 'free')
+    if (!stays) el.scrollIntoView({ block: 'center', behavior: motion() })
     el.classList.add('highlight')
     window.setTimeout(() => el.classList.remove('highlight'), 1800)
   }
@@ -1327,8 +1307,22 @@ export function Chat({
   }, [jumpTo?.nonce])
 
   const byId = new Map(list.map((m) => [m.id, m]))
+  const rows: FeedItem[] = output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps)
+  // A gap's bar goes under the last row at or before the gap. The message the gap was recorded
+  // after may have no row of its own: a board's carrier, a line folded into the row above, a
+  // message since deleted.
+  const gapBars = new Map<number, Gap[]>()
+  for (const g of entry?.gaps ?? []) {
+    const at = rows.findLastIndex((item) => item.kind !== 'day' && !snowflakeGt(item.kind === 'message' ? item.message.id : item.messages[0]?.id, g.after))
+    gapBars.set(at, [...(gapBars.get(at) ?? []), g])
+  }
+  const gapBar = (gap: Gap) => (
+    <div key={`gap-${gap.after}`} className="gap-bar" data-gap={gap.after}>
+      <button disabled={entry?.loading} onClick={() => void fillGap(gap.after)}>{entry?.filling === gap.after ? 'Loading messages…' : 'Load more messages'}</button>
+    </div>
+  )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.
-  const following = pinned.current && document.visibilityState === 'visible' && document.hasFocus()
+  const following = follow.state === 'end' && document.visibilityState === 'visible' && document.hasFocus()
   const unread = entry?.list.filter((m) => {
     if (m.channel_id !== channel.id || m.private_reply || m.board_carrier) return false
     if (heldAt) return !snowflakeGt(heldAt, m.id)
@@ -1521,7 +1515,7 @@ export function Chat({
             <button className="new-bar-jump" onClick={() => {
               if (scroller.current?.querySelector(`#m-${firstNew}`)) return void jump(firstNew)
               // A folded run has a visible divider but no individual message row.
-              pinned.current = false
+              follow.release()
               scroller.current?.querySelector('.new-divider')?.scrollIntoView({ block: 'center', behavior: motion() })
             }}>
               {newCount}{moreNew ? '+' : ''} new {newCount === 1 && !moreNew ? 'message' : 'messages'} since {firstNewAt ? `${clock(firstNewAt)}${dayLabel(firstNewAt) === 'Today' ? '' : ` ${when(firstNewAt)}`}` : 'you were last here'}
@@ -1568,16 +1562,13 @@ export function Chat({
         }}
         onScroll={(e) => {
           const el = e.currentTarget
-          const wasPinned = pinned.current
-          // The scroll event of a keep-at-bottom catch-up can arrive after the list shrank again
-          // (the keyboard opening as the typing line appears): the reader never moved, so stay pinned.
-          const kept = wasPinned && el.scrollTop === keptAt.current
-          keptAt.current = -1
-          pinned.current = !leaving.current && (kept || el.scrollHeight - el.scrollTop - el.clientHeight <= 3)
-          if (!wasPinned && pinned.current && document.hasFocus()) setCaughtUp(true)
-          if (pinned.current) readVisibleEnd()
+          const was = follow.state
+          follow.scrolled(el)
+          const end = follow.state === 'end'
+          if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
+          if (end) readVisibleEnd()
           // Back at the newest after reading far back: let the old pages go.
-          if (pinned.current && !selection.picked && list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
+          if (end && !selection.picked && list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
           measure(el)
           history.scrolled(el)
         }}
@@ -1618,7 +1609,8 @@ export function Chat({
               </p>
             </div>
           )}
-          {(output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps && new Set(entry.gaps.map((g) => g.after)))).map((item) => {
+          {gapBars.get(-1)?.map(gapBar)}
+          {rows.map((item, at) => {
             const render = () => {
               if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} />
               if (item.kind === 'day')
@@ -1634,19 +1626,14 @@ export function Chat({
               return message(item.message, item.compact && item.message.id !== firstNew, false, item.kind === 'message' ? item.switched : undefined)
             }
             const holds = firstNew && (item.kind === 'message' ? item.message.id === firstNew : item.kind !== 'day' && item.messages.some((m) => m.id === firstNew))
-            const gap = entry?.gaps?.find((g) => (item.kind === 'message' ? item.message.id === g.after : item.kind !== 'day' && item.messages.some((m) => m.id === g.after)))
-            const bar = gap && (
-              <div key={`gap-${gap.after}`} className="gap-bar" data-gap={gap.after}>
-                <button disabled={filling === gap.after} onClick={() => void fillGap(gap.after)}>{filling === gap.after ? 'Loading messages…' : 'Load more messages'}</button>
-              </div>
-            )
-            if (!holds) return bar ? [render(), bar] : render()
+            const bars = gapBars.get(at)?.map(gapBar)
+            if (!holds) return bars ? [render(), ...bars] : render()
             return [
               <div key={`new-${firstNew}`} className="new-divider" role="separator" aria-label="New messages">
                 <span aria-hidden="true">New<i> messages</i></span>
               </div>,
               render(),
-              ...(bar ? [bar] : []),
+              ...(bars ?? []),
             ]
           })}
           {!output && <WorkingTail channelId={channel.id} since={list.at(-1)?.timestamp} />}
@@ -1708,7 +1695,7 @@ export function Chat({
         </div>
       ) : (
         <div className="footer" onChange={(event) => {
-          if (event.target instanceof HTMLTextAreaElement && !heldAt && pinned.current && document.hasFocus()) setCaughtUp(true)
+          if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
         }}>
           {toast ? (
             <div className="snackbar" role="alert">

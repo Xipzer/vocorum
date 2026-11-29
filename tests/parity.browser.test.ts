@@ -166,3 +166,136 @@ test.skipIf(!ready)('a message that lands while the state reloads keeps its unre
   expect(await row.locator('.badge').textContent()).toBe('1')
   await p.context().close()
 }, 45_000)
+
+// Holds the page's next state load with a snapshot taken when it was asked for.
+async function holdState(p: Page) {
+  let taken!: () => void, release!: () => void
+  const snapshot = new Promise<void>((resolve) => (taken = resolve))
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await p.route('**/client/state', async (route) => {
+    const response = await route.fetch()
+    taken()
+    await released
+    await route.fulfill({ response })
+  }, { times: 1 })
+  t.hub.events.send('ACCESS_CHANGED', { guild_id: t.config.guildId }, { guildId: t.config.guildId })
+  await snapshot
+  return async () => {
+    const loaded = p.waitForResponse((r) => r.url().endsWith('/client/state'))
+    release()
+    await loaded
+    await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+}
+const readTo = async (channelId: string) => (await t.hub.store.readState(t.config.ownerUserId))[channelId]
+const seenLocally = (p: Page, channelId: string) => p.evaluate((id) => JSON.parse(localStorage.getItem('seen') ?? '{}')[id] as string | undefined, channelId)
+
+test.skipIf(!ready)('a message read as it lands stays read when a state reload taken before it comes in afterwards', async () => {
+  const thread = await demo.kimaki.threads.create({ name: 'Read during a reload' })
+  for (let i = 0; i < 5; i++) await thread.send(`Earlier line ${i}`)
+  const p = await open(`#/c/${thread.id}`)
+  const row = p.locator(`.sidebar [data-nav="${thread.id}"]`)
+  await row.waitFor()
+  await p.locator('.chat-history .message', { hasText: 'Earlier line 4' }).waitFor()
+  const release = await holdState(p)
+  const message = await thread.send('Read as it lands, during the reload.')
+  await p.locator(`#m-${message.id}`).waitFor()
+  // Read at the bottom of the open thread, and the hub has the read before the old snapshot lands.
+  await expect.poll(() => readTo(thread.id), { timeout: 15_000 }).toBe(message.id)
+  expect(await row.getAttribute('class')).not.toContain('unread')
+  await release()
+  expect(await seenLocally(p, thread.id)).toBe(message.id)
+  expect(await row.getAttribute('class')).not.toContain('unread')
+  await p.context().close()
+}, 45_000)
+
+test.skipIf(!ready)('a read still on its way to the hub is not undone by a state reload', async () => {
+  const thread = await demo.kimaki.threads.create({ name: 'Read on its way' })
+  let last = await thread.send('Earlier line 0')
+  for (let i = 1; i < 5; i++) last = await thread.send(`Earlier line ${i}`)
+  const p = await open(`#/c/${thread.id}`)
+  const row = p.locator(`.sidebar [data-nav="${thread.id}"]`)
+  await p.locator('.chat-history .message', { hasText: 'Earlier line 4' }).waitFor()
+  // Opening read the thread to its end; the hub has that position for the snapshot to carry.
+  await expect.poll(() => readTo(thread.id), { timeout: 15_000 }).toBe(last.id)
+  // The next read request leaves the page and is held before the hub sees it.
+  let sent!: () => void, pass!: () => void
+  const leaving = new Promise<void>((resolve) => (sent = resolve))
+  const passed = new Promise<void>((resolve) => (pass = resolve))
+  await p.route('**/client/read', async (route) => {
+    sent()
+    await passed
+    await route.continue()
+  })
+  const message = await thread.send('Read as it lands, the receipt still on its way.')
+  await p.locator(`#m-${message.id}`).waitFor()
+  await leaving
+  const release = await holdState(p)
+  await release()
+  expect(await seenLocally(p, thread.id)).toBe(message.id)
+  expect(await row.getAttribute('class')).not.toContain('unread')
+  pass()
+  await expect.poll(() => readTo(thread.id), { timeout: 15_000 }).toBe(message.id)
+  await p.context().close()
+}, 45_000)
+
+test.skipIf(!ready)('a channel read on another device stays read when a state reload taken before that comes in afterwards', async () => {
+  const guild = await demo.bot.guilds.fetch(t.config.guildId)
+  const elsewhere = (await guild.channels.create({ name: 'read-elsewhere', parent: demo.kimaki.parentId })) as import('discord.js').TextChannel
+  // Read up to an earlier message, so the hub has a position for the old snapshot to carry.
+  const earlier = await elsewhere.send('Read before.')
+  await owner.json('/client/read', { method: 'PUT', json: { read: { [elsewhere.id]: earlier.id } } })
+  const p = await open(`#/c/${demo.thread.id}`)
+  const message = await elsewhere.send('Read on the other device.')
+  const unread = p.locator(`.sidebar [data-nav="${elsewhere.id}"].unread`)
+  await unread.waitFor()
+  const release = await holdState(p)
+  await owner.json('/client/read', { method: 'PUT', json: { read: { [elsewhere.id]: message.id } } })
+  await unread.waitFor({ state: 'detached' })
+  await release()
+  expect(await seenLocally(p, elsewhere.id)).toBe(message.id)
+  expect(await unread.count()).toBe(0)
+  await p.context().close()
+}, 45_000)
+
+// Mark unread moves the read position back. The mentions after it are unread again, and the
+// channel's row says so at once, as it would after a reload.
+test.skipIf(!ready)('Mark unread at a message that mentions you shows the red count at once, and reading again takes it away', async () => {
+  const guild = await demo.bot.guilds.fetch(t.config.guildId)
+  const channel = (await guild.channels.create({ name: 'marked-unread', parent: demo.kimaki.parentId })) as import('discord.js').TextChannel
+  const me = `<@${t.config.ownerUserId}>`
+  await channel.send('Nothing for anyone.')
+  const first = await channel.send(`${me} the first one for you.`)
+  await channel.send('Nothing again.')
+  const second = await channel.send(`${me} and a second one.`)
+  const last = await channel.send('The last line.')
+  const p = await open(`#/c/${channel.id}`)
+  await p.locator(`#m-${last.id}`).waitFor()
+  await expect.poll(() => readTo(channel.id), { timeout: 15_000 }).toBe(last.id)
+  const row = p.locator(`.sidebar [data-nav="${channel.id}"]`)
+  const count = () => row.locator('.badge').count().then((n) => (n ? row.locator('.badge').innerText() : ''))
+  const onHub = async () => (await owner.json('/client/state')).mentions?.[channel.id] ?? 0
+  expect(await count()).toBe('')
+  const markUnread = async (id: string) => {
+    await p.locator(`#m-${id}`).click({ button: 'right' })
+    await p.locator('.sheet-item', { hasText: 'Mark unread' }).click()
+  }
+  // From the second mention: one. From the first: both. Each as the hub counts it.
+  await markUnread(second.id)
+  await expect.poll(count).toBe('1')
+  await expect.poll(onHub, { timeout: 15_000 }).toBe(1)
+  await markUnread(first.id)
+  await expect.poll(count).toBe('2')
+  await expect.poll(onHub, { timeout: 15_000 }).toBe(2)
+  expect(await row.getAttribute('class')).toContain('unread')
+  // Elsewhere the row keeps it; back in the channel, at its end, it is read and the count goes.
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, demo.thread.id)
+  await p.locator('.chat-title', { hasText: 'Fix footer on short turns' }).waitFor()
+  await expect.poll(count).toBe('2')
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, channel.id)
+  await p.locator(`#m-${last.id}`).waitFor()
+  await expect.poll(() => readTo(channel.id), { timeout: 15_000 }).toBe(last.id)
+  await expect.poll(count).toBe('')
+  expect(await onHub()).toBe(0)
+  await p.context().close()
+}, 60_000)

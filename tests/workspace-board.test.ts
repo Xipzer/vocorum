@@ -7,8 +7,8 @@ import WebSocket from 'ws'
 import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
-import { ACTION_FAILED_MS, BOARD_FILE } from '../src/workspace-board.ts'
-import { BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, parseBlock, splitBoard } from '../src/board-blocks.ts'
+import { BOARD_FILE } from '../src/workspace-board.ts'
+import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, actionCustomId, blockText, parseActionId, parseBlock, splitBoard, type Block } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Version = { v: number; title: string; markdown: string; updated_at: string }
@@ -135,8 +135,12 @@ test("a machine publishes a board in a mirrored thread of its own session with i
   const posted = await publish(thread, document(1)); expect(posted.status).toBe(200)
   expect((await t.hub.store.db.execute({ sql: 'SELECT machine,v FROM panels WHERE thread=?', args: [thread] })).rows[0]).toMatchObject({ machine, v: 1 })
   expect((await publish(thread, document(2), ((await posted.json()) as { id: string }).id)).status).toBe(200)
-  // A machine that has not joined that server posts nothing there, a board included.
+  // A machine that has not joined that server posts nothing there, a board included, and reads no board file there.
   expect((await publish(thread, document(3), undefined, peer)).status).toBe(403)
+  const boardFile = (await t.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: thread, attachments: { contains: BOARD_FILE } } })).attachments
+  const fileUrl = filePath((JSON.parse(boardFile) as Array<{ url: string }>)[0]!.url)
+  expect((await fetch(`${t.hub.localUrl}${fileUrl}`, { headers: { authorization: `Bot ${token}` } })).status).toBe(200)
+  expect((await fetch(`${t.hub.localUrl}${fileUrl}`, { headers: { authorization: `Bot ${peer}` } })).status).toBe(404)
 })
 
 test('two registered machines with one visible bot cannot take over each other’s carrier', async () => {
@@ -245,6 +249,47 @@ test('blocks are validated and masked on publish; invalid ones stay text and nev
   expect(download).not.toContain(token); expect(download).toContain(md)
 })
 
+test("files a block names are resolved on the hub: the newest of that name posted by the board's bot, wherever it is in the history, and never another author's", async () => {
+  const th = await parent.threads.create({ name: 'named-files' }), id = th.id
+  const png = (n: number) => Buffer.from(`89504e470d0a1a0a0${n}`, 'hex')
+  const idOf = (m: { attachments: { first(): { id: string } | undefined } }) => m.attachments.first()!.id
+  const early = await th.send({ content: 'Screenshot', files: [{ name: 'desk.png', attachment: png(1) }, { name: 'full.patch', attachment: Buffer.from('+a') }] })
+  // More messages than one page of the chat holds between the file and the board.
+  await t.hub.twin.prisma.message.createMany({ data: Array.from({ length: 120 }, (_, i) => ({ id: String(BigInt(early.id) + BigInt(i + 1)), channelId: id, authorId: bot.user.id, timestamp: new Date(early.createdTimestamp + i + 1), content: `Progress note ${i}` })) })
+  const board = (v: number) => document(v, [fence('image', { file: 'desk.png', alt: 'Desktop' }), fence('preview', { title: 'Site', shots: ['desk.png', 'phone.png'] }),
+    fence('diff', { path: 'a.ts', add: 1, file: 'full.patch' }), fence('log', { id: 'log', lines: ['one'] }), fence('tests', { passed: 1, failed: 0, file: 'report.txt' })].join('\n'))
+  const carrier = await th.send({ content: 'Board updated', files: [file(board(1))] })
+  const files = async (device = owner) => (await view(id, device)).board.files as Record<string, { id: string; filename: string; url: string }>
+  expect(Object.keys(await files()).sort()).toEqual(['desk.png', 'full.patch'])
+  expect((await files())['desk.png']).toMatchObject({ id: idOf(early), filename: 'desk.png' })
+  // The link is relative, like a message's, and opens for a reader of the thread.
+  const link = (await files(member))['desk.png']!.url
+  expect(link.startsWith('/attachments/')).toBe(true); expect((await member.fetch(link)).status).toBe(200)
+  // A person's file of the same name, and a copied message that claims the bot as its author, are not the agent's.
+  const form = new FormData(); form.append('file', new Blob([png(2)], { type: 'image/png' }), 'desk.png')
+  const up = await owner.json('/client/uploads', { method: 'POST', body: form })
+  await owner.json(`/client/channels/${id}/messages`, { method: 'POST', json: { content: 'My own picture', attachmentIds: [up.id] } })
+  const copy = new FormData()
+  copy.append('payload_json', JSON.stringify({ channel_id: id, author: { id: bot.user.id, username: 'copy', bot: true }, content: 'copied', timestamp: new Date().toISOString(), attachments: [{ id: '970000000000000002', filename: 'desk.png', content_type: 'image/png', url: 'https://cdn.discordapp.com/x/desk.png' }] }))
+  copy.append('files[0]', new Blob([png(3)], { type: 'image/png' }), 'desk.png')
+  expect((await fetch(`${t.hub.localUrl}/hub/mirror/messages/970000000000000001`, { method: 'PUT', headers: { authorization: `Bot ${peer}` }, body: copy })).status).toBe(200)
+  expect((await files())['desk.png']!.id).toBe(idOf(early))
+  // The agent posts the file again, and one a live block names: readers are told, and the newest wins.
+  const told = () => versions(ownerFrames, id).length
+  let before = told()
+  const again = await th.send({ content: 'New screenshot', files: [{ name: 'desk.png', attachment: png(4) }, { name: 'phone.png', attachment: png(5) }] })
+  await waitFor(() => told() > before)
+  expect((await files())['desk.png']!.id).toBe(idOf(again)); expect(Object.keys(await files()).sort()).toEqual(['desk.png', 'full.patch', 'phone.png'])
+  const logFile = await th.send({ files: [{ name: 'build.log', attachment: Buffer.from('log') }] })
+  expect((await put(id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['two'], file: 'build.log' } })).status).toBe(200)
+  expect((await files())['build.log']!.id).toBe(idOf(logFile))
+  // Deleted, the newest is gone and the one before it is used again; the board file is never a named file.
+  before = told(); await again.delete(); await waitFor(() => told() > before)
+  expect((await files())['desk.png']!.id).toBe(idOf(early)); expect((await files())['phone.png']).toBeUndefined()
+  expect((await publish(id, document(2, fence('diff', { path: 'a.ts', add: 1, file: BOARD_FILE })), carrier.id)).status).toBe(200)
+  expect((await files())[BOARD_FILE]).toBeUndefined(); expect(Object.keys(await files()).sort()).toEqual(['desk.png', 'full.patch'])
+})
+
 test('64 KiB per version, and the versions kept per thread fit 512 KiB in total', async () => {
   const th = await parent.threads.create({ name: 'byte-budget' }), id = th.id
   const big = (v: number) => document(v, '').padEnd(BOARD_BYTES - 64, String(v % 10))
@@ -335,13 +380,16 @@ test('a partial update replaces one live block of the latest version: writer onl
   // Masked like a publish: escaped and plain secrets are caught, and the block is marked.
   const secret = 'sk-' + 'q'.repeat(32)
   const masked = await paced(id, 'now', `{"v":1,"block":{"kind":"step","id":"now","label":"Using sk-\\u0071${'q'.repeat(31)}","detail":"DB_PASSWORD=hunter2hunter2"}}`)
-  expect(masked.status).toBe(200); expect(await masked.json()).toMatchObject({ v: 1, id: 'now', redacted: true })
+  expect(masked.status).toBe(200); expect(await masked.clone().json()).toMatchObject({ v: 1, id: 'now', redacted: true })
   const log = await paced(id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['two', `token ${secret}`] } }); expect(log.status).toBe(200)
   const after = await view(id, member)
+  // Each live block says when it was written, later than the one before it: a reader keeps the newer.
+  const stepAt = ((await masked.json()) as { updated_at: string }).updated_at, logAt = ((await log.json()) as { updated_at: string }).updated_at
+  expect(Date.parse(logAt)).toBeGreaterThan(Date.parse(stepAt))
   expect(after.board.live).toEqual({ v: 1, blocks: {
     now: '```board:step\n{"id":"now","redacted":true,"label":"Using [redacted]","state":"running","detail":"[redacted]"}\n```',
     log: '```board:log\n{"id":"log","redacted":true,"lines":["two","token [redacted]"]}\n```',
-  } })
+  }, updated_at: { now: stepAt, log: logAt } })
   expect(JSON.stringify(after)).not.toContain(secret)
   // No new version, no new file, no Discord edit: the history and the carrier are as published.
   expect(after.board.versions).toEqual(before.board.versions); expect(await files()).toBe(filesBefore)
@@ -350,7 +398,7 @@ test('a partial update replaces one live block of the latest version: writer onl
   expect((await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM panel_blocks WHERE thread=?', args: [id] })).rows[0]?.n).toBe(2)
   // Readers get the block itself, live; bots get nothing.
   await waitFor(() => memberFrames.some(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log'))
-  expect(memberFrames.find(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log')!.d as unknown).toEqual({ thread_id: id, slot: 'board', v: 1, id: 'log', text: after.board.live.blocks.log })
+  expect(memberFrames.find(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log')!.d as unknown).toEqual({ thread_id: id, slot: 'board', v: 1, id: 'log', text: after.board.live.blocks.log, updated_at: logAt })
   expect(botFrames).toEqual([])
   // Capped as a publish: a body over a block's size, and a board that would pass 64 KiB.
   expect((await paced(id, 'log', JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: ['x'], pad: 'y'.repeat(BLOCK_BYTES + 2048) } }))).status).toBe(413)
@@ -361,7 +409,80 @@ test('a partial update replaces one live block of the latest version: writer onl
   expect((await paced(full.id, 'log', { v: 1, block: { kind: 'log', id: 'log', lines: ['still short'] } })).status).toBe(200)
   // The next version carries the writer's blocks: the live ones go.
   expect((await publish(id, liveBoard(2), carrier.id)).status).toBe(200)
-  expect((await view(id)).board.live).toEqual({ v: 2, blocks: {} })
+  expect((await view(id)).board.live).toEqual({ v: 2, blocks: {}, updated_at: {} })
+})
+
+test('the caps count bytes of what the producer sent: a file within 64 KiB publishes even when it is kept longer, and a block over 24 KiB of bytes is refused', async () => {
+  const th = await parent.threads.create({ name: 'caps-in-bytes' }), id = th.id
+  // Forty steps blocks, each kept with its default outcome written out: longer as kept than as sent.
+  const steps = (n: number) => fence('steps', { id: `s${n}`, items: Array.from({ length: 40 }, () => ({ label: 'a' })) })
+  const sent = document(1, Array.from({ length: 40 }, (_, n) => steps(n)).join('\n') + '\n').padEnd(BOARD_BYTES - 16_000, 'x')
+  expect(Buffer.byteLength(sent)).toBeLessThan(BOARD_BYTES)
+  const posted = await publish(id, sent); expect(posted.status).toBe(200)
+  const kept = (await view(id)).board.versions[0].markdown as string
+  expect(Buffer.byteLength(kept)).toBeGreaterThan(BOARD_BYTES)
+  expect(splitBoard(kept).filter(p => p.fence && 'block' in parseBlock(p.fence.kind, p.fence.body))).toHaveLength(40)
+  // A retry of the same file is still the same version, and the kept file can be read back.
+  expect((await publish(id, sent, ((await posted.json()) as { id: string }).id)).status).toBe(200)
+  // A live block may change such a board, not make it longer still.
+  const live = (items: unknown[]) => put(id, 's0', { v: 1, block: { kind: 'steps', id: 's0', items } })
+  expect((await live(Array.from({ length: 40 }, () => ({ label: 'b', outcome: 'done' })))).status).toBe(200)
+  expect((await live(Array.from({ length: 40 }, () => ({ label: 'a longer label than before', outcome: 'done' })))).status).toBe(413)
+  // One byte over 64 KiB as sent is refused, whatever it is made of.
+  expect((await publish((await parent.threads.create({ name: 'caps-over' })).id, document(1, '').padEnd(BOARD_BYTES - 1, 'x') + 'é')).status).toBe(413)
+  // 24 KiB per block is bytes: this log is under it in characters and over it in bytes, so it stays text.
+  const wide = fence('log', { lines: Array.from({ length: 69 }, () => 'é'.repeat(297)) })
+  expect(wide.length).toBeLessThan(BLOCK_BYTES); expect(Buffer.byteLength(wide)).toBeGreaterThan(BLOCK_BYTES)
+  const other = await parent.threads.create({ name: 'caps-block' })
+  expect((await publish(other.id, document(1, [wide, fence('log', { id: 'log', lines: ['one'] })].join('\n')))).status).toBe(200)
+  const parts = splitBoard((await view(other.id)).board.versions[0].markdown).filter(p => p.fence).map(p => parseBlock(p.fence!.kind, p.fence!.body))
+  expect(parts[0]).toEqual({ invalid: 'The log block is larger than 24 KiB' }); expect(parts[1]).toMatchObject({ block: { kind: 'log' } })
+  // A live block over 24 KiB is 413 at any size, also just past the cap.
+  const small = await parent.threads.create({ name: 'caps-live' }); await small.send({ files: [file(liveBoard(1))] })
+  for (const count of [82, 83, 90]) {
+    const body = JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: Array.from({ length: count }, () => 'x'.repeat(296)) } })
+    const res = await put(small.id, 'log', body)
+    expect([count, res.status]).toEqual([count, Buffer.byteLength(JSON.stringify({ id: 'log', lines: Array.from({ length: count }, () => 'x'.repeat(296)) })) > BLOCK_BYTES ? 413 : 200])
+  }
+})
+
+test('the hub draws what the client draws: forty blocks and one block per id; the rest stay text and take no live update or choice', async () => {
+  const th = await parent.threads.create({ name: 'admitted-blocks' }), id = th.id
+  const step = (n: number, bid = `s${n}`) => fence('step', { id: bid, label: `Step ${n}` })
+  const options = [{ id: 'yes', label: 'Yes', send: 'Yes.' }]
+  const body = [...Array.from({ length: 38 }, (_, n) => step(n)), step(100, 's0'), fence('actions', { id: 's1', options }), fence('actions', { id: 'ask', options }),
+    step(39), step(40), fence('actions', { id: 'late', options })].join('\n')
+  await th.send({ files: [file(document(1, body))] })
+  const kept = splitBoard((await view(id)).board.versions[0].markdown).filter(p => p.fence)
+  expect(kept).toHaveLength(44)
+  // Kept as blocks (in the hub's own form) or as the text they were, in the order the client decides.
+  const canonical = kept.map(p => p.text === blockText((parseBlock(p.fence!.kind, p.fence!.body) as { block: Block }).block))
+  expect(canonical).toEqual([...Array(38).fill(true), false, false, true, true, false, false])
+  const live = (bid: string, label: string) => put(id, bid, { v: 1, block: { kind: 'step', id: bid, label } })
+  expect((await live('s39', 'Fortieth')).status).toBe(200)
+  // The forty-first block, and a second block with an id already used, are text: nothing finds them.
+  expect((await live('s40', 'Forty-first')).status).toBe(404)
+  const act = (block: string) => member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block, option: 'yes' } })
+  expect((await act('late')).status).toBe(404); expect((await act('s1')).status).toBe(404)
+  expect(Object.keys((await view(id)).board.live.blocks)).toEqual(['s39'])
+})
+
+test('a live update is refused in an archived or locked thread, and reaches no reader who lost read-history', async () => {
+  const channel = await parent.guild.channels.create({ name: 'live-scoped', type: ChannelType.GuildText }); const th = await channel.threads.create({ name: 'live-closed' }), id = th.id
+  await th.send({ files: [file(liveBoard(1))] })
+  const tick = async (label: string) => { await new Promise(r => setTimeout(r, 300)); return put(id, 'now', { v: 1, block: { kind: 'step', id: 'now', label } }) }
+  const blocks = (frames: Frame[]) => frames.filter(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id).length
+  expect((await tick('Open')).status).toBe(200); await waitFor(() => blocks(memberFrames) === 1 && blocks(ownerFrames) === 1)
+  await owner.json(`/client/channels/${channel.id}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.READ_MESSAGE_HISTORY) } })
+  expect((await tick('Not for the member')).status).toBe(200); await waitFor(() => blocks(ownerFrames) === 2)
+  await t.hub.events.flush(); expect(blocks(memberFrames)).toBe(1)
+  const stored = async () => String((await t.hub.store.db.execute({ sql: "SELECT text FROM panel_blocks WHERE thread=? AND id='now'", args: [id] })).rows[0]?.text)
+  const before = await stored()
+  for (const close of [() => th.setArchived(true), async () => { await th.setArchived(false); await th.setLocked(true) }]) {
+    await close()
+    const res = await tick('Into a closed thread'); expect(res.status).toBe(403); expect(await res.json()).toEqual({ message: 'Thread is closed' })
+  }
+  expect(await stored()).toBe(before); expect(blocks(ownerFrames)).toBe(2)
 })
 
 test('partial updates are limited to four a second per thread, with 429 and retry_after', async () => {
@@ -371,6 +492,9 @@ test('partial updates are limited to four a second per thread, with 429 and retr
   const results = []
   for (let n = 0; n < 6; n++) results.push(await tick(n))
   expect(results.slice(0, 4).map(r => r.status)).toEqual([200, 200, 200, 200])
+  // Updates of one block in the same instant still order: each time is later than the last.
+  const times = await Promise.all(results.slice(0, 4).map(async r => Date.parse(((await r.clone().json()) as { updated_at: string }).updated_at)))
+  expect(times).toEqual([...new Set(times)].sort((a, b) => a - b))
   const limited = results[4]!
   expect(limited.status).toBe(429); expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
   const body = await limited.json() as { retry_after: number; global: boolean }
@@ -392,15 +516,17 @@ test('a board action reaches the writer bot as a button click on the carrier, on
     const act = (body: unknown, device = member) => device.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: body })
     const messagesBefore = await t.hub.twin.prisma.message.count({ where: { channelId: id } })
     // Only an option present in the latest version, on an actions block.
-    expect((await act({ v: 1, block: 'ask', option: 'maybe' })).status).toBe(404)
-    expect((await act({ v: 1, block: 'st', option: 'yes' })).status).toBe(404)
-    expect((await act({ v: 1, block: 'nope', option: 'yes' })).status).toBe(404)
+    // Every refusal names its reason as a code, beside the words.
+    const refused = async (res: Response, status: number, reason: string) => { expect(res.status).toBe(status); expect(await res.json()).toEqual({ error: expect.any(String), reason }) }
+    await refused(await act({ v: 1, block: 'ask', option: 'maybe' }), 404, 'unknown')
+    await refused(await act({ v: 1, block: 'st', option: 'yes' }), 404, 'unknown')
+    await refused(await act({ v: 1, block: 'nope', option: 'yes' }), 404, 'unknown')
     expect((await act({ v: 1, block: 'ask' })).status).toBe(400)
     const chose = await act({ v: 1, block: 'ask', option: 'yes' })
     expect(chose.status).toBe(200); expect(await chose.json()).toMatchObject({ custom_id: 'board:ask:yes', acknowledged: true })
     expect(clicks).toEqual([{ customId: 'board:ask:yes', message: carrier.id, user: memberId }])
     // Said once: a second choice, from anyone, is refused.
-    expect((await act({ v: 1, block: 'ask', option: 'no' }, owner)).status).toBe(409)
+    await refused(await act({ v: 1, block: 'ask', option: 'no' }, owner), 409, 'chosen')
     const s = await view(id)
     expect(s.board.versions.at(-1).choices).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String) }])
     // The hub itself did nothing: no message, no new version, the option's text is not sent.
@@ -409,9 +535,17 @@ test('a board action reaches the writer bot as a button click on the carrier, on
     expect(s.board.versions.map((x: Version) => x.v)).toEqual([1])
     // A newer version makes the old one stale; the new one can be answered again.
     expect((await publish(id, liveBoard(2), carrier.id)).status).toBe(200)
-    expect((await act({ v: 1, block: 'ask', option: 'no' })).status).toBe(409)
+    await refused(await act({ v: 1, block: 'ask', option: 'no' }), 409, 'stale')
     expect((await act({ v: 2, block: 'ask', option: 'no' })).status).toBe(200)
     expect(clicks.map(c => c.customId)).toEqual(['board:ask:yes', 'board:ask:no'])
+    // A board action cannot be forged as an ordinary button click on the carrier, in either form of its id,
+    // nor sent with an id that would read as another block or option.
+    for (const customId of ['board:ask:yes', 'board:2:ask:yes']) {
+      const forged = await member.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: id, messageId: carrier.id, customId } })
+      expect(forged.status).toBe(400); expect(await forged.json()).toEqual({ error: 'No such component on this message' })
+    }
+    for (const body of [{ v: 2, block: 'ask:yes', option: 'yes' }, { v: 2, block: 'ask', option: 'yes:x' }, { v: '2', block: 'ask', option: 'yes' }, { v: 2, block: ['ask'], option: 'yes' }]) expect((await act(body)).status, JSON.stringify(body)).toBeGreaterThanOrEqual(400)
+    expect(clicks).toHaveLength(2)
     // The same right as a message button: a person who cannot see the thread cannot choose.
     expect((await publish(id, liveBoard(3), carrier.id)).status).toBe(200)
     await owner.json(`/client/channels/${parent.id}/permissions/${memberId}`, { method: 'PUT', json: { type: 1, allow: '0', deny: String(P.VIEW_CHANNEL) } })
@@ -468,21 +602,76 @@ test("a click on a board reaches only its writer: another machine's connected bo
   } finally { peerBot.off('interactionCreate', onPeer); bot.off('interactionCreate', onWriter); await peerBot.destroy() }
 }, 30_000)
 
-test('the writer may delete its carrier with a click it received, which clears the board as on the channel route', async () => {
-  const th = await parent.threads.create({ name: 'writer-webhook-delete' }), id = th.id
-  await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
-  let deleted = 0
+test("with a click it received the writer may edit the carrier's text and delete it (which clears the board); an interaction edit cannot change the board file", async () => {
+  const th = await parent.threads.create({ name: 'writer-webhook' }), id = th.id
+  const carrier = await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  const stored = async () => { const m = await t.hub.twin.prisma.message.findUnique({ where: { id: carrier.id } }); return [m?.content, m?.attachments] }
+  const before = await stored(), kept = async () => JSON.stringify({ ...(await view(id)).board, versions: (await view(id)).board.versions.map((x: Version) => [x.v, x.markdown]) })
+  const snapshot = await kept(), files = async () => Number((await t.hub.store.db.execute("SELECT count(*) AS n FROM attachments WHERE uploaded_by='panel:board'")).rows[0]?.n), filesBefore = await files()
+  const answers: Record<string, number> = {}
   const onWriter = async (i: import('discord.js').Interaction) => {
     if (!i.isButton() || i.channelId !== id) return
     await i.deferUpdate()
-    deleted = (await fetch(`${t.hub.localUrl}/api/v10/webhooks/${i.applicationId}/${i.token}/messages/@original`, { method: 'DELETE' })).status
+    const webhook = `${t.hub.localUrl}/api/v10/webhooks/${i.applicationId}/${i.token}/messages/@original`
+    const patch = (body: unknown) => fetch(webhook, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    // Naming the attachments, to drop the board file or to swap it, changes none: a board's file
+    // has one way in, the publish, with its version rule.
+    await patch({ content: 'Board updated', attachments: [] })
+    const form = new FormData(); form.set('payload_json', JSON.stringify({ content: 'Board updated', attachments: [{ id: 0, filename: BOARD_FILE }] }))
+    form.set('files[0]', new Blob([liveBoard(2)], { type: 'text/markdown' }), BOARD_FILE)
+    await fetch(webhook, { method: 'PATCH', body: form })
+    answers['unchanged'] = Number(JSON.stringify(await stored()) === JSON.stringify(before) && await kept() === snapshot && await files() === filesBefore)
+    answers['text'] = (await patch({ content: 'Board updated, choice taken' })).status
+    answers['kept'] = Number((await stored())[1] === before[1] && await kept() === snapshot)
+    answers['delete'] = (await fetch(webhook, { method: 'DELETE' })).status
   }
   bot.on('interactionCreate', onWriter)
   try {
     await member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option: 'yes' } })
-    await waitFor(() => deleted !== 0); expect(deleted).toBe(204)
+    await waitFor(() => answers['delete'] !== undefined)
+    expect(answers['unchanged']).toBe(1); expect(answers['text']).toBe(200); expect(answers['kept']).toBe(1); expect(answers['delete']).toBe(204)
     await waitFor(async () => (await view(id)).board === null)
   } finally { bot.off('interactionCreate', onWriter) }
+})
+
+test('actions: 2 in the header puts the version in the custom_id; the click is sent in the thread\'s turn, so it is for the version the bot is told', async () => {
+  const th = await parent.threads.create({ name: 'versioned-actions' }), id = th.id
+  const versioned = (v: number, form = 2) => liveBoard(v).replace(`v: ${v}\n`, `v: ${v}\nactions: ${form}\n`)
+  const carrier = await th.send({ content: 'Board updated', files: [file(versioned(1))] })
+  const fileOf = async (v: number) => String((await t.hub.store.db.execute({ sql: 'SELECT attachment FROM panel_versions WHERE thread=? AND v=?', args: [id, v] })).rows[0]?.attachment)
+  const got: Array<{ customId: string; file: string | undefined }> = []
+  const onClick = (i: import('discord.js').Interaction) => { if (i.isButton() && i.channelId === id) { got.push({ customId: i.customId, file: i.message.attachments.first()?.id }); void i.deferUpdate() } }
+  bot.on('interactionCreate', onClick)
+  const act = (body: unknown) => member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: body })
+  const twin = t.hub.twin, click = twin.simulateButtonClick.bind(twin)
+  try {
+    expect((await view(id)).board.versions[0].actions).toBe(2)
+    // A publish that arrives after the hub accepted the click and before the bot has it: it waits its turn.
+    let racing: Promise<Response> | undefined
+    twin.simulateButtonClick = async (input) => { racing = publish(id, versioned(2), carrier.id); await new Promise(r => setTimeout(r, 150)); return click(input) }
+    const first = await act({ v: 1, block: 'ask', option: 'yes' })
+    twin.simulateButtonClick = click
+    expect(await first.json()).toMatchObject({ custom_id: 'board:1:ask:yes', acknowledged: true })
+    expect((await racing!).status).toBe(200)
+    expect(got).toEqual([{ customId: 'board:1:ask:yes', file: await fileOf(1) }])
+    expect(parseActionId(got[0]!.customId)).toEqual({ v: 1, block: 'ask', option: 'yes' })
+    const s = await view(id)
+    expect(s.board.versions.map((x: { v: number; choices: unknown[] }) => [x.v, x.choices.length])).toEqual([[1, 1], [2, 0]])
+    // The next version says its own number; a click for the old one is refused before it is sent.
+    expect((await act({ v: 1, block: 'ask', option: 'no' })).status).toBe(409)
+    expect(await (await act({ v: 2, block: 'ask', option: 'no' })).json()).toMatchObject({ custom_id: 'board:2:ask:no' })
+    expect(got.map(g => g.customId)).toEqual(['board:1:ask:yes', 'board:2:ask:no'])
+    // A retry must name the same form; a version without the field, or with 1, keeps the short form.
+    expect((await publish(id, liveBoard(2), carrier.id)).status).toBe(409)
+    expect((await publish(id, versioned(2), carrier.id)).status).toBe(200)
+    expect((await publish(id, versioned(3, 1), carrier.id)).status).toBe(200)
+    expect((await view(id)).board.versions.map((x: { actions?: number }) => x.actions ?? 1)).toEqual([2, 2, 1])
+    expect(await (await act({ v: 3, block: 'ask', option: 'yes' })).json()).toMatchObject({ custom_id: 'board:ask:yes' })
+    expect(parseActionId('board:ask:yes')).toEqual({ block: 'ask', option: 'yes' })
+    expect((await publish(id, versioned(4, 3), carrier.id)).status).toBe(400)
+    for (const other of ['board:ask', 'board:0:ask:yes', 'board:1:ask:yes:x', 'panel:ask:yes', 'board:-a:yes']) expect(parseActionId(other)).toBeNull()
+    expect(actionCustomId('a'.repeat(32), 'b'.repeat(32), Number.MAX_SAFE_INTEGER).length).toBe(88)
+  } finally { twin.simulateButtonClick = click; bot.off('interactionCreate', onClick) }
 })
 
 test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s it is released and a late acknowledgement is refused', async () => {
@@ -505,7 +694,7 @@ test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s 
     await waitFor(async () => (await latest()).pending?.[0]?.state === 'waiting')
     expect((await latest()).pending).toEqual([{ block: 'ask', option: 'yes', user_id: memberId, at: expect.any(String), state: 'waiting' }])
     const meanwhile = await act({ v: 1, block: 'ask', option: 'no' }, owner)
-    expect(meanwhile.status).toBe(409); expect(((await meanwhile.json()) as { error: string }).error).toBe('Waiting for the agent')
+    expect(meanwhile.status).toBe(409); expect(await meanwhile.json()).toEqual({ error: 'Waiting for the agent', reason: 'waiting' })
     const stood = await slow
     expect(stood.status).toBe(200); expect(await stood.json()).toMatchObject({ acknowledged: true, custom_id: 'board:ask:yes' })
     expect(await latest()).toMatchObject({ choices: [{ block: 'ask', option: 'yes', user_id: memberId }] }); expect((await latest()).pending).toBeUndefined()
@@ -533,6 +722,26 @@ test('a choice waits for the bot: acknowledged it stands, unacknowledged in 3 s 
   } finally { bot.off('interactionCreate', onClick) }
 }, 30_000)
 
+test('a choice always settles: when the wait for the bot fails, the click expires and the block is free again', async () => {
+  const th = await parent.threads.create({ name: 'action-settles' }), id = th.id
+  await th.send({ content: 'Board updated', files: [file(liveBoard(1))] })
+  const got: import('discord.js').ButtonInteraction[] = []
+  const onClick = (i: import('discord.js').Interaction) => { if (i.isButton() && i.channelId === id && got.push(i) > 1) void i.deferUpdate() }
+  bot.on('interactionCreate', onClick)
+  const wait = vi.spyOn(t.hub.api as unknown as { waitForAck: () => Promise<unknown> }, 'waitForAck').mockRejectedValueOnce(new Error('the database is busy'))
+  try {
+    const act = (option: string) => member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option } })
+    expect((await act('yes')).status).toBe(500)
+    const latest = (await view(id)).board.versions.at(-1) as { choices: unknown[]; pending?: Array<{ state: string }> }
+    expect(latest.choices).toEqual([]); expect(latest.pending).toMatchObject([{ state: 'failed' }])
+    await waitFor(() => got.length === 1)
+    await expect(got[0]!.deferUpdate()).rejects.toMatchObject({ code: 10062 })
+    // Free at once for the next choice, which the bot acknowledges.
+    expect(await (await act('no')).json()).toMatchObject({ acknowledged: true })
+    expect((await view(id)).board.versions.at(-1).choices).toMatchObject([{ block: 'ask', option: 'no' }])
+  } finally { wait.mockRestore(); bot.off('interactionCreate', onClick) }
+})
+
 test('open: true in the header marks the version and its update for the desktop app; other values are refused', async () => {
   const th = await parent.threads.create({ name: 'auto-open' }), id = th.id
   const opened = (v: number) => liveBoard(v).replace('v: ' + v + '\n', `v: ${v}\nopen: true\n`)
@@ -548,10 +757,37 @@ test('open: true in the header marks the version and its update for the desktop 
   expect((await publish(id, liveBoard(3).replace('v: 3\n', 'v: 3\nopen: yes\n'), msg.id)).status).toBe(400)
 })
 
-test('a restarted hub returns the retained snapshot and per-device cursor', async () => {
+test('a restarted hub returns the retained snapshot and per-device cursor, and expires a choice that was waiting for the bot', async () => {
   const th = await parent.threads.create({ name: 'restart-proof' }), id = th.id; await th.send('Publisher present.')
-  await th.send({ files: [file(document(1))] }); await seen(id, 1); const before = await view(id), cookie = owner.cookie
-  await closeClients(); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, extensions: [] }); await t.hub.start()
+  await th.send({ files: [file(liveBoard(1))] }); await seen(id, 1); const before = await view(id), cookie = owner.cookie
+  // A click the writer acknowledged before the restart: its token is still Discord-valid after it.
+  const other = await parent.threads.create({ name: 'restart-token' })
+  await other.send({ files: [file(liveBoard(1))] })
+  const acknowledged: import('discord.js').ButtonInteraction[] = []
+  bot.on('interactionCreate', (i) => { if (i.isButton() && i.channelId === other.id) { acknowledged.push(i); void i.deferUpdate() } })
+  expect(await (await member.fetch(`/client/threads/${other.id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option: 'yes' } })).json()).toMatchObject({ acknowledged: true })
+  // A choice the bot has received and not yet acknowledged when the hub goes down.
+  const held: import('discord.js').ButtonInteraction[] = []
+  bot.on('interactionCreate', (i) => { if (i.isButton() && i.channelId === id) held.push(i) })
+  const waiting = member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block: 'ask', option: 'yes' } }).then(r => r.status, () => 0)
+  await waitFor(() => held.length === 1)
+  expect((await view(id)).board.versions[0].pending).toMatchObject([{ block: 'ask', state: 'waiting' }])
+  await closeClients(); await t.hub.stop(); await waiting
+  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, extensions: [] }); await t.hub.start()
   owner = new TestDevice(t.hub); owner.cookie = cookie
   expect(await view(id)).toEqual(before); expect(before.seen_version).toBe(1)
-})
+  // Nobody waits for it any more: the late acknowledgement is refused, as after the three seconds,
+  // and the board shows no choice, so the bot cannot act on one a person may make again.
+  const late = await fetch(`${t.hub.localUrl}/api/v10/interactions/${held[0]!.id}/${held[0]!.token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 6 }) })
+  expect(late.status).toBe(404); expect(await late.json()).toMatchObject({ code: 10062 })
+  const after = (await view(id)).board.versions[0]
+  expect(after.choices).toEqual([]); expect(after.pending).toBeUndefined()
+  // The hub no longer knows who received the older click, so its token edits and deletes no carrier,
+  // the writer's own included (the channel routes do that); the board and the choice made stand.
+  const old = `${t.hub.localUrl}/api/v10/webhooks/${acknowledged[0]!.applicationId}/${acknowledged[0]!.token}/messages/@original`
+  expect((await fetch(old, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'Late edit' }) })).status).toBe(403)
+  expect((await fetch(old, { method: 'DELETE' })).status).toBe(403)
+  expect((await view(other.id)).board.versions[0]).toMatchObject({ v: 1, choices: [{ block: 'ask', option: 'yes' }] })
+  const mine = await fetch(`${t.hub.localUrl}/api/v10/channels/${other.id}/messages/${(await view(other.id)).board.message_id}`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  expect(mine.status).toBe(204); await waitFor(async () => (await view(other.id)).board === null)
+}, 30_000)

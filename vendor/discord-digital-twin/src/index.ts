@@ -313,6 +313,8 @@ export class DigitalDiscord {
       this.seeded = true
     }
 
+    await this.options.extension?.beforeListen?.()
+
     if (this.options.gatewayProxy && this.botToken.includes(':')) {
       this.authorizeGatewayClient({ token: this.options.gatewayClientKey?.(this.botToken) ?? this.botToken, guildIds: this.guildIds })
     }

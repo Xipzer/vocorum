@@ -13,7 +13,21 @@ import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminde
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept.
 export type Gap = { after: string; before: string }
-export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; arrival?: string; gaps?: Gap[] }
+// `staleFrom`: the newest message that was loaded when the event socket closed. Until the
+// newest page is fetched again (the catch-up), what lies between it and messages arriving live
+// is unknown: those wait in `waiting` and join the list with that page, after the gap if there
+// is one. `overdue`: the catch-up failed or is taking too long, so they no longer wait: they
+// are in the list behind a gap that stands for what may be missing.
+// `sent`: this person's latest send from this window, by the id of its row: the local one, or
+// the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
+export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true }
+
+// After a wake: how long other people's live messages wait for the catch-up before they are
+// shown behind a gap, how long one try at the catch-up may take, and how soon a failed one is
+// tried again (doubling up to the last).
+const HOLD_MS = 5000
+const CATCH_UP_MS = 10_000
+const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
 const KEEP_HIDDEN = 100
@@ -72,9 +86,68 @@ export function dmName(c: Channel, me: string) {
   return u ? displayName(u) : 'Direct message'
 }
 
+// What the person did here, or was heard live, to something the hub keeps a copy of (read
+// positions, the bookmark list). A copy asked for before the hub had a change may predate it,
+// so when the copy lands every change it may predate is made again on top. One change per
+// key: a later one takes its place.
+class Changes<T> {
+  private made = new Map<string, { change: (value: T) => T; taken: number }>()
+  private asked = new Set<number>()
+  private clock = 0
+
+  // `pending`: on its way to the hub, until `taken` or `drop`. Otherwise the hub has it already.
+  make(key: string, change: (value: T) => T, pending = false) {
+    const entry = { change, taken: pending ? Infinity : ++this.clock }
+    this.made.delete(key)
+    this.made.set(key, entry)
+    this.forget()
+    return entry
+  }
+  has(key: string, entry: object) {
+    return this.made.get(key) === entry
+  }
+  // The hub has answered: copies asked for from now on hold the change.
+  taken(key: string, entry: { taken: number }) {
+    if (!this.has(key, entry)) return
+    entry.taken = ++this.clock
+    this.forget()
+  }
+  // The hub did not take it, or something else settled the matter.
+  drop(key: string, entry?: object) {
+    if (!entry || this.has(key, entry)) this.made.delete(key)
+  }
+  // A copy is asked for: `land` puts on it what it may predate, `fail` is for one that never came.
+  ask() {
+    this.asked.add(++this.clock)
+    return this.clock
+  }
+  land(asked: number, value: T) {
+    this.asked.delete(asked)
+    for (const entry of this.made.values()) if (entry.taken > asked) value = entry.change(value)
+    this.forget()
+    return value
+  }
+  fail(asked: number) {
+    this.asked.delete(asked)
+    this.forget()
+  }
+  // A change the hub had before every copy still on its way was asked for is in all of them.
+  private forget() {
+    const oldest = Math.min(...this.asked)
+    for (const [key, entry] of this.made) if (entry.taken < oldest) this.made.delete(key)
+  }
+}
+
+type Seen = Record<string, string>
+
 class Store {
   data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null }
-  private unsentRead: Record<string, string> = {}
+  // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
+  // the hub had one does not undo it.
+  private reads = new Changes<Seen>()
+  private saves = new Changes<Bookmark[]>()
+  // Reads waiting to be sent, each with its change in `reads`.
+  private unsentRead: Record<string, { at: string; change: { taken: number } }> = {}
   private readTimer: number | undefined
   private accessTimer: number | undefined
   private listeners = new Set<() => void>()
@@ -120,17 +193,21 @@ class Store {
       this.lateMessages = []
     }
     let state: Awaited<ReturnType<typeof api.state>>
+    const asked = this.reads.ask()
     try {
       state = await api.state()
+    } catch (error) {
+      this.reads.fail(asked)
+      throw error
     } finally {
       this.loading--
     }
     // Direct messages live with the channels, under the "@me" server, as Discord routes them.
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
     // Read state lives on the hub so every device agrees; localStorage is the offline copy.
-    // The hub's positions win (one may have moved back: mark unread), except reads this
-    // device has not sent yet.
-    let seen = mergeSeen({ ...this.data.seen, ...(state.read ?? {}) }, this.unsentRead)
+    // The hub's positions win (one may have moved back: mark unread), except what this person
+    // read or marked unread here that the hub may not have had when it answered.
+    let seen = this.reads.land(asked, { ...this.data.seen, ...(state.read ?? {}) })
     // First sight is read: an owner who has never read anything starts with nothing unread.
     if (Object.keys(state.read ?? {}).length === 0 && Object.keys(this.data.seen).length === 0) {
       seen = {}
@@ -256,7 +333,67 @@ class Store {
     this.loadingOverview = null
     forgetRunClocks()
     const sessions = Object.fromEntries(Object.entries(this.data.sessions).map(([id, s]) => [id, s.runStartedAt == null ? s : { ...s, runStartedAt: null }]))
-    this.set({ online, sessions })
+    // From here on messages can be missed. The first close counts: a later one must not move the mark past a hole.
+    const messages = Object.fromEntries(Object.entries(this.data.messages).map(([id, m]) => {
+      const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
+      return [id, staleFrom === m.staleFrom ? m : { ...m, staleFrom }]
+    }))
+    this.set({ online, sessions, messages })
+    // No catch-up is tried while the hub is out of reach: the next connection starts one.
+    for (const tries of this.catchUps.values()) {
+      window.clearTimeout(tries.retry)
+      tries.retry = undefined
+      tries.delay = RETRY_MS[0]
+    }
+  }
+
+  // A catch-up that fails or does not come. Per stale channel: the timer that ends the wait of
+  // its held messages, and the next try with its delay.
+  private catchUps = new Map<string, { hold?: number; retry?: number; delay: number }>()
+  private catchUp(channelId: string) {
+    let tries = this.catchUps.get(channelId)
+    if (!tries) this.catchUps.set(channelId, (tries = { delay: RETRY_MS[0] }))
+    return tries
+  }
+
+  // A message is held back for the catch-up: no longer than HOLD_MS from the first one.
+  private holdBack(channelId: string) {
+    const tries = this.catchUp(channelId)
+    tries.hold ??= window.setTimeout(() => this.showHeld(channelId), HOLD_MS)
+  }
+
+  // The catch-up is overdue: what was held goes into the list behind a gap, where the hole may
+  // be, and later messages join it there. The channel stays stale, so reaching the end still
+  // reads nothing across the hole.
+  private showHeld(channelId: string) {
+    const page = this.data.messages[channelId]
+    if (!page?.staleFrom || page.overdue) return
+    const list = page.waiting?.length ? mergeById(page.list, page.waiting) : page.list
+    this.setMessages(channelId, { ...page, list, waiting: undefined, overdue: true, gaps: hole(page.staleFrom, list, page.gaps) })
+  }
+
+  // The catch-up failed: nothing waits for it any longer, and for a channel on screen it is
+  // tried again while the hub is in reach. A channel nobody shows loads afresh when opened.
+  private catchUpFailed(channelId: string) {
+    this.showHeld(channelId)
+    const tries = this.catchUp(channelId)
+    window.clearTimeout(tries.retry)
+    tries.retry = undefined
+    if (!this.shown.has(channelId)) return
+    tries.retry = window.setTimeout(() => {
+      tries.retry = undefined
+      if (this.data.online && this.shown.has(channelId) && this.data.messages[channelId]?.staleFrom) void this.loadMessages(channelId, { refresh: true, inPlace: true }).catch(() => {})
+    }, tries.delay)
+    tries.delay = Math.min(tries.delay * 2, RETRY_MS[1])
+  }
+
+  // The newest messages are in, or the chat closed: no timer of the catch-up is left.
+  private catchUpOver(channelId: string) {
+    const tries = this.catchUps.get(channelId)
+    if (!tries) return
+    window.clearTimeout(tries.hold)
+    window.clearTimeout(tries.retry)
+    this.catchUps.delete(channelId)
   }
 
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
@@ -267,54 +404,85 @@ class Store {
     // A cached list older than the channel's last message (opened mid-import, or missed
     // events while away) is refreshed on open instead of shown stale or empty.
     const last = this.channel(channelId)?.last_message_id
-    if (current && !older && !refresh && !current.loading && last && snowflakeGt(last, current.list.at(-1)?.id ?? '0')) refresh = true
+    // Not while a failed catch-up waits for its next try: that comes in its own time.
+    if (current && !older && !refresh && !current.loading && !this.catchUps.get(channelId)?.retry && (current.staleFrom || (last && snowflakeGt(last, current.list.at(-1)?.id ?? '0')))) refresh = true
+    // One load at a time for a channel. A refresh asked for meanwhile (a reconnect) runs when it ends.
+    if (current?.loading && refresh) this.refreshAfter.add(channelId)
     if (current?.loading || (current && !older && !refresh)) return
     if (older && (!current || !current.hasMore)) return
     const keep = inPlace && !older && Boolean(current?.list.length)
     this.setMessages(channelId, { ...current, list: current?.list ?? [], hasMore: current?.hasMore ?? true, loading: true })
+    // A refresh that has not answered in CATCH_UP_MS is given up and counts as failed: the
+    // channel can load nothing else meanwhile, the gap of an overdue catch-up included.
+    const catchUp = !older && (refresh || current?.staleFrom) ? new AbortController() : undefined
+    const givenUp = catchUp && window.setTimeout(() => catchUp.abort(), CATCH_UP_MS)
     try {
       const before = older ? current?.list[0]?.id : undefined
       const priorPrivate = this.data.privateReplies[channelId]
-      const page = await api.messages(channelId, before)
+      const page = await api.messages(channelId, before, catchUp?.signal)
       if (page.privateReplies && this.data.privateReplies[channelId] === priorPrivate) this.set({ privateReplies: { ...this.data.privateReplies, [channelId]: page.privateReplies.map((m) => ({ ...m, private_reply: true })) } })
       const now = this.data.messages[channelId]
       const latest = now?.list ?? []
       const first = page.messages[0]?.id, end = page.messages.at(-1)?.id
-      const newer = latest.filter((m) => snowflakeGt(m.id, end))
+      const newer = [...latest, ...(now?.waiting ?? [])].filter((m) => snowflakeGt(m.id, end))
       if (older) this.setMessages(channelId, { ...now, list: [...page.messages, ...latest], hasMore: page.hasMore, loading: false })
-      else if (!keep || !first) this.setMessages(channelId, { list: mergeById(page.messages, refresh ? newer : []), hasMore: page.hasMore, loading: false })
+      // Newer than the page: what arrived, or was sent, while it was on its way (also on first open).
+      else if (!keep || !first) this.setMessages(channelId, { list: mergeById(page.messages, newer), hasMore: page.hasMore, loading: false })
       else {
         // What is loaded stays; the page replaces its own span (so deletions there show).
-        const kept = page.hasMore ? latest.filter((m) => snowflakeGt(first, m.id)) : []
+        // After a sleep only what was loaded when the socket closed is known to be whole:
+        // a message that arrived live since then is in the list and in the page, and says
+        // nothing about the ones before it.
+        const whole = latest.filter((m) => !snowflakeGt(m.id, end) && !(now?.staleFrom && snowflakeGt(m.id, now.staleFrom)))
+        const kept = page.hasMore ? whole.filter((m) => snowflakeGt(first, m.id)) : []
         const list = mergeById(kept, [...page.messages, ...newer])
-        // A gap only when the newest page starts after everything loaded: it does not overlap.
-        const tail = kept.length && kept.length === latest.length - newer.length ? kept.at(-1)?.id : undefined
-        const gaps = [...(now?.gaps ?? []).map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !(now?.gaps ?? []).some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps) })
+        // A gap only when the newest page starts after everything whole: it does not overlap.
+        const tail = kept.length && kept.length === whole.length ? kept.at(-1)?.id : undefined
+        // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
+        const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
+        const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined })
       }
+      if (!older) this.catchUpOver(channelId)
     } catch (error) {
       const now = this.data.messages[channelId]
       this.setMessages(channelId, { ...now, list: now?.list ?? current?.list ?? [], hasMore: current?.hasMore ?? false, loading: false })
+      if (!older && now?.staleFrom) this.catchUpFailed(channelId)
       throw error
+    } finally {
+      window.clearTimeout(givenUp)
+      this.refreshQueued(channelId)
     }
+  }
+
+  private refreshAfter = new Set<string>()
+  private refreshQueued(channelId: string) {
+    // A catch-up that just failed has its next try set: the queued one is that try.
+    if (this.refreshAfter.delete(channelId) && !this.catchUps.get(channelId)?.retry) void this.loadMessages(channelId, { refresh: true, inPlace: this.shown.has(channelId) }).catch(() => {})
   }
 
   // Loads the next page into a gap; the gap closes when that page reaches the messages after it.
   async fillGap(channelId: string, after: string) {
     const current = this.data.messages[channelId]
     if (!current || current.loading || !current.gaps?.some((g) => g.after === after)) return
-    this.setMessages(channelId, { ...current, loading: true })
+    this.setMessages(channelId, { ...current, loading: true, filling: after })
     try {
       const page = await api.messagesAfter(channelId, after)
       const now = this.data.messages[channelId]!
       const end = page.messages.at(-1)?.id
       const gaps = (now.gaps ?? []).flatMap((g) => (g.after !== after ? [g] : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : []))
       const list = mergeById(now.list, page.messages)
-      this.setMessages(channelId, { ...now, list, loading: false, gaps: openGaps(list, gaps) })
+      // Filling the gap of an overdue catch-up: what is known to be whole now reaches the end of
+      // this page, and a page that reaches the newest message is the catch-up itself.
+      const stale = now.staleFrom !== after ? {} : page.hasMore ? { staleFrom: end ?? after } : { staleFrom: undefined, overdue: undefined }
+      this.setMessages(channelId, { ...now, list, loading: false, filling: undefined, gaps: openGaps(list, gaps), ...stale })
+      if (now.staleFrom === after && !page.hasMore) this.catchUpOver(channelId)
     } catch (error) {
       const now = this.data.messages[channelId]
-      if (now) this.setMessages(channelId, { ...now, loading: false })
+      if (now) this.setMessages(channelId, { ...now, loading: false, filling: undefined })
       throw error
+    } finally {
+      this.refreshQueued(channelId)
     }
   }
 
@@ -333,7 +501,7 @@ class Store {
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
     const m: Message = { id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...(flags && { flags }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true }
-    this.setMessages(channelId, { ...page, list: [...page.list, m], arrival: id })
+    this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
   }
 
@@ -347,10 +515,15 @@ class Store {
   confirmSent(m: Message, local?: string) {
     if (local) this.dropLocal(m.channel_id, local)
     const page = this.data.messages[m.channel_id]
-    if (page && !page.list.some(row => row.id === m.id)) this.receiveMessage(m)
+    if (page && !page.list.some(row => row.id === m.id)) this.receiveMessage(m, true)
+    // A send that showed no row of its own until now (a file, a voice note) is still the
+    // person's own: the chat takes them to it as it does for text, whichever of the reply
+    // and the live event came first.
+    const now = this.data.messages[m.channel_id]
+    if (!local && now?.list.some((row) => row.id === m.id)) this.setMessages(m.channel_id, { ...now, sent: m.id })
   }
 
-  private receiveMessage(m: Message) {
+  private receiveMessage(m: Message, sent = false) {
     const page = this.data.messages[m.channel_id]
     if (!page) return
     // The hub's copy of a message shown locally takes its place. A copy that is already here
@@ -358,11 +531,15 @@ class Store {
     // same words.
     const known = page.list.some((row) => row.id === m.id)
     const local = !known && m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content) : undefined
-    const list = local ? page.list.filter((row) => row !== local) : page.list
-    const last = list.at(-1)
-    const elapsed = Date.now() - Date.parse(m.timestamp)
-    const fresh = !page.loading && last && snowflakeGt(m.id, last.id) && elapsed >= -5000 && elapsed < 60000
-    this.setMessages(m.channel_id, { ...page, list: mergeById(list, [m]), ...(fresh && !local && { arrival: m.id }) })
+    // Back from a sleep, other people's messages wait for the newest page: shown now, one
+    // would stand right under what was loaded, as if nothing had been missed in between.
+    // For a bounded time: once the catch-up is overdue they are shown, behind a gap.
+    if (page.staleFrom && !page.overdue && !known && !local && !sent) {
+      this.setMessages(m.channel_id, { ...page, waiting: mergeById(page.waiting ?? [], [m]) })
+      return this.holdBack(m.channel_id)
+    }
+    const list = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
+    this.setMessages(m.channel_id, { ...page, list, ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, list, page.gaps) }) })
   }
 
   dismissPrivateReply(channelId: string, id: string) {
@@ -372,10 +549,56 @@ class Store {
 
   // Discord's Mark Unread: read up to just before the message, here and on every device.
   markUnread(channelId: string, messageId: string) {
-    this.setSeen(channelId, String(BigInt(messageId) - 1n))
+    const before = String(BigInt(messageId) - 1n)
+    // In place of any read of this channel still on its way.
+    const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: before }), true)
     delete this.unsentRead[channelId]
+    this.setSeen(channelId, before)
     this.set({ held: { ...this.data.held, [channelId]: messageId } })
-    void api.markUnread(channelId, messageId).catch(() => {})
+    // The mentions from there on are unread again: counted at once where the messages are loaded.
+    const counted = this.countMentions(channelId, before)
+    void api.markUnread(channelId, messageId).then(
+      () => {
+        this.reads.taken(channelId, change)
+        if (!counted) this.askMentions(channelId, before)
+      },
+      () => this.reads.drop(channelId, change),
+    )
+  }
+
+  private setMentions(channelId: string, count: number) {
+    if ((this.data.mentions[channelId] ?? 0) === count) return
+    const { [channelId]: _, ...rest } = this.data.mentions
+    this.set({ mentions: count ? { ...rest, [channelId]: count } : rest })
+  }
+
+  // The unread mentions of a channel whose read position moved back to `after`, from its loaded
+  // messages. Only when those hold everything after it: none older still to load, no gap on the
+  // way, the newest in. Says whether it could count.
+  private countMentions(channelId: string, after: string) {
+    const me = this.data.state?.me.id, page = this.data.messages[channelId]
+    if (!me || !page || page.staleFrom || page.loading) return false
+    const rows = page.list.filter((m) => m.channel_id === channelId && !m.local)
+    const reachesBack = !page.hasMore || rows.some((m) => !snowflakeGt(m.id, after))
+    const reachesEnd = !snowflakeGt(this.channel(channelId)?.last_message_id, rows.at(-1)?.id)
+    if (!reachesBack || !reachesEnd || page.gaps?.some((g) => snowflakeGt(g.before, after))) return false
+    this.setMentions(channelId, rows.filter((m) => snowflakeGt(m.id, after) && mentionsUser(m, me)).length)
+    return true
+  }
+
+  // The same count from the hub, once it has the new position: its unread mentions here.
+  private asking = new Set<string>()
+  private askMentions(channelId: string, after: string) {
+    if (this.asking.has(channelId)) return
+    this.asking.add(channelId)
+    void api.inbox({ channelId }).then(
+      ({ mentions }) => {
+        this.asking.delete(channelId)
+        // Not if the position moved again meanwhile: that move counted for itself.
+        if ((this.data.seen[channelId] ?? '0') === after) this.setMentions(channelId, mentions.filter((m) => !m.read).length)
+      },
+      () => void this.asking.delete(channelId),
+    )
   }
 
   // Long history scrolled back through costs memory in every view of it: a channel
@@ -400,6 +623,7 @@ class Store {
       const cut = current?.gaps?.at(-1)?.before
       if (current && cut && !current.loading) this.setMessages(channelId, { ...current, list: current.list.filter((m) => !snowflakeGt(cut, m.id)), hasMore: true, gaps: undefined })
       this.trimMessages(channelId, KEEP_HIDDEN)
+      this.catchUpOver(channelId)
     }
   }
 
@@ -436,12 +660,20 @@ class Store {
     const { [channelId]: _, ...mentions } = this.data.mentions
     this.set(channelId in this.data.mentions ? { seen, mentions } : { seen })
     // Sent 400 ms later, batched, so a quick pass through threads costs one request.
-    this.unsentRead[channelId] = last
+    this.unsentRead[channelId] = { at: last, change: this.reads.make(channelId, (seen) => (snowflakeGt(last, seen[channelId]) ? { ...seen, [channelId]: last } : seen), true) }
     window.clearTimeout(this.readTimer)
     this.readTimer = window.setTimeout(() => {
-      const batch = this.unsentRead
+      const batch = Object.entries(this.unsentRead)
       this.unsentRead = {}
-      void api.markRead(batch).catch(() => Object.assign(this.unsentRead, batch))
+      void api.markRead(Object.fromEntries(batch.map(([id, read]) => [id, read.at]))).then(
+        () => {
+          for (const [id, read] of batch) this.reads.taken(id, read.change)
+        },
+        // Not taken: each goes with the next batch, unless the channel was read further or marked unread since.
+        () => {
+          for (const [id, read] of batch) if (this.reads.has(id, read.change)) this.unsentRead[id] = read
+        },
+      )
     }, 400)
   }
 
@@ -491,14 +723,14 @@ class Store {
     const gone = new Set(ids)
     const remove = (list: Message[]) => list.filter((m) => !(m.channel_id === channelId && gone.has(m.id)))
     this.patchMessages(channelId, remove)
-    if (this.data.bookmarks?.some((b) => gone.has(b.message.id))) this.setBookmarks(this.data.bookmarks.filter((b) => !gone.has(b.message.id)))
+    for (const id of ids) if (this.isBookmarked(id)) this.editBookmarks(`saved:${id}`, unsave(id))
     // A loaded thread can also show its parent's starter.
     for (const t of this.data.state?.threads ?? []) if (t.parent_id === channelId && this.data.messages[t.id]?.list.some((m) => gone.has(m.id))) this.patchMessages(t.id, remove)
   }
 
   private patchMessages(channelId: string, fn: (list: Message[]) => Message[]) {
     const current = this.data.messages[channelId]
-    if (current) this.setMessages(channelId, { ...current, list: fn(current.list) })
+    if (current) this.setMessages(channelId, { ...current, list: fn(current.list), ...(current.waiting && { waiting: fn(current.waiting) }) })
   }
 
   private bumpLastMessage(channelId: string, messageId: string) {
@@ -542,8 +774,12 @@ class Store {
       // Another of this person's devices read, or marked unread, a channel.
       case 'MESSAGE_ACK': {
         const { channel_id: id, message_id: at, manual } = d as { channel_id: string; message_id: string | null; manual: boolean }
-        if (manual) this.setSeen(id, at)
-        else if (at && snowflakeGt(at, this.data.seen[id])) {
+        if (manual) {
+          this.reads.drop(id)
+          this.setSeen(id, at)
+          // Marked unread, here or on another device: the mentions after it count again.
+          if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
+        } else if (at && snowflakeGt(at, this.data.seen[id])) {
           this.setSeen(id, at)
           if (!snowflakeGt(this.channel(id)?.last_message_id, at)) {
             const { [id]: _, ...mentions } = this.data.mentions
@@ -568,7 +804,7 @@ class Store {
         const me = this.data.state?.me.id
         // The person's own message is their next turn: an agent may open the board again.
         if (me && message.author.id === me) nextTurn(message.channel_id)
-        const mention = news && Boolean(me && message.author.id !== me && ((message.content ?? '').includes(`<@${me}>`) || message.mentions?.some((u) => u.id === me)))
+        const mention = Boolean(me && mentionsUser(message, me))
         if (this.loading && news) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
@@ -587,7 +823,7 @@ class Store {
           // Full replacement: Discord omits empty fields (components: []).
           const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
           this.patchMessages(d.channel_id, replace)
-          if (this.data.bookmarks?.some((b) => b.message.id === d.id)) this.setBookmarks(this.data.bookmarks.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
+          if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.
           for (const thread of this.data.state?.threads ?? []) if (thread.parent_id === d.channel_id && this.data.messages[thread.id]?.list.some(m => m.id === d.id)) this.patchMessages(thread.id, replace)
         }
@@ -597,7 +833,7 @@ class Store {
         this.upsertBookmark(d as Bookmark)
         break
       case 'SAVED_MESSAGE_DELETE':
-        this.setBookmarks(this.data.bookmarks?.filter((b) => b.message.id !== d.message_id) ?? null)
+        this.editBookmarks(`saved:${d.message_id}`, unsave(d.message_id))
         break
       case 'MESSAGE_DELETE':
         this.removeMessages(d.channel_id, [d.id])
@@ -830,38 +1066,48 @@ class Store {
     return this.saved.ids.has(messageId)
   }
 
-  // Counts bookmark changes made here or heard live, and toggles on their way to the hub.
-  private bookmarkEdits = 0
-  private setBookmarks(bookmarks: Bookmark[] | null) {
-    this.bookmarkEdits++
-    this.set({ bookmarks })
+  // A change to the bookmark list, made here or heard live. `pending`: on its way to the hub.
+  private editBookmarks(key: string, change: (list: Bookmark[]) => Bookmark[], pending = false) {
+    const made = this.saves.make(key, change, pending)
+    if (this.data.bookmarks) this.set({ bookmarks: change(this.data.bookmarks) })
+    return made
   }
 
-  // A list read while a bookmark changed may predate the change: it is read again.
-  private async loadBookmarks(): Promise<void> {
-    const edits = this.bookmarkEdits
-    const { bookmarks } = await api.bookmarks()
-    if (edits !== this.bookmarkEdits) return this.loadBookmarks()
-    this.set({ bookmarks })
+  private async loadBookmarks() {
+    const asked = this.saves.ask()
+    let list: Bookmark[]
+    try {
+      list = (await api.bookmarks()).bookmarks
+    } catch (error) {
+      this.saves.fail(asked)
+      throw error
+    }
+    this.set({ bookmarks: this.saves.land(asked, list) })
   }
 
   upsertBookmark(bookmark: Bookmark) {
-    this.setBookmarks([bookmark, ...(this.data.bookmarks ?? []).filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at)))
+    this.editBookmarks(`saved:${bookmark.message.id}`, save(bookmark))
+    if (!this.data.bookmarks) this.set({ bookmarks: [bookmark] })
   }
 
   async toggleBookmark(channelId: string, messageId: string) {
-    this.bookmarkEdits++
-    try {
-      if (this.isBookmarked(messageId)) {
-        const before = this.data.bookmarks!
-        await this.choose(() => this.setBookmarks(before.filter((b) => b.message.id !== messageId)), () => this.setBookmarks(before), () => api.bookmark(channelId, messageId, false))
-      } else {
-        const saved = await api.bookmark(channelId, messageId, true)
-        if (saved) this.upsertBookmark(saved)
-      }
-    } finally {
-      this.bookmarkEdits++
+    const was = this.data.bookmarks?.find((b) => b.message.id === messageId)
+    if (!was) {
+      const saved = await api.bookmark(channelId, messageId, true)
+      if (saved) this.upsertBookmark(saved)
+      return
     }
+    const key = `saved:${messageId}`
+    let made: { taken: number } | undefined
+    await this.choose(
+      () => { made = this.editBookmarks(key, unsave(messageId), true) },
+      () => {
+        this.saves.drop(key, made)
+        if (this.data.bookmarks) this.set({ bookmarks: save(was)(this.data.bookmarks) })
+      },
+      () => api.bookmark(channelId, messageId, false),
+    )
+    if (made) this.saves.taken(key, made)
   }
 
   dropReminder(id: string) {
@@ -896,10 +1142,20 @@ class Store {
   }
 
 
+  private stateRetry: number | undefined
+  private retryState(delay = 2000) {
+    window.clearTimeout(this.stateRetry)
+    this.stateRetry = window.setTimeout(() => {
+      if (this.data.online) void this.loadState().catch(() => this.retryState(Math.min(delay * 2, 30_000)))
+    }, delay)
+  }
+
   async resync() {
     forgetMissingImages()
     this.emit('RESYNC', null)
-    await this.loadState()
+    // A state load that fails is tried again, and does not hold back the messages.
+    window.clearTimeout(this.stateRetry)
+    await this.loadState().catch(() => this.retryState())
     if (this.data.services) void this.loadServices().catch(() => {})
     await Promise.all(Object.keys(this.data.messages).map((id) => this.loadMessages(id, { refresh: true, inPlace: this.shown.has(id) }).catch(() => {})))
   }
@@ -913,24 +1169,34 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
+const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
 const waiting = (s: Schedule) => s.kind === 'message' && (s.status === 'pending' || s.status === 'failed')
 const sortScheduled = (list: Schedule[]) => [...list].sort((a, b) => (a.next_at ?? Infinity) - (b.next_at ?? Infinity))
 
-function mergeSeen(a: Record<string, string>, b: Record<string, string>) {
-  const out = { ...a }
-  for (const [id, value] of Object.entries(b)) if (snowflakeGt(value, out[id])) out[id] = value
-  return out
+// A message that mentions this person, as the hub counts it: named in the text or listed, not
+// their own, and not the carrier of a board.
+const mentionsUser = (m: Message, me: string) => !m.board_carrier && m.author.id !== me && ((m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
+
+// The two changes to a bookmark list: a message saved (newest first) and one no longer saved.
+const save = (bookmark: Bookmark) => (list: Bookmark[]) => [bookmark, ...list.filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at))
+const unsave = (messageId: string) => (list: Bookmark[]) => (list.some((b) => b.message.id === messageId) ? list.filter((b) => b.message.id !== messageId) : list)
+
+// The gap of an overdue catch-up: from the last message known to be whole to the first one
+// shown after it (a row still being sent has no id of its own yet).
+function hole(after: string, list: Message[], gaps: Gap[] | undefined) {
+  const before = list.find((m) => !m.local && snowflakeGt(m.id, after))?.id
+  if (!before || gaps?.some((g) => g.after === after)) return gaps
+  return openGaps(list, [...(gaps ?? []), { after, before }])
 }
 
-// Gaps whose earlier side is still loaded and whose later side is not reached yet.
+// Gaps whose earlier side is still loaded and whose later side is not reached yet. The message
+// a gap was recorded after may itself be gone (deleted): what is loaded before it still counts.
 function openGaps(list: Message[], gaps: Gap[] | undefined) {
   if (!gaps?.length) return undefined
-  const ids = new Set(list.map((m) => m.id))
-  const open = gaps.filter((g) => ids.has(g.after) && snowflakeGt(g.before, g.after) && !list.some((m) => snowflakeGt(m.id, g.after) && snowflakeGt(g.before, m.id)))
+  const open = gaps.filter((g) => list.some((m) => !snowflakeGt(m.id, g.after)) && snowflakeGt(g.before, g.after) && !list.some((m) => snowflakeGt(m.id, g.after) && snowflakeGt(g.before, m.id)))
   return open.length ? open : undefined
 }
 

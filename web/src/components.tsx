@@ -209,17 +209,19 @@ function Comparison({ table, ctx }: { table: NonNullable<ReturnType<typeof compa
   )
 }
 
+// Whether an address is this attachment: its URL, its name as attachment://, or its id in the path.
+function same(url: unknown, a: Attachment) {
+  if (typeof url !== 'string' || !url) return false
+  if ([a.url,a.proxy_url,`attachment://${a.filename}`].includes(url)) return true
+  try { const u = new URL(url,'https://hub.invalid'); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
+}
+
 // A message may carry a file both as an attachment and in a gallery entry or File
 // component. Keep the attachment's preview, or its note that the file is gone; leave
 // unrelated items alone.
 export function unattached(components: Component[], files: Attachment[]): Component[] {
   if (!files.length) return components
   const images = files.filter(a => a.content_type?.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif)$/i.test(a.filename))
-  const same = (url: unknown, a: Attachment) => {
-    if (typeof url !== 'string' || !url) return false
-    if ([a.url,a.proxy_url,`attachment://${a.filename}`].includes(url)) return true
-    try { const u = new URL(url,'https://hub.invalid'); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
-  }
   return components.flatMap(c => {
     if (c.type === 12) {
       const items = (c['items'] ?? []).filter((i: { media?: { url?: string; proxy_url?: string }; spoiler?: boolean; description?: string }) => i.spoiler || !images.some(a => (!i.description || i.description === a.description || i.description === a.filename) && (same(i.media?.url,a) || same(i.media?.proxy_url,a))))
@@ -228,6 +230,23 @@ export function unattached(components: Component[], files: Attachment[]): Compon
     if (c.type === 13) return files.some(a => same(c['file']?.url, a)) ? [] : [c]
     return [Array.isArray(c['components']) ? { ...c, components: unattached(c['components'], files) } : c]
   })
+}
+
+// The other side: the attachments that no component left on the message still shows. A
+// thumbnail stays where its section puts it, and a gallery keeps a picture with alt text or
+// a spoiler; listing the file again under them would show it twice. A file that is gone
+// keeps its note.
+export function unshown(attachments: Attachment[], components: Component[]): Attachment[] {
+  const shown: unknown[] = []
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== 'object') return
+    for (const [key, inner] of Object.entries(value)) {
+      if ((key === 'file' || key === 'media') && inner && typeof inner === 'object') shown.push((inner as { url?: unknown }).url, (inner as { proxy_url?: unknown }).proxy_url)
+      else walk(inner)
+    }
+  }
+  walk(components)
+  return shown.length ? attachments.filter(a => a.missing || !a.url || !shown.some(url => same(url, a))) : attachments
 }
 
 export function Components({ components, ctx, interact, disabled = false }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean }) {

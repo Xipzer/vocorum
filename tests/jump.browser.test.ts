@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -48,8 +48,9 @@ afterAll(async () => {
 
 // unfocused: the window is behind another one, so the app reads nothing by itself (it reads a
 // chat only while its window has focus) and only what the person does marks it read.
-async function open(viewport: { width: number; height: number }, touch: boolean, channelId: string, { unfocused = false } = {}) {
-  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+// glide: the system does not ask for reduced motion, so the list eases as it does for most people.
+async function open(viewport: { width: number; height: number }, touch: boolean, channelId: string, { unfocused = false, glide = false } = {}) {
+  const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, colorScheme: 'dark', reducedMotion: glide ? 'no-preference' : 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
@@ -254,3 +255,173 @@ test.skipIf(!ready)('desktop: the new-messages bar reads "Mark as read" at its r
   await expect.poll(() => readTo(again.id), hubPoll).toBe(again.last.id)
   await next.context().close()
 })
+
+// A link to a message that is already in view near the end (a board's source link to the
+// latest message) cannot scroll the list, so no scroll event says the reader is still there.
+test.skipIf(!ready)('from the bottom, a jump to a message near the end keeps the reader followed, also with a board carrier after the last message', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'Jumps near the end' })
+  const sent = []
+  for (let i = 0; i < 40; i++) sent.push(await th.send(`Near ${i}\nThe second line of near ${i}.\nAnd a third line.`))
+  await th.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Plan\nv: 1\n---\n## Now\nWorking.\n') }] })
+  await waitFor(async () => (await owner.json(`/client/threads/${th.id}/panels`)).board?.versions.at(-1)?.v === 1)
+  const page = await open({ width: 1584, height: 991 }, false, th.id)
+  try {
+    await atBottom(page)
+    // The last message shown (the carrier after it has no row), then the one before it.
+    for (const target of [sent.at(-1)!, sent.at(-2)!]) {
+      await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [th.id, target.id])
+      await page.locator(`#m-${target.id}.highlight`).waitFor()
+      await frames(page, 10)
+      const next = await th.send(`After the jump to ${target.id}\nSecond line.\nThird line.`)
+      await page.locator(`#m-${next.id}`).waitFor({ state: 'attached' })
+      await frames(page, 10)
+      expect(await fromBottom(page)).toBeLessThanOrEqual(3)
+    }
+  } finally { await page.context().close() }
+}, 60_000)
+
+// A jump to a message far back loads older pages until it is there. It is one reader's errand:
+// it ends when they leave the chat or jump somewhere else.
+test.skipIf(!ready)('a jump far back stops loading pages when its chat is left, and when another jump starts', async () => {
+  const far = await demo.kimaki.threads.create({ name: 'A long way back' })
+  const other = await demo.kimaki.threads.create({ name: 'Somewhere else' })
+  const elsewhere = await other.send('Elsewhere')
+  // A thousand old messages (twenty pages), then a few new ones.
+  const start = Date.now() - 3_600_000
+  const old = Array.from({ length: 1000 }, (_, i) => ({ id: ((BigInt(start + i) - 1420070400000n) << 22n).toString(), channelId: far.id, authorId: t.config.ownerUserId, timestamp: new Date(start + i), content: `Archived ${i}` }))
+  for (let i = 0; i < old.length; i += 200) await hub.twin.prisma.message.createMany({ data: old.slice(i, i + 200) })
+  const tail = []
+  for (let i = 0; i < 3; i++) tail.push(await far.send(`Recent ${i}`))
+  const page = await open({ width: 1584, height: 991 }, false, other.id)
+  try {
+    // Older pages of the thread are counted, and one of them can be held on its way.
+    let asked = 0, pending = 0, holdOn = 0
+    let reached = () => {}, release = () => {}
+    await page.route(u => u.pathname === `/client/channels/${far.id}/messages` && u.searchParams.has('before'), async route => {
+      pending++
+      if (++asked === holdOn) await new Promise<void>(r => { release = r; reached() })
+      await route.continue()
+    })
+    page.on('requestfinished', r => { if (r.url().includes(`/client/channels/${far.id}/messages?`) && r.url().includes('before=')) pending-- })
+    const holdPage = (n: number) => { holdOn = n; return new Promise<void>(r => { reached = r }) }
+    // The held page is in, and none follows it for a second of the page's own time.
+    const settled = async () => {
+      release()
+      await waitFor(() => pending === 0)
+      await pageWait(page, 1000)
+      return asked
+    }
+
+    // The third page is on its way when the reader leaves.
+    let held = holdPage(3)
+    await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
+    await held
+    await page.evaluate(id => { location.hash = `#/c/${id}` }, other.id)
+    await page.locator(`#m-${elsewhere.id}`).waitFor()
+    expect(await settled()).toBe(3)
+
+    // Back in the thread and far back again: a page is on its way when they jump to a message on screen.
+    held = holdPage(6)
+    await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, old[0]!.id])
+    await held
+    await page.evaluate(([id, m]) => { location.hash = `#/c/${id}/${m}` }, [far.id, tail[1]!.id])
+    await page.locator(`#m-${tail[1]!.id}.highlight`).waitFor()
+    expect(await settled()).toBe(6)
+    await inView(page, tail[1]!.id)
+    expect(await page.locator('.snackbar[role=alert]').count()).toBe(0)
+  } finally { await page.context().close() }
+}, 120_000)
+
+// Discord's glide, as the app eases it (the same curve as the paging keys).
+const GLIDE_MS = 580
+const curve = (s: number, a: number, b: number) => 3 * (1 - s) ** 2 * s * a + 3 * (1 - s) * s * s * b + s ** 3
+const ease = (t: number) => {
+  let lo = 0, hi = 1
+  for (let i = 0; i < 20; i++) { const s = (lo + hi) / 2; if (curve(s, 0.23, 0.23) < t) lo = s; else hi = s }
+  return curve((lo + hi) / 2, 0.04, 1)
+}
+
+// Every other test here asks for reduced motion and moves the list by script. This one is the
+// reader's own way: the wheel up, a click on the bar, and the list gliding down.
+test.skipIf(!ready)('desktop: Jump to present glides down over 580 ms, the bar goes with the click and stays away, and the reader is followed from there', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'Gliding back down' })
+  for (let i = 0; i < 40; i++) await th.send(`Glide ${i}\nThe second line of glide ${i}.\nAnd a third line, so the thread runs several screens.`)
+  const page = await open({ width: 1584, height: 991 }, false, th.id, { glide: true })
+  try {
+    await atBottom(page)
+    const list = page.locator('.messages')
+    const box = (await list.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -500)
+    const bar = page.locator('.present-bar')
+    await bar.waitFor()
+    // The wheel has come to rest, more than a screen above the end.
+    await list.evaluate(el => new Promise<void>(r => {
+      let last = el.scrollTop, n = 0
+      const tick = () => { n = el.scrollTop === last ? n + 1 : 0; last = el.scrollTop; if (n > 10) r(); else requestAnimationFrame(tick) }
+      requestAnimationFrame(tick)
+    }))
+    expect(await fromBottom(page)).toBeGreaterThan(1000)
+
+    // One sample per frame on the page's clock: where the list is and whether the bar shows.
+    // Armed before the click; it ends ten frames after the list is at the end.
+    type Frame = { t: number; top: number; left: number; bar: number }
+    await list.evaluate(el => new Promise<void>(armed => {
+      ;(window as { glided?: Promise<Frame[]> }).glided = new Promise(resolve => {
+        const frames: Frame[] = []
+        let after = -1
+        const tick = (t: number) => {
+          const left = el.scrollHeight - el.clientHeight - el.scrollTop
+          frames.push({ t, top: el.scrollTop, left, bar: document.querySelectorAll('.present-bar').length })
+          if (frames.length === 1) armed()
+          if (after < 0 && left <= 1) after = 10
+          if (after === 0 || t - frames[0]!.t > 10_000) return resolve(frames)
+          if (after > 0) after--
+          requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+    }))
+    await bar.getByRole('button', { name: 'Jump to present' }).click()
+    const frames = await page.evaluate(() => (window as { glided?: Promise<Frame[]> }).glided!)
+    const from = frames[0]!.top, to = frames.at(-1)!.top
+    expect(frames.at(-1)!.left).toBeLessThanOrEqual(1)
+    // Discord's 580 ms glide, not a jump: the click came after the first frame and before the
+    // first that moved, so each frame's progress lies on the curve between those two starts.
+    const go = frames.findIndex(f => f.top !== from)
+    expect(go).toBeGreaterThan(0)
+    const between = frames.slice(go).map((f, i) => [(f.top - from) / (to - from), ease(Math.min(1, Math.max(0, frames[go + i - 1]!.t - frames[go]!.t) / GLIDE_MS)), ease(Math.min(1, (f.t - frames[0]!.t) / GLIDE_MS))])
+    for (const [done, least, most] of between) {
+      expect(done).toBeGreaterThanOrEqual(least! - 0.02)
+      expect(done).toBeLessThanOrEqual(most! + 0.02)
+    }
+    expect(between.some(([done]) => done! > 0.02 && done! < 0.98)).toBe(true)
+    // The bar goes with the click and does not come back while the list is still far from the end.
+    const off = frames.findIndex(f => f.bar === 0)
+    expect(off).toBeGreaterThan(0)
+    expect(off).toBeLessThanOrEqual(go + 1)
+    expect(frames.slice(off).filter(f => f.bar !== 0)).toEqual([])
+
+    // At the end the reader is followed again: a message, then typing, and the list stays there.
+    const next = await th.send('After the glide\nA second line.\nAnd a third.')
+    await th.sendTyping()
+    await page.locator(`#m-${next.id}`).waitFor({ state: 'attached' })
+    await page.locator('.footer-line', { hasText: 'is working' }).waitFor()
+    await frames10(page)
+    expect(await fromBottom(page)).toBeLessThanOrEqual(1)
+
+    // A message that arrives while the list is gliding does not break the glide: it ends at the new end.
+    for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -500)
+    await bar.waitFor()
+    const during = th.send('Arrived during the glide\nA second line.\nAnd a third.')
+    await bar.getByRole('button', { name: 'Jump to present' }).click()
+    await page.locator(`#m-${(await during).id}`).waitFor({ state: 'attached' })
+    await atBottom(page)
+    await gone(page, '.present-bar')
+    const last = await th.send('And one after it\nA second line.\nAnd a third.')
+    await page.locator(`#m-${last.id}`).waitFor({ state: 'attached' })
+    await frames10(page)
+    expect(await fromBottom(page)).toBeLessThanOrEqual(1)
+  } finally { await page.context().close() }
+}, 60_000)
+const frames10 = (page: Page) => frames(page, 10)

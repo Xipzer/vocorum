@@ -83,6 +83,99 @@ test.skipIf(!ready)('wheeling to the top loads older history without moving what
   } finally { await ctx.close() }
 }, 120_000)
 
+test.skipIf(!ready)('an older page asked for while still below the top lands without moving what is on screen', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'History from below the top' })
+  const sent = []
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`below ${i}\nA second line for below ${i}.`))
+  const owner = await pairedDevice(hub, 'below-top')
+  const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  try {
+    let release = () => {}
+    const held = new Promise<void>(r => { release = r })
+    await page.route(/\/messages\?.*before=/, async route => { await held; await route.continue() })
+    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+    const list = page.locator('.chat-history')
+    const box = (await list.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // The page is asked for as soon as the reader, wheeling up, is within two screens of the
+    // top: here well before the top, where the browser would also hold the view by itself.
+    await page.mouse.wheel(0, -300)
+    await page.getByRole('status', { name: 'Loading earlier messages' }).waitFor()
+    // The wheel has come to rest.
+    await list.evaluate(el => new Promise<void>(r => {
+      let last = el.scrollTop, n = 0
+      const tick = () => { n = el.scrollTop === last ? n + 1 : 0; last = el.scrollTop; if (n > 10) r(); else requestAnimationFrame(tick) }
+      requestAnimationFrame(tick)
+    }))
+    // Away from both ends: 300 px up from the bottom, far below the top.
+    const at = await list.evaluate(el => ({ top: el.scrollTop, bottom: el.scrollHeight - el.clientHeight - el.scrollTop }))
+    expect(at.top).toBeGreaterThan(100)
+    expect(at.bottom).toBeGreaterThan(100)
+    // Every message on screen, where it sits.
+    const ids = await list.evaluate(el => {
+      const view = el.getBoundingClientRect()
+      return [...el.querySelectorAll('[id^="m-"]')].filter(n => { const r = n.getBoundingClientRect(); return r.bottom > view.top && r.top < view.bottom }).map(n => n.id)
+    })
+    expect(ids.length).toBeGreaterThan(5)
+    const where = () => list.evaluate((el, ids) => ids.map(id => Math.round(document.getElementById(id)!.getBoundingClientRect().top - el.getBoundingClientRect().top)), ids)
+    const before = await where()
+    const loaded = await list.locator('[id^="m-"]').count()
+    release()
+    await expect.poll(() => list.locator('[id^="m-"]').count()).toBeGreaterThan(loaded)
+    await expect.poll(() => list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
+    await expect.poll(() => list.locator('.history-skeleton').count()).toBe(0)
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await where()).toEqual(before)
+  } finally { await ctx.close() }
+}, 120_000)
+
+// Arrow Up on the list picks a message and asks for older history, without moving the view.
+test.skipIf(!ready)('older history asked for from the bottom without moving: new messages are still followed, while it loads and after', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'History from the bottom' })
+  const sent = []
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`bottom ${i}`))
+  const owner = await pairedDevice(hub, 'from-bottom')
+  const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  try {
+    let release = () => {}, asked = 0
+    const held = new Promise<void>(r => { release = r })
+    await page.route(/\/messages\?.*before=/, async route => { asked++; await held; await route.continue() })
+    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+    const list = page.locator('.chat-history')
+    const gap = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
+    const frames = (n: number) => page.evaluate(n => new Promise<void>(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
+    await expect.poll(gap).toBeLessThanOrEqual(1)
+    await list.focus()
+    await page.keyboard.press('ArrowUp')
+    await page.getByRole('status', { name: 'Loading earlier messages' }).waitFor()
+    expect(asked).toBeGreaterThan(0)
+    await frames(4)
+    expect(await gap()).toBeLessThanOrEqual(1)
+    const during = await th.send('Arrived while the older page loads')
+    await page.locator(`#m-${during.id}`).waitFor({ state: 'attached' })
+    await frames(6)
+    expect(await gap()).toBeLessThanOrEqual(1)
+    const loaded = await list.locator('[id^="m-"]').count()
+    release()
+    await expect.poll(() => list.locator('[id^="m-"]').count()).toBeGreaterThan(loaded)
+    await expect.poll(() => list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
+    await frames(6)
+    expect(await gap()).toBeLessThanOrEqual(1)
+    const after = await th.send('Arrived after the older page')
+    await page.locator(`#m-${after.id}`).waitFor({ state: 'attached' })
+    await frames(6)
+    expect(await gap()).toBeLessThanOrEqual(1)
+  } finally { await ctx.close() }
+}, 120_000)
+
 // Where, from the Page Up that starts a glide, the older page already on its way is handed
 // over: with the key, with the glide's first scroll event (the reader still within a few px
 // of the bottom), after so many frames, so far into the 580 ms, and after it ended.
@@ -168,11 +261,44 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
       await still()
       expect(await gap(), where).toBeLessThanOrEqual(1)
       expect(Math.abs((await at()) - before), where).toBeLessThanOrEqual(1)
-      // Pinned again: a new message keeps the bottom.
+      // Pinned again: a new message keeps the bottom, and so does the typing line right after it.
       const text = `paging after ${where}`
       await th.send(text)
+      await th.sendTyping()
       await page.locator('.message', { hasText: text }).waitFor()
-      await expect.poll(gap, { message: where }).toBeLessThanOrEqual(1)
+      await page.locator('.footer-line', { hasText: 'is working' }).waitFor()
+      for (let i = 0; i < 3; i++) await frame()
+      expect(await gap(), where).toBeLessThanOrEqual(1)
     }
   } finally { await ctx.close() }
 }, 300_000)
+
+test.skipIf(!ready)('an older page that fails says so, and trying again loads it', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'History that fails once' })
+  const sent = []
+  for (let i = 0; i < 120; i++) sent.push(await th.send(`failing ${i}`))
+  const owner = await pairedDevice(hub, 'failing')
+  const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  try {
+    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+    const list = page.locator('.chat-history')
+    const edge = list.locator('.history-edge')
+    const rows = () => list.locator('[id^="m-"]').count()
+    const loaded = await rows()
+    await page.route(/\/messages\?.*before=/, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub could not read its history' }) }))
+    // Asked for from the bottom (a click would scroll the button into view first).
+    const ask = () => list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await ask()
+    await expect.poll(() => edge.innerText()).toBe('Could not load history. Try again')
+    expect(await list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
+    expect(await rows()).toBe(loaded)
+    await page.unroute(/\/messages\?.*before=/)
+    await ask()
+    await expect.poll(rows).toBeGreaterThan(loaded)
+    await expect.poll(() => edge.innerText()).toBe('Load earlier messages')
+  } finally { await ctx.close() }
+}, 120_000)

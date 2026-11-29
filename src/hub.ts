@@ -11,7 +11,7 @@ import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
 import { DigitalDiscord, generateSnowflake } from 'discord-digital-twin/src'
 import { AttachmentStore } from './attachments.ts'
-import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards, safeBoardUpload } from './workspace-board.ts'
+import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
 import { ClientApi } from './client-api.ts'
 import { ClientEvents, type Audience } from './events.ts'
@@ -178,13 +178,14 @@ export class Hub {
         // Refused by where it goes (not a thread, not the writer) before its text is read and masked.
         if (board && file.to) await this.boards.refuse(this.activeBotTokens.get(file.to.clientKey), file.to)
         const saved = await this.attachments.save(board
-          ? { ...file, data: safeBoardUpload(file.data), contentType: 'text/markdown', uploadedBy: BOARD_UPLOAD }
+          ? { ...file, data: this.boards.accept(file.id, file.data), contentType: 'text/markdown', uploadedBy: BOARD_UPLOAD }
           : { ...file, uploadedBy: 'bot' })
         return { url: saved.url, size: saved.size, width: saved.width, height: saved.height }
       },
       extension: {
         channelMessage: (input, write) => this.boards.write(this.activeBotTokens.get(input.clientKey), input, write),
         channelMessageDelete: (input, remove) => this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove),
+        beforeListen: () => this.boards.expireWaiting(),
         // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
         // edits or deletes the carrier through an interaction.
         interactionAudience: async ({ messageId }) => {

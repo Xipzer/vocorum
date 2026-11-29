@@ -6,7 +6,7 @@ import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
-import { BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, admit, blockText, findBlock, mapStrings, parseBlock, splitBoard, withLive, type Block, type Parsed } from './board-blocks.ts'
+import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, admit, blockFiles, blockOf, blockText, fenceOf, findBlock, isBlockId, mapStrings, parseBlock, readBoard, splitBoard, type ActionForm, type Block, type ChoiceRefusal, type Parsed } from './board-blocks.ts'
 import { NAMED_SECRET, SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
 import type { Hub } from './hub.ts'
 
@@ -68,9 +68,6 @@ function maskBlocks(markdown: string) {
   }).join('\n')
 }
 
-// The header a stored version would carry, for the size of a board with live blocks in it.
-const headerOf = (title: string, v: number) => `---\npanel: board\ntitle: ${JSON.stringify(title)}\nv: ${v}\n---\n`
-
 function parse(data: Buffer) {
   if (data.length > BYTES) reject(413, LIMIT)
   let text: string
@@ -80,7 +77,7 @@ function parse(data: Buffer) {
   if (!header) reject(400, 'A board header is required')
   const fields = new Map<string, string>()
   for (const line of header[1]!.split('\n')) {
-    const field = /^(panel|title|v|open):[ \t]*(.+?)\s*$/.exec(line)
+    const field = /^(panel|title|v|open|actions):[ \t]*(.+?)\s*$/.exec(line)
     if (!field || fields.has(field[1]!)) reject(400, 'Invalid board header')
     fields.set(field[1]!, field[2]!)
   }
@@ -89,6 +86,9 @@ function parse(data: Buffer) {
   // `open: true` asks a person's desktop app to show this version once, if they are in the thread.
   if (fields.has('open') && fields.get('open') !== 'true' && fields.get('open') !== 'false') reject(400, 'Invalid board header')
   const open = fields.get('open') === 'true'
+  // `actions: 2` asks for the version in the custom_id of this version's clicks.
+  if (fields.has('actions') && fields.get('actions') !== '1' && fields.get('actions') !== '2') reject(400, 'Invalid board header')
+  const actions: ActionForm = fields.get('actions') === '2' ? 2 : 1
   let title = fields.get('title') ?? ''
   if (title.startsWith('"')) {
     try { title = JSON.parse(title) } catch { return reject(400, 'Invalid board title') }
@@ -101,25 +101,38 @@ function parse(data: Buffer) {
   // Keep a valid document exactly at the byte limit valid. Re-encode the title only
   // if redaction changed it (including a value escaped inside a quoted title).
   const prefix = safeTitle === title.trim() ? header[0] : header[0].replace(/^title:[^\n]*/m, () => `title: ${JSON.stringify(safeTitle)}`)
-  return { v, title: safeTitle, markdown, open, clean: prefix + markdown }
+  return { v, title: safeTitle, markdown, open, actions, clean: prefix + markdown }
 }
 
 // Scrub the carrier itself before AttachmentStore can make it downloadable. Do not
-// follow paths or URLs supplied in front matter or message metadata.
+// follow paths or URLs supplied in front matter or message metadata. The 64 KiB cap is on the
+// file the producer sent (parse): what is kept can be longer, since blocks are stored with
+// their defaults written out and a masked value can be shorter than "[redacted]".
 export function safeBoardUpload(data: Buffer) {
-  const clean = Buffer.from(parse(data).clean)
-  if (clean.length > BYTES) reject(413, LIMIT)
-  return clean
+  return Buffer.from(parse(data).clean)
 }
 
 type Pending = { thread: string; v: number; block: string; option: string; user: string; at: string; state: 'waiting' | 'failed' }
-// How long a choice the bot did not acknowledge is shown as failed before it goes.
-export const ACTION_FAILED_MS = 5000
+
+// A choice the hub refuses, with the reason as a code the client reads.
+export class ChoiceRefused extends HttpError {
+  constructor(status: number, message: string, readonly reason: ChoiceRefusal) { super(status, message) }
+}
 
 export class WorkspaceBoards {
   private pending = new Map<string, Promise<unknown>>()
   constructor(private readonly hub: Hub) {}
   private get db() { return this.hub.store.db }
+
+  // Board files read, masked and validated as they were uploaded, by the id of the attachment
+  // that keeps the result: write() takes the board from here, so a publish is parsed once.
+  private uploads = new Map<string, ReturnType<typeof parse>>()
+  accept(attachment: string, data: Buffer) {
+    const doc = parse(data)
+    this.uploads.set(attachment, doc)
+    setTimeout(() => this.uploads.delete(attachment), 60_000).unref()
+    return Buffer.from(doc.clean)
+  }
 
   async init() {
     await this.db.batch([
@@ -133,7 +146,19 @@ export class WorkspaceBoards {
       `CREATE TABLE IF NOT EXISTS panel_open(thread TEXT NOT NULL,v INTEGER NOT NULL,PRIMARY KEY(thread,v))`,
       // One choice per actions block per version: who chose which option, and when.
       `CREATE TABLE IF NOT EXISTS panel_choices(thread TEXT NOT NULL,v INTEGER NOT NULL,block TEXT NOT NULL,option TEXT NOT NULL,user TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(thread,v,block))`,
+      // Versions published with `actions: 2` in their header: their clicks carry the version.
+      `CREATE TABLE IF NOT EXISTS panel_actions(thread TEXT NOT NULL,v INTEGER NOT NULL,form INTEGER NOT NULL,PRIMARY KEY(thread,v))`,
     ])
+  }
+
+  // A choice waits in this process only. After a restart nobody waits for it, so every click on
+  // a carrier that was not acknowledged expires: a late acknowledgement is refused (Unknown
+  // interaction), as after the three seconds, and the bot does not act on a choice nobody kept.
+  async expireWaiting() {
+    const carriers = (await this.db.execute('SELECT message FROM panels')).rows.map(r => String(r.message))
+    for (let i = 0; i < carriers.length; i += 500) {
+      await this.hub.twin.prisma.interactionResponse.updateMany({ where: { messageId: { in: carriers.slice(i, i + 500) }, acknowledged: false }, data: { createdAt: new Date(0) } })
+    }
   }
 
   // Partial updates per thread in the last second, for the rate limit.
@@ -203,28 +228,71 @@ export class WorkspaceBoards {
     }
   }
 
+  // File names per stored version, by its carrier file's id (one per version, never reused).
+  private named = new Map<string, string[]>()
+  private namesIn(key: string, markdown: string) {
+    let names = this.named.get(key)
+    if (!names) {
+      names = [...new Set(readBoard(markdown).flatMap(part => { const block = blockOf(part); return block ? blockFiles(block) : [] }))]
+      if (this.named.size >= 2000) this.named.clear()
+      this.named.set(key, names)
+    }
+    return names
+  }
+
+  // The files a board's blocks name, resolved here and not by each reader from the messages it
+  // happens to have loaded: for each name the newest attachment of that name on a message in
+  // the thread by the board's own bot user, uploaded through the bot API. A file of the same
+  // name from anyone else (a person, another bot, a copied message) is never used; no match is
+  // no file.
+  private async files(thread: string, author: string, carrier: string, names: string[]) {
+    const out: Record<string, APIAttachment> = {}, candidates = new Map<string, APIAttachment[]>()
+    // The latest version's names come first; a board cannot name more than this in one version.
+    for (const name of [...new Set(names)].slice(0, 200)) {
+      const rows = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: author, id: { not: carrier }, attachments: { contains: JSON.stringify(name) } }, orderBy: [{ timestamp: 'desc' }, { id: 'desc' }], select: { attachments: true }, take: 50 })
+      const found = rows.flatMap((row) => {
+        try { return (JSON.parse(row.attachments) as APIAttachment[]).filter(a => a?.filename === name && /^\d{1,20}$/.test(String(a.id))) } catch { return [] }
+      })
+      if (found.length) candidates.set(name, found)
+    }
+    const ids = [...candidates.values()].flat().map(a => String(a.id))
+    if (!ids.length) return out
+    const own = new Set((await this.db.execute({ sql: "SELECT id FROM attachments WHERE uploaded_by='bot' AND id IN (SELECT value FROM json_each(?))", args: [JSON.stringify(ids)] })).rows.map(r => String(r.id)))
+    for (const [name, list] of candidates) {
+      const newest = list.find(a => own.has(String(a.id)))
+      if (newest) out[name] = newest
+    }
+    return out
+  }
+
   async read(thread: string, device: string) {
-    const [head, versions, seen, live, open, choices] = await this.db.batch([
-      { sql: 'SELECT thread AS thread_id,message AS message_id,machine,v FROM panels WHERE thread=?', args: [thread] },
-      { sql: 'SELECT v,title,markdown,updated_at FROM panel_versions WHERE thread=? ORDER BY v', args: [thread] },
+    const [head, versions, seen, live, open, choices, forms] = await this.db.batch([
+      { sql: 'SELECT thread AS thread_id,message AS message_id,machine,author,v FROM panels WHERE thread=?', args: [thread] },
+      { sql: 'SELECT v,title,markdown,updated_at,attachment FROM panel_versions WHERE thread=? ORDER BY v', args: [thread] },
       { sql: 'SELECT v FROM panel_seen WHERE device=? AND thread=?', args: [device, thread] },
-      { sql: 'SELECT b.id,b.text FROM panel_blocks b JOIN panels p ON p.thread=b.thread AND p.v=b.v WHERE b.thread=?', args: [thread] },
+      { sql: 'SELECT b.id,b.text,b.updated_at FROM panel_blocks b JOIN panels p ON p.thread=b.thread AND p.v=b.v WHERE b.thread=?', args: [thread] },
       { sql: 'SELECT v FROM panel_open WHERE thread=?', args: [thread] },
       { sql: 'SELECT v,block,option,user AS user_id,at FROM panel_choices WHERE thread=? ORDER BY v,block', args: [thread] },
+      { sql: 'SELECT v FROM panel_actions WHERE thread=? AND form=2', args: [thread] },
     ], 'read')
     const row = head!.rows[0]
     if (!row) return { board: null, seen_version: null }
-    const opened = new Set(open!.rows.map(r => Number(r.v)))
-    const { v, ...board } = row
+    const opened = new Set(open!.rows.map(r => Number(r.v))), versioned = new Set(forms!.rows.map(r => Number(r.v)))
+    const { v, author, ...board } = row
+    const names = [...live!.rows.flatMap(r => { const fence = fenceOf(String(r.text)), parsed = fence && parseBlock(fence.kind, fence.body); return parsed && 'block' in parsed ? blockFiles(parsed.block) : [] }),
+      ...[...versions!.rows].reverse().flatMap(r => this.namesIn(String(r.attachment), String(r.markdown)))]
     return {
       board: {
         ...board,
-        versions: versions!.rows.map((r): Record<string, unknown> => {
+        // The thread attachments the blocks name, by file name; a name with no entry has no file.
+        files: await this.files(thread, String(author), String(row.message_id), names),
+        versions: versions!.rows.map(({ attachment: _, ...r }): Record<string, unknown> => {
           const waiting = [...this.choosing.values()].filter(p => p.thread === thread && p.v === Number(r.v)).map(p => ({ block: p.block, option: p.option, user_id: p.user, at: p.at, state: p.state }))
-          return { ...r, ...(opened.has(Number(r.v)) && { open: true }), choices: choices!.rows.filter(c => Number(c.v) === Number(r.v)).map(({ v: _, ...c }) => c), ...(waiting.length && { pending: waiting }) }
+          return { ...r, ...(opened.has(Number(r.v)) && { open: true }), ...(versioned.has(Number(r.v)) && { actions: 2 }), choices: choices!.rows.filter(c => Number(c.v) === Number(r.v)).map(({ v: _, ...c }) => c), ...(waiting.length && { pending: waiting }) }
         }),
-        // Blocks of the latest version replaced since it was published, by block id.
-        live: { v: Number(v), blocks: Object.fromEntries(live!.rows.map(r => [String(r.id), String(r.text)])) },
+        // Blocks of the latest version replaced since it was published, by block id, and when each
+        // was: a reader keeps the newer of this and a PANEL_BLOCK it already has.
+        live: { v: Number(v), blocks: Object.fromEntries(live!.rows.map(r => [String(r.id), String(r.text)])), updated_at: Object.fromEntries(live!.rows.map(r => [String(r.id), String(r.updated_at)])) },
       },
       seen_version: seen!.rows[0]?.v ?? null,
     }
@@ -246,7 +314,7 @@ export class WorkspaceBoards {
 
   private async clear(thread: string) {
     const old = await this.db.execute({ sql: 'SELECT attachment FROM panel_versions WHERE thread=?', args: [thread] })
-    await this.db.batch(['panels', 'panel_versions', 'panel_seen', 'panel_blocks', 'panel_open', 'panel_choices'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [thread] })))
+    await this.db.batch(['panels', 'panel_versions', 'panel_seen', 'panel_blocks', 'panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [thread] })))
     for (const r of old.rows) await this.discard(String(r.attachment))
   }
 
@@ -272,7 +340,11 @@ export class WorkspaceBoards {
 
   // An interaction's callback or webhook edits or deletes a message. A carrier takes that only
   // from an interaction delivered to its writer alone (`machines`: who received it; null when
-  // that is everyone or no longer known), under the rule of the channel routes.
+  // that is everyone or no longer known), under the rule of the channel routes. Who received
+  // an interaction is kept in memory, so after a hub restart an older token is refused here
+  // too, the writer's included: it edits or deletes the carrier on the channel routes.
+  // An interaction edit changes a message's text and components, never its files, so a
+  // board's content has one way in: write().
   async viaInteraction<T>(machines: Array<string | undefined> | null, m: { channelId: string; messageId: string; edit: boolean }, write: () => Promise<T>): Promise<T> {
     return this.serial(m.channelId, async () => {
       const { rows } = await this.db.execute({ sql: 'SELECT machine,v FROM panels WHERE thread=? AND message=?', args: [m.channelId, m.messageId] })
@@ -289,9 +361,17 @@ export class WorkspaceBoards {
   async removed(thread: string, message?: string) {
     await this.serial(thread, async () => {
       if (!message) return this.clear(thread)
-      const { rows } = await this.db.execute({ sql: 'SELECT v FROM panels WHERE thread=? AND message=?', args: [thread, message] })
-      if (rows[0]) { await this.clear(thread); this.changed(thread, Number(rows[0].v)) }
+      const { rows } = await this.db.execute({ sql: 'SELECT v,message FROM panels WHERE thread=?', args: [thread] })
+      if (!rows[0]) return
+      // The carrier went: so does the board. Another message went: a file it held may be one the board names.
+      if (rows[0].message === message) await this.clear(thread)
+      this.changed(thread, Number(rows[0].v))
     })
+  }
+
+  private async filesChanged(thread: string, author: string) {
+    const { rows } = await this.db.execute({ sql: 'SELECT v FROM panels WHERE thread=? AND author=?', args: [thread, author] })
+    if (rows[0]) this.changed(thread, Number(rows[0].v))
   }
 
   // The writer is the registered machine AND its bot user: the first accepted board
@@ -321,7 +401,12 @@ export class WorkspaceBoards {
 
   async write(machine: string | undefined, m: ChannelMessageWrite, write: () => Promise<APIMessage>): Promise<APIMessage> {
     const board = m.uploaded.filter(isBoard), carrier = m.previous.some(isBoard) || board.length !== 0
-    if (!carrier) return write()
+    if (!carrier) {
+      const msg = await write()
+      // A file the board may name arrived or went: readers resolve the names again.
+      if (m.uploaded.length || m.previous.length !== m.attachments.length) void this.filesChanged(m.channelId, m.authorId)
+      return msg
+    }
     const id = m.channelId, author = m.authorId
     return this.serial(id, async () => {
       const { machine: writer, head } = await this.writable(machine, id, author)
@@ -333,23 +418,15 @@ export class WorkspaceBoards {
         return msg
       }
       const upload = board[0]!
-      // readMessageBody supplies freshly minted IDs only for actual multipart bytes.
+      // readMessageBody supplies freshly minted IDs only for actual multipart bytes, and only
+      // accept() files a board under one.
       const row = /^\d{1,20}$/.test(upload.id) && await this.hub.store.getAttachment(upload.id)
-      if (!row || row.uploadedBy !== BOARD_UPLOAD || row.filename !== BOARD_FILE || row.size > BYTES) reject(400, 'A local board attachment is required')
-      const file = path.join(this.hub.options.paths.attachments, upload.id, BOARD_FILE)
-      const fd = await fs.promises.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)).catch(() => null)
-      if (!fd) reject(400, 'Board file unavailable')
-      let doc: ReturnType<typeof parse>
-      try {
-        const stat = await fd.stat()
-        if (!stat.isFile() || stat.size !== row.size || stat.size > BYTES) reject(400, 'Invalid local board attachment')
-        const buf = Buffer.alloc(stat.size + 1)
-        if ((await fd.read(buf, 0, buf.length, 0)).bytesRead !== stat.size) reject(400, 'Board file changed')
-        doc = parse(buf.subarray(0, stat.size))
-      } finally { await fd.close() }
+      const doc = this.uploads.get(upload.id)
+      if (!row || !doc || row.uploadedBy !== BOARD_UPLOAD || row.filename !== BOARD_FILE) reject(400, 'A local board attachment is required')
       if (head && doc.v <= Number(head.v)) {
-        const prev = (await this.db.execute({ sql: 'SELECT title,markdown,EXISTS(SELECT 1 FROM panel_open o WHERE o.thread=p.thread AND o.v=p.v) AS open FROM panel_versions p WHERE thread=? AND v=?', args: [id, doc.v] })).rows[0]
-        if (doc.v !== Number(head.v) || prev?.title !== doc.title || prev?.markdown !== doc.markdown || Boolean(prev?.open) !== doc.open) reject(409, 'Stale or conflicting board version')
+        const prev = (await this.db.execute({ sql: `SELECT title,markdown,EXISTS(SELECT 1 FROM panel_open o WHERE o.thread=p.thread AND o.v=p.v) AS open,
+          EXISTS(SELECT 1 FROM panel_actions a WHERE a.thread=p.thread AND a.v=p.v AND a.form=2) AS versioned FROM panel_versions p WHERE thread=? AND v=?`, args: [id, doc.v] })).rows[0]
+        if (doc.v !== Number(head.v) || prev?.title !== doc.title || prev?.markdown !== doc.markdown || Boolean(prev?.open) !== doc.open || Boolean(prev?.versioned) !== (doc.actions === 2)) reject(409, 'Stale or conflicting board version')
         // A retry is a receipt for the existing carrier, not another edit or event.
         const existing = await this.hub.twin.prisma.message.findUnique({ where: { id: String(head.message) }, include: { channel: true } })
         const user = existing && await this.hub.twin.prisma.user.findUnique({ where: { id: author } })
@@ -366,57 +443,69 @@ export class WorkspaceBoards {
       const updated = new Date(msg.edited_timestamp ?? msg.timestamp).toISOString()
       await this.db.batch([
         // A first board starts clean, even after a release that did not know these tables cleared one.
-        ...(head ? [] : ['panel_open', 'panel_choices'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] }))),
+        ...(head ? [] : ['panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] }))),
         { sql: 'INSERT INTO panels VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v', args: [id, writer, author, m.messageId, doc.v] },
         { sql: 'INSERT INTO panel_versions VALUES(?,?,?,?,?,?)', args: [id, doc.v, doc.title, doc.markdown, updated, upload.id] },
-        ...stale.flatMap(r => ['panel_versions', 'panel_open', 'panel_choices'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=? AND v=?`, args: [id, Number(r.v)] }))),
+        ...stale.flatMap(r => ['panel_versions', 'panel_open', 'panel_choices', 'panel_actions'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=? AND v=?`, args: [id, Number(r.v)] }))),
         // A new version carries the writer's latest blocks: live replacements of the last one go.
         { sql: 'DELETE FROM panel_blocks WHERE thread=?', args: [id] },
         ...(doc.open ? [{ sql: 'INSERT OR IGNORE INTO panel_open VALUES(?,?)', args: [id, doc.v] }] : []),
+        ...(doc.actions === 2 ? [{ sql: 'INSERT OR REPLACE INTO panel_actions VALUES(?,?,2)', args: [id, doc.v] }] : []),
       ])
       if (!m.edit) await this.unlisted(id, msg.id)
       this.changed(id, doc.v, doc.open)
       for (const r of stale) await this.discard(String(r.attachment))
       return msg
-    }).finally(async () => { for (const upload of board) await this.discard(upload.id) })
+    }).finally(async () => { for (const upload of board) { this.uploads.delete(upload.id); await this.discard(upload.id) } })
   }
 
   // PUT /api/v10/channels/{thread}/board/blocks/{id}: the writer replaces one live block of the
   // latest version. Validated, masked and capped as a publish; kept beside the version (never a
   // new version), sent to readers, and never to Discord or the carrier.
   async updateBlock(machine: string | undefined, authorId: string, thread: string, id: string, read: (limit: number) => Promise<Buffer>) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(id)) reject(404, 'Unknown block')
+    if (!isBlockId(id)) reject(404, 'Unknown block')
     const head = (await this.db.execute({ sql: 'SELECT * FROM panels WHERE thread=?', args: [thread] })).rows[0]
     if (!head) reject(404, 'This thread has no board')
     if (!machine || head.machine !== machine || head.author !== authorId) reject(403, 'Board belongs to another bot')
     const channel = await this.thread(thread)
     if (!channel || channel.archived || channel.locked) reject(403, 'Thread is closed')
     this.limit(thread)
-    let body: unknown
-    try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await read(BLOCK_BYTES + 1024))) } catch (error) { if (error instanceof Response) throw error; reject(400, 'Body must be JSON') }
-    const { v, block } = (body && typeof body === 'object' ? body : {}) as { v?: unknown; block?: unknown }
+    let sent: unknown
+    try { sent = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await read(BLOCK_BYTES + 1024))) } catch (error) { if (error instanceof Response) throw error; reject(400, 'Body must be JSON') }
+    const { v, block } = (sent && typeof sent === 'object' ? sent : {}) as { v?: unknown; block?: unknown }
     if (!validVersion(v)) reject(400, 'v must be a positive integer')
     if (!block || typeof block !== 'object' || Array.isArray(block)) reject(400, 'block must be an object')
     const { kind, ...rest } = block as Record<string, unknown>
     if (typeof kind !== 'string') reject(400, 'block.kind is required')
     if (rest['id'] !== id) reject(400, 'block.id must match the path')
+    const body = JSON.stringify(rest)
+    if (Buffer.byteLength(body) > BLOCK_BYTES) reject(413, `Block exceeds ${BLOCK_BYTES / 1024} KiB`)
     return this.serial(thread, async () => {
       const latest = (await this.db.execute({ sql: 'SELECT p.v,v.title,v.markdown FROM panels p JOIN panel_versions v ON v.thread=p.thread AND v.v=p.v WHERE p.thread=?', args: [thread] })).rows[0]
       if (!latest || Number(latest.v) !== v) reject(409, `Board is at v${latest?.v ?? 0}; publish or update that version`)
-      const stored = findBlock(String(latest.markdown), id)
+      const parts = readBoard(String(latest.markdown)), stored = parts.map(blockOf).find(b => b?.id === id)
       if (!stored) reject(404, 'Unknown block')
       // The kind is fixed by the published version; changing it takes a publish.
       if (stored.kind !== kind) reject(409, `Block ${id} is a ${stored.kind} block; publish the board to change its kind`)
       if (!LIVE_KINDS.has(stored.kind)) reject(400, `Only ${[...LIVE_KINDS].join(', ')} blocks update live`)
-      const { parsed } = cleanBlock(kind, JSON.stringify(rest))
+      const { parsed } = cleanBlock(kind, body)
       if (!('block' in parsed)) reject(400, parsed.invalid)
       const text = blockText(parsed.block)
-      const live = Object.fromEntries((await this.db.execute({ sql: 'SELECT id,text FROM panel_blocks WHERE thread=? AND v=?', args: [thread, v] })).rows.map(r => [String(r.id), String(r.text)]))
+      const rows = (await this.db.execute({ sql: 'SELECT id,text,updated_at FROM panel_blocks WHERE thread=? AND v=?', args: [thread, v] })).rows
+      const live = Object.fromEntries(rows.map(r => [String(r.id), String(r.text)]))
       live[id] = text
-      if (Buffer.byteLength(headerOf(String(latest.title), v) + withLive(String(latest.markdown), live)) > BYTES) reject(413, LIMIT)
-      const at = new Date().toISOString()
+      // A live block never grows the board's text past 64 KiB as it is kept. A version already
+      // longer than that as kept (defaults written out) may change its live blocks, not grow.
+      const size = (list: Record<string, string>) => parts.reduce((n, part) => {
+        const published = blockOf(part), replaced = published?.id !== undefined ? list[published.id] : undefined
+        return n + 1 + Buffer.byteLength(replaced !== undefined && fenceOf(replaced)?.kind === published?.kind ? replaced : part.text)
+      }, -1)
+      const grown = size(live)
+      if (grown > BYTES && grown > size({})) reject(413, LIMIT)
+      // Later than every live block of this version, so readers can order what reaches them.
+      const at = new Date(Math.max(Date.now(), ...rows.map(r => Date.parse(String(r.updated_at)) + 1))).toISOString()
       await this.db.execute({ sql: 'INSERT INTO panel_blocks VALUES(?,?,?,?,?) ON CONFLICT(thread,id) DO UPDATE SET v=excluded.v,text=excluded.text,updated_at=excluded.updated_at', args: [thread, v, id, text, at] })
-      const d = { thread_id: thread, slot: 'board', v, id, text }
+      const d = { thread_id: thread, slot: 'board', v, id, text, updated_at: at }
       this.hub.events.send('PANEL_BLOCK', d, { channelId: thread, shape: async user => await this.canRead(user, thread) ? d : null })
       return { v, id, updated_at: at, ...(parsed.block.redacted && { redacted: true }) }
     })
@@ -435,40 +524,45 @@ export class WorkspaceBoards {
   }
 
   // A person chose an option of an actions block: only the latest version's block and option,
-  // and only while no choice on that block stands or waits. It waits until the bot acknowledges
-  // the click (settle(true)), which stores it; without that (settle(false)) it is released and
-  // shown as failed for a few seconds, and anyone may choose again.
-  async choose(userId: string, thread: string, body: { v?: unknown; block?: unknown; option?: unknown }) {
+  // and only while no choice on that block stands or waits. `dispatch` sends the click to the
+  // bot in the thread's own turn, so no publish lands between the version check and the click.
+  // The choice then waits until the bot acknowledges it (settle(true)), which stores it; without
+  // that (settle(false)) it is released and shown as failed for a few seconds, and anyone may
+  // choose again.
+  async choose<T>(userId: string, thread: string, body: { v?: unknown; block?: unknown; option?: unknown }, dispatch: (carrier: string, customId: string) => Promise<T>) {
     if (!validVersion(body.v)) throw new HttpError(400, 'v must be a positive integer')
     if (typeof body.block !== 'string' || typeof body.option !== 'string') throw new HttpError(400, 'block and option are required')
     const { block, option } = body as { block: string; option: string }
     return this.serial(thread, async () => {
-      const latest = (await this.db.execute({ sql: 'SELECT p.v,p.message,v.markdown FROM panels p JOIN panel_versions v ON v.thread=p.thread AND v.v=p.v WHERE p.thread=?', args: [thread] })).rows[0]
-      if (!latest) throw new HttpError(404, 'This thread has no board')
-      if (Number(latest.v) !== body.v) throw new HttpError(409, 'The board has a newer version')
+      const latest = (await this.db.execute({ sql: `SELECT p.v,p.message,v.markdown,EXISTS(SELECT 1 FROM panel_actions a WHERE a.thread=p.thread AND a.v=p.v AND a.form=2) AS versioned
+        FROM panels p JOIN panel_versions v ON v.thread=p.thread AND v.v=p.v WHERE p.thread=?`, args: [thread] })).rows[0]
+      if (!latest) throw new ChoiceRefused(404, 'This thread has no board', 'unknown')
+      if (Number(latest.v) !== body.v) throw new ChoiceRefused(409, 'The board has a newer version', 'stale')
       const found: Block | null = findBlock(String(latest.markdown), block)
-      if (!found || found.kind !== 'actions' || !found.options.some(o => o.id === option)) throw new HttpError(404, 'No such option on this board')
+      if (!found || found.kind !== 'actions' || !found.options.some(o => o.id === option)) throw new ChoiceRefused(404, 'No such option on this board', 'unknown')
       const v = Number(latest.v), key = `${thread}\0${v}\0${block}`
-      if ((await this.db.execute({ sql: 'SELECT 1 FROM panel_choices WHERE thread=? AND v=? AND block=?', args: [thread, v, block] })).rows.length) throw new HttpError(409, 'Already chosen')
-      if (this.choosing.get(key)?.state === 'waiting') throw new HttpError(409, 'Waiting for the agent')
+      if ((await this.db.execute({ sql: 'SELECT 1 FROM panel_choices WHERE thread=? AND v=? AND block=?', args: [thread, v, block] })).rows.length) throw new ChoiceRefused(409, 'Already chosen', 'chosen')
+      if (this.choosing.get(key)?.state === 'waiting') throw new ChoiceRefused(409, 'Waiting for the agent', 'waiting')
       const mine: Pending = { thread, v, block, option, user: userId, at: new Date().toISOString(), state: 'waiting' }
+      const customId = actionCustomId(block, option, latest.versioned ? v : undefined)
       this.choosing.set(key, mine)
+      let sent: T
+      try { sent = await dispatch(String(latest.message), customId) } catch (error) { if (this.choosing.get(key) === mine) this.choosing.delete(key); throw error }
       this.changed(thread, v)
-      const settle = (acknowledged: boolean, { quiet = false } = {}) => this.serial(thread, async () => {
+      const settle = (acknowledged: boolean) => this.serial(thread, async () => {
         if (this.choosing.get(key) !== mine) return
         if (acknowledged) {
           this.choosing.delete(key)
           // Gone with its version (a clear or an eviction) while it waited: nothing to keep.
           const kept = await this.db.execute({ sql: 'INSERT OR IGNORE INTO panel_choices SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM panel_versions WHERE thread=? AND v=?)', args: [thread, v, block, option, userId, mine.at, thread, v] })
           if (!kept.rowsAffected) return this.changed(thread, v)
-        } else if (quiet) this.choosing.delete(key)
-        else {
+        } else {
           mine.state = 'failed'
           setTimeout(() => { if (this.choosing.get(key) === mine) { this.choosing.delete(key); this.changed(thread, v) } }, ACTION_FAILED_MS).unref()
         }
         this.changed(thread, v)
       })
-      return { v, carrier: String(latest.message), customId: actionCustomId(block, option), at: mine.at, settle }
+      return { v, customId, at: mine.at, sent, settle }
     })
   }
 

@@ -23,6 +23,7 @@ import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
+import { ChoiceRefused } from './workspace-board.ts'
 
 const INTERACTION_WAIT_MS = 3000
 const MAX_SELECTED_MESSAGES = 100
@@ -77,6 +78,8 @@ export class ClientApi {
       if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
       const snapshot = await this.hub.boards.read(id, device.id)
       if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
+      // File links are relative, as in message lists; the board's own text is sent as stored.
+      if (snapshot.board) snapshot.board.files = JSON.parse(this.hub.relativize(JSON.stringify(snapshot.board.files))) as typeof snapshot.board.files
       return sendJson(res, 200, snapshot)
     }
     if (method === 'POST' && (params = match('/client/threads/:id/panels/board/seen', pathname))) {
@@ -92,7 +95,13 @@ export class ClientApi {
     if (method === 'POST' && (params = match('/client/threads/:id/panels/board/actions', pathname))) {
       const id = params['id']!
       if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
-      return send(200, await this.boardAction(v, id, await readJson(req)))
+      try {
+        return send(200, await this.boardAction(v, id, await readJson(req)))
+      } catch (error) {
+        // A refusal names its reason, so a client need not read the message.
+        if (error instanceof ChoiceRefused) return send(error.status, { error: error.message, reason: error.reason })
+        throw error
+      }
     }
     // App updates (Tauri's updater format; 204 when up to date) and their files.
     if (method === 'GET' && (params = match('/client/app/update/:target/:arch/:current', pathname))) {
@@ -875,25 +884,30 @@ export class ClientApi {
   }
 
   // The same rights as a button on a message in the thread. The hub runs nothing itself: the
-  // writer's bot gets an INTERACTION_CREATE (a button, custom_id board:<block>:<option>) on the
+  // writer's bot gets an INTERACTION_CREATE (a button, custom_id board:<block>:<option>, or
+  // board:<v>:<block>:<option> when the board's header asks for it) on the
   // carrier, as from Discord, and acts on it, or not.
   async boardAction(v: Viewer, threadId: string, body: Body) {
     if (this.hub.dms.get(threadId)) throw new HttpError(400, 'Agents do not take direct messages')
     await this.channel(v, threadId)
-    const choice = await this.hub.boards.choose(v.userId, threadId, body as { v?: unknown; block?: unknown; option?: unknown })
-    let started: { id: string }
-    try {
-      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: choice.carrier, customId: choice.customId })
-    } catch (error) {
-      await choice.settle(false, { quiet: true })
-      throw error
-    }
+    const choice = await this.hub.boards.choose(v.userId, threadId, body as { v?: unknown; block?: unknown; option?: unknown },
+      (carrier, customId) => this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: carrier, customId }))
+    const started = choice.sent
     // Discord's 3 s: not acknowledged by then, the interaction expires (a late acknowledgement
     // gets Unknown interaction) and the choice is released, unless it was acknowledged just now.
-    const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' }, v.userId)
-    const acknowledged = ack.acknowledged || !(await this.hub.twin.expireInteraction(started.id))
-    await choice.settle(acknowledged)
-    return { custom_id: choice.customId, chosen_at: choice.at, ...ack, acknowledged, ...(!acknowledged && { released: true }) }
+    // Whatever happens while it waits, the choice settles: it never stays "waiting".
+    let acknowledged = false
+    try {
+      const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'board' }, v.userId)
+      acknowledged = ack.acknowledged || !(await this.hub.twin.expireInteraction(started.id))
+      return { custom_id: choice.customId, chosen_at: choice.at, ...ack, acknowledged, ...(!acknowledged && { released: true }) }
+    } catch (error) {
+      // Not known to be acknowledged: expire it, so the bot cannot act on a choice that is let go.
+      acknowledged = !(await this.hub.twin.expireInteraction(started.id).catch(() => true))
+      throw error
+    } finally {
+      await choice.settle(acknowledged)
+    }
   }
 
   async interaction(v: Viewer, body: Body) {

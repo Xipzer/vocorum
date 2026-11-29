@@ -181,3 +181,22 @@ test('a mirrored file is shown once before it is copied, once copied, and when i
   expect(unattached(pointAtCopies(components(), [gone]), [gone] as never)).toEqual(empty)
   expect(unattached([{ type: 12, items: [{ media: { url: 'https://cdn.discordapp.com/attachments/21/32/a.png' } }] }], [{ id: '32', filename: 'a.png', size: 9, url: '', proxy_url: '', missing: true }] as never)).toEqual([])
 })
+
+test('an attachment that a component kept on the message still shows is not listed again', async () => {
+  const { unattached, unshown } = await import('../web/src/components.tsx')
+  const at = (id: string, name: string, more = {}) => ({ id, filename: name, size: 9, url: `https://hub.test/attachments/${id}/${name}`, proxy_url: `https://hub.test/attachments/${id}/${name}`, ...more })
+  const [logo, chart, secret, clip, notes] = [at('41', 'logo.png'), at('42', 'chart.png'), at('43', 'secret.png'), at('44', 'clip.mp4', { content_type: 'video/mp4' }), at('45', 'notes.md')]
+  const thumbnail = { type: 9, components: [{ type: 10, content: 'Release' }], accessory: { type: 11, media: { url: logo.url } } }
+  const gallery = { type: 12, items: [{ media: { url: chart.url }, description: 'Builds per day' }, { media: { url: secret.url }, spoiler: true }, { media: { url: clip.url } }] }
+  const file = { type: 13, file: { url: notes.url } }
+  const all = [logo, chart, secret, clip, notes]
+  const kept = unattached([{ type: 17, components: [thumbnail, gallery, file] }], all as never)
+  // The thumbnail stays in its section and the gallery keeps what only it can show; the file is the attachment's.
+  expect(kept).toEqual([{ type: 17, components: [thumbnail, gallery] }])
+  expect(unshown(all as never, kept).map((a) => a.id)).toEqual(['45'])
+  // By the attachment's id in the address too, and a file that is gone keeps its note.
+  const gone = { ...at('46', 'old.png'), url: '', proxy_url: '', missing: true }
+  const elsewhere = [{ type: 11, media: { url: 'https://cdn.test/attachments/7/41/logo.png' } }, { type: 11, media: { url: 'https://cdn.test/attachments/7/46/old.png' } }]
+  expect(unshown([logo, gone, notes] as never, elsewhere).map((a) => a.id)).toEqual(['46', '45'])
+  expect(unshown(all as never, [])).toBe(all)
+})

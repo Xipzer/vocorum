@@ -152,6 +152,9 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
   await page.goto(`${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
   await page.waitForTimeout(600)
+  // The thread is read to begin with: a row that is unread throughout would change no class either.
+  const row = page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' })
+  await expect.poll(() => row.getAttribute('class')).not.toMatch(/\bunread\b/)
   // Record every class the open thread's row takes, from the first DOM change on.
   await page.evaluate(() => {
     const row = [...document.querySelectorAll<HTMLElement>('.sidebar .channel')].find((r) => r.textContent?.includes('Fix footer on short turns'))!
@@ -166,6 +169,7 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
   await page.waitForTimeout(600)
   const classes = await page.evaluate(() => (window as unknown as { rowClasses: string[] }).rowClasses)
   expect(classes.filter((c) => /\bunread\b/.test(c))).toEqual([])
+  expect(await row.getAttribute('class')).not.toMatch(/\bunread\b/)
 }, 60_000)
 
 test.skipIf(!ready)('a session\'s messages draw its own row, not the whole channel list', async () => {

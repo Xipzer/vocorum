@@ -188,6 +188,8 @@ export interface HttpExtension {
   // `clients` is the audience the interaction was delivered to (null: everyone, or not known
   // any more). The local application may refuse by throwing a Response.
   interactionMessageWrite?: <T>(input: { channelId: string; messageId: string; edit: boolean; clients: ReadonlySet<string> | null }, write: () => Promise<T>) => Promise<T>
+  // Runs at start, once the database is ready and before any request is served.
+  beforeListen?: () => Promise<void>
   handle(req: http.IncomingMessage, res: http.ServerResponse): void
   upgrade?: UpgradeFallback
   // Checked before anything else, for every request and upgrade (/api and

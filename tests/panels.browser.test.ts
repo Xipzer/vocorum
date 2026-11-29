@@ -1356,6 +1356,7 @@ test.skipIf(!ready)('code block: the copy button and language tag never cover th
 test.skipIf(!ready)('image clicks preview once, zoom doubles a small image and only Download saves it', async () => {
   const image = await demo.website.send({files:[{attachment:png(240,160,[24,80,140]),name:'garden.png'}]})
   const gallery = await demo.website.send('Gallery fixture')
+  const described = await demo.website.send({files:[{attachment:png(240,160,[140,80,24]),name:'pond.png'}]})
   const p = await page.context().newPage()
   try {
     await p.route(`**/client/channels/${demo.website.id}/messages?*`, async route => {
@@ -1363,6 +1364,9 @@ test.skipIf(!ready)('image clicks preview once, zoom doubles a small image and o
       const first = body.messages.find((m: {id:string}) => m.id === image.id), second = body.messages.find((m: {id:string}) => m.id === gallery.id)
       const components = [{type:12, items:[{media:{url:first.attachments[0].url}}]}]
       Object.assign(first,{components,flags:32768}); Object.assign(second,{components,flags:32768})
+      // A gallery picture with alt text stays in its gallery, with a thumbnail of the same file beside it.
+      const third = body.messages.find((m: {id:string}) => m.id === described.id), media = {url:third.attachments[0].url}
+      Object.assign(third,{flags:32768,components:[{type:9,components:[{type:10,content:'Pond'}],accessory:{type:11,media}},{type:12,items:[{media,description:'The pond in June'}]}]})
       await route.fulfill({response,json:body})
     })
     let saves = 0; p.on('download', () => saves++)
@@ -1379,6 +1383,9 @@ test.skipIf(!ready)('image clicks preview once, zoom doubles a small image and o
       if (width===390) { const download=p.waitForEvent('download'); await dialog.getByRole('link',{name:'Download'}).click(); await download; expect(saves).toBe(1) }
       await dialog.getByRole('button',{name:'Close',exact:true}).click(); await dialog.waitFor({state:'detached'})
     }
+    // Shown where the components put it, and not a third time as an attachment under them.
+    await p.locator(`#m-${described.id} .gallery img`).waitFor()
+    expect(await p.locator(`#m-${described.id} .message-body img`).count()).toBe(2)
   } finally { await p.close() }
 })
 

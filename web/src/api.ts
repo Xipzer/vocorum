@@ -252,8 +252,8 @@ export const api = {
   login: (challengeId: string, response: unknown) => call('/client/auth/login/verify', { method: 'POST', json: { challengeId, response } }),
   logout: () => call('/client/auth/logout', { method: 'POST', json: {} }),
   state: () => call<HubState>('/client/state'),
-  messages: (channelId: string, before?: string) =>
-    call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`),
+  messages: (channelId: string, before?: string, signal?: AbortSignal) =>
+    call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
@@ -365,34 +365,42 @@ export function connectEvents(onEvent: (t: string, d: any) => void, onOpen: () =
   let socket: WebSocket | null = null
   let closed = false
   let delay = 500
+  let retry: ReturnType<typeof setTimeout> | undefined
+  // One socket at a time: opening clears the pending retry, and nothing is heard from a socket that was replaced.
   const open = () => {
-    socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`)
-    socket.onmessage = (message) => {
+    clearTimeout(retry)
+    if (closed || socket?.readyState === WebSocket.CONNECTING || socket?.readyState === WebSocket.OPEN) return
+    const ws = (socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/client/events`))
+    ws.onmessage = (message) => {
+      if (socket !== ws) return
       const { t, d } = JSON.parse(String(message.data)) as { t: string; d: any }
       if (t === 'HELLO') {
         delay = 500
-        liveSocket = socket
-        socket?.send(JSON.stringify({ op: 'focus', d: focus }))
+        liveSocket = ws
+        ws.send(JSON.stringify({ op: 'focus', d: focus }))
         onStatus(true)
         onOpen()
         return
       }
       onEvent(t, d)
     }
-    socket.onclose = () => {
+    ws.onclose = () => {
+      if (socket !== ws) return
       onStatus(false)
       if (closed) return
-      setTimeout(open, delay)
+      retry = setTimeout(open, delay)
       delay = Math.min(delay * 2, 15_000)
     }
   }
   open()
+  // Back on the page with the socket closed: reconnect now instead of when the retry is due.
   const wake = () => {
     if (document.visibilityState === 'visible' && socket?.readyState === WebSocket.CLOSED) open()
   }
   document.addEventListener('visibilitychange', wake)
   return () => {
     closed = true
+    clearTimeout(retry)
     document.removeEventListener('visibilitychange', wake)
     socket?.close()
   }

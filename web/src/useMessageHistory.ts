@@ -2,6 +2,7 @@
 // when we open a channel, append messages, restore an anchor or resize a pane.
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { snowflakeGt, store, type ChannelMessages } from './store.ts'
+import type { Following } from './follow.ts'
 
 type Anchor = { first: string; node: HTMLElement | null; y: number; height: number }
 
@@ -9,10 +10,13 @@ type Anchor = { first: string; node: HTMLElement | null; y: number; height: numb
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
 // then a jump of the scroll bar when the page lands.
 const nearTop = (el: HTMLElement) => el.scrollTop <= Math.max(96, el.clientHeight * 2)
-export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, pinned: RefObject<boolean>) {
+// It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
+// for is on its way: the list holds the view itself then.
+export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following) {
   const anchor = useRef<Anchor | null>(null)
   const [state, setState] = useState<'ready' | 'loading' | 'error'>('ready')
   const armed = useRef(0)
+  const asked = useRef(0)
   const touchY = useRef(0)
   const fade = useRef(0)
   // While the scroll bar is held, no page is added: the thumb follows the pointer only.
@@ -20,9 +24,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
 
   useLayoutEffect(() => {
     const el = scroller.current
-    anchor.current = null; armed.current = 0; dragging.current = false; pinned.current = true; setState('ready')
+    anchor.current = null; armed.current = 0; dragging.current = false; setState('ready')
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
-  }, [channel, scroller, pinned])
+  }, [channel, scroller])
 
   const reveal = () => {
     const el = scroller.current
@@ -35,7 +39,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const el = scroller.current, first = entry?.list[0]?.id
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     armed.current = 0
-    pinned.current = false
+    follow.release()
     // Use a message's position *in the content*. Someone can keep scrolling
     // during the request without being put back at their old screen position.
     // Not the oldest loaded message: once older ones land above it, it can lose its
@@ -44,10 +48,13 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const nodes = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')]
     const node = nodes.find((n) => n.id !== `m-${first}` && n.getBoundingClientRect().top >= top) ?? nodes.find((n) => n.getBoundingClientRect().bottom > top) ?? null
     const capture = { first, node, y: node ? node.getBoundingClientRect().top - top + el.scrollTop : 0, height: el.scrollHeight }
+    const mine = ++asked.current
     anchor.current = capture; el.dataset.prepending = 'true'; setState('loading')
     try { await store.loadMessages(channel, { older: true }) }
     catch {
-      if (anchor.current === capture) { anchor.current = null; delete el.dataset.prepending; setState('error') }
+      // The store ends its load before this runs, and the effect below has let go of the
+      // anchor by then: the failure belongs to this request as long as no other was made.
+      if (asked.current === mine) { anchor.current = null; delete el.dataset.prepending; setState('error') }
     }
   }
   // The skeleton shown while the page loads is taller than the line it replaces: the view stays put.
@@ -55,18 +62,29 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     const a = anchor.current, el = scroller.current
     if (state !== 'loading' || !entry?.loading || !a?.node?.isConnected || !el) return
     const y = a.node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
-    if (!pinned.current) el.scrollTop += y - a.y
+    if (follow.state !== 'end') follow.scroll(el, el.scrollTop + y - a.y)
     a.y = y
-  }, [state, entry?.loading, scroller, pinned])
+  }, [state, entry?.loading, scroller, follow])
   useLayoutEffect(() => {
     const a = anchor.current, el = scroller.current
     if (!a || !el || !entry || entry.loading) return
     if (snowflakeGt(a.first, entry.list[0]?.id)) {
       const delta = a.node?.isConnected ? a.node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - a.y : el.scrollHeight - a.height
-      if (!pinned.current) el.scrollTop += delta
+      if (follow.state !== 'end') follow.scroll(el, el.scrollTop + delta)
     }
     anchor.current = null; delete el.dataset.prepending; setState('ready')
-  }, [entry, scroller, pinned])
+  }, [entry, scroller, follow])
+
+  // A gap's messages go in below its bar; what is above it, and on screen, stays put. One load
+  // at a time: while another is on its way this does nothing, and is there to be asked again.
+  const fill = async (after: string) => {
+    const el = scroller.current
+    if (!el || entry?.loading) return
+    follow.release()
+    el.dataset.prepending = 'true'
+    try { await store.fillGap(channel, after) }
+    finally { requestAnimationFrame(() => { delete el.dataset.prepending }) }
+  }
 
   const input = (up: boolean) => {
     reveal()
@@ -74,7 +92,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (up && !dragging.current && scroller.current && nearTop(scroller.current)) void older()
   }
   return {
-    state, older,
+    state, older, fill,
     onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0) },
     onTouchStart: (e: React.TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? 0 },
     onTouchMove: (e: React.TouchEvent) => {

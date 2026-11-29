@@ -31,6 +31,9 @@ function findChromium(): string | undefined {
 }
 
 const executablePath = findChromium()
+// MOTION_CPU_THROTTLE=4 runs the page as on a CPU four times slower (Chromium's own throttle),
+// to check timing-sensitive behaviour under pressure without loading the machine.
+const SLOW_CPU = Number(process.env['MOTION_CPU_THROTTLE'] ?? 0)
 const ready = fs.existsSync(path.join(webDir, 'index.html')) && executablePath
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -65,6 +68,7 @@ beforeAll(async () => {
   await cdp.send('WebAuthn.enable')
   // A window in front, as the owner's is when they send: the app eases only for a focused window.
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  if (SLOW_CPU > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: SLOW_CPU })
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
   await page.goto(`http://localhost:${hub.port}`)
   await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium'))
@@ -201,22 +205,31 @@ test.skipIf(!ready)('Page Up and Page Down in the message box page the messages 
 test.skipIf(!ready)('a new message from someone else is placed at once, as on Discord', async () => {
   await list(page).evaluate((el) => (el.scrollTop = el.scrollHeight))
   await expect.poll(() => gap(page)).toBeLessThanOrEqual(1)
-  // Record the gap on each frame from the first frame the new message is on screen.
+  // The gap on every frame from the first one the new message is on screen, until the typing
+  // line that follows it (an agent says it is working again at once) has been up for ten.
+  // Each frame is measured as it is painted: after the list's own resize observers have run.
   const watching = list(page).evaluate(
     (el) =>
       new Promise<number[]>((resolve) => {
         const out: number[] = []
+        let typing = 0
         const tick = () => {
-          if (el.querySelector('.message:last-child, .message') && [...el.querySelectorAll('.message')].some((m) => m.textContent?.includes('Arrived'))) out.push(el.scrollHeight - el.clientHeight - el.scrollTop)
-          if (out.length < 10) requestAnimationFrame(tick)
+          if ([...el.querySelectorAll('.message')].some((m) => m.textContent?.includes('Arrived'))) {
+            const painted = new ResizeObserver(() => { painted.disconnect(); out.push(el.scrollHeight - el.clientHeight - el.scrollTop) })
+            painted.observe(el)
+            if ([...document.querySelectorAll('.footer-line')].some((line) => line.textContent?.includes('is working'))) typing++
+          }
+          if (typing <= 10) requestAnimationFrame(tick)
           else resolve(out)
         }
         requestAnimationFrame(tick)
       }),
   )
   await channel.send('Arrived: a reply from the agent while the owner reads the bottom of the thread.')
+  await channel.sendTyping()
   const gaps = await watching
-  expect(gaps.every((g) => g <= 1)).toBe(true)
+  expect(gaps.length).toBeGreaterThanOrEqual(10)
+  expect(gaps.filter((g) => g > 1)).toEqual([])
 })
 
 const toBottom = async () => {
@@ -514,4 +527,93 @@ test.skipIf(!ready)('starting a reply shows its bar and highlights the message o
   expect(off).toBeGreaterThan(0)
   expect(flip(frames, 'target')).toBe(off)
   expect(frames.slice(off).every((f) => f.bar![0] === 0 && f.target![0] === 0)).toBe(true)
+})
+
+// A send with a file shows no row until the hub has it; it is the owner's own send all the same.
+test.skipIf(!ready)('sending with a file while scrolled up brings the reader to the bottom, as a text send does', async () => {
+  await toBottom()
+  await list(page).evaluate((el) => (el.scrollTop = el.scrollHeight - el.clientHeight * 3))
+  await expect.poll(() => gap(page)).toBeGreaterThan(500)
+  await page.locator('.composer input[type=file][multiple]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes\n') })
+  const box = page.locator('.composer textarea')
+  await box.fill('Own with a file: a note from the owner')
+  await box.press('Enter')
+  await list(page).locator('.message:not(.sending)', { hasText: 'Own with a file' }).waitFor()
+  await expect.poll(() => gap(page)).toBeLessThanOrEqual(1)
+  // And followed from there.
+  await channel.send('After the file: a reply from the agent.')
+  await list(page).locator('.message', { hasText: 'After the file' }).waitFor()
+  await expect.poll(() => gap(page)).toBeLessThanOrEqual(1)
+})
+
+// A number of the page's own animation frames.
+const frames = (p: Page, n: number) => p.evaluate((n) => new Promise<void>((done) => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
+
+// What an agent does all day: a message, then at once "typing" again. The line that says so
+// takes room from the list just after the message was placed at the bottom. Short lines and
+// long ones: a message shorter than the typing line it replaces makes the browser move the list too.
+test.skipIf(!ready)('a reader at the bottom is still followed when typing starts right after each message', async () => {
+  await toBottom()
+  const lost: Array<{ round: number; gap: number }> = []
+  for (let round = 0; round < 30; round++) {
+    const text = `Followed ${round}: a line from the agent while it works.${round % 2 ? '\nA second line.\nAnd a third, taller than the typing line.' : ''}`
+    await channel.send(text)
+    await channel.sendTyping()
+    await list(page).locator('.message', { hasText: `Followed ${round}:` }).waitFor()
+    await page.locator('.footer-line', { hasText: 'is working' }).waitFor()
+    await frames(page, 6)
+    const left = await gap(page)
+    if (left > 1) {
+      lost.push({ round, gap: Math.round(left) })
+      await toBottom()
+    }
+  }
+  expect(lost).toEqual([])
+}, 120_000)
+
+// The same two events placed exactly: the message on one task, the typing line on the next,
+// both before the frame that reports the scroll the message caused.
+test.skipIf(!ready)('the list shrinking before the scroll event of a placed message does not stop following', async () => {
+  const p = await page.context().newPage()
+  await p.addInitScript(() => {
+    const Real = window.WebSocket
+    const w = window as unknown as { sockets: WebSocket[] }
+    w.sockets = []
+    window.WebSocket = class extends Real { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); w.sockets.push(this) } } as typeof WebSocket
+  })
+  try {
+    if (SLOW_CPU > 1) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: SLOW_CPU })
+    await p.goto(page.url())
+    const here = p.locator('.chat:not(.split) .messages').first()
+    await here.locator('.message').last().waitFor()
+    await expect.poll(() => gap(p)).toBeLessThanOrEqual(1)
+    await frames(p, 5)
+    const result = await p.evaluate(async (channelId) => {
+      const el = document.querySelector<HTMLElement>('.chat:not(.split) .messages')!
+      const socket = (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!
+      const deliver = (t: string, d: unknown) => socket.onmessage!(new MessageEvent('message', { data: JSON.stringify({ t, d }) }))
+      const last = (await (await fetch(`/client/channels/${channelId}/messages?limit=1`)).json()).messages[0]
+      const left = () => el.scrollHeight - el.clientHeight - el.scrollTop
+      const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+      const settle = async () => { for (let i = 0; i < 6; i++) await frame() }
+      let n = 0
+      const make = (text: string) => ({ ...last, id: String(((BigInt(Date.now()) - 1420070400000n) << 22n) + BigInt(n++)), content: text, timestamp: new Date().toISOString(), edited_timestamp: null })
+      const pane = el.clientHeight
+      await frame()
+      deliver('MESSAGE_CREATE', make('Placed one'))
+      await new Promise<void>((r) => setTimeout(() => { deliver('TYPING_START', { channel_id: channelId, user_id: last.author.id }); r() }, 0))
+      await settle()
+      const after = left(), shrank = pane - el.clientHeight
+      // Whether the reader is still followed: the next message says.
+      deliver('MESSAGE_CREATE', make('Placed two'))
+      await settle()
+      return { after, afterNext: left(), shrank }
+    }, channel.id)
+    // The typing line did take room from the list (else this measured nothing).
+    expect(result.shrank).toBeGreaterThan(0)
+    expect(result.after).toBeLessThanOrEqual(1)
+    expect(result.afterNext).toBeLessThanOrEqual(1)
+  } finally {
+    await p.close()
+  }
 })

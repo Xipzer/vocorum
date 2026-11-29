@@ -95,10 +95,11 @@ export type Glide = { frame: number; to: number }
 // Scrolls el to to() over GLIDE_MS; to() is read every frame so a growing list still lands at the end.
 // Input stops a glide, so any other move of the scroll position on the way is the list keeping
 // its reader in place (older history added above): the glide moves with it.
-export function glide(el: HTMLElement, to: () => number, g: Glide, done?: () => void) {
+// `set` writes each position, for a caller that keeps track of the scrolls it makes.
+export function glide(el: HTMLElement, to: () => number, g: Glide, done?: () => void, set = (top: number) => { el.scrollTop = top }) {
   cancelAnimationFrame(g.frame)
   g.to = to()
-  if (motion() === 'auto') { g.frame = 0; el.scrollTop = g.to; return done?.() }
+  if (motion() === 'auto') { g.frame = 0; set(g.to); return done?.() }
   let from = el.scrollTop, shift = 0, last = from
   const start = performance.now(), fixed = g.to
   const step = (now: number) => {
@@ -108,7 +109,7 @@ export function glide(el: HTMLElement, to: () => number, g: Glide, done?: () => 
     // A fixed target moves with the content; a live one (the end) is already where it should be.
     const target = to()
     g.to = target === fixed ? target + shift : target
-    el.scrollTop = from + (g.to - from) * ease(t)
+    set(from + (g.to - from) * ease(t))
     last = el.scrollTop
     if (t < 1) g.frame = requestAnimationFrame(step)
     else { g.frame = 0; done?.() }
