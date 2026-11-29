@@ -9,7 +9,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -159,7 +159,7 @@ test.skipIf(!ready)('card accents reach both corners on short and wrapping messa
   const ctx = await browser.newContext({ storageState: await page.context().storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, deviceScaleFactor: 2, serviceWorkers: 'block', reducedMotion: 'reduce' })
   const p = await ctx.newPage()
   try {
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     for (const width of [1280, 390, 320]) {
       await p.setViewportSize({ width, height: 844 })
       await p.mouse.move(0, 0)
@@ -173,7 +173,7 @@ test.skipIf(!ready)('card accents reach both corners on short and wrapping messa
 }, 60_000)
 
 test.skipIf(!ready)('search: Ctrl+F opens the panel, filters work, a result jumps to an older message', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.chat-title', { hasText: 'kimaki' }).waitFor()
   await page.keyboard.press('Control+f')
   const box = page.getByPlaceholder('Search messages')
@@ -192,7 +192,7 @@ test.skipIf(!ready)('search: Ctrl+F opens the panel, filters work, a result jump
 test.skipIf(!ready)('search: a result that starts with a mention shows the name, not the id', async () => {
   // The bot mentions itself, so no unread mention is left behind for the tests after this one.
   const sent = await demo.website.send(`<@${demo.bot.user!.id}> the heron survey is in <#${demo.kimaki.id}>`)
-  await page.goto(`${origin}/#/c/${demo.website.id}`)
+  await visit(page, `${origin}/#/c/${demo.website.id}`)
   const mention = page.locator(`#m-${sent.id} .mention`).first()
   await mention.waitFor()
   const name = await mention.textContent()
@@ -207,7 +207,7 @@ test.skipIf(!ready)('search: a result that starts with a mention shows the name,
 })
 
 test.skipIf(!ready)('pins: pin from the toolbar, see it in the panel, unpin', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const message = page.locator('.message', { hasText: 'Found it' }).first()
   // It's above the newest page: scroll up until it has loaded.
   for (let i = 0; i < 5 && !(await message.count()); i++) {
@@ -230,7 +230,7 @@ test.skipIf(!ready)('pins: pin from the toolbar, see it in the panel, unpin', as
 })
 
 test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click jumps and clears it', async () => {
-  await page.goto(`${origin}/#/overview`)
+  await visit(page, `${origin}/#/overview`)
   const { ownerUserId } = hub.options.config
   await demo.website.send(`<@${ownerUserId}> the deploy needs your login`)
   const badge = page.locator('.sidebar .channel', { hasText: 'website' }).locator('.badge')
@@ -257,7 +257,7 @@ test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under th
   const child = await demo.kimaki.threads.create({ name: 'Spawned helper' })
   await child.send({ content: 'Run the migration', embeds: [{ footer: { text: 'start: true\nparentSessionId: ses_aaaaaaaaaaaaaaaaaaaaaaaaaa' } }] })
 
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const linked = page.locator('.sidebar .linked-row')
   await expect.poll(() => linked.allTextContents(), { timeout: 15_000 }).toEqual(['Spawned helperchild', 'Liaison partnerliaison'])
   await page.getByRole('button', { name: 'Linked sessions: 2' }).click()
@@ -283,7 +283,7 @@ test.skipIf(!ready)('output view: a locked thread has no composer, a pinned pane
   await log.send('**Nightly run 30 finished** with 59 tests skipped')
   await log.setLocked(true)
 
-  await page.goto(`${origin}/#/c/${log.id}`)
+  await visit(page, `${origin}/#/c/${log.id}`)
   await page.locator('.output-panel .status-row.bad', { hasText: 'Voice notes' }).waitFor()
   await expect(page.locator('.output-panel .status-row').count()).resolves.toBe(3)
   await expect(page.locator('.footer textarea').count()).resolves.toBe(0)
@@ -307,7 +307,7 @@ test.skipIf(!ready)('output view: a locked thread has no composer, a pinned pane
 test.skipIf(!ready)('services: the user panel flags a failure, the panel groups units, a restart is confirmed and recorded', async () => {
   page.setDefaultTimeout(8000)
   await demo.thread.send('Restarting it: `systemctl --user restart web-api`')
-  await page.goto(`${origin}/#/overview`)
+  await visit(page, `${origin}/#/overview`)
   await page.getByRole('button', { name: 'Services: 1 failed' }).click()
   const panel = page.locator('.side-panel')
   await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
@@ -332,7 +332,7 @@ test.skipIf(!ready)('links: a hub thread link and a session ID show as named chi
   const partner = await demo.kimaki.threads.create({ name: 'Chip target' })
   await new Promise((r) => setTimeout(r, 300))
   await demo.thread.send(`See https://discord.com/channels/${hub.options.config.guildId}/${partner.id} and ses_aaaaaaaaaaaaaaaaaaaaaaaaaa`)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.reload()
   const chips = page.locator('.message', { hasText: 'See ' }).last().locator('.channel-chip')
   // After a reload the history and the hub's thread names arrive on the page's time, not within a second.
@@ -354,7 +354,7 @@ test.skipIf(!ready)("linked sessions: links Kimaki records itself (session_links
   await db.execute({ sql: "INSERT INTO session_links VALUES ('ses_aaaaaaaaaaaaaaaaaaaaaaaaaa', 'ses_cccccccccccccccccccccccccc', 'manual', ?, ?), ('ses_cccccccccccccccccccccccccc', 'ses_aaaaaaaaaaaaaaaaaaaaaaaaaa', 'manual', ?, ?)", args: [now, now, now, now] })
   db.close()
   await (hub.sessions.links as unknown as { loadSessions: () => Promise<void> }).loadSessions()
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.getByRole('button', { name: /Linked sessions: \d+/ }).click()
   const item = page.locator('.link-item', { hasText: 'Linked in Kimaki only' })
   await item.getByText('Liaison: you name each other').waitFor()
@@ -365,7 +365,7 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
   const friends = await hub.store.addGuild('Friends')
   await hub.reload()
   const general = (await hub.twin.prisma.channel.findMany({ where: { guildId: friends.id, type: 0 } }))[0]!
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const rail = page.getByRole('navigation', { name: 'Servers' })
   await rail.waitFor()
   // Home (direct messages) and the two servers.
@@ -385,7 +385,7 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
 })
 
 test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging past the edge, open it again; Ctrl+B; kept on reload', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const side = page.locator('.side-main')
   const handle = page.locator('.col-handle.col-side')
   const width = async () => Math.round((await side.boundingBox())?.width ?? 0)
@@ -465,7 +465,7 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
 })
 
 test.skipIf(!ready)('bell and members: mute a thread from the bell; the member list shows this device here', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-title').waitFor()
   // Menus drop from their button: 8px below it, right edges lined up (Discord's).
   const more = page.locator('.chat-actions').getByRole('button', { name: 'More', exact: true })
@@ -507,7 +507,7 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
 })
 
 test.skipIf(!ready)('thread card: the message that started a thread carries its card in the channel, not inside the thread', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const card = page.locator('.thread-card', { hasText: 'Fix footer on short turns' })
   await card.waitFor()
   // Opened from its channel, the thread sits beside it (split view); the channel stays.
@@ -538,7 +538,7 @@ test.skipIf(!ready)('message bands: every row has the same 2px inside its hover 
   const last = (await demo.thread.messages.fetch({ limit: 1 })).first()!
   await demo.thread.send({ content: '× OpenCode integration.list failed', reply: { messageReference: last.id } })
   for (const id of [demo.thread.id, demo.kimaki.id]) {
-    await page.goto(`${origin}/#/c/${id}`)
+    await visit(page, `${origin}/#/c/${id}`)
     await page.waitForTimeout(500)
     await page.locator('.messages').evaluate((el: any) => { el.scrollTop = 0 })
     await page.waitForTimeout(800)
@@ -562,7 +562,7 @@ test.skipIf(!ready)('message bands: every row has the same 2px inside its hover 
 })
 
 test.skipIf(!ready)('reactions: add from the toolbar, it lights up as yours; click the chip to take it off; picker adds any emoji', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const message = page.locator('.message', { hasText: 'filler 59' }).first()
   await message.hover()
   await message.getByRole('button', { name: 'React 👍' }).click()
@@ -589,7 +589,7 @@ test.skipIf(!ready)('reactions: add from the toolbar, it lights up as yours; cli
 })
 
 test.skipIf(!ready)("emoji picker: Discord's 498 x 486 with nine 48px columns and a category rail that jumps and follows the scroll", async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.composer .emoji-button').click()
   const picker = page.locator('.emoji-picker')
   await picker.locator('.emoji-cell').first().waitFor()
@@ -628,8 +628,211 @@ test.skipIf(!ready)("emoji picker: Discord's 498 x 486 with nine 48px columns an
   await picker.waitFor({ state: 'detached' })
 })
 
+// In the page, for the emoji picker's list: the heights in view where a group shows neither a
+// cell nor its heading (a blank band), and the full list laid out by the stylesheet alone.
+type EmojiProbe = { bands: () => number[]; settled: () => Promise<void>; full: (counts: Record<string, number>) => { height: number; tops: number[] } }
+function installEmojiProbe() {
+  const scroller = () => document.querySelector<HTMLElement>('.emoji-picker .emoji-scroll')!
+  const bands = () => {
+    const r = scroller().getBoundingClientRect()
+    // The first column has a cell in every row.
+    const x = scroller().querySelector('.emoji-grid')!.getBoundingClientRect().left + 24
+    const out: number[] = []
+    for (let y = r.top + 1; y < r.bottom; y += 12) {
+      const el = document.elementFromPoint(x, y)
+      if (el?.closest('section') && !el.closest('.emoji-cell, h4')) out.push(Math.round(y - r.top))
+    }
+    return out
+  }
+  const probe: EmojiProbe = {
+    bands,
+    settled: () => new Promise((resolve) => {
+      const tick = () => (bands().length ? requestAnimationFrame(tick) : resolve())
+      requestAnimationFrame(tick)
+    }),
+    // A copy of the picker with every cell of every standard group in it, sized by the stylesheet.
+    full: (counts) => {
+      const picker = document.querySelector<HTMLElement>('.emoji-picker')!
+      const copy = picker.cloneNode(true) as HTMLElement
+      copy.style.visibility = 'hidden'
+      for (const section of copy.querySelectorAll('.emoji-scroll section')) {
+        const count = counts[section.querySelector('h4')!.textContent!]
+        const grid = section.querySelector('.emoji-grid')!
+        grid.removeAttribute('style')
+        if (count !== undefined) grid.replaceChildren(...Array.from({ length: count }, () => Object.assign(document.createElement('button'), { className: 'emoji-cell' })))
+      }
+      picker.after(copy)
+      const list = copy.querySelector<HTMLElement>('.emoji-scroll')!
+      const out = { height: list.scrollHeight, tops: [...list.querySelectorAll('section')].map((x) => x.offsetTop) }
+      copy.remove()
+      return out
+    },
+  }
+  Object.assign(window, { emojiProbe: probe })
+}
+type EmojiWindow = { emojiProbe: EmojiProbe; afterClick?: { bands: number[]; top: number } }
+// A window of its own for the picker, with a stand-in for every emoji image: each one is an
+// SVG document of its own, and these tests draw the whole set several times over.
+async function emojiPage(viewport: { width: number; height: number }) {
+  const context = await browser.newContext({ storageState: await page.context().storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport, serviceWorkers: 'block' })
+  const p = await context.newPage()
+  await p.route('**/emoji/twemoji-17/*.svg', (route) => route.fulfill({ contentType: 'image/png', body: png(1, 1, [0, 0, 0]) }))
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
+  await p.locator('.messages .message').last().waitFor()
+  await p.evaluate(installEmojiProbe)
+  return p
+}
+
+test.skipIf(!ready)('emoji picker on a slow device: only the rows near the view are drawn, and every emoji is still reached by the rail, by scrolling, by search and by the keys', async () => {
+  const { EMOJI_GROUPS } = await import('../web/src/emoji-data.ts')
+  const counts = Object.fromEntries(EMOJI_GROUPS.map((g) => [g.name, g.emoji.length]))
+  const total = EMOJI_GROUPS.reduce((n, g) => n + g.emoji.length, 0)
+  const group = (name: string) => EMOJI_GROUPS.find((g) => g.name === name)!
+  const p = await emojiPage({ width: 1280, height: 800 })
+  try {
+    // About a mid-range phone.
+    await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    await p.locator('.composer .emoji-button').click()
+    const picker = p.locator('.emoji-picker')
+    const list = picker.locator('.emoji-scroll')
+    const cells = () => list.locator('.emoji-cell').count()
+    const section = (name: string) => list.locator('section', { has: p.locator('h4', { hasText: name }) })
+    await section('Smileys & Emotion').locator('.emoji-cell').first().waitFor()
+    expect(await cells()).toBeLessThan(total / 3)
+    // The list is as tall as the whole set laid out, and each group starts where it would.
+    const measured = () => list.evaluate((s) => ({ height: s.scrollHeight, tops: [...s.querySelectorAll('section')].map((x) => x.offsetTop) }))
+    const full = await p.evaluate((c) => (window as unknown as EmojiWindow).emojiProbe.full(c), counts)
+    expect(await measured()).toEqual(full)
+    expect(full.height).toBeGreaterThan((total / 9) * 48)
+
+    // The rail: each group is at the top with its first emoji drawn, and no blank band, in the first frame after the click.
+    const rail = picker.getByRole('navigation', { name: 'Emoji categories' })
+    const view = await list.evaluate((s) => s.clientHeight)
+    for (const [i, g] of EMOJI_GROUPS.entries()) {
+      await p.evaluate(() => {
+        const w = window as unknown as EmojiWindow
+        delete w.afterClick
+        window.addEventListener('click', () => requestAnimationFrame(() => {
+          w.afterClick = { bands: w.emojiProbe.bands(), top: document.querySelector('.emoji-picker .emoji-scroll')!.scrollTop }
+        }), { capture: true, once: true })
+      })
+      await rail.getByRole('button', { name: g.name }).click()
+      const after = (await (await p.waitForFunction(() => (window as unknown as EmojiWindow).afterClick)).jsonValue())!
+      expect(after.bands, `${g.name}: blank after the jump`).toEqual([])
+      expect(after.top, g.name).toBe(Math.min(full.tops.at(i - EMOJI_GROUPS.length)!, full.height - view))
+      expect(await rail.locator('[aria-current]').getAttribute('aria-label')).toBe(g.name)
+      expect(await section(g.name).locator('.emoji-cell').first().getAttribute('aria-label')).toBe(g.emoji[0]![1])
+      expect(await cells()).toBeLessThan(total / 3)
+    }
+
+    // Scrolling: from the top to the end, every emoji of every group comes into view, and the marker follows.
+    const seen = await list.evaluate(async (s) => {
+      const names = new Set<string>()
+      let most = 0
+      for (let top = 0; ; top += 288) {
+        s.scrollTop = top
+        await (window as unknown as EmojiWindow).emojiProbe.settled()
+        const r = s.getBoundingClientRect()
+        const drawn = [...s.querySelectorAll('.emoji-cell')]
+        most = Math.max(most, drawn.length)
+        for (const cell of drawn) {
+          const c = cell.getBoundingClientRect()
+          if (c.bottom > r.top && c.top < r.bottom) names.add(cell.getAttribute('aria-label')!)
+        }
+        if (top >= s.scrollHeight - s.clientHeight) break
+      }
+      return { names: [...names], most }
+    })
+    const names = new Set(seen.names)
+    expect(EMOJI_GROUPS.flatMap((g) => g.emoji.map(([, name]) => name)).filter((name) => !names.has(name))).toEqual([])
+    expect(seen.most).toBeLessThan(total / 3)
+    expect(await measured()).toEqual(full)
+    await expect.poll(() => rail.locator('[aria-current]').getAttribute('aria-label'), { timeout: 5000 }).toBe('Flags')
+
+    // The keys: the arrows go on into rows that are not drawn yet, and Tab steps on from there.
+    await rail.getByRole('button', { name: 'Activities' }).click()
+    await section('Activities').locator('.emoji-cell').first().focus()
+    const rows = (name: string) => Math.ceil(group(name).emoji.length / 9)
+    await p.keyboard.press('ArrowDown')
+    expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe(group('Activities').emoji[9]![1])
+    // The rest of the way down in one task: no frame comes between two presses to draw rows ahead of them.
+    await p.evaluate((presses) => {
+      for (let i = 0; i < presses; i++) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    }, rows('Activities') + rows('Objects') - 1)
+    const focused = () => p.evaluate(() => [document.activeElement?.closest('section')?.querySelector('h4')?.textContent, document.activeElement?.getAttribute('aria-label')])
+    expect(await focused()).toEqual(['Symbols', group('Symbols').emoji[0]![1]])
+    await p.evaluate(() => (window as unknown as EmojiWindow).emojiProbe.settled())
+    await p.keyboard.press('ArrowLeft')
+    expect(await focused()).toEqual(['Objects', group('Objects').emoji.at(-1)![1]])
+    await p.keyboard.press('Tab')
+    expect(await focused()).toEqual(['Symbols', group('Symbols').emoji[0]![1]])
+    await p.keyboard.press('ArrowUp')
+    expect(await focused()).toEqual(['Objects', group('Objects').emoji[(rows('Objects') - 1) * 9]![1]])
+
+    // Search: an emoji from the end of each group is found; a wide search draws its first rows, and the rest on the way down.
+    const field = picker.getByRole('textbox')
+    for (const g of EMOJI_GROUPS) {
+      const name = g.emoji.at(-1)![1]
+      await field.fill(name)
+      await section('Results').locator(`.emoji-cell[aria-label="${name}"]`).waitFor()
+      expect(await list.locator('.emoji-cell').evaluateAll((els, term) => els.filter((el) => !el.getAttribute('aria-label')!.toLowerCase().includes(term)).length, name.toLowerCase())).toBe(0)
+    }
+    const wide = EMOJI_GROUPS.flatMap((g) => g.emoji.map(([, name]) => name)).filter((name) => name.toLowerCase().includes('a'))
+    await field.fill('a')
+    await section('Results').locator(`.emoji-cell[aria-label="${wide[0]}"]`).waitFor()
+    expect(await list.evaluate((s) => s.scrollTop)).toBe(0)
+    expect(await cells()).toBeLessThan(wide.length / 3)
+    expect(await list.evaluate((s) => s.scrollHeight)).toBeGreaterThan((wide.length / 9) * 48)
+    await list.evaluate((s) => { s.scrollTop = s.scrollHeight })
+    await list.locator(`.emoji-cell[aria-label="${wide.at(-1)}"]`).waitFor()
+    await p.evaluate(() => (window as unknown as EmojiWindow).emojiProbe.settled())
+    expect(await cells()).toBeLessThan(wide.length / 3)
+    // Out of the search by the rail: the groups are back at their full height.
+    await rail.getByRole('button', { name: 'Objects' }).click()
+    await expect.poll(() => rail.locator('[aria-current]').getAttribute('aria-label'), { timeout: 5000 }).toBe('Objects')
+    expect(await measured()).toEqual(full)
+    await p.keyboard.press('Escape')
+    await picker.waitFor({ state: 'detached' })
+  } finally {
+    await p.context().close()
+  }
+}, 120_000)
+
+test.skipIf(!ready)('emoji picker on a phone: no rail, as many columns as fit, and the same rows-near-the-view list at its full height', async () => {
+  const { EMOJI_GROUPS } = await import('../web/src/emoji-data.ts')
+  const counts = Object.fromEntries(EMOJI_GROUPS.map((g) => [g.name, g.emoji.length]))
+  const total = EMOJI_GROUPS.reduce((n, g) => n + g.emoji.length, 0)
+  const p = await emojiPage({ width: 390, height: 844 })
+  try {
+    await p.locator('.message', { hasText: 'filler 59' }).first().click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Add reaction' }).click()
+    const picker = p.locator('.emoji-picker')
+    const list = picker.locator('.emoji-scroll')
+    await list.locator('section', { has: p.locator('h4', { hasText: 'Smileys & Emotion' }) }).locator('.emoji-cell').first().waitFor()
+    expect(await picker.locator('.emoji-rail').isVisible()).toBe(false)
+    const cols = await list.locator('.emoji-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+    expect(cols).toBe(Math.floor((await list.evaluate((s) => s.clientWidth)) / 48))
+    expect(await list.locator('.emoji-cell').count()).toBeLessThan(total / 3)
+    const measured = () => list.evaluate((s) => ({ height: s.scrollHeight, tops: [...s.querySelectorAll('section')].map((x) => x.offsetTop) }))
+    const full = await p.evaluate((c) => (window as unknown as EmojiWindow).emojiProbe.full(c), counts)
+    expect(await measured()).toEqual(full)
+    expect(full.height).toBeGreaterThan((total / cols) * 48)
+    // The end of the list: the last flag, in a list no shorter for it.
+    await list.evaluate((s) => { s.scrollTop = s.scrollHeight })
+    await list.locator(`.emoji-cell[aria-label="${EMOJI_GROUPS.at(-1)!.emoji.at(-1)![1]}"]`).waitFor()
+    await p.evaluate(() => (window as unknown as EmojiWindow).emojiProbe.settled())
+    expect(await p.evaluate(() => (window as unknown as EmojiWindow).emojiProbe.bands())).toEqual([])
+    expect(await measured()).toEqual(full)
+    expect(await list.locator('.emoji-cell').count()).toBeLessThan(total / 3)
+    await p.keyboard.press('Escape')
+    await picker.waitFor({ state: 'detached' })
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
 test.skipIf(!ready)('inbox bell: the user panel bell gathers mentions from every server and sessions that need you', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const { ownerUserId } = hub.options.config
   await demo.website.send(`<@${ownerUserId}> the inbox should see this`)
   const bell = page.locator('.user-panel .inbox-button')
@@ -645,7 +848,7 @@ test.skipIf(!ready)('inbox bell: the user panel bell gathers mentions from every
 test.skipIf(!ready)('errors: a failed turn with Retry reads red, with a red band and a solid red button', async () => {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import('discord.js')
   await demo.thread.send({ content: '× OpenCode model.default failed', components: [new ActionRowBuilder<any>().addComponents(new ButtonBuilder().setCustomId('retry').setLabel('Retry').setStyle(ButtonStyle.Secondary))] })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const failed = page.locator('.message.failed.needs', { hasText: 'model.default failed' })
   await failed.waitFor()
   const bg = await failed.locator('.action-row .button').first().evaluate((el: any) => getComputedStyle(el).backgroundColor)
@@ -669,7 +872,7 @@ test.skipIf(!ready)('formatting: code is coloured, diffs and ansi render, machin
     '+const a = 2',
     '```',
   ].join('\n'))
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const m = page.locator('.message', { hasText: 'Run finished in' }).last()
   await m.locator('.tk-kw').first().waitFor()
   await m.locator('.diff-add').waitFor()
@@ -698,7 +901,7 @@ test.skipIf(!ready)('containers: content-width cards with an accent bar, separat
   await demo.thread.send({ flags: 32768, components: [{ type: 17, accent_color: 16096779, components: [{ type: 10, content: '## Caveats\n- **Cold runners:** Monday\'s runs started without a cache.\n- **Docs:** too few runs to compare.' }] }] } as never)
   await demo.thread.send({ flags: 32768, components: [{ type: 17, accent_color: 3900150, components: [{ type: 10, content: '## My suggestion\nShip the cache change on Monday.' }] }] } as never)
   await demo.thread.send({ flags: 32768, components: [{ type: 17, accent_color: null, components: [{ type: 10, content: 'Runner\n****linux-large**** 8 cores\n****ephemeral-small**** 2 cores' }, { type: 14, spacing: 1, divider: true }, { type: 10, content: 'Queue time\n****linux-large**** **~12 s** (was 40 s)\n****ephemeral-small**** ~3 s' }] }] } as never)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.message', { hasText: 'ephemeral' }).last().waitFor()
   await page.setViewportSize({ width: 1280, height: 1400 })
   const list = page.locator('.message', { hasText: 'routine #5' }).last()
@@ -730,7 +933,7 @@ test.skipIf(!ready)('markdown parity: headings, mentions, time chips, quotes, fo
   await demo.thread.send(['Fixed. Why it did not show:', '', '<callout accent="#3b82f6">', '## Why % was missing', "The list endpoint only returns the **top 100**.", '</callout>', '', '-# *master ⋅ 2s ⋅ 3% ⋅ claude-opus-5-5*'].join('\n'))
   await demo.thread.send('🎉🔥')
   await page.setViewportSize({ width: 1280, height: 1400 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const m = page.locator('.message', { hasText: 'Heading one' }).last()
   await m.locator('.meta-line').waitFor()
   expect(await m.locator('.timestamp-mention').count()).toBe(4)
@@ -744,7 +947,7 @@ test.skipIf(!ready)('markdown parity: headings, mentions, time chips, quotes, fo
 
 test.skipIf(!ready)('composer aids: @ # : suggestions, formatting bar and shortcuts, emoji button', async () => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const box = page.locator('.composer textarea')
   await box.fill('')
   await box.pressSequentially('hi #')
@@ -877,7 +1080,7 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   await p.goto(origin)
   await p.getByLabel('Pairing code').fill(await hub.store.createPairing('media'))
   await p.getByText('Pair this device').click()
-  await p.goto(`${origin}/#/c/${media.id}`)
+  await visit(p, `${origin}/#/c/${media.id}`)
   await p.locator('.message', { hasText: 'Thanks, noted.' }).waitFor()
   // The socket's first resync reloads the page from REST; live events go after it.
   await p.waitForTimeout(1500)
@@ -969,10 +1172,10 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   await present.waitFor({ state: 'detached' })
 
   // Unread messages above the fold: the top bar counts them and jumps to the first.
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.locator('.chat-title', { hasText: 'kimaki' }).waitFor()
   for (let i = 0; i < 30; i++) await post({ authorId: botId, content: `catch-up line ${i}` })
-  await p.goto(`${origin}/#/c/${media.id}`)
+  await visit(p, `${origin}/#/c/${media.id}`)
   const bar = p.locator('.new-bar')
   await bar.waitFor()
   await expect(bar.textContent()).resolves.toMatch(/30 new messages since/)
@@ -984,7 +1187,7 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
 
 test.skipIf(!ready)('older threads: hovering the older row previews them, See all opens the Threads panel', async () => {
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const older = page.locator('.channel.older').first()
   await older.hover()
   await page.locator('.threads-popout .threads-popout-row').first().waitFor()
@@ -997,7 +1200,7 @@ test.skipIf(!ready)('relays and tool lines: Kimaki-injected prompt stays quiet, 
   await demo.thread.send(['┣ shell _Build the docs site_', '┣ general **Tidy the changelog** (background)'].join('\n'))
   await demo.thread.send(['Now the composer tools.', '-# » **CLI:** Progress from the other thread:', '-# - **Search is live** (commit `abc1234`, tests in `tests/search.test.ts`). Results keep their ids.', '-# - Messages carry `origin: \'remote\'` in live `MESSAGE_CREATE`.', '-# - **Sync is running now** for two servers.'].join('\n'))
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const m = page.locator('.message', { hasText: 'Now the composer tools.' }).last()
   await m.locator('.relay').waitFor()
   const tools = page.locator('.message', { hasText: 'Tidy the changelog' }).last()
@@ -1011,7 +1214,7 @@ test.skipIf(!ready)('relays and tool lines: Kimaki-injected prompt stays quiet, 
 test.skipIf(!ready)('tool lines from older Kimaki fold into steps like current ones', async () => {
   const fixture: Record<string, string[]> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/kimaki-steps.json'), 'utf8'))
   for (const content of fixture['before September 2026']!) await demo.thread.send(content)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const steps = page.locator('button.steps').filter({ hasText: 'Run the map check again' })
   await expect.poll(() => steps.innerText()).toMatch(/^6 steps\s+Run the map check again$/)
   expect(await page.locator('.message', { hasText: 'List the survey files' }).count()).toBe(0)
@@ -1026,7 +1229,7 @@ test.skipIf(!ready)('a handoff uses the message width and can be read to the end
   const p = await page.context().newPage()
   try {
     await p.setViewportSize({ width: 1800, height: 1100 })
-    await p.goto(`${origin}/#/c/${demo.thread.id}`)
+    await visit(p, `${origin}/#/c/${demo.thread.id}`)
     const row = p.locator(`[id="m-${msg.id}"]`), relay = row.locator('.relay')
     await relay.waitFor()
     await p.evaluate(() => document.fonts.ready)
@@ -1068,7 +1271,7 @@ test.skipIf(!ready)('workspace: a thread\'s outputs, waiting items and versions 
   await demo.thread.send({ content: 'Chart after the fix.', files: [file('chart-2.png', png(480, 300, [35, 165, 90])), file('timeline.png', png(640, 360, [250, 166, 26])), file('notes.md', notes)] })
   await demo.thread.send({ content: 'Ship the cache change on Monday?', components: [new ActionRowBuilder<any>().addComponents(new ButtonBuilder().setCustomId('ship-yes').setLabel('Ship on Monday').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('ship-no').setLabel('Wait a week').setStyle(ButtonStyle.Secondary))] })
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-header [aria-label="Workspace"]').click()
   const ws = page.locator('.side-panel.workspace')
   await ws.locator('.ws-shot').first().waitFor()
@@ -1105,7 +1308,7 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
   const channelId = demo.website.id
   const context = await browser.newContext({ storageState: await page.context().storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' })
   const screen = await context.newPage()
-  await screen.goto(`${origin}/#/c/${channelId}`)
+  await visit(screen, `${origin}/#/c/${channelId}`)
   const command = async (name: string) => {
     const box = screen.locator('.composer textarea')
     await box.fill(`/${name}`)
@@ -1192,7 +1395,7 @@ test.skipIf(!ready)('a bot success action is green and dispatches its own choice
   ] }] } as never)
   const p = await page.context().newPage()
   try {
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     const row = p.locator(`#m-${msg.id}`), accept = row.getByRole('button', { name: 'Accept proof' })
     for (const width of [1280, 390]) {
       await p.setViewportSize({ width, height: 844 }); await p.mouse.move(0, 0)
@@ -1210,7 +1413,7 @@ test.skipIf(!ready)('a run footer pairs the model and effort without reinterpret
   const bot = await demo.website.send(text)
   const p = await page.context().newPage()
   try {
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     const row = p.locator(`#m-${bot.id}`), badge = row.locator('.model-badge')
     await row.locator('.meta-line').waitFor()
     expect(await badge.count()).toBe(1)
@@ -1228,7 +1431,7 @@ test.skipIf(!ready)('multi-select: cancellation discards the draft and Done subm
   const msg = await demo.website.send({ content: 'Choose two queues', components: [{ type: 1, components: [{ type: 3, custom_id: 'queues', placeholder: 'Select queues', min_values: 2, max_values: 2, options: ['North', 'East', 'West'].map((label) => ({ label, value: label, default: label === 'West', description: 'An available queue' })) }] }] } as never)
   const context = await browser.newContext({ storageState: { cookies: await page.context().cookies(), origins: [] }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 320, height: 700 }, hasTouch: true, serviceWorkers: 'block' })
   const screen = await context.newPage()
-  await screen.goto(`${origin}/#/c/${demo.website.id}`)
+  await visit(screen, `${origin}/#/c/${demo.website.id}`)
   const row = screen.locator(`[id="m-${msg.id}"]`)
   const trigger = row.getByRole('button', { name: 'West' })
   const dialog = screen.getByRole('dialog', { name: 'Select queues' })
@@ -1272,7 +1475,7 @@ test.skipIf(!ready)('spacing: every block kind sits where Discord puts it', asyn
   for (const c of cases) await demo.thread.send({ ...(typeof c.send === 'string' ? { content: c.send } : (c.send as object)), reply: { messageReference: anchor.id } } as never)
   await demo.thread.send('zz-end')
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.message', { hasText: 'zz-end' }).waitFor()
   const out: Record<string, number> = {}
   for (const c of cases) {
@@ -1332,7 +1535,7 @@ test.skipIf(!ready)('code block: the copy button and language tag never cover th
   try {
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 })
-      await page.goto(`${origin}/#/c/${demo.thread.id}`)
+      await visit(page, `${origin}/#/c/${demo.thread.id}`)
       await page.reload()
       await block.scrollIntoViewIfNeeded()
       if (width > 767) await block.hover()
@@ -1370,7 +1573,7 @@ test.skipIf(!ready)('image clicks preview once, zoom doubles a small image and o
       await route.fulfill({response,json:body})
     })
     let saves = 0; p.on('download', () => saves++)
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     for (const [width,id] of [[1280,image.id],[390,gallery.id]] as const) {
       await p.setViewportSize({width,height:800})
       const thumbs = p.locator(`#m-${id} .message-body button:has(img)`); await thumbs.first().waitFor(); expect(await thumbs.count()).toBe(1)
@@ -1394,7 +1597,7 @@ test.skipIf(!ready)('lightbox: a tall phone screenshot fits the screen, top to b
   await demo.thread.send({ content: 'zz-tall', files: [new AttachmentBuilder(fs.readFileSync(path.join(import.meta.dirname, 'fixtures/tall-phone.png')), { name: 'IMG_0001.png' })] })
   for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(size)
-    await page.goto(`${origin}/#/c/${demo.thread.id}`)
+    await visit(page, `${origin}/#/c/${demo.thread.id}`)
     // Close any side panel an earlier test left open (it covers the chat on a phone).
     while (await page.locator('.side-panel').count()) await page.locator('.side-panel .panel-close').first().click()
     const m = page.locator('.message', { hasText: 'zz-tall' }).last()
@@ -1423,7 +1626,7 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
   await p.goto(origin)
   await p.getByLabel('Pairing code').fill(await hub.store.createPairing('uploads'))
   await p.getByText('Pair this device').click()
-  await p.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
   await p.locator('.composer textarea').waitFor()
   const input = p.locator('.composer input[type=file]')
   await input.setInputFiles([
@@ -1501,7 +1704,7 @@ test.skipIf(!ready)('jump to present: a floating pill centred over the chat, as 
   for (let i = 0; i < 40; i++) await demo.thread.send(`zz-older ${i}`)
   const ctx2 = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 700 } })
   const p2 = await ctx2.newPage()
-  await p2.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p2, `${origin}/#/c/${demo.thread.id}`)
   await p2.locator('.message', { hasText: 'zz-older 39' }).waitFor()
   await p2.locator('.messages').evaluate((el) => { el.scrollTop = 0 })
   await p2.locator('.present-bar').waitFor()
@@ -1517,7 +1720,7 @@ test.skipIf(!ready)('jump to present: a floating pill centred over the chat, as 
 test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6px above the user panel', async () => {
   const ctx2 = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 360 } })
   const p2 = await ctx2.newPage()
-  await p2.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p2, `${origin}/#/c/${demo.kimaki.id}`)
   await p2.locator('.channel-list').waitFor()
   await p2.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
   await demo.thread.send('zz-unread ping')
@@ -1543,7 +1746,7 @@ test.skipIf(!ready)('pairing link: #pair=CODE opens on Create passkey, signs the
   await cdp.send('WebAuthn.enable')
   await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })
   const code = await hub.store.createPairing('tablet')
-  await p.goto(`${origin}/#pair=${code}`)
+  await visit(p, `${origin}/#pair=${code}`)
   await p.getByRole('button', { name: 'Create passkey' }).waitFor()
   expect(await p.evaluate(() => location.hash)).toBe('')
   await expect(p.getByLabel('Pairing code').inputValue()).resolves.toBe(code)
@@ -1559,7 +1762,7 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
     const res = await fetch(`http://127.0.0.1:${hub.port}/admin/requests`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username }, reason, origin: 'agent session docs' }) })
     expect(res.status).toBeLessThan(300)
   }
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const bell = page.locator('.inbox-button')
   await bell.waitFor()
   const before = Number((await bell.locator('.num').textContent().catch(() => '0')) ?? 0)
@@ -1574,7 +1777,7 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
   await expect(robin.locator('.request-meta').textContent()).resolves.toMatch(/^from agent session docs · expires (at|tomorrow) \d\d:\d\d$/)
   const shot = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 2, viewport: { width: 1280, height: 800 } })
   const p2 = await shot.newPage()
-  await p2.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p2, `${origin}/#/c/${demo.kimaki.id}`)
   await p2.locator('.inbox-button').click()
   await p2.locator('.request-card').first().waitFor()
   await p2.mouse.move(1, 1)
@@ -1598,7 +1801,7 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
 }, 60_000)
 
 test.skipIf(!ready)('one chat at a time: switching channels with a thread\'s Services panel open leaves no stale chat behind', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const rows = page.locator('.sidebar .channel')
   await rows.filter({ hasText: 'Fix footer on short turns' }).click()
   await page.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
@@ -1613,7 +1816,7 @@ test.skipIf(!ready)('one chat at a time: switching channels with a thread\'s Ser
 }, 60_000)
 
 test.skipIf(!ready)('server rail: a server with its own icon gets no accent fill when open or hovered', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const guild = page.locator('.rail-item.active .rail-guild')
   await guild.waitFor()
   const fill = () => guild.evaluate((e) => getComputedStyle(e).backgroundColor)
@@ -1639,7 +1842,7 @@ test.skipIf(!ready)('phone: a channel opened from outside the list (a link, a no
 test.skipIf(!ready)('long press: holding a message on a phone opens its sheet, and lifting the finger picks nothing', async () => {
   const phone = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), deviceScaleFactor: 3, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const m = await phone.newPage()
-  await m.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(m, `${origin}/#/c/${demo.thread.id}`)
   const msg = m.locator('.message').last()
   await msg.waitFor()
   const text = await msg.textContent()
@@ -1661,7 +1864,7 @@ test.skipIf(!ready)('long press: holding a message on a phone opens its sheet, a
 }, 60_000)
 
 test.skipIf(!ready)('deleting a message asks first, as in Discord', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.evaluate((id) => fetch(`/client/channels/${id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'zz-delete-me' }) }), demo.thread.id)
   // Exact text: the demo bot answers with "Got it: zz-delete-me".
   const msg = page.locator('.message').filter({ has: page.getByText('zz-delete-me', { exact: true }) })
@@ -1682,7 +1885,7 @@ test.skipIf(!ready)('deleting a message asks first, as in Discord', async () => 
 }, 60_000)
 
 test.skipIf(!ready)('thread cards: the meta line starts under the name, in the channel and in the Threads panel', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   // Where an element's first piece of text starts on screen.
   const textLeft = (l: import('playwright-core').Locator) =>
     l.evaluate((e) => {
@@ -1708,7 +1911,7 @@ test.skipIf(!ready)('overview on a phone: the always-visible dismiss button neve
   await ask.send(`<@${ownerUserId}> **Question:** Beta first, or straight to stable?`)
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const p = await ctx.newPage()
-  await p.goto(`${origin}/#/overview`)
+  await visit(p, `${origin}/#/overview`)
   const item = p.locator('.ov-item', { hasText: 'Pick the release train' })
   await item.waitFor()
   const age = (await item.locator('.ov-age').boundingBox())!
@@ -1721,7 +1924,7 @@ test.skipIf(!ready)('overview on a phone: the always-visible dismiss button neve
 test.skipIf(!ready)('thread card on a phone: a long name gives way, the message count stays whole', async () => {
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: await page.context().storageState(), viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const p = await ctx.newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const card = p.locator('.thread-card').first()
   await card.waitFor()
   const fits = await card.evaluate((c) => {
@@ -1766,7 +1969,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
     await r.fulfill({ json: j })
   })
   // An earlier test may have left Overview as the last view; ask for a channel that isn't there.
-  await p.goto(`${origin}/#/c/1`)
+  await visit(p, `${origin}/#/c/1`)
   await p.getByRole('heading', { name: /Welcome to/ }).waitFor()
   for (const step of ['Connect a machine', 'Move from Discord', 'Pair another device', 'Invite people']) await p.locator('.welcome-step', { hasText: step }).waitFor()
   await p.locator('.welcome-step', { hasText: 'Pair another device' }).click()
@@ -1775,7 +1978,7 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
 }, 60_000)
 
 test.skipIf(!ready)('keyboard: Ctrl+K switcher, Enter on empty goes back, Alt+arrows walk the list, Up edits, Ctrl+/ lists shortcuts, message links jump', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-header', { hasText: 'Fix footer on short turns' }).waitFor()
   const general = await page.evaluate(() => fetch('/client/state').then((r) => r.json()).then((s) => s.channels.find((c: { name: string }) => c.name === 'general').id))
 
@@ -1814,7 +2017,7 @@ test.skipIf(!ready)('keyboard: Ctrl+K switcher, Enter on empty goes back, Alt+ar
 
   // Copy message link gives a link that jumps to the message.
   const id = await page.locator('.message', { has: page.getByText('zz-edit-me', { exact: true }) }).getAttribute('id')
-  await page.goto(`${origin}/#/c/${demo.thread.id}/${id!.slice(2)}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}/${id!.slice(2)}`)
   await page.waitForFunction((tid) => location.hash === `#/c/${tid}`, demo.thread.id)
   await page.locator(`#${id}.highlight`).waitFor()
 
@@ -1832,14 +2035,14 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
   // Other walks use deep links and can still receive bot follow-ups. This
   // test needs a known read cursor and exactly the 24 arrivals it creates.
   const thread = await demo.kimaki.threads.create({ name: 'Catch-up notes' })
-  await p.bringToFront(); await p.goto(`${origin}/#/c/${thread.id}`)
+  await p.bringToFront(); await visit(p, `${origin}/#/c/${thread.id}`)
   await p.locator('.chat-title', { hasText: thread.name }).waitFor()
   const latest = await thread.send('Bookmark before leaving')
   await p.locator(`#m-${latest.id}`).waitFor()
   await expect.poll(async () => (await hub.store.readState(hub.options.config.ownerUserId))[thread.id]).toBe(latest.id)
-  await p.goto(`${origin}/#/c/${demo.website.id}`); await p.locator('.composer textarea').waitFor()
+  await visit(p, `${origin}/#/c/${demo.website.id}`); await p.locator('.composer textarea').waitFor()
   for (let i=0;i<24;i++) await thread.send(`Reading fixture ${i}\n\nAnother paragraph.\n\nA third paragraph.`)
-  await p.goto(`${origin}/#/c/${thread.id}`)
+  await visit(p, `${origin}/#/c/${thread.id}`)
   const bar=p.locator('.new-bar'); await bar.waitFor(); expect(await bar.innerText()).toContain('24 new messages')
   const box=p.locator('.composer textarea'); await box.fill('A local reply')
   await expect.poll(() => bar.count(),{timeout:2000}).toBe(0)
@@ -1860,7 +2063,7 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
 },45000)
 
 test.skipIf(!ready)('a slow send keeps the draft and uploads until acknowledged; a rejected send preserves new edits',async()=>{
-  const p=page;await p.goto(`${origin}/#/c/${demo.website.id}`);const box=p.locator('.composer textarea');await box.waitFor()
+  const p=page;await visit(p, `${origin}/#/c/${demo.website.id}`);const box=p.locator('.composer textarea');await box.waitFor()
   let fail:(()=>void)|undefined
   await p.route(`**/client/channels/${demo.website.id}/messages`,async r=>{if(r.request().method()!=='POST')return r.continue();await new Promise<void>(resolve=>{fail=resolve});await r.fulfill({status:503,body:'Try again'})})
   const upload=p.locator('.composer input[type=file]');await upload.setInputFiles({name:'example.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic file')})
@@ -1874,7 +2077,7 @@ test.skipIf(!ready)('a slow send keeps the draft and uploads until acknowledged;
 test.skipIf(!ready)('live replies land at the tail at once, with or without reduced motion',async()=>{
   const thread=await demo.kimaki.threads.create({name:'Live arrival notes'})
   const seed=await thread.send('A line of the field notes.\n'.repeat(65))
-  const p=page;await p.bringToFront();await p.goto(`${origin}/#/c/${thread.id}`);await p.locator(`#m-${seed.id}`).waitFor()
+  const p=page;await p.bringToFront();await visit(p, `${origin}/#/c/${thread.id}`);await p.locator(`#m-${seed.id}`).waitFor()
   await p.evaluate(()=>document.fonts.ready)
   for (const reduced of [false,true]) {
     const text=reduced?'Motion fixture two':'Motion fixture one';await p.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'})
@@ -1888,9 +2091,9 @@ test.skipIf(!ready)('live replies land at the tail at once, with or without redu
 
 test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves there, and other tabs follow', async () => {
   const other = await page.context().newPage()
-  await other.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(other, `${origin}/#/c/${demo.kimaki.id}`)
   const otherRow = other.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' })
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   // Messages sent before the event socket is up only show after a resync.
   // Earlier cases extend this same thread. Its initial 50 rows need not still
   // include the original filler; wait for the real tail of this fixture.
@@ -1924,16 +2127,16 @@ test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves the
   await two.locator('.message-body, .content').first().click({ modifiers: ['Alt'] }).catch(() => two.click({ modifiers: ['Alt'], position: { x: 300, y: 10 } }))
   await expect.poll(async () => (await hub.store.readState(hub.options.config.ownerUserId))[demo.thread.id]).toBe(String(BigInt(id2) - 1n))
   // Leaving and coming back reads it.
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.getByPlaceholder('Message #kimaki').waitFor()
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await expect.poll(() => otherRow.evaluate((e) => e.classList.contains('unread'))).toBe(false)
   await other.close()
 }, 90_000)
 
 test.skipIf(!ready)('direct messages: Home in the rail, the DM list, and New message offers people', async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Direct messages' }).click()
   await p.locator('.side-title', { hasText: 'Direct messages' }).waitFor()
   await p.getByRole('button', { name: 'New message' }).first().click()
@@ -1945,7 +2148,7 @@ test.skipIf(!ready)('direct messages: Home in the rail, the DM list, and New mes
 
 test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox shows it with Later and Done', async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
   await p.locator('.message').last().waitFor()
   await p.waitForTimeout(500)
   await demo.thread.send('zz-remind-me')
@@ -1971,7 +2174,7 @@ test.skipIf(!ready)('scheduled messages: right-click Send to schedule, the chann
   const p = await page.context().newPage()
   // Somewhere far from UTC: a repeat is kept in the person's own hours and days.
   await (await p.context().newCDPSession(p)).send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Tokyo' })
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const box = p.getByPlaceholder('Message #kimaki')
   await box.fill('zz-later-please')
   await p.getByRole('button', { name: 'Send', exact: true }).click({ button: 'right' })
@@ -1997,7 +2200,7 @@ test.skipIf(!ready)('scheduled messages: right-click Send to schedule, the chann
 
 test.skipIf(!ready)('members: a machine in the member list opens its profile card, without Message', async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Members' }).click()
   const row = p.locator('button.member', { hasText: 'Workstation' }).first()
   await row.click()
@@ -2018,7 +2221,7 @@ test.skipIf(!ready)('members: a machine in the member list opens its profile car
   // A message author's name opens the same card; a click outside closes it.
   const fresh = await p.evaluate((g) => fetch(`/client/guilds/${g}/channels`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'profile-check' }) }).then((r) => r.json()), hub.options.config.guildId)
   await hub.twin.simulateUserMessage({ channelId: fresh.id, userId: hub.options.config.ownerUserId, content: 'zz-profile-author' })
-  await p.goto(`${origin}/#/c/${fresh.id}`)
+  await visit(p, `${origin}/#/c/${fresh.id}`)
   await p.locator('.message', { hasText: 'zz-profile-author' }).locator('.author').click()
   const mine = p.locator('.profile-sheet')
   await mine.getByRole('button', { name: 'Copy user ID' }).waitFor()
@@ -2030,10 +2233,10 @@ test.skipIf(!ready)('members: a machine in the member list opens its profile car
 
 test.skipIf(!ready)("a DM with a machine shows the hub's note instead of the message box", async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   const dm = await p.evaluate(() => fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) }).then((r) => r.json()))
-  await p.goto(`${origin}/#/c/${dm.id}`)
+  await visit(p, `${origin}/#/c/${dm.id}`)
   await p.locator('.output-bar', { hasText: 'work in its project channels' }).waitFor()
   await expect(p.locator('.footer textarea').count()).resolves.toBe(0)
   await p.close()
@@ -2044,7 +2247,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
   await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: [
     { id: 'k1', prompt: 'Run the weekly test suite and summarise failures', schedule: '0 9 * * 1 (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' },
   ] }] } }))
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.locator('.channel.overview-row', { hasText: 'Scheduled' }).click()
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
@@ -2057,7 +2260,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
 test.skipIf(!ready)("an agent's permission prompt is an approval card: the ask, the command, Accept, Always and Deny", async () => {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = await import('discord.js')
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
   await p.locator('.message').last().waitFor()
   await p.waitForTimeout(500)
   await demo.thread.send({ content: '⚠️ **Permission Required**\n**Type:** `bash`\n**Pattern:** `vocorum devices revoke laptop`', components: [new ActionRowBuilder<any>().addComponents(new ButtonBuilder().setCustomId('permission_once:x').setLabel('Accept').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('permission_always:x').setLabel('Accept Always').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId('permission_reject:x').setLabel('Deny').setStyle(ButtonStyle.Secondary))] })
@@ -2077,7 +2280,7 @@ test.skipIf(!ready)("a request link in an agent's message carries the request's 
   const res = await fetch(`http://127.0.0.1:${hub.port}/admin/requests`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username: 'jules' }, reason: 'Jules joins for the launch', origin: 'admin' }) })
   const { id } = (await res.json()) as { id: string }
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
   await p.locator('.message').last().waitFor()
   await p.waitForTimeout(500)
   await demo.thread.send(`I asked to invite jules. Approve it here: ${origin}/#/requests/${id}`)
@@ -2097,7 +2300,7 @@ test.skipIf(!ready)('the Admin server is marked apart: last in the rail, a shiel
     j.admin_guild_id = adminGuild.id
     await r.fulfill({ json: j })
   })
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const rail = p.getByRole('navigation', { name: 'Servers' })
   await rail.locator('.rail-item.admin').waitFor()
   await expect(rail.locator('.rail-item').last().getAttribute('class')).resolves.toContain('admin')
@@ -2120,7 +2323,7 @@ test.skipIf(!ready)('a friend (no manage rights): Devices opens, panels close, c
   await p.goto(origin)
   await p.getByLabel('Pairing code').fill(code)
   await p.getByRole('button', { name: 'Pair this device' }).click()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'User settings' }).click()
@@ -2155,7 +2358,7 @@ test.skipIf(!ready)('a channel or DM made while the app reloads its state is kep
     }
     await r.fulfill({ response: res })
   })
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   await expect.poll(() => snapshot).toBe(true)
   const dm = await p.evaluate(() => fetch('/client/dms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'workstation' }) }).then((r) => r.json()))
@@ -2165,7 +2368,7 @@ test.skipIf(!ready)('a channel or DM made while the app reloads its state is kep
   await expect.poll(() => calls).toBeGreaterThanOrEqual(2)
   await p.waitForTimeout(300)
   await p.locator('.sidebar .channel', { hasText: 'late-arrival' }).waitFor({ timeout: 2000 })
-  await p.goto(`${origin}/#/c/${dm.id}`)
+  await visit(p, `${origin}/#/c/${dm.id}`)
   await p.locator('.output-bar', { hasText: 'work in its project channels' }).waitFor({ timeout: 5000 })
   await p.close()
 }, 60_000)
@@ -2181,7 +2384,7 @@ test.skipIf(!ready)('accessibility: every control has a name, Tab starts with Sk
     })
   const p = await page.context().newPage()
   await p.emulateMedia({ reducedMotion: 'reduce' })
-  await p.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${origin}/#/c/${demo.thread.id}`)
   await p.locator('.message').last().waitFor()
   await p.locator('.message').last().hover()
   await expect(unnamed(p)).resolves.toEqual([])
@@ -2206,7 +2409,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   const stored = await page.context().storageState()
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: stored })
   const p = await ctx.newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.locator('.message').last().waitFor()
   await p.route('**/client/channels/*/messages', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { message: 'Missing Permissions', code: 50013 } }) : r.continue()))
   const box = p.getByPlaceholder('Message #kimaki')
@@ -2224,7 +2427,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
   const off = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', storageState: stored })
   const q = await off.newPage()
   await q.routeWebSocket(/client\/events/, (ws) => ws.close())
-  await q.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.message').last().waitFor()
   await q.locator('.offline-notice', { hasText: "Can't reach the hub. Retrying." }).waitFor({ timeout: 8000 })
   await off.close()
@@ -2232,7 +2435,7 @@ test.skipIf(!ready)('error states read as words: a refused send, a failed upload
 
 test.skipIf(!ready)('fresh-eyes fixes: DMs with none open, a name kept on Esc, a bot named as in the chat in search', async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   // Direct messages with nothing open: their own page, not the last channel.
   await p.evaluate(() => (document.querySelector('.rail-item[aria-label="Direct messages"]') as HTMLElement).click())
@@ -2240,7 +2443,7 @@ test.skipIf(!ready)('fresh-eyes fixes: DMs with none open, a name kept on Esc, a
   await expect.poll(() => p.getByPlaceholder('Message #kimaki').count()).toBe(0)
   await p.locator('.chat.no-channel, .chat-header .dm-avatar, .chat-header .title-avatar').first().waitFor()
   // A display name typed and then Esc is kept.
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'User settings' }).click()
   const field = p.getByRole('textbox', { name: 'Display name' })
@@ -2254,7 +2457,7 @@ test.skipIf(!ready)('fresh-eyes fixes: DMs with none open, a name kept on Esc, a
 test.skipIf(!ready)('emoji draw as Twemoji images, only those shown are fetched, and a copy keeps them', async () => {
   const p = await page.context().newPage()
   await demo.website.send('Shipped 🎉 with flags 🇬🇧 and a family 👨‍👩‍👧, © stays text')
-  await p.goto(`${origin}/#/c/${demo.website.id}`)
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
   const text = p.locator('.message .markdown', { hasText: 'Shipped' }).last()
   await text.locator('img.emoji').nth(2).waitFor()
   const images = await text.locator('img.emoji').evaluateAll((els) => els.map((el) => [(el as HTMLImageElement).alt, new URL((el as HTMLImageElement).src).pathname, (el as HTMLImageElement).naturalWidth > 0]))
@@ -2289,7 +2492,7 @@ test.skipIf(!ready)('custom emoji come from the hub, react and send by name; a f
   const png = Buffer.from(fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png')))
   await hub.community.saveEmoji(guildId, '1300000000000000001', 'shipit', false, png)
   await demo.website.send('Custom <:shipit:1300000000000000001> and a lost one <:gone:1300000000000000099>')
-  await p.goto(`${origin}/#/c/${demo.website.id}`)
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
   const message = p.locator('.message', { hasText: 'Custom' }).last()
   await expect.poll(() => message.locator('img[alt=":shipit:"]').getAttribute('src')).toBe('/client/emojis/1300000000000000001')
   await message.getByText(':gone:').waitFor()
@@ -2306,11 +2509,11 @@ test.skipIf(!ready)('custom emoji come from the hub, react and send by name; a f
   // A forum: its posts as cards; a card opens the post.
   const forum = (await demo.website.guild.channels.create({ name: 'ideas', type: 15 as never })) as unknown as { id: string; threads: { create: (o: object) => Promise<{ id: string }> } }
   const post = await forum.threads.create({ name: 'Dark mode for the docs', message: { content: 'Too bright at night' } })
-  await p.goto(`${origin}/#/c/${forum.id}`)
+  await visit(p, `${origin}/#/c/${forum.id}`)
   await p.locator('.forum-post', { hasText: 'Dark mode for the docs' }).click()
   await p.waitForURL(new RegExp(post.id))
   // A new post from the app: a title and a first message, then the post opens.
-  await p.goto(`${origin}/#/c/${forum.id}`)
+  await visit(p, `${origin}/#/c/${forum.id}`)
   await p.getByRole('button', { name: 'New post' }).click()
   await p.getByRole('textbox', { name: 'Post title' }).fill('Pin threads to the top')
   await p.getByRole('textbox', { name: 'First message' }).fill('So the important ones stay in view')
@@ -2325,7 +2528,7 @@ test.skipIf(!ready)('voice: a voice channel opens its call screen; joining shows
   // The hub's voice socket is mocked: this checks the client's screens and states.
   await p.routeWebSocket(/\/client\/voice/, () => {})
   const room = (await demo.website.guild.channels.create({ name: 'lounge', type: 2 as never })) as unknown as { id: string }
-  await p.goto(`${origin}/#/c/${room.id}`)
+  await visit(p, `${origin}/#/c/${room.id}`)
   await p.getByText('No one’s here yet').waitFor()
   await p.getByRole('button', { name: 'Join voice' }).click()
   const strip = p.locator('.voice-strip')
@@ -2340,7 +2543,7 @@ test.skipIf(!ready)('voice: a voice channel opens its call screen; joining shows
 
 test.skipIf(!ready)('in-app notification: a mention elsewhere drops in, and a tap opens it', async () => {
   const p = await page.context().newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await p.getByPlaceholder('Message #kimaki').waitFor()
   await demo.website.send(`<@${hub.options.config.ownerUserId}> the preview deploy is up`)
   const notice = p.locator('.notice', { hasText: 'the preview deploy is up' })
@@ -2353,7 +2556,7 @@ test.skipIf(!ready)('in-app notification: a mention elsewhere drops in, and a ta
 }, 60_000)
 
 test.skipIf(!ready)('a menu opened from the channel list closes on a click in the chat', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.chat-title', { hasText: 'kimaki' }).waitFor()
   while (await page.locator('.side-panel').count()) await page.locator('.side-panel .panel-close').first().click()
   await page.locator('.sidebar .channel', { hasText: 'website' }).click({ button: 'right' })

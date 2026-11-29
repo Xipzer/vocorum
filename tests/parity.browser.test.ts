@@ -7,7 +7,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { MessageFlags } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -128,7 +128,7 @@ test.skipIf(!ready)('signing out clears the app icon badge', async () => {
     w.badges = []
     Object.assign(navigator, { setAppBadge: async (n: number) => void w.badges.push(n), clearAppBadge: async () => void w.badges.push(null) })
   })
-  await p.goto(`${device.origin}/#/c/${demo.website.id}`)
+  await visit(p, `${device.origin}/#/c/${demo.website.id}`)
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('button', { name: 'Sign out' }).click()
   // The page reloads on the sign-in screen: the badge of the session that ended is cleared there.

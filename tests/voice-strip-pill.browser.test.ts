@@ -9,7 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { pairedDevice, startTestHub } from './helpers.ts'
+import { pairedDevice, startTestHub, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -45,7 +45,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['microphone'], serviceWorkers: 'block' }), cookie = owner.cookie!, i = cookie.indexOf('=')
     await ctx.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), secure: true, httpOnly: true, url: origin }])
     const p = await ctx.newPage(); p.setDefaultTimeout(8000)
-    await p.goto(`${origin}/#/c/${room.id}`)
+    await visit(p, `${origin}/#/c/${room.id}`)
     await p.locator('.channel-list .channel', { hasText: 'room-00' }).waitFor()
     await p.locator('.channel-list').evaluate(el => { el.scrollTop = 0 })
 

@@ -754,7 +754,7 @@ class Store {
         break
       // One live block of the latest version, straight into the block that shows it.
       case 'PANEL_BLOCK':
-        if (d?.slot === 'board' && typeof d.thread_id === 'string' && typeof d.v === 'number' && typeof d.id === 'string' && typeof d.text === 'string') patchLive(d.thread_id, d.v, d.id, d.text)
+        if (d?.slot === 'board' && typeof d.thread_id === 'string' && typeof d.v === 'number' && typeof d.id === 'string' && typeof d.text === 'string') patchLive(d.thread_id, d.v, d.id, d.text, typeof d.updated_at === 'string' ? d.updated_at : undefined)
         break
       case 'ROUTINES_UPDATE': {
         const m = d as MachineRoutines

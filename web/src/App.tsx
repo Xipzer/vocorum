@@ -31,7 +31,7 @@ import { loginError } from './login.ts'
 import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
 import { WorkspacePanel } from './Workspace.tsx'
-import { BOARD_AUTO_OPEN, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
+import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { isPhone, useMediaQuery } from './viewport.ts'
@@ -1428,15 +1428,17 @@ function Main() {
     return () => window.removeEventListener('hashchange', follow)
   }, [account])
   // The agent asked to show a new board version: open the Workspace beside the chat, without a
-  // history entry and without moving focus (the composer keeps it).
-  const currentRef = useRef(current)
+  // history entry, without moving focus (the composer keeps it), and only where no panel is
+  // open: one the person is using stays.
+  const currentRef = useRef(current), panelRef = useRef(panel)
   currentRef.current = current
+  panelRef.current = panel
   useEffect(() => {
     if (!account) return
     const open = (e: Event) => {
       const { thread, v } = (e as CustomEvent<{ thread: string; v: number }>).detail
-      if (boardForLocation(account) === thread || !shouldAutoOpen(thread, v, currentRef.current)) return
-      setBoardLocation(account, thread, true, false)
+      if (panelRef.current || boardForLocation(account) === thread || !shouldAutoOpen(thread, v, currentRef.current)) return
+      autoOpenBoard(thread)
     }
     window.addEventListener(BOARD_AUTO_OPEN, open)
     return () => window.removeEventListener(BOARD_AUTO_OPEN, open)

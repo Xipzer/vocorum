@@ -1,7 +1,7 @@
 // The agent-maintained thread brief, decisions, outputs and links. A hub with no
 // published board still shows Now from its pinned or latest bot message.
 
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentBoard } from './AgentBoard.tsx'
 import { can, P } from './perms.ts'
 import type { Attachment, Component, Message } from './api.ts'
@@ -126,13 +126,6 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
   const { list, outputs, loading, more, loadEarlier } = useOutputs(channelId, boardMessage)
   const outputOnly = useStore(d => d.output[channelId])
   const [look, setLook] = useState<{ key: string; v: number } | null>(null)
-  // Board image and preview blocks name thread attachments; the newest file of that name wins.
-  const files = useMemo(() => {
-    const byName = new Map<string, Attachment>()
-    for (const m of list) for (const a of m.attachments) if (!a.missing && a.url && !(m.id === boardMessage && a.filename === 'board.panel.md')) byName.set(a.filename, a)
-    return byName
-  }, [list, boardMessage])
-  const file = useCallback((name: string) => files.get(name), [files])
   useEffect(() => {
     void store.loadLinks(channelId).catch(() => {})
   }, [channelId])
@@ -170,7 +163,7 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
         </button>
       </header>
       <div className="panel-body ws-body">
-        {thread && [10, 11, 12].includes(thread.type) && can(P.READ_MESSAGE_HISTORY, thread) ? <AgentBoard key={channelId} thread={channelId} ctx={{ ...ctx, openMessage: onJump }} writable={!outputOnly && !thread.thread_metadata?.archived && !thread.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, thread)} onCarrier={setBoardMessage} file={file} onCorrect={() => { if (isPhone()) onClose() }}>{derivedNow}</AgentBoard> : derivedNow}
+        {thread && [10, 11, 12].includes(thread.type) && can(P.READ_MESSAGE_HISTORY, thread) ? <AgentBoard key={channelId} thread={channelId} ctx={{ ...ctx, openMessage: onJump }} writable={!outputOnly && !thread.thread_metadata?.archived && !thread.thread_metadata?.locked && can(P.SEND_MESSAGES_IN_THREADS, thread)} onCarrier={setBoardMessage} onCorrect={() => { if (isPhone()) onClose() }}>{derivedNow}</AgentBoard> : derivedNow}
         {thread && [10, 11, 12].includes(thread.type) && <Reasoning channelId={channelId} />}
         {waiting.length > 0 && (
           <Section title="Waiting on you" count={waiting.length}>

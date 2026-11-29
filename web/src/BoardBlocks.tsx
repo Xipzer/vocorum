@@ -3,14 +3,15 @@
 // Markdown, media only from this thread's attachments, and charts are drawn from numbers.
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import type { Attachment } from './api.ts'
-import type { Block, Cell, FileItem, StepItem, StepState } from '../../src/board-blocks.ts'
+import { ACTION_FAILED_MS, type Block, type Cell, type FileItem, type StepItem, type StepState } from '../../src/board-blocks.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
 
 export type BlockContext = {
   md: MarkdownContext
-  // Thread attachments by filename, newest first; the board never names a URL for media.
+  // The thread attachment a block names, as the hub resolved it (the agent's own newest file of
+  // that name); the board never names a URL for media.
   file: (name: string) => Attachment | undefined
   // Show a changed file's diff when the board has one.
   showDiff: (path: string) => void
@@ -41,9 +42,19 @@ function useNow(on: boolean) {
   return now
 }
 
+// Said of a named file the agent has not attached to the thread (another author's file of that
+// name does not count).
+const missing = (name: string) => `The agent has not attached ${name} to this thread`
+
 function FileLink({ name, ctx, children }: { name: string; ctx: BlockContext; children: ReactNode }) {
   const a = ctx.file(name)
-  return a ? <a className="bb-file-link" href={a.url} target="_blank" rel="noopener noreferrer" download={a.filename}><Icon name="attach" size={14} />{children}</a> : <span className="ws-meta">{name} is not in this thread yet</span>
+  return a ? <a className="bb-file-link" href={a.url} target="_blank" rel="noopener noreferrer" download={a.filename}><Icon name="attach" size={14} />{children}</a> : <span className="ws-meta">{missing(name)}</span>
+}
+
+// A picture from the thread's attachments, or a note in its place.
+function Shot({ name, alt, ctx }: { name: string; alt: string; ctx: BlockContext }) {
+  const a = ctx.file(name)
+  return a ? <img src={a.proxy_url ?? a.url} alt={alt} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div className="bb-missing">{missing(name)}</div>
 }
 
 // Memoised: a board redraw (a new version, a notice) leaves an unchanged block alone.
@@ -79,14 +90,11 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
         <tbody>{block.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={numeric[j] ? 'n num' : undefined}>{cell(c)}</td>)}</tr>)}</tbody></table></div>
     }
     case 'chart': return <Chart block={block} />
-    case 'image': {
-      const a = ctx.file(block.file)
-      return <figure className="bb-image">{a ? <img src={a.proxy_url ?? a.url} alt={block.alt} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div className="bb-missing">{block.file} is not in this thread yet</div>}{block.caption && <figcaption>{md(block.caption, ctx)}</figcaption>}</figure>
-    }
+    case 'image': return <figure className="bb-image"><Shot name={block.file} alt={block.alt} ctx={ctx} />{block.caption && <figcaption>{md(block.caption, ctx)}</figcaption>}</figure>
     case 'preview': return <div className="bb-preview">
       <div className="bb-preview-head"><span className="bb-preview-title">{block.title}</span>{block.url && <a className="button" href={block.url} target="_blank" rel="noopener noreferrer"><Icon name="external" size={16} />Open</a>}</div>
       {block.note && <div className="ws-meta">{md(block.note, ctx)}</div>}
-      {block.shots.length > 0 && <div className="bb-shots" data-count={block.shots.length}>{block.shots.map((name) => { const a = ctx.file(name); return a ? <img key={name} src={a.proxy_url ?? a.url} alt={name} loading="lazy" style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined} /> : <div key={name} className="bb-missing">{name} is not in this thread yet</div> })}</div>}
+      {block.shots.length > 0 && <div className="bb-shots" data-count={block.shots.length}>{block.shots.map((name) => <Shot key={name} name={name} alt={name} ctx={ctx} />)}</div>}
     </div>
     case 'log': return <figure className="bb-log">
       {(block.title || block.total !== undefined) && <figcaption>{block.title}{block.total !== undefined && block.total > block.lines.length && <span className="num"> · last {block.lines.length} of {block.total.toLocaleString()} lines</span>}</figcaption>}
@@ -100,12 +108,11 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
 // A choice goes to the agent as a button click; danger asks for a second click first. It waits
 // for the agent to acknowledge it ("Waiting for the agent…"); acknowledged, the block says who
 // chose what and takes no more. Not acknowledged in time, it says so briefly and asks again.
-const FAILED_SHOWN_MS = 5000
 function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; ctx: BlockContext }) {
   const [armed, setArmed] = useState<string | null>(null), [sending, setSending] = useState<string | null>(null), [error, setError] = useState('')
   useEffect(() => {
     if (!error) return
-    const id = window.setTimeout(() => setError(''), FAILED_SHOWN_MS)
+    const id = window.setTimeout(() => setError(''), ACTION_FAILED_MS)
     return () => window.clearTimeout(id)
   }, [error])
   const chosen = block.id ? ctx.choices[block.id] : undefined
@@ -137,11 +144,17 @@ function Mark({ state }: { state: StepState }) {
   return <span className="bb-step-mark" data-state={state} aria-hidden="true">{state === 'done' ? <Icon name="check" size={16} /> : state === 'failed' ? <Icon name="close" size={14} /> : state === 'running' ? <i /> : state === 'skipped' ? '–' : '○'}</span>
 }
 
+// How long a step has run, or took: from `started` to now while it runs, to `ended` once it has
+// one; null without a start, or without an end when it is not running.
+const running = (state: StepState, started?: string, ended?: string) => state === 'running' && Boolean(started) && !ended
+function span(state: StepState, started: string | undefined, ended: string | undefined, now: number) {
+  if (!started || (!ended && state !== 'running')) return null
+  return clock((ended ? Date.parse(ended) : now) - Date.parse(started))
+}
+
 function Step({ block, ctx }: { block: Extract<Block, { kind: 'step' }>; ctx: BlockContext }) {
-  const started = block.started ? Date.parse(block.started) : NaN, ended = block.ended ? Date.parse(block.ended) : NaN
-  const live = block.state === 'running' && Number.isFinite(started) && !Number.isFinite(ended)
-  const now = useNow(live)
-  const time = live ? clock(now - started) : Number.isFinite(started) && Number.isFinite(ended) ? clock(ended - started) : null
+  const live = running(block.state, block.started, block.ended)
+  const time = span(block.state, block.started, block.ended, useNow(live))
   return <div className="bb-step" data-state={block.state}>
     <Mark state={block.state} />
     <div className="bb-step-text"><span className={live ? 'bb-step-label shimmer' : 'bb-step-label'}>{block.label}</span>
@@ -151,11 +164,9 @@ function Step({ block, ctx }: { block: Extract<Block, { kind: 'step' }>; ctx: Bl
 }
 
 function Steps({ items }: { items: StepItem[] }) {
-  const live = items.some((s) => s.outcome === 'running' && s.started && !s.ended)
-  const now = useNow(live)
+  const now = useNow(items.some((s) => running(s.outcome, s.started, s.ended)))
   return <ol className="bb-steps">{items.map((s, i) => {
-    const started = s.started ? Date.parse(s.started) : NaN, ended = s.ended ? Date.parse(s.ended) : NaN
-    const time = Number.isFinite(started) ? clock((Number.isFinite(ended) ? ended : s.outcome === 'running' ? now : started) - started) : null
+    const time = span(s.outcome, s.started, s.ended, now)
     return <li key={i} data-state={s.outcome} data-active={s.active || undefined} aria-current={s.active ? 'step' : undefined}>
       <Mark state={s.outcome} />
       <span className="bb-steps-label">{s.label}</span>

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -30,7 +30,7 @@ async function view(phone = false): Promise<Page> {
   await p.getByLabel('Pairing code').fill(await t.hub.store.createPairing('reactions browser'))
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
-  await p.goto(`${owner.origin}/#/c/${channel}`)
+  await visit(p, `${owner.origin}/#/c/${channel}`)
   await p.locator(`#m-${message} .reaction`).first().waitFor()
   return p
 }

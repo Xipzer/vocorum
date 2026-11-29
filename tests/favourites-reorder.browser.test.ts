@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -108,7 +108,7 @@ check('Alt+Down passes a favourited channel once and reaches the channels below 
   await owner.json(`/client/favourites/${ids['alpha']}`, { method: 'PUT' })
   const desk = await view(LOGIN, await t.hub.store.createPairing('keys'))
   await group(desk, 'Favorites').locator('.channel', { hasText: 'alpha' }).waitFor()
-  await desk.goto(`${owner.origin}/#/c/${ids['alpha']}`)
+  await visit(desk, `${owner.origin}/#/c/${ids['alpha']}`)
   const seen: string[] = []
   for (let i = 0; i < 4 && !seen.includes(ids['gamma']!); i++) {
     await desk.keyboard.press('Alt+ArrowDown')

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -68,7 +68,7 @@ test.skipIf(!ready)('after the hub is updated, a page in use keeps its build unt
     resume()
     await waitFor(() => connects > before)
   }
-  await page.goto(`${owner.origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').first().waitFor()
   await waitFor(() => connects > 0)
   const old = (await entry())!

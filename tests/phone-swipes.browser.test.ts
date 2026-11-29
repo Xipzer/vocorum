@@ -7,7 +7,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -61,7 +61,7 @@ async function phone(reduced = false) {
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
-  await page.goto(`${owner.origin}/#/c/${chat}`)
+  await visit(page, `${owner.origin}/#/c/${chat}`)
   await page.locator('.chat-history .message').first().waitFor()
   await page.locator('.md-table-wrap').waitFor()
   const last = (await page.locator('.message', { hasText: 'The last note' }).boundingBox())!

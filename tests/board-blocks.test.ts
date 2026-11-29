@@ -182,12 +182,13 @@ test('on publish the hub stores valid blocks canonically, masks secrets in every
   // Masking marks the block; a block the producer marked keeps the mark.
   expect(blocks.map(b => b.redacted)).toEqual([true, true, true, true, true])
   const diff = blocks[0] as Extract<Block, { kind: 'diff' }>
-  expect(diff.patch!.split('\n')).toEqual(['@@ -1,2 +1,2 @@', '-[redacted]', '+[redacted]', ' context', '+const key = "[redacted]"'])
+  expect(diff.patch!.split('\n')).toEqual(['@@ -1,2 +1,2 @@', '-API_KEY=[redacted]', '+API_KEY=[redacted]', ' context', '+const key = "[redacted]"'])
   expect(blocks[4]).toMatchObject({ label: '<script>alert(1)</script>' })
-  // Two blocks did not validate: they are still the fenced text they were, masked.
+  // Two blocks did not validate: they stay fenced text. The one that is JSON has its decoded
+  // strings masked; the one that is not is masked as the text it is.
   expect(parsed.filter(r => 'invalid' in r)).toHaveLength(2)
-  expect(out).toContain('"unknown":"\\n[redacted]')
-  expect(out).toContain('{"label":"Not JSON\\n+[redacted]')
+  expect(out).toContain('"unknown":"\\nSECRET_TOKEN=[redacted]"')
+  expect(out).toContain('{"label":"Not JSON\\n+DB_PASSWORD=[redacted]')
   // Canonical: a second publish of the stored text is byte for byte the same.
   expect(stored(out)).toBe(out)
 })
@@ -225,9 +226,11 @@ test('no schema change: a hub from before blocks upgrades in place and its rows 
 const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
 
 test('PASS, KEY and SEED count only as a whole part of a name; the longer words anywhere; in plain text and every block kind', () => {
-  const kept = ['passes=12', 'keyboard=us', 'monkey=1', 'Passport=ok', 'seeded=yes', 'keyring=x', 'passcodes=2', 'pwdx=1', 'MONKEY=abcdefgh1234']
-  const redacted = ['api_key=abc123', 'db_pass=hunter2', 'PASS=hunter2', 'KEY_ID=abc', 'export SEED=x', 'my_passwords=x', 'auth_token=', 'Client_Secret=x',
-    'SSH_KEYS=abc', 'API_KEYS=abc', 'DB_PASSWD=abc', 'GPG_PASSPHRASE=abc', 'DB_PWD=abc', 'WALLET_SEEDS=abc', 'ssh_keys=abc', 'db_passwd=abc', 'app_passcode=1234']
+  // Each name with a value that could be a secret: the name decides.
+  const value = 'hunter2hunter2'
+  const kept = ['passes', 'keyboard', 'monkey', 'Passport', 'seeded', 'keyring', 'passcodes', 'pwdx', 'MONKEY', 'apiKeyboard', 'bypass', 'hotkeys'].map(name => `${name}=${value}`)
+  const redacted = ['api_key', 'db_pass', 'PASS', 'KEY_ID', 'SEED', 'my_passwords', 'auth_token', 'Client_Secret', 'SSH_KEYS', 'API_KEYS', 'DB_PASSWD', 'GPG_PASSPHRASE', 'DB_PWD', 'WALLET_SEEDS',
+    'ssh_keys', 'db_passwd', 'app_passcode', 'apiKey', 'sshKeys', 'dbPwd', 'walletSeed', 'accessToken', 'clientSecret', 'privateKey', 'apiKeyId'].map(name => `${name}=${value}`)
   const where: Record<string, (s: string) => unknown> = {
     step: s => ({ label: s }), steps: s => ({ items: [{ label: s }] }), status: s => ({ items: [{ label: 'a', value: s }] }),
     progress: s => ({ items: [{ label: s, value: 1, max: 2 }] }), files: s => ({ items: [{ path: s }] }), diff: s => ({ path: 'a', patch: `@@ -1 +1 @@\n+${s}` }),
@@ -239,19 +242,21 @@ test('PASS, KEY and SEED count only as a whole part of a name; the longer words 
   for (const probe of [...kept, ...redacted]) {
     const secret = redacted.includes(probe)
     const plain = stored(`## Now\n${probe}\n- ${probe}`)
-    expect(plain.includes(probe), `plain: ${probe}`).toBe(!secret)
+    expect(plain.includes(value), `plain: ${probe}`).toBe(!secret)
+    // The name stays readable; only the value goes.
+    if (secret) expect(plain).toBe(`## Now\n${probe.replace(value, '[redacted]')}\n- ${probe.replace(value, '[redacted]')}`)
     for (const [kind, make] of Object.entries(where)) {
       const out = stored(fence(kind, make(probe)))
       const part = splitBoard(out).find(p => p.fence)!
       const r = parseBlock(part.fence!.kind, part.fence!.body)
       expect('block' in r, `${kind}: ${probe}`).toBe(true)
-      expect(JSON.stringify('block' in r && r.block).includes(JSON.stringify(probe).slice(1, -1)), `${kind}: ${probe}`).toBe(!secret)
+      expect(JSON.stringify('block' in r && r.block).includes(value), `${kind}: ${probe}`).toBe(!secret)
       expect('block' in r && r.block.redacted === true, `${kind}: ${probe}`).toBe(secret)
     }
   }
-  // A diff line that empties a token still names it; it stays redacted.
-  const diff = parseBlock('diff', splitBoard(stored(fence('diff', { path: '.env', patch: '@@ -1 +1 @@\n-GITHUB_TOKEN=ghp_old\n+GITHUB_TOKEN=' }))).find(p => p.fence)!.fence!.body)
-  expect(diff).toMatchObject({ block: { patch: '@@ -1 +1 @@\n-[redacted]\n+[redacted]', redacted: true } })
+  // A diff line that empties a token holds no secret: it stays readable beside the one that had it.
+  const diff = parseBlock('diff', splitBoard(stored(fence('diff', { path: '.env', patch: '@@ -1 +1 @@\n-GITHUB_TOKEN=old-token-1\n+GITHUB_TOKEN=' }))).find(p => p.fence)!.fence!.body)
+  expect(diff).toMatchObject({ block: { patch: '@@ -1 +1 @@\n-GITHUB_TOKEN=[redacted]\n+GITHUB_TOKEN=', redacted: true } })
 })
 
 test('the import scanner flags the whole-part names and their common forms, uppercase as before', async () => {

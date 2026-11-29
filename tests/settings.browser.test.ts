@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -388,7 +388,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
 test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phone', async () => {
   const desktop = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' })
   const p = await desktop.newPage()
-  await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await openSettings(p)
   const sections = ['My account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
   for (const [i, name] of sections.entries()) {
@@ -428,7 +428,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phon
 
   const phone = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
   const q = await phone.newPage()
-  await q.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
   await q.locator('.chat-title').first().waitFor()
   await q.getByRole('button', { name: 'Channels' }).first().click().catch(() => {})
   await openSettings(q)

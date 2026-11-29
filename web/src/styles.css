@@ -5609,10 +5609,12 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   font: 600 14px/18px var(--font);
   color: var(--text);
 }
-/* Discord's 48px cells with a 40px emoji, nine across. */
+/* Discord's 48px cells with a 40px emoji, nine across. Rows are 48px whatever is in them:
+   the picker draws only the rows near the view and gives each grid its full height. */
 .emoji-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, 48px);
+  grid-auto-rows: 48px;
 }
 .emoji-cell {
   height: 48px;
@@ -9224,7 +9226,8 @@ html[data-voice='on'] .side-main {
     --panel-pref: clamp(560px, 42vw, 900px);
   }
   .side-panel.split-panel,
-  .side-panel.workspace.look {
+  .side-panel.workspace.look,
+  .side-panel.workspace:has(.board-block) {
     --panel-floats: clamp(0px, (var(--panel-min) - var(--panel-room)) * 9999, 1px);
     --panel-w: clamp(var(--panel-min), var(--panel-room) + var(--panel-floats) * 9999, var(--panel-pref));
     width: var(--panel-w);

@@ -11,7 +11,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, Gate
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, startTestHub, waitFor, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -160,14 +160,14 @@ const fits = (p: Page) =>
     return document.documentElement.scrollWidth === document.documentElement.clientWidth && wide.length === 0 ? true : `${document.documentElement.scrollWidth}/${document.documentElement.clientWidth} ${wide.map((el) => `${el.className} ${el.scrollWidth}/${el.clientWidth}`).join('; ')}`
   })
 async function openPanel(p: Page, channel: string) {
-  await p.goto(`${origin}/#/c/${channel}`)
+  await visit(p, `${origin}/#/c/${channel}`)
   // A panel left open would be closed by the button: start from a fresh page.
   await p.reload()
   await p.locator('.chat-header button[aria-label="Threads"]').click()
   await panel(p).locator('.thread-row').first().waitFor()
 }
 async function openPanelOnPhone(p: Page, channel: string) {
-  await p.goto(`${origin}/#/c/${channel}`)
+  await visit(p, `${origin}/#/c/${channel}`)
   await p.locator('.chat-header .chat-title').tap()
   await p.locator('.sheet-item', { hasText: 'Threads' }).tap()
   await panel(p).locator('.thread-row').first().waitFor()
@@ -379,7 +379,7 @@ test.skipIf(!after)('Create Thread opens the channel at its message box; the bod
   expect(await panel(page).locator('.create-thread').count()).toBe(0)
   expect(await panel(page).locator('.panel-action').isVisible()).toBe(false)
   // From one of its threads (the panel stays open), back to the channel to write the first message.
-  await page.goto(`${origin}/#/c/${ids.question}`)
+  await visit(page, `${origin}/#/c/${ids.question}`)
   await page.locator('.chat-header .title-text', { hasText: 'Export CSV from the reports table' }).waitFor()
   await create.click()
   await page.waitForURL(new RegExp(`#/c/${kimaki.id}$`))
@@ -410,7 +410,7 @@ test.skipIf(!after)('phone: X, a centred Threads and a + that starts a thread', 
 })
 
 test.skipIf(!after)('desktop: Threads, Pinned and Inbox float from their icons; the chat keeps its width; a click outside or Esc closes them', async () => {
-  await page.goto(`${origin}/#/c/${kimaki.id}`)
+  await visit(page, `${origin}/#/c/${kimaki.id}`)
   await page.reload()
   await page.locator('.app > .chat .message').last().waitFor()
   const chat = page.locator('.app > .chat')

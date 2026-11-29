@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -162,7 +162,7 @@ async function watchTimer(page: Page, input: 'pointerdown' | 'touchstart') {
 test.skipIf(!ready)('a rejected voice upload survives a reload and retries the original audio', async () => {
   const context = await browser.newContext({extraHTTPHeaders:{'tailscale-user-login':LOGIN},serviceWorkers:'block'})
   try {
-    const p = await context.newPage(); await pair(p); await p.goto(`${origin}/#/c/${demo.website.id}`)
+    const p = await context.newPage(); await pair(p); await visit(p, `${origin}/#/c/${demo.website.id}`)
     await p.route('**/client/uploads', r => r.fulfill({status:400,body:'Bad multipart body'}))
     await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await timerAt(p, 1); await p.keyboard.press('Enter')
     await p.getByText('Unsent voice note',{exact:true}).waitFor(); await p.reload()
@@ -192,7 +192,7 @@ test.skipIf(!ready)('identical words stay typed or spoken on both paths; only lo
       }
       await route.fulfill({response,json:body})
     })
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     for (const width of [1280,390,320]) {
       await p.setViewportSize({width,height:800})
       for (const [i,r] of rows.entries()) {
@@ -223,7 +223,7 @@ test.skipIf(!ready)('a mirrored voice message plays its own local bytes after re
     // The app may still be choosing its landing page (Overview when a session waits) after pairing;
     // reload only once the channel is open, or the reload can bring that landing page back.
     const opened = () => p.locator('.chat-title', { hasText: 'website' }).waitFor()
-    await p.goto(`${origin}/#/c/${msg.channel_id}`); await opened(); await p.reload(); await opened()
+    await visit(p, `${origin}/#/c/${msg.channel_id}`); await opened(); await p.reload(); await opened()
     for (const id of [typed, spoken, silent]) {
       const row = p.locator(`#m-${id}`); await row.getByText(words, { exact: true }).waitFor()
       expect(await row.locator('.voice-note-label').count()).toBe(id === typed ? 0 : 1)
@@ -242,7 +242,7 @@ test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter send
   await context.addInitScript(watchMedia)
   const page = await context.newPage()
   await pair(page)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const before = await voiceNotes(page).count()
   // What a screen reader is told: one status element, there before any recording, whose text changes.
   const said = page.locator('.footer [role=status].rec-live')
@@ -288,7 +288,7 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   await context.addInitScript(watchMedia)
   const page = await context.newPage()
   await pair(page)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const plus = page.getByRole('button', { name: 'Add to message' })
   const menu = page.getByRole('menu')
   await plus.focus()
@@ -338,7 +338,7 @@ async function desktop() {
   const page = await context.newPage()
   await pair(page)
   page.setDefaultTimeout(8000)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.message').last().waitFor()
   const uploads: string[] = []
   page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/uploads') uploads.push(r.url()) })
@@ -528,7 +528,7 @@ async function phone() {
   const cdp = await pair(page)
   page.setDefaultTimeout(8000)
   // A fresh load on the thread: on phones the session list covers it otherwise.
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.reload()
   await page.locator('.message').last().waitFor()
   // Until the mic has stopped moving (the composer settles after the load).

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -46,7 +46,7 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
-  await page.goto(`${owner.origin}/#/c/${channelId}`)
+  await visit(page, `${owner.origin}/#/c/${channelId}`)
   await page.locator('.chat-history .message').first().waitFor()
   return page
 }
@@ -94,7 +94,7 @@ test.skipIf(!ready)('desktop: Forward sends the message and an optional note to 
   expect(sent.map((m: { content: string; message_reference?: { type?: number }; message_snapshots?: Array<{ message: { content: string } }> }) => [m.message_reference?.type ?? null, m.message_snapshots?.[0]?.message.content ?? m.content]))
     .toEqual([[1, 'The new palette is ready for review'], [null, 'For the digest']])
   // The target shows it as a forward.
-  await page.goto(`${owner.origin}/#/c/${to}`)
+  await visit(page, `${owner.origin}/#/c/${to}`)
   await page.locator('.forwarded').getByText('The new palette is ready for review').waitFor()
   await page.context().close()
 })

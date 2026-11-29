@@ -7,7 +7,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -88,7 +88,7 @@ test.skipIf(!ready)('with muted channels hidden: a collapsed category keeps its 
   // Nothing unread and nothing open inside: collapsed, the category shows only its header.
   await p.locator('.side-title').click()
   await p.getByRole('menuitem', { name: 'Mark server as read' }).click()
-  await p.goto(`${owner.origin}/#/overview`)
+  await visit(p, `${owner.origin}/#/overview`)
   await row(/^kimaki$/).waitFor()
   await header.click()
   await row(/^kimaki$/).waitFor({ state: 'detached' })
@@ -102,7 +102,7 @@ test.skipIf(!ready)('with muted channels hidden: a collapsed category keeps its 
   await row(/^website$/).waitFor()
 
   // The hub refuses: the tick goes back and the reason shows.
-  await p.goto(`${owner.origin}/#/c/${demo.thread.id}`)
+  await visit(p, `${owner.origin}/#/c/${demo.thread.id}`)
   await p.route('**/client/guilds/*/settings', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The hub is restarting"}' }))
   await p.locator('.side-title').click()
   await p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' }).click()

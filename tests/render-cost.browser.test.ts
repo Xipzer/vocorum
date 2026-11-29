@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -85,7 +85,7 @@ test.skipIf(!ready)('a message or presence change elsewhere does not make the op
   // Prose as agents write it: dashes, arrows, quotes and emoji, so no plain-text shortcut applies.
   for (let i = 0; i < 20; i++) await demo.kimaki.send(`Line ${i} — the gate passed → “done” ✅ and **bold** text in \`src/app.ts\`.`)
   await demo.kimaki.send(`Read <#${named.id}> next — it’s the follow-up.`)
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
   const chip = page.locator('.messages .channel-chip', { hasText: 'Before the rename' })
   await chip.waitFor()
@@ -108,7 +108,7 @@ test.skipIf(!ready)('a message or presence change elsewhere does not make the op
 }, 60_000)
 
 test.skipIf(!ready)('an agent typing in the open chat shows who is working without redrawing the messages', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
   // Park the pointer outside the list: when the typing line takes space, rows move under a still
   // pointer and the hovered row (with its toolbar) changes, which is a correct redraw of two rows.
@@ -131,7 +131,7 @@ test.skipIf(!ready)('an agent typing in the open chat shows who is working witho
 }, 60_000)
 
 test.skipIf(!ready)('a new message redraws only its own row; one elsewhere redraws none', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
   await page.waitForTimeout(600)
   let before = await rowDraws()
@@ -149,7 +149,7 @@ test.skipIf(!ready)('a new message redraws only its own row; one elsewhere redra
 }, 60_000)
 
 test.skipIf(!ready)('a message in the open thread, read as it lands, never shows its row as unread', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
   await page.waitForTimeout(600)
   // The thread is read to begin with: a row that is unread throughout would change no class either.
@@ -173,7 +173,7 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
 }, 60_000)
 
 test.skipIf(!ready)('a session\'s messages draw its own row, not the whole channel list', async () => {
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
   await page.waitForTimeout(600)
   const before = await draws('sidebar')
@@ -189,7 +189,7 @@ test.skipIf(!ready)('a session\'s messages draw its own row, not the whole chann
 test.skipIf(!ready)('an agent working in another thread does not draw the open Workspace again; this thread\'s own messages do', async () => {
   const other = await demo.kimaki.threads.create({ name: 'Another session' })
   await other.send('Starting on the other task')
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
   await page.getByLabel('Workspace', { exact: true }).click()
   await page.locator('.side-panel', { hasText: 'Workspace' }).waitFor()

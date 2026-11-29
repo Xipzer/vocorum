@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { ChannelType, type TextChannel } from 'discord.js'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -89,7 +89,7 @@ afterAll(async () => {
 })
 
 test.skipIf(!ready)('a sidebar thread tooltip opens beside the row, not over the rows above it', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const row = page.locator('.sidebar .channel', { hasText: LONG.slice(0, 30) })
   await row.hover()
   const tip = page.locator('.tip')
@@ -113,7 +113,7 @@ test.skipIf(!ready)('a sidebar thread tooltip opens beside the row, not over the
 })
 
 test.skipIf(!ready)('two voice channels with one name show once in the sidebar', async () => {
-  await page.goto(`${origin}/#/overview`)
+  await visit(page, `${origin}/#/overview`)
   const voice = page.locator('.sidebar .channel[data-voice-channel]', { hasText: 'Kimaki voice laptop' })
   await voice.first().waitFor()
   await page.locator('.sidebar').screenshot({ path: path.join(shots, 'defect2-voice-1584.png'), animations: 'disabled' })
@@ -122,14 +122,14 @@ test.skipIf(!ready)('two voice channels with one name show once in the sidebar',
 
 test.skipIf(!ready)("a machine's messages carry the machine's name and picture, not the agents' bot's", async () => {
   const botName = demo.bot.user!.username
-  await page.goto(`${origin}/#/c/${queueNotes.id}`)
+  await visit(page, `${origin}/#/c/${queueNotes.id}`)
   const message = page.locator('.messages .message', { hasText: 'Queued message sent' })
   await message.waitFor()
   await shot(page, 'defect3-machine-1584.png')
   expect(await message.locator('.author').textContent()).toBe('Desk PC')
   expect(botName).not.toBe('Desk PC')
   // The machine's own category, named after the machine, shows the same name.
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message .author', { hasText: 'Desk PC' }).first().waitFor()
 })
 

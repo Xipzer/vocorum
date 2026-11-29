@@ -10,7 +10,7 @@ import { chromium } from 'playwright-core'
 import { test, expect } from 'vitest'
 import { Client, GatewayDispatchEvents, GatewayIntentBits } from 'discord.js'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -43,7 +43,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a user 
 
     const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-    const p = await c.newPage(); await p.goto(`${owner.origin}/#/c/${general.id}`)
+    const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${general.id}`)
     const box = p.getByPlaceholder('Message #general')
     await box.fill('/share')
     await p.locator('.slash-item', { hasText: 'share' }).first().waitFor()
@@ -94,7 +94,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a chann
     const offered = async (device: TestDevice, login: string) => {
       const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': login }, serviceWorkers: 'block' })
       const k = device.cookie!.indexOf('='); await c.addCookies([{ name: device.cookie!.slice(0, k), value: device.cookie!.slice(k + 1), url: device.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-      const p = await c.newPage(); await p.goto(`${device.origin}/#/c/${general.id}`)
+      const p = await c.newPage(); await visit(p, `${device.origin}/#/c/${general.id}`)
       const box = p.getByPlaceholder('Message #general')
       await box.fill('/goto')
       await p.locator('.slash-item', { hasText: 'goto' }).first().waitFor()
@@ -135,7 +135,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
 
     const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-    const p = await c.newPage(); p.setDefaultTimeout(8000); await p.goto(`${owner.origin}/#/c/${general.id}`)
+    const p = await c.newPage(); p.setDefaultTimeout(8000); await visit(p, `${owner.origin}/#/c/${general.id}`)
     const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' }), hint = p.locator('.slash-hint')
     // Every command the page asks the hub to run.
     const ran: string[] = []
@@ -221,7 +221,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
 
     const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
-    const p = await c.newPage(); await p.goto(`${owner.origin}/#/c/${general.id}`)
+    const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${general.id}`)
     const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' })
     const start = async (name: string) => {
       await box.fill(`/${name}`)

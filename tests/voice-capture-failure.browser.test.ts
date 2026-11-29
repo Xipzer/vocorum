@@ -8,7 +8,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
+import { pairedDevice, startTestHub, TestDevice, waitFor, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -146,7 +146,7 @@ test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))(
       await ctx.addInitScript(observeOutput)
       if (controlled) await ctx.addInitScript(injectCaptureFaults)
       const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.on('pageerror', e => errors.push(e.message))
-      await p.goto(`${origin}/#/c/${room.id}`); return p
+      await visit(p, `${origin}/#/c/${room.id}`); return p
     }
     const [a, b] = await Promise.all([page(first, 440, true), page(second, 760, false)])
     const states = async () => (await second.json('/client/state')).voice_states as Array<{ user_id: string; self_mute: boolean; self_deaf: boolean; channel_id: string }>

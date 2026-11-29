@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -53,7 +53,7 @@ test.skipIf(!ready)('wheeling to the top loads older history without moving what
     let release = () => {}
     const held = new Promise<void>(r => { release = r })
     await page.route(/\/messages\?.*before=/, async route => { await held; await route.continue() })
-    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await visit(page, `${owner.origin}/#/c/${th.id}`)
     await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     const list = page.locator('.chat-history')
     const box = (await list.boundingBox())!
@@ -96,7 +96,7 @@ test.skipIf(!ready)('an older page asked for while still below the top lands wit
     let release = () => {}
     const held = new Promise<void>(r => { release = r })
     await page.route(/\/messages\?.*before=/, async route => { await held; await route.continue() })
-    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await visit(page, `${owner.origin}/#/c/${th.id}`)
     await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     const list = page.locator('.chat-history')
     const box = (await list.boundingBox())!
@@ -147,7 +147,7 @@ test.skipIf(!ready)('older history asked for from the bottom without moving: new
     let release = () => {}, asked = 0
     const held = new Promise<void>(r => { release = r })
     await page.route(/\/messages\?.*before=/, async route => { asked++; await held; await route.continue() })
-    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await visit(page, `${owner.origin}/#/c/${th.id}`)
     await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     const list = page.locator('.chat-history')
     const gap = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
@@ -231,7 +231,7 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
   try {
     for (const landing of LANDINGS) {
       const where = JSON.stringify(landing)
-      await page.goto(`${owner.origin}/#/c/${th.id}`)
+      await visit(page, `${owner.origin}/#/c/${th.id}`)
       await page.reload()
       await page.locator(`#${mark}`).waitFor()
       await expect.poll(gap).toBeLessThanOrEqual(1)
@@ -283,7 +283,7 @@ test.skipIf(!ready)('an older page that fails says so, and trying again loads it
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   try {
-    await page.goto(`${owner.origin}/#/c/${th.id}`)
+    await visit(page, `${owner.origin}/#/c/${th.id}`)
     await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     const list = page.locator('.chat-history')
     const edge = list.locator('.history-edge')

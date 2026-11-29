@@ -5,7 +5,7 @@ import path from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -33,7 +33,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the rep
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
-    await page.goto(`${owner.origin}/#/c/${channel}`)
+    await visit(page, `${owner.origin}/#/c/${channel}`)
     await page.locator(`#m-${quiet.id}`).waitFor()
     expect(await page.locator(`#m-${pinged.id} .reply-preview strong`).textContent()).toMatch(/^@/)
     expect(await page.locator(`#m-${quiet.id} .reply-preview strong`).textContent()).not.toMatch(/^@/)
@@ -72,7 +72,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a voice
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
-    await page.goto(`${owner.origin}/#/c/${channel}`)
+    await visit(page, `${owner.origin}/#/c/${channel}`)
     await page.locator(`#m-${question.id}`).waitFor()
     const toggle = page.locator('.footer-line .reply-ping'), notes = page.locator('.message .voice-message')
     // Records until the timer shows a second, so there is sound to send.

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ApiError, call, type Attachment } from './api.ts'
-import { admit, fenceOf, LIVE_KINDS, parseBlock, WIDE, type Block, type Parsed } from '../../src/board-blocks.ts'
-import { setLive, useLiveBlock } from './board-live.ts'
+import { ApiError, call } from './api.ts'
+import { admit, fenceOf, LIVE_KINDS, parseBlock, WIDE, type Block, type ChoiceRefusal, type Parsed } from '../../src/board-blocks.ts'
+import { clearLive, setLive, useLiveBlock } from './board-live.ts'
 import { BoardBlock, showDiff, type BlockContext } from './BoardBlocks.tsx'
 import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
 import { Icon } from './icons.tsx'
@@ -10,7 +10,7 @@ import { useStore } from './store.ts'
 
 type Board = NonNullable<BoardPage['board']>
 
-export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, file, children }: { thread: string; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; onCarrier: (id: string | null) => void; file?: (name: string) => Attachment | undefined; children: ReactNode }) {
+export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, children }: { thread: string; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; onCarrier: (id: string | null) => void; children: ReactNode }) {
   const [page, setPage] = useState<BoardPage | null>(null), [error, setError] = useState(''), [retry, setRetry] = useState(0)
   const online = useStore(d => d.online)
   const carrier = page?.board?.message_id ?? null
@@ -27,7 +27,8 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, file, 
           const p = await call<BoardPage>(`/client/threads/${thread}/panels`, { signal: abort.signal, cache: 'no-store' })
           if (abort.signal.aborted) return
           if (p.board && (p.board.thread_id !== thread || !p.board.versions.length)) throw new Error('Invalid board')
-          if (p.board?.live) setLive(thread, p.board.live.v, p.board.live.blocks)
+          if (p.board?.live) setLive(thread, p.board.message_id, p.board.live.v, p.board.live.blocks, p.board.live.updated_at)
+          else if (!p.board) clearLive(thread)
           setPage(p); setError('')
         } catch (e) {
           if (abort.signal.aborted) return
@@ -41,10 +42,16 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, file, 
     return () => { abort.abort(); window.removeEventListener(BOARD_UPDATED, update) }
   }, [thread, online, retry])
   if (!page?.board) return <>{error && <div className="board-notice" role="status">{error} <button onClick={() => setRetry(n => n + 1)}>Retry</button></div>}{children}</>
-  return <BoardDocument key={page.board.message_id} board={page.board} seen={page.seen_version} ctx={ctx} writable={writable} onCorrect={onCorrect} file={file}/>
+  return <BoardDocument key={page.board.message_id} board={page.board} seen={page.seen_version} ctx={ctx} writable={writable} onCorrect={onCorrect}/>
 }
 
-function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board: Board; seen: number | null; ctx: MarkdownContext; writable: boolean; onCorrect: () => void; file?: (name: string) => Attachment | undefined }) {
+// What the person is told when the hub refuses a choice, by the reason it names.
+const REFUSED: Record<ChoiceRefusal, string> = {
+  chosen: 'Someone already chose. Showing their choice.', waiting: 'Someone chose already. Waiting for the agent.',
+  stale: 'The board changed. Showing the latest version.', unknown: 'The board changed. Showing the latest version.',
+}
+
+function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board; seen: number | null; ctx: MarkdownContext; writable: boolean; onCorrect: () => void }) {
   const { versions, thread_id: thread } = board, latest = versions[versions.length - 1]!
   const [baseline] = useState(() => seen ?? latest.v)
   const [chosen, pick] = useState<number | null>(null), [notice, setNotice] = useState('')
@@ -84,17 +91,18 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
   }, [thread, selected.v, onCorrect])
   const choices = useMemo(() => Object.fromEntries((selected.choices ?? []).map(c => [c.block, c])), [selected.choices])
   const pending = useMemo(() => Object.fromEntries((selected.pending ?? []).map(c => [c.block, c])), [selected.pending])
+  const files = board.files
   const blockCtx = useMemo<BlockContext>(() => ({
-    md: ctx, file: (name) => file?.(name), showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
+    md: ctx, file: (name) => files?.[name], showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
       let answer: { acknowledged: boolean }
       try {
         answer = await call<{ acknowledged: boolean }>(`/client/threads/${thread}/panels/board/actions`, { method: 'POST', json: { v: selected.v, block, option } })
       } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
+        if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
           window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
-          throw new Error(/already/i.test(e.message) ? 'Someone already chose. Showing their choice.' : /waiting/i.test(e.message) ? 'Someone chose already. Waiting for the agent.' : 'The board changed. Showing the latest version.')
+          throw new Error(REFUSED[e.reason as ChoiceRefusal] ?? REFUSED.stale)
         }
         throw new Error('Not sent. Try again.')
       }
@@ -102,9 +110,9 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect, file }: { board:
       // Not acknowledged in time: the choice did not count, and anyone may choose again.
       if (!answer.acknowledged) throw new Error("The agent didn't answer. Choose again.")
     },
-  }), [ctx, file, choices, pending, historical, thread, selected.v])
+  }), [ctx, files, choices, pending, historical, thread, selected.v])
   return <section ref={root} className="agent-board" aria-label="Agent board">
-    <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title || 'Thread brief'}</h2></div>
+    <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">
         <button className="icon-button" aria-label="Older board version" disabled={i === 0} onClick={() => { pick(versions[i - 1]!.v); setNotice('') }}><Icon name="chevron" size={16} className="flip"/></button>
         <span className="num">v{selected.v}</span>

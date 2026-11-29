@@ -8,7 +8,7 @@ import { MessageFlags, type TextChannel } from 'discord.js'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { MESSAGE_MAX } from '../src/limits.ts'
 
@@ -79,7 +79,7 @@ test.skipIf(!ready)('quick switcher, empty box: Enter opens the row picked with 
   const p = await open(`#/c/${demo.kimaki.id}`)
   try {
     await p.locator('.composer textarea').waitFor()
-    await p.goto(`${owner.origin}/#/c/${demo.website.id}`)
+    await visit(p, `${owner.origin}/#/c/${demo.website.id}`)
     await p.locator('.sidebar .channel.active', { hasText: 'website' }).waitFor()
     const state = await owner.json('/client/state')
     const idOf = (label: string) => [...state.channels, ...state.threads].find((c: { name: string }) => c.name === label)?.id as string | undefined
@@ -238,13 +238,13 @@ test.skipIf(!ready)("the member list and a message's user and role menus show th
     expect(await options('Pick a role')).toEqual(['@Builders'])
 
     // Friends: the two people in it.
-    await p.goto(`${owner.origin}/#/c/${lounge}`)
+    await visit(p, `${owner.origin}/#/c/${lounge}`)
     await p.locator('.sidebar .channel.active', { hasText: 'lounge' }).waitFor()
     await p.locator('.members-panel .member', { hasText: 'Robin' }).waitFor()
     expect((await members()).length).toBe(2)
 
     // A direct message (the open list follows the chat): you and the other person.
-    await p.goto(`${owner.origin}/#/c/${dm}`)
+    await visit(p, `${owner.origin}/#/c/${dm}`)
     await p.getByPlaceholder('Message @Robin').waitFor()
     await p.locator('.members-panel .member', { hasText: 'Robin' }).waitFor()
     expect((await members()).length).toBe(2)
@@ -400,7 +400,7 @@ test.skipIf(!ready)('@everyone and @here from someone else count as mentions at 
     await expect.poll(() => count(quiet)).toBe('1')
 
     // Read to the end, then Mark unread at the second call: it and the third are unread mentions again.
-    await p.goto(`${owner.origin}/#/c/${hall}`)
+    await visit(p, `${owner.origin}/#/c/${hall}`)
     await p.locator(`#m-${third.id}`).waitFor()
     await expect.poll(() => count(hall), { timeout: 15_000 }).toBe('')
     await p.locator(`#m-${second.id}`).click({ button: 'right' })

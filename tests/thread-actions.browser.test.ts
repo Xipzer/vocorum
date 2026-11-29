@@ -7,7 +7,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -90,12 +90,12 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   expect((await owner.json('/client/state')).left_threads).toEqual([id])
 
   // Open, a left thread shows; its More menu joins it again and it stays after you move on.
-  await p.goto(`${owner.origin}/#/c/${id}`)
+  await visit(p, `${owner.origin}/#/c/${id}`)
   await row.waitFor()
   await p.getByRole('button', { name: 'More', exact: true }).click()
   await p.getByRole('menuitem', { name: 'Join thread' }).click()
   await expect.poll(member).not.toBeNull()
-  await p.goto(`${owner.origin}/#/c/${demo.kimaki.id}`)
+  await visit(p, `${owner.origin}/#/c/${demo.kimaki.id}`)
   await p.locator('.sidebar .channel.active', { hasText: 'kimaki' }).waitFor()
   await row.waitFor()
   expect((await owner.json('/client/state')).left_threads).toEqual([])

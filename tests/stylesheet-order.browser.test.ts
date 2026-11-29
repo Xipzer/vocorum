@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
-import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -56,7 +56,7 @@ test.skipIf(!ready)("a board's table block keeps its own height limit over the b
     await ctx.addCookies([{ name: device.cookie!.slice(0, i), value: device.cookie!.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const p = await ctx.newPage()
     p.setDefaultTimeout(8000)
-    await p.goto(`${origin}/#/c/${demo.thread.id}?p=board`)
+    await visit(p, `${origin}/#/c/${demo.thread.id}?p=board`)
     const block = p.getByRole('region', { name: 'Agent board' }).locator('.ws-table-wrap.bb-table')
     await block.locator('tbody tr').nth(39).waitFor({ state: 'attached' })
     // Forty rows scroll inside the block instead of running the board on for a screen and more.

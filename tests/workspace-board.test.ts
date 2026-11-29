@@ -8,7 +8,7 @@ import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
-import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, actionCustomId, blockText, parseActionId, parseBlock, splitBoard, type Block } from '../src/board-blocks.ts'
+import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, actionCustomId, blockOf, parseActionId, parseBlock, readBoard, splitBoard } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Version = { v: number; title: string; markdown: string; updated_at: string }
@@ -65,7 +65,7 @@ test('a real thread bot edits one carrier; storage, events and seen cursors surv
   const body = `## Now\n${tokenLike}\n-----BEGIN PRIVATE KEY-----\n${raw}\n-----END PRIVATE KEY-----\n  API_TOKEN="fixture value with spaces"\nDone.`
   const edited = await first.edit({ content: 'Board updated again', attachments: [], files: [file(document(2, body, tokenLike))] })
   expect(edited.id).toBe(first.id)
-  const safe = '## Now\n[redacted]\n[redacted]\n[redacted]\nDone.'
+  const safe = '## Now\n[redacted]\n[redacted]\n  API_TOKEN="[redacted]"\nDone.'
   const s = await view(id, member); expect(s.board).toMatchObject({ thread_id: id, message_id: first.id, machine, versions: [{ v: 1 }, { v: 2, title: '[redacted]', markdown: safe }] })
   expect(s.board.versions[1].updated_at).toBe(edited.editedAt!.toISOString()); expect(s.seen_version).toBeNull()
   const url = edited.attachments.first()!.url; expect((await fetch(url)).status).toBe(404)
@@ -244,7 +244,7 @@ test('blocks are validated and masked on publish; invalid ones stay text and nev
   expect(md).not.toContain(token)
   const parts = splitBoard(md).filter(p => p.fence).map(p => parseBlock(p.fence!.kind, p.fence!.body))
   expect(parts.map(p => ('block' in p ? p.block.kind : 'text'))).toEqual(['step', 'diff', 'text', 'text'])
-  expect(parts[1]).toMatchObject({ block: { redacted: true, patch: '@@ -1 +1 @@\n-[redacted]\n+[redacted]' } })
+  expect(parts[1]).toMatchObject({ block: { redacted: true, patch: '@@ -1 +1 @@\n-GITHUB_TOKEN=[redacted]\n+GITHUB_TOKEN=' } })
   const download = await (await member.fetch(filePath(msg.attachments.first()!.url))).text()
   expect(download).not.toContain(token); expect(download).toContain(md)
 })
@@ -406,7 +406,7 @@ test('a partial update replaces one live block of the latest version: writer onl
   const stepAt = ((await masked.json()) as { updated_at: string }).updated_at, logAt = ((await log.json()) as { updated_at: string }).updated_at
   expect(Date.parse(logAt)).toBeGreaterThan(Date.parse(stepAt))
   expect(after.board.live).toEqual({ v: 1, blocks: {
-    now: '```board:step\n{"id":"now","redacted":true,"label":"Using [redacted]","state":"running","detail":"[redacted]"}\n```',
+    now: '```board:step\n{"id":"now","redacted":true,"label":"Using [redacted]","state":"running","detail":"DB_PASSWORD=[redacted]"}\n```',
     log: '```board:log\n{"id":"log","redacted":true,"lines":["two","token [redacted]"]}\n```',
   }, updated_at: { now: stepAt, log: logAt } })
   expect(JSON.stringify(after)).not.toContain(secret)
@@ -472,11 +472,10 @@ test('the hub draws what the client draws: forty blocks and one block per id; th
   const body = [...Array.from({ length: 38 }, (_, n) => step(n)), step(100, 's0'), fence('actions', { id: 's1', options }), fence('actions', { id: 'ask', options }),
     step(39), step(40), fence('actions', { id: 'late', options })].join('\n')
   await th.send({ files: [file(document(1, body))] })
-  const kept = splitBoard((await view(id)).board.versions[0].markdown).filter(p => p.fence)
+  const kept = readBoard((await view(id)).board.versions[0].markdown).filter(p => p.fence)
   expect(kept).toHaveLength(44)
-  // Kept as blocks (in the hub's own form) or as the text they were, in the order the client decides.
-  const canonical = kept.map(p => p.text === blockText((parseBlock(p.fence!.kind, p.fence!.body) as { block: Block }).block))
-  expect(canonical).toEqual([...Array(38).fill(true), false, false, true, true, false, false])
+  // All are kept; the first forty with an id of their own draw, decided in order as the client decides.
+  expect(kept.map(p => blockOf(p) !== null)).toEqual([...Array(38).fill(true), false, false, true, true, false, false])
   const live = (bid: string, label: string) => put(id, bid, { v: 1, block: { kind: 'step', id: bid, label } })
   expect((await live('s39', 'Fortieth')).status).toBe(200)
   // The forty-first block, and a second block with an id already used, are text: nothing finds them.

@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -61,7 +61,7 @@ afterAll(async () => {
 test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation, and the Overview is a grid', async () => {
   const p = await open(2560, 1440)
   try {
-    await p.goto(`${origin}/#/c/${ask.id}`)
+    await visit(p, `${origin}/#/c/${ask.id}`)
     await p.locator('.composer textarea').waitFor()
     const pane = p.getByRole('complementary', { name: 'Activity' })
     await pane.locator('.ov-item', { hasText: 'Pick the release train' }).waitFor()
@@ -91,17 +91,17 @@ test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation
 test.skipIf(!ready)('from 3200px a session opens its Workspace beside the Activity column until it is closed, and the Overview gains its rail', async () => {
   const p = await open(3440, 1440)
   try {
-    await p.goto(`${origin}/#/c/${ask.id}`)
+    await visit(p, `${origin}/#/c/${ask.id}`)
     const workspace = p.getByRole('complementary', { name: 'Workspace' })
     await workspace.waitFor()
     await p.getByRole('complementary', { name: 'Activity' }).waitFor()
     // A channel with no session gets the Activity column alone.
-    await p.goto(`${origin}/#/c/${demo.website.id}`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
     await p.getByRole('complementary', { name: 'Activity' }).waitFor()
     expect(await workspace.count()).toBe(0)
 
     // Closed once, it stays closed, across a reload too; the Activity column remains.
-    await p.goto(`${origin}/#/c/${ask.id}`)
+    await visit(p, `${origin}/#/c/${ask.id}`)
     await workspace.getByRole('button', { name: 'Close', exact: true }).click()
     await workspace.waitFor({ state: 'detached' })
     await p.reload()
@@ -109,7 +109,7 @@ test.skipIf(!ready)('from 3200px a session opens its Workspace beside the Activi
     expect(await workspace.count()).toBe(0)
 
     // An Overview page 2400px wide and more moves what finished and extensions' footers to a rail.
-    await p.goto(`${origin}/#/overview`)
+    await visit(p, `${origin}/#/overview`)
     await p.locator('.ovg.with-rail > .ovg-rail').waitFor()
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], 'wide-overview-3440.png') })
   } finally {
@@ -120,10 +120,10 @@ test.skipIf(!ready)('from 3200px a session opens its Workspace beside the Activi
 test.skipIf(!ready)('below 2400px there is no Activity column, and a narrow Overview keeps its rows', async () => {
   const p = await open(1280, 800)
   try {
-    await p.goto(`${origin}/#/c/${ask.id}`)
+    await visit(p, `${origin}/#/c/${ask.id}`)
     await p.locator('.composer textarea').waitFor()
     expect(await p.locator('.activity-pane').count()).toBe(0)
-    await p.goto(`${origin}/#/overview`)
+    await visit(p, `${origin}/#/overview`)
     await p.locator('.ov .ov-item', { hasText: 'Pick the release train' }).waitFor()
     expect(await p.locator('.ovg').count()).toBe(0)
   } finally {

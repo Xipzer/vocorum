@@ -1,11 +1,12 @@
-// Board blocks draw inert: hostile text is escaped, links are https only and media come only
-// from this thread's attachments, for every kind and for blocks that fall back to text.
+// Board blocks draw inert: hostile text is escaped, links in prose are the chat's (http and
+// https, nothing else), a preview's own link is https only, and media come only from this
+// thread's attachments, for every kind and for blocks that fall back to text.
 import { expect, test } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BLOCK_KINDS, parseBlock, type Block } from '../src/board-blocks.ts'
 
-const evil = '<script>alert(1)</script><img src=x onerror=alert(1)><iframe src="javascript:alert(1)"></iframe>[x](javascript:alert(1)) <a href="javascript:alert(1)">y</a> ![i](https://evil.example/p.png)'
+const evil = '[h](http://example.com/h)<script>alert(1)</script><img src=x onerror=alert(1)><iframe src="javascript:alert(1)"></iframe>[x](javascript:alert(1)) <a href="javascript:alert(1)">y</a> ![i](https://evil.example/p.png)'
 const md = { userName: () => null, channelName: () => null } as never
 const attachment = { id: '1', filename: 'shot.png', url: '/attachments/1/shot.png', proxy_url: '/attachments/1/shot.png', size: 1, width: 10, height: 10 }
 const ctx = { md, file: (name: string) => (name === 'shot.png' ? attachment as never : undefined), showDiff: () => {}, choices: {}, choose: async () => {} }
@@ -40,9 +41,30 @@ test('every kind renders hostile text inert', async () => {
     expect(html, kind).not.toMatch(/<[a-z][^>]*\son[a-z]+="/i)
     // Media come only from the thread's attachment; nothing remote is ever requested.
     for (const src of html.matchAll(/<img[^>]*src="([^"]*)"/g)) expect(src[1], kind).toBe('/attachments/1/shot.png')
-    for (const href of html.matchAll(/href="([^"]*)"/g)) expect(href[1], kind).toMatch(/^(https:\/\/|\/attachments\/1\/)/)
+    for (const href of html.matchAll(/href="([^"]*)"/g)) expect(href[1], kind).toMatch(/^(https?:\/\/|\/attachments\/1\/)/)
     expect(html, kind).toContain('Redacted')
   }
+})
+
+test('links: prose fields link http and https as a chat message does and no other scheme; a preview opens https only', async () => {
+  const { BoardBlock } = await import('../web/src/BoardBlocks.tsx')
+  const hrefs = (value: string) => [...renderToStaticMarkup(createElement(BoardBlock, { block: block('status', { items: [{ label: 'Docs', value }] }), ctx })).matchAll(/href="([^"]*)"/g)].map(m => m[1])
+  expect(hrefs('[plain](http://example.com/x) and [safe](https://example.com/y)')).toEqual(['http://example.com/x', 'https://example.com/y'])
+  for (const other of ['[x](javascript:alert(1))', '[x](data:text/html,x)', '[x](ftp://example.com/x)', '[x](file:///etc/hosts)', '[x](//example.com/x)', '[x](vbscript:x)']) expect(hrefs(other), other).toEqual([])
+  expect(parseBlock('preview', JSON.stringify({ title: 'Site', url: 'http://example.com/' }))).toEqual({ invalid: 'The preview block did not validate: url must be an https link' })
+  expect(parseBlock('preview', JSON.stringify({ title: 'Site', url: 'https://user:pw@example.com/' }))).toEqual({ invalid: 'The preview block did not validate: url must be an https link' })
+  const open = renderToStaticMarkup(createElement(BoardBlock, { block: block('preview', { title: 'Site', url: 'https://example.com/a' }), ctx }))
+  expect([...open.matchAll(/href="([^"]*)"/g)].map(m => m[1])).toEqual(['https://example.com/a'])
+})
+
+test('a named file is the one the hub resolved, and a missing one is said to be missing from the agent, not from the thread', async () => {
+  const { BoardBlock } = await import('../web/src/BoardBlocks.tsx')
+  const render = (kind: string, value: unknown) => renderToStaticMarkup(createElement(BoardBlock, { block: block(kind, value), ctx }))
+  expect(render('image', { file: 'shot.png', alt: 'Shot' })).toContain('<img src="/attachments/1/shot.png" alt="Shot"')
+  for (const html of [render('image', { file: 'gone.png', alt: 'x' }), render('preview', { title: 't', shots: ['gone.png'] }), render('log', { lines: ['a'], file: 'gone.png' }), render('tests', { passed: 1, failed: 0, file: 'gone.png' })]) {
+    expect(html).toContain('The agent has not attached gone.png to this thread'); expect(html).not.toContain('<img')
+  }
+  expect(render('preview', { title: 't', shots: ['shot.png', 'gone.png'] }).match(/<img/g)).toHaveLength(1)
 })
 
 test('the live step clock, the summary forms and actions: enabled with an id on the latest version, said once', async () => {
@@ -52,7 +74,7 @@ test('the live step clock, the summary forms and actions: enabled with an id on 
   expect(render('step', { label: 'Tests', started })).toMatch(/role="timer"[^>]*>2m 0[5-7]s</)
   expect(render('step', { label: 'Tests', state: 'done', started: '2026-11-28T10:00:00Z', ended: '2026-11-28T11:02:00Z' })).toContain('1h 02m')
   const diff = render('diff', { path: 'web/gen.ts', add: 1480, del: 12, file: 'gen.patch' })
-  expect(diff).toContain('+1480'); expect(diff).toContain('gen.patch is not in this thread yet'); expect(diff).not.toContain('<pre')
+  expect(diff).toContain('+1480'); expect(diff).toContain('The agent has not attached gen.patch to this thread'); expect(diff).not.toContain('<pre')
   expect(render('log', { lines: ['a'], total: 5821 })).toContain('last 1 of 5,821 lines')
   const actions = render('actions', { options: [{ id: 'ship', label: 'Ship', send: 'Ship it' }] })
   expect(actions).toMatch(/<button[^>]*disabled=""[^>]*>Ship<\/button>/); expect(actions).toContain('has no id')

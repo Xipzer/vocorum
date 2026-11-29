@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -87,7 +87,7 @@ async function device(viewport: { width: number; height: number }, channelId: st
     await waitFor(() => live.has(id))
     await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => done())))
   }
-  await page.goto(`${owner.origin}/#/c/${channelId}`)
+  await visit(page, `${owner.origin}/#/c/${channelId}`)
   await page.locator('.chat-history .message').first().waitFor()
   await waitFor(() => connects > 0)
   await expect.poll(() => fromBottom(page)).toBeLessThan(4)

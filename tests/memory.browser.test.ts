@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -70,7 +70,7 @@ afterAll(async () => {
 test.skipIf(!ready)('a message toolbar exists only under the pointer or focus', async () => {
   // The pointer stays where an earlier test left it, which can be over a message.
   await page.mouse.move(5, 5)
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const last = page.locator('.messages .message', { hasText: 'history line 259' })
   await last.waitFor()
   // Under load the first paint can land under the pointer before it moves: wait
@@ -90,7 +90,7 @@ test.skipIf(!ready)('a message toolbar exists only under the pointer or focus', 
 })
 
 test.skipIf(!ready)('click one message, hover another, then leave: just one toolbar and no sticky mouse focus', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const a = page.locator('.message').filter({ has: page.getByText('history line 255', { exact: true }) })
   const b = page.locator('.message').filter({ has: page.getByText('history line 257', { exact: true }) })
   const bars = page.getByRole('toolbar', { name: 'Message actions' })
@@ -123,7 +123,7 @@ test.skipIf(!ready)('history stays quiet on open and preserves the reader when o
       if (new URL(r.request().url()).searchParams.has('before')) { older++; await gate }
       await r.continue()
     })
-    await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+    await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
     await p.getByText('history line 259').waitFor()
     const log = p.locator('.chat-history')
     const rows = log.locator('.message[id]')
@@ -162,7 +162,7 @@ test.skipIf(!ready)('older history is asked for a screen or more before the top,
       if (new URL(r.request().url()).searchParams.has('before')) older++
       await r.continue()
     })
-    await p.goto(`${origin}/#/c/${demo.kimaki.id}`)
+    await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
     await p.getByText('history line 259').waitFor()
     const log = p.locator('.chat-history')
     const box = (await log.boundingBox())!
@@ -187,7 +187,7 @@ test.skipIf(!ready)('older history is asked for a screen or more before the top,
 })
 
 test.skipIf(!ready)('history read far back is let go when the channel is left', async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'history line 259' }).waitFor()
   for (let i = 0; i < 8 && !(await page.locator('.message', { hasText: 'history line 0' }).count()); i++) {
     await scrollToTop()

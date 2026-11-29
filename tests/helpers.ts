@@ -92,3 +92,16 @@ export async function waitFor<T>(fn: () => T | Promise<T>, { timeout = 10_000 } 
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
 }
+
+// To a page of the app by its address. A freshly paired app with a session waiting takes itself
+// to the Overview once its sessions load, and a navigation sent from outside at that moment is
+// dropped in favour of the page's own. A page found on the Overview when it was sent elsewhere
+// is sent again from inside, which cannot be dropped.
+export async function visit(page: { goto(url: string): Promise<unknown>; evaluate<T>(fn: (arg: string) => T, arg: string): Promise<T> }, url: string) {
+  await page.goto(url)
+  const hash = new URL(url).hash
+  if (hash && hash !== '#/overview') await page.evaluate((hash) => {
+    const { location } = globalThis as unknown as { location: { hash: string } }
+    if (location.hash === '#/overview') location.hash = hash
+  }, hash)
+}

@@ -7,7 +7,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -30,7 +30,7 @@ async function open(before?: (p: Page) => Promise<unknown>): Promise<Page> {
   const p = await c.newPage()
   p.setDefaultTimeout(8000)
   await before?.(p)
-  await p.goto(`${owner.origin}/#/c/${general}`)
+  await visit(p, `${owner.origin}/#/c/${general}`)
   await p.getByPlaceholder('Message #general').waitFor()
   return p
 }

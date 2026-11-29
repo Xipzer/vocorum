@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -66,7 +66,7 @@ afterAll(async () => {
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
 const open = async () => {
-  await page.goto(`${origin}/#/c/${demo.kimaki.id}`)
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'keys line 4' }).waitFor()
 }
 const panel = (title: string) => page.locator('.side-panel .panel-head', { hasText: title })

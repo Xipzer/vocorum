@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -40,7 +40,7 @@ const box = async (p: Page, selector: string) => {
   return { left: Math.round(b.x), right: Math.round(b.x + b.width), width: Math.round(b.width) }
 }
 const thread = async (p: Page, id: string) => {
-  await p.goto(`${origin}/#/c/${id}`)
+  await visit(p, `${origin}/#/c/${id}`)
   await p.locator('.app > .chat .composer textarea').waitFor()
 }
 const popout = async (p: Page, trigger: string | RegExp, panel: string) => {

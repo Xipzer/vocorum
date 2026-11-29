@@ -198,6 +198,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    // Why the hub refused, as a code, when its answer names one.
+    readonly reason?: string,
   ) {
     super(message)
   }
@@ -225,13 +227,14 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
   })
   const text = await response.text()
   if (!response.ok) {
-    let message = text
+    let message = text, reason: string | undefined
     try {
-      const body = JSON.parse(text) as { error?: string; message?: string; code?: number }
+      const body = JSON.parse(text) as { error?: string; message?: string; code?: number; reason?: unknown }
+      if (typeof body.reason === 'string') reason = body.reason
       // Discord-style errors carry a message and a code: say what they mean, never the JSON.
       message = response.status === 403 && (body.code === 50013 || body.code === 50001) ? "You don't have permission to do that here." : (body.error ?? body.message ?? text)
     } catch {}
-    throw new ApiError(response.status, message || `HTTP ${response.status}`)
+    throw new ApiError(response.status, message || `HTTP ${response.status}`, reason)
   }
   return (text ? JSON.parse(text) : undefined) as T
 }

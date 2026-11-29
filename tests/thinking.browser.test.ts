@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { Client, GatewayIntentBits, MessageFlags, type ChatInputCommandInteraction } from 'discord.js'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, waitFor, visit } from './helpers.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -28,7 +28,7 @@ async function view(): Promise<Page> {
   await p.getByLabel('Pairing code').fill(await t.hub.store.createPairing('thinking browser'))
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
-  await p.goto(`${owner.origin}/#/c/${channel}`)
+  await visit(p, `${owner.origin}/#/c/${channel}`)
   await p.locator('.chat-history').waitFor()
   return p
 }

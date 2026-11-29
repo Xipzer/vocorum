@@ -9,7 +9,7 @@ import path from 'node:path'
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -100,7 +100,7 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
-  await page.goto(`${owner.origin}/#/c/${channel.id}`)
+  await visit(page, `${owner.origin}/#/c/${channel.id}`)
   await page.locator('.message').getByRole('button', { name: button, exact: true }).click()
   await page.locator('.modal', { hasText: title }).waitFor()
   return page
@@ -158,7 +158,7 @@ test.skipIf(!ready)('the modal by keyboard alone: a named dialog, Escape for the
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
-  await page.goto(`${owner.origin}/#/c/${channel.id}`)
+  await visit(page, `${owner.origin}/#/c/${channel.id}`)
   const order = page.locator('.message').getByRole('button', { name: 'Order', exact: true })
   const modal = page.getByRole('dialog', { name: 'Place an order' })
   const focused = (el: ReturnType<Page['locator']>) => el.evaluate((node) => node === document.activeElement)

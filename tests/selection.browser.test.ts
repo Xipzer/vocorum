@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
@@ -48,7 +48,7 @@ async function view(by: TestDevice, channel: string, touch = false) {
   await p.getByLabel('Pairing code').fill(await t.hub.store.createPairing('selection browser', by === reader ? { userId: readerId } : {}))
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
-  await p.goto(`${by.origin}/#/c/${channel}`)
+  await visit(p, `${by.origin}/#/c/${channel}`)
   await p.locator('.chat-history').waitFor()
   return p
 }

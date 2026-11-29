@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -58,7 +58,7 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   if (unfocused) {
     // A new document gets Playwright's focus emulation back, so start on another chat, put the
     // window behind, then move to this chat inside the app.
-    await page.goto(`${owner.origin}/#/c/${thread}`)
+    await visit(page, `${owner.origin}/#/c/${thread}`)
     await page.locator('.chat-history .message').first().waitFor()
     await (await ctx.newCDPSession(page)).send('Emulation.setFocusEmulationEnabled', { enabled: false })
     await (await ctx.newPage()).bringToFront()
@@ -67,7 +67,7 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
     await page.locator('.chat-history .message', { hasText: 'Reading 28' }).waitFor()
     return page
   }
-  await page.goto(`${owner.origin}/#/c/${channelId}`)
+  await visit(page, `${owner.origin}/#/c/${channelId}`)
   await page.locator('.chat-history .message').first().waitFor()
   return page
 }

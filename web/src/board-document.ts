@@ -1,35 +1,34 @@
+import { scanBoard } from '../../src/board-blocks.ts'
+import type { Attachment } from './api.ts'
+
 // The hub already authorised this thread and read the bot's local attachment.
 // No document body is written to browser storage or fetched from an attachment URL.
 export type BoardChoice = { block: string; option: string; user_id: string; at: string }
 // A choice the agent has not acknowledged yet (waiting), or did not in time (failed, shown briefly).
 export type BoardPending = BoardChoice & { state: 'waiting' | 'failed' }
 export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string; open?: boolean; choices?: BoardChoice[]; pending?: BoardPending[] }
-export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; live?: { v: number; blocks: Record<string, string> } } | null; seen_version: number | null }
+// `live.updated_at` says when each live block was written, by block id. `files` holds the thread
+// attachments the blocks name, resolved by the hub: a name without an entry has no file.
+export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; files?: Record<string, Attachment>; live?: { v: number; blocks: Record<string, string>; updated_at?: Record<string, string> } } | null; seen_version: number | null }
 export type BoardSection = { heading: string; blocks: string[] }
 
 // Keep tables, fences, and nested lists intact for the existing markdown renderer.
 // Headings inside a code sample are text, not sections. Empty headings are omitted.
+// Fences are found by the scanner the hub uses (scanBoard), so both agree on what a block is.
 export function boardSections(source: string): BoardSection[] {
   const sections: BoardSection[] = []
-  let section: BoardSection = { heading: '', blocks: [] }, lines: string[] = [], fence = ''
+  let section: BoardSection = { heading: '', blocks: [] }, lines: string[] = []
   const flush = () => { if (lines.length) section.blocks.push(lines.join('\n')); lines = [] }
   const end = () => { flush(); if (section.blocks.length) sections.push(section) }
-  for (const line of source.replace(/\r\n?/g, '\n').split('\n')) {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
-    if (fence) {
-      lines.push(line)
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) { fence = ''; flush() }
-    } else if (marker) { flush(); fence = marker[1]!; lines.push(line) }
+  scanBoard(source.replace(/\r\n?/g, '\n'), (line) => {
+    const heading = /^ {0,3}#{1,6}\s+(.+?)\s*$/.exec(line)
+    if (heading) { end(); section = { heading: heading[1]!.replace(/\s+#+$/, ''), blocks: [] } }
+    else if (!line.trim()) flush()
     else {
-      const heading = /^ {0,3}#{1,6}\s+(.+?)\s*$/.exec(line)
-      if (heading) { end(); section = { heading: heading[1]!.replace(/\s+#+$/, ''), blocks: [] } }
-      else if (!line.trim()) flush()
-      else {
-        if (/^(?:[-*+] |\d+[.)] )/.test(line)) flush()
-        lines.push(line)
-      }
+      if (/^(?:[-*+] |\d+[.)] )/.test(line)) flush()
+      lines.push(line)
     }
-  }
+  }, (fence) => { flush(); section.blocks.push(fence) })
   end(); return sections
 }
 

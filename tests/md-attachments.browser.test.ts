@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core'
 import { AttachmentBuilder } from 'discord.js'
 import { expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -50,7 +50,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md a
       const ctx = await browser.newContext({ viewport, isMobile: phone, hasTouch: phone, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
       const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
       const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
-      await page.goto(`${owner.origin}/#/c/${demo.website.id}`)
+      await visit(page, `${owner.origin}/#/c/${demo.website.id}`)
       const card = page.locator(`#m-${sent.id} .text-file`)
       const body = card.locator('.text-file-markdown')
       await body.locator('h1', { hasText: 'Nightly report' }).waitFor()
@@ -97,7 +97,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md a
     const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
-    await page.goto(`${owner.origin}/#/c/${demo.website.id}`)
+    await visit(page, `${owner.origin}/#/c/${demo.website.id}`)
     const message = page.locator(`#m-${sent.id}`)
     await message.getByText('big.md').waitFor()
     expect(big.length).toBeGreaterThan(100_000)
@@ -116,7 +116,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md p
     const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
-    await page.goto(`${owner.origin}/#/c/${demo.website.id}`)
+    await visit(page, `${owner.origin}/#/c/${demo.website.id}`)
     const card = page.locator(`#m-${sent.id} .text-file`), body = card.locator('.text-file-markdown')
     await body.getByText('word0 follows').waitFor()
     const fits = () => body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)

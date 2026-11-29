@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
-import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -72,7 +72,7 @@ for (const [width, height] of [[390, 844], [320, 640], [1584, 991]] as const) {
   test.skipIf(!ready)(`at ${width}px table headers keep whole words and the table scrolls inside its block`, async () => {
     const p = await open(width, height)
     try {
-      await p.goto(`${origin}/#/c/${thread.id}`)
+      await visit(p, `${origin}/#/c/${thread.id}`)
       const wrap = p.locator('.md-table-wrap').first()
       await wrap.waitFor()
       if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], `md-table-${width}.png`) })

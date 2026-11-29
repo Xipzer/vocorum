@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
-import { LOGIN, startTestHub } from './helpers.ts'
+import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -116,7 +116,7 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   // Phone layout in the same session.
   const phone = await context.newPage()
   await phone.setViewportSize({ width: 390, height: 844 })
-  await phone.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(phone, `${origin}/#/c/${demo.thread.id}`)
   await phone.getByText('Found it').waitFor()
   await phone.screenshot({ path: path.join(shots, '6-phone-thread.png') })
   await phone.getByRole('button', { name: 'Channels' }).click()

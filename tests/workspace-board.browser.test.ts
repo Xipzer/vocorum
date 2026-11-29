@@ -7,7 +7,7 @@ import { chromium, type BrowserContext } from 'playwright-core'
 import { expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { LOGIN, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import type { BoardPage } from '../web/src/board-document.ts'
 
 const dist = process.env['VOCORUM_BOARD_WEB'] || path.resolve(import.meta.dirname, '../web/dist')
@@ -111,7 +111,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('e
       if (path === `/client/channels/${id}/messages` && r.request().method() === 'POST') sends++
     })
     const board = p.getByRole('region', { name: 'Agent board' }), panel = p.getByRole('complementary', { name: 'Workspace' })
-    await p.goto(`${origin}/#/c/${id}?p=board`); await board.getByText('First delivery.').waitFor()
+    await visit(p, `${origin}/#/c/${id}?p=board`); await board.getByText('First delivery.').waitFor()
     await waitFor(async () => connects > 0 && (await state()).seen_version === 1)
     await panel.getByRole('button', { name: 'Close', exact: true }).click(); await panel.waitFor({ state: 'detached' })
     const closedReads = reads
@@ -188,7 +188,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
 
     const desk = await context(device.cookie!, { width: 1584, height: 991 })
     const p = desk.p, board = p.getByRole('region', { name: 'Agent board' })
-    await p.goto(`${origin}/#/c/${id}?p=board`); await board.locator('.board-block[data-kind="diff"]').waitFor()
+    await visit(p, `${origin}/#/c/${id}?p=board`); await board.locator('.board-block[data-kind="diff"]').waitFor()
     expect(Math.abs(await widthOf(p) - 1584 * 0.4)).toBeLessThan(1.5)
     expect(await p.locator(`#m-${carrier.id}`).count()).toBe(0); await p.locator(`#m-${plain.id}`).waitFor()
     const timer = board.getByRole('timer'), first = await timer.textContent()
@@ -196,23 +196,67 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
     await board.getByText('The preview block did not validate: url must be an https link. Shown as text.').waitFor()
     await board.getByRole('button', { name: /redirect\.ts/ }).click(); await board.locator('.bb-diff[data-flash]').waitFor()
     expect(await board.locator('.bb-image img').getAttribute('src')).toMatch(/^\/attachments\/\d+\/desk\.png/)
-    await board.getByText('remote.png is not in this thread yet').waitFor()
+    await board.getByText('The agent has not attached remote.png to this thread').waitFor()
     expect(await board.locator('.bb-status').textContent()).toMatch(/<img src=x onerror=.*<script>window\.\w*pwned=2<\/script>/)
     expect(await p.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined()
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(p, 'plane-desktop.png')
-    await p.goto(`${origin}/#/c/${plainThread.id}?p=board`); await board.getByText('Only Markdown.').waitFor()
+    await visit(p, `${origin}/#/c/${plainThread.id}?p=board`); await board.getByText('Only Markdown.').waitFor()
     expect(Math.round(await widthOf(p))).toBe(400)
     expect(desk.foreign).toEqual([])
 
+    // The plane leaves the chat usable: beside a docked plane the message column keeps 480px (the
+    // wide panels' shared rule); where a 400px plane cannot dock on those terms it lies over the
+    // chat's right side, which keeps its whole width under it. 40px shows beside one under 1101px.
+    const columns = 72 + 264, chatMin = 480
+    for (const [width, plane, docked] of [[1101, 1101 * 0.4, false], [1200, 1200 * 0.4, false], [1215, 1215 * 0.4, false], [1216, 400, true], [1280, 1280 - columns - chatMin, true], [1440, 1440 * 0.4, true]] as const) {
+      const at = await context(device.cookie!, { width, height: 900 })
+      await visit(at.p, `${origin}/#/c/${id}?p=board`); await at.p.locator('.board-block[data-kind="diff"]').waitFor()
+      const chat = await at.p.locator('.chat').first().evaluate(el => el.getBoundingClientRect().width)
+      expect([width, Math.round(await widthOf(at.p))]).toEqual([width, Math.round(plane)])
+      expect([width, Math.round(chat)]).toEqual([width, docked ? width - columns - Math.round(plane) : width - columns])
+      expect(chat).toBeGreaterThanOrEqual(chatMin - 0.5)
+      expect(await at.p.evaluate(() => document.querySelector('.side-panel.workspace')!.getBoundingClientRect().right)).toBe(width)
+      expect(await at.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+      await at.c.close()
+    }
+    for (const width of [1100, 1024, 800, 768]) {
+      const at = await context(device.cookie!, { width, height: 900 })
+      await visit(at.p, `${origin}/#/c/${id}?p=board`); await at.p.locator('.board-block[data-kind="diff"]').waitFor()
+      const showing = await at.p.evaluate(() => document.querySelector('.side-panel.workspace')!.getBoundingClientRect().left - document.querySelector('.chat')!.getBoundingClientRect().left)
+      const plane = Math.min(680, width - columns - 40)
+      expect([width, Math.round(await widthOf(at.p))]).toEqual([width, plane]); expect(Math.round(showing)).toBe(Math.max(40, width - columns - 680))
+      await at.c.close()
+    }
+
+    // A file a block names is the agent's own, whatever a person attaches under the same name, and
+    // however far back in the thread it is.
+    await visit(p, `${origin}/#/c/${id}?p=board`); await board.locator('.bb-image img').waitFor()
+    const agentShot = await board.locator('.bb-image img').getAttribute('src')
+    const form = new FormData(); form.append('file', new Blob([new Uint8Array(await sharp({ create: { width: 40, height: 24, channels: 3, background: '#f00' } }).png().toBuffer())], { type: 'image/png' }), 'desk.png')
+    const up = await device.json<{ id: string }>('/client/uploads', { method: 'POST', body: form })
+    const mine = await device.json<{ id: string }>(`/client/channels/${id}/messages`, { method: 'POST', json: { content: 'My own picture', attachmentIds: [up.id] } })
+    await p.locator(`#m-${mine.id}`).waitFor(); await p.waitForTimeout(500)
+    expect(await board.locator('.bb-image img').getAttribute('src')).toBe(agentShot)
+    const long = await demo.kimaki.threads.create({ name: 'Long thread' })
+    await long.send({ content: 'Screenshot', files: [{ name: 'early.png', attachment: png }] })
+    for (let i = 0; i < 7; i++) await Promise.all(Array.from({ length: 10 }, (_, j) => long.send(`Progress note ${i * 10 + j}`)))
+    await long.send({ files: [{ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: Long\nv: 1\n---\n${fence('image', { file: 'early.png', alt: 'Early screenshot' })}\n${fence('image', { file: 'later.png', alt: 'Later screenshot' })}\n`) }] })
+    await visit(p, `${origin}/#/c/${long.id}?p=board`); await board.getByRole('img', { name: 'Early screenshot' }).waitFor()
+    expect(await board.getByRole('img', { name: 'Early screenshot' }).getAttribute('src')).toMatch(/^\/attachments\/\d+\/early\.png/)
+    // A file that arrives after the board was published shows without a reload.
+    await board.getByText('The agent has not attached later.png to this thread').waitFor()
+    await long.send({ content: 'One more', files: [{ name: 'later.png', attachment: png }] })
+    await board.getByRole('img', { name: 'Later screenshot' }).waitFor()
+
     const wide = await context(device.cookie!, { width: 3840, height: 2160 })
-    await wide.p.goto(`${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
+    await visit(wide.p, `${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
     expect(Math.round(await widthOf(wide.p))).toBe(1320)
     expect(await wide.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(wide.p, 'plane-wide.png')
 
     const mobile = await context(phone.cookie!, { width: 393, height: 852 }, true), mp = mobile.p
-    await mp.goto(`${origin}/#/c/${id}`); await mp.locator(`#m-${plain.id}`).waitFor()
+    await visit(mp, `${origin}/#/c/${id}`); await mp.locator(`#m-${plain.id}`).waitFor()
     await mp.waitForTimeout(800)
     expect(await mp.getByRole('region', { name: 'Agent board' }).count()).toBe(0); expect(await mp.locator(`#m-${carrier.id}`).count()).toBe(0)
     await mp.locator('.chat-title').first().click(); await mp.getByText('Workspace', { exact: true }).filter({ visible: true }).click()
@@ -222,7 +266,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
     await shot(mp, 'plane-phone.png')
     expect(mobile.foreign).toEqual([]); expect(wide.foreign).toEqual([])
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
-}, 90_000)
+}, 180_000)
 
 test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
   const t = await startTestHub(); await t.hub.stop()
@@ -239,7 +283,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
     const created: string[] = []
     await p.routeWebSocket('**/client/events', ws => { const server = ws.connectToServer(); server.onMessage(raw => { const f = JSON.parse(String(raw)); if (f.t === 'MESSAGE_CREATE') created.push(f.d.id); ws.send(raw) }) })
     // Read both threads, then watch from another channel.
-    for (const th of [older, newer]) { await p.goto(`${origin}/#/c/${th.id}`); await p.locator('.composer textarea').waitFor(); await p.waitForTimeout(300) }
+    for (const th of [older, newer]) { await visit(p, `${origin}/#/c/${th.id}`); await p.locator('.composer textarea').waitFor(); await p.waitForTimeout(300) }
     await p.locator(`[data-nav="${demo.website.id}"]`).click(); await p.locator('.composer textarea').waitFor()
     const row = (id: string) => p.locator(`.sidebar [data-nav="${id}"]`)
     const order = () => p.locator('.sidebar [data-nav]').evaluateAll(els => els.map(e => (e as HTMLElement).dataset['nav']))
@@ -284,7 +328,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     }
     const p = await context(desktop.cookie!, { width: 1584, height: 991 }), reg = p.getByRole('region', { name: 'Agent board' })
     let reads = 0; p.on('request', r => { if (new URL(r.url()).pathname === `/client/threads/${id}/panels` && r.method() === 'GET') reads++ })
-    await p.goto(`${origin}/#/c/${id}?p=board`); await reg.getByText('Reading the code').waitFor()
+    await visit(p, `${origin}/#/c/${id}?p=board`); await reg.getByText('Reading the code').waitFor()
     // Live: the step and the log change in place; nothing else is drawn again or fetched.
     await reg.locator('.board-block[data-kind="status"] dd').evaluate(el => { (el as HTMLElement & { mark?: number }).mark = 1; (window as unknown as { statusNode: Element }).statusNode = el })
     const readsBefore = reads
@@ -308,7 +352,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     // A stale version: the second desktop still shows v3 when v4 lands; its click is refused and it refreshes.
     await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(3) }] })
     const q = await context(second.cookie!, { width: 1584, height: 991 }), qreg = q.getByRole('region', { name: 'Agent board' })
-    await q.goto(`${origin}/#/c/${id}?p=board`); await qreg.getByText('v3').waitFor()
+    await visit(q, `${origin}/#/c/${id}?p=board`); await qreg.getByText('v3').waitFor()
     // Its refetch of the board is held back, so it keeps showing v3.
     let release!: () => void
     const held = new Promise<void>(r => { release = r })
@@ -321,23 +365,66 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     await qreg.getByText('v4').waitFor()
     expect(demo.boardClicks).toHaveLength(2)
 
+    // A snapshot read before a live update and arriving after it does not put the older block back.
+    {
+      let let_go!: () => void, fetched!: () => void
+      const late = new Promise<void>(r => { let_go = r }), got = new Promise<void>(r => { fetched = r })
+      await p.route(`**/client/threads/${id}/panels`, async r => {
+        if (r.request().method() !== 'GET') return r.fallback()
+        const response = await r.fetch(); fetched(); await late; await r.fulfill({ response })
+      })
+      const stamp = (label: string) => fence('step', { id: 'now', label })
+      await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: Live work\nv: 5\n---\n## Now\n${stamp('Published in v5')}\n`) }] })
+      await got
+      expect((await put(id, 'now', { v: 5, block: { kind: 'step', id: 'now', label: 'Live update after v5' } })).status).toBe(200)
+      await hub.events.flush(); await p.waitForTimeout(300)
+      let_go(); await reg.locator('.look-versions .num').getByText('v5').waitFor()
+      await reg.getByText('Live update after v5').waitFor(); await p.waitForTimeout(1000)
+      expect(await reg.locator('.bb-step-label').textContent()).toBe('Live update after v5')
+      await p.unroute(`**/client/threads/${id}/panels`)
+    }
+
     // Auto-open: in the thread with the board closed and the composer focused.
     await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click()
     await reg.waitFor({ state: 'detached' })
     await p.locator('.composer textarea').focus()
-    // Closed by the person: v5 asks to open, and the board stays shut until their next turn.
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(5, { open: true }) }] })
-    await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === 5); await hub.events.flush()
-    await p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
+    // Closed by the person: v6 asks to open, and the board stays shut until their next turn, also after a reload.
+    const latest = async (v: number) => { await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === v); await hub.events.flush() }
+    const settle = () => p.evaluate(() => new Promise(r => setTimeout(r, 1000)))
+    const kept = () => p.evaluate(() => [location.hash, Object.keys(localStorage).filter(k => k.startsWith('board-open:')).length] as const)
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(6, { open: true }) }] })
+    await latest(6); await settle()
+    expect(await reg.count()).toBe(0)
+    await p.reload(); await p.locator('.composer textarea').waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(7, { open: true }) }] })
+    await latest(7); await settle()
     expect(await reg.count()).toBe(0)
     await p.locator('.composer textarea').fill('Carry on.'); await p.keyboard.press('Enter')
     await p.locator('.message', { hasText: 'Carry on.' }).waitFor()
     await p.locator('.composer textarea').focus()
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(6, { open: true }) }] })
-    await reg.getByText('v6').waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(8, { open: true }) }] })
+    await reg.getByText('v8').waitFor()
     expect(await p.evaluate(() => document.activeElement?.matches('.composer textarea'))).toBe(true)
-    // Once per version: closing and a replay of v6 leave it shut.
+    // The agent opened it, the person did not: their address and keep-open choice are as they were,
+    // so a reload does not open it again.
+    expect(await kept()).toEqual([`#/c/${id}`, 0])
+    await p.reload(); await p.locator('.composer textarea').waitFor(); await settle()
+    expect(await reg.count()).toBe(0); expect(await kept()).toEqual([`#/c/${id}`, 0])
+    // Once per version: the same update arriving again opens nothing, shut by the person or not.
+    const replay = (v: number) => p.evaluate(([thread, version]) => { window.dispatchEvent(new CustomEvent('vocorum:board-auto-open', { detail: { thread, v: version } })) }, [id, v] as const)
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(9, { open: true }) }] })
+    await reg.getByText('v9').waitFor()
     await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click(); await reg.waitFor({ state: 'detached' })
+    await replay(9); await settle(); expect(await reg.count()).toBe(0)
+    await p.locator('.composer textarea').fill('And again.'); await p.keyboard.press('Enter'); await p.locator('.message', { hasText: 'And again.' }).waitFor()
+    await replay(9); await settle(); expect(await reg.count()).toBe(0)
+    // It never takes the place of a panel the person has open.
+    const members = p.locator('.side-panel.members-panel')
+    await p.getByRole('button', { name: 'Members', exact: true }).click(); await members.waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(10, { open: true }) }] })
+    await latest(10); await settle()
+    expect(await reg.count()).toBe(0); expect(await members.count()).toBe(1)
+    await p.getByRole('button', { name: 'Members', exact: true }).click(); await members.waitFor({ state: 'detached' })
     // Somewhere else, a board asking to open stays shut there.
     const other = await demo.kimaki.threads.create({ name: 'Other work' }); await other.send('Elsewhere.')
     await other.send({ files: [{ name: 'board.panel.md', attachment: board(1, { open: true }) }] }); await hub.events.flush()
@@ -345,13 +432,13 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     expect(await reg.count()).toBe(0)
     // A phone never opens it by itself.
     const m = await context(phone.cookie!, { width: 393, height: 852 }, true)
-    await m.goto(`${origin}/#/c/${id}`); await m.locator('.composer textarea').waitFor()
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(7, { open: true }) }] })
-    await waitFor(async () => (await desktop.json<BoardPage>(`/client/threads/${id}/panels`)).board?.versions.at(-1)?.v === 7); await hub.events.flush()
+    await visit(m, `${origin}/#/c/${id}`); await m.locator('.composer textarea').waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(11, { open: true }) }] })
+    await latest(11)
     await m.evaluate(() => new Promise(r => setTimeout(r, 1000)))
     expect(await m.getByRole('region', { name: 'Agent board' }).count()).toBe(0)
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
-}, 120_000)
+}, 180_000)
 
 test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
   const t = await startTestHub(); await t.hub.stop()
@@ -367,7 +454,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
       const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
       const i = cookie.indexOf('='); await c.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
       const p = await c.newPage(); p.setDefaultTimeout(10_000)
-      await p.goto(`${origin}/#/c/${id}?p=board`); const reg = p.getByRole('region', { name: 'Agent board' }); await reg.getByText('Ship it?').waitFor()
+      await visit(p, `${origin}/#/c/${id}?p=board`); const reg = p.getByRole('region', { name: 'Agent board' }); await reg.getByText('Ship it?').waitFor()
       return { p, reg }
     }
     const a = await open(desktop.cookie!), b = await open(watcher.cookie!)

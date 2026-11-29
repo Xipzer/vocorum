@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core'
-import { startTestHub } from './helpers.ts'
+import { startTestHub, visit } from './helpers.ts'
 import { initHub } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -53,7 +53,7 @@ async function open(options: BrowserContextOptions = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block', ...options })
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
-  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
   return page
 }
