@@ -1,6 +1,8 @@
 // Plain text for places that cannot render markdown: session titles, reply
 // previews, sheet headers. Mentions become names, markdown marks go away.
 
+import type { Component, Message } from './api.ts'
+
 export function plain(text: string, userName: (id: string) => string | null = () => null, channelName: (id: string) => string | null = () => null): string {
   return text
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
@@ -14,6 +16,35 @@ export function plain(text: string, userName: (id: string) => string | null = ()
     .replace(/\*\*|``?/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+const IS_VOICE = 1 << 13
+
+// The text a message carries inside its components (Discord's text displays, at any depth).
+function componentText(components: Component[] | undefined): string {
+  return (components ?? [])
+    .flatMap((c) => [c.type === 10 && typeof c['content'] === 'string' ? c['content'] : '', componentText(c['components']), c['accessory'] ? componentText([c['accessory']]) : ''])
+    .filter(Boolean)
+    .join(' ')
+}
+
+// What a message with no text carries, named for a one-line preview.
+function carried(message: Pick<Message, 'attachments' | 'flags'>): string {
+  const first = message.attachments?.[0]
+  if (!first) return 'Message'
+  if (((message.flags ?? 0) & IS_VOICE) !== 0) {
+    const s = Math.round(first.duration_secs ?? 0)
+    return s ? `Voice message, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Voice message'
+  }
+  const type = first.content_type ?? ''
+  const kind = type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
+  return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
+}
+
+// One line for a message where only text fits (a reply, a mention, a bookmark): its text,
+// else the text inside its components, else what it carries.
+export function summary(message: Pick<Message, 'content' | 'attachments' | 'flags' | 'components'>, userName?: (id: string) => string | null, channelName?: (id: string) => string | null): string {
+  return plain(message.content, userName, channelName) || plain(componentText(message.components), userName, channelName) || carried(message)
 }
 
 // A project's wallpaper hue, from a fixed set that keeps clear of the status colours.
@@ -97,4 +128,13 @@ export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones
   el.inert = true
   el.setAttribute('aria-hidden', 'true')
   window.setTimeout(done, ms)
+}
+
+// Kimaki keeps a project channel's folder in the topic as <kimaki><directory>…</directory><app>…</app></kimaki>.
+// A person reads the folder; the tags and the app id are for the bot. Other topic text stays as written.
+export function topicText(topic?: string | null): string {
+  if (!topic) return ''
+  return topic
+    .replace(/<kimaki>([\s\S]*?)<\/kimaki>/g, (_, inner: string) => (/<directory>([\s\S]*?)<\/directory>/.exec(inner)?.[1] ?? '').trim().replace(/^\/(?:home|Users)\/[^/]+(?=\/|$)/, '~'))
+    .trim()
 }

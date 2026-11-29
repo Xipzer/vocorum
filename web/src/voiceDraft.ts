@@ -1,5 +1,6 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string }
+/** `reason`: the microphone cut the recording short, so it was never sent. */
+export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string }
 const memory = new Map<string, VoiceDraft>()
 let opened: Promise<IDBDatabase> | undefined
 function database() {

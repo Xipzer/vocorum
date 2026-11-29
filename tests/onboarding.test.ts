@@ -92,6 +92,13 @@ test('purge plans only what the hub holds, and never a message whose files it la
   expect(ids.has(kept)).toBe(false)
   expect(plan.skipped.not_copied).toBe(1)
   expect(ids.size).toBe(posted.length - 1)
+  // The same for a file shown only through a component (an agent's upload) that the hub has not listed and copied.
+  const shown = posted[4]!
+  await hub.hub.twin.prisma.message.update({ where: { id: shown }, data: { components: JSON.stringify([{ type: 13, file: { url: 'https://cdn.discordapp.com/attachments/1/2/report.md?ex=1', attachment_id: '2' }, name: 'report.md' }]) } })
+  const again = await makePlan(rest, config(), hub.paths, { guild: guildId, olderThanDays: 0, authors: ['bot'], keep: [], threads: true, kimakiKeep: false })
+  expect(again.skipped.not_copied).toBe(2)
+  expect(again.messages.some((m) => m[1] === shown)).toBe(false)
+  await hub.hub.twin.prisma.message.update({ where: { id: shown }, data: { components: '[]' } })
   // The message with a secret goes first.
   expect(plan.messages[0]![1]).toBe(posted[3])
   expect(plan.threads).toEqual([threadId])

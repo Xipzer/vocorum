@@ -214,6 +214,15 @@ a {
   color: var(--link);
   text-decoration: none;
 }
+/* Read by screen readers, not shown: a live region that stays mounted while its text changes. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 @media (hover: hover) {
   a:hover {
     text-decoration: underline;
@@ -1618,9 +1627,6 @@ html[data-keyboard='open'] .footer {
     border: 1px solid var(--line-card);
     border-radius: var(--r-control);
   }
-  .footer:focus-within {
-    border-color: rgb(var(--accent-rgb) / 0.45);
-  }
   /* Discord's composer: the + and the last icon are centred 28px from the box's edges,
      and the text starts on the message column (--gutter from the chat's edge). */
   .composer {
@@ -1649,12 +1655,6 @@ html[data-keyboard='open'] .footer {
   html[data-side-collapsed='true'][data-rail-collapsed='true'] .user-panel {
     display: none;
   }
-}
-.mic {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 .palette {
   position: absolute;
@@ -1761,7 +1761,9 @@ html[data-keyboard='open'] .footer {
   background: rgb(0 0 0 / 0.72);
   display: grid;
   place-items: center;
-  z-index: 50;
+  /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is
+     up is seen, and is the one Escape closes. */
+  z-index: 56;
   padding: 16px;
   animation: fade var(--backdrop-in) var(--pop-ease);
 }
@@ -1799,6 +1801,10 @@ html[data-keyboard='open'] .footer {
 /* The quick switcher opens on one frame, as in Discord. */
 .switcher-overlay {
   animation: none;
+}
+/* The card takes focus when nothing inside asked for it; it shows no ring for that. */
+.overlay > [role='dialog']:focus {
+  outline: none;
 }
 .modal {
   animation: card-in var(--card-in) var(--pop-ease);
@@ -4233,10 +4239,6 @@ a.crumb-parent:hover {
   .chat-sub {
     font-size: 13px;
   }
-  .footer {
-    padding-top: 6px;
-    padding-bottom: calc(6px + env(safe-area-inset-bottom));
-  }
 }
 
 /* System light on your avatar: Discord's status dot, telling the system's state. */
@@ -4718,9 +4720,16 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   background: var(--panel-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
   border-color: var(--panel-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
 }
+/* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)
+   and the output-only bar all read these. */
+.footer,
 .output-bar {
-  background: var(--composer-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
-  border-color: var(--composer-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
+  --composer-fill: var(--composer-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
+  --composer-rule: var(--composer-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
+}
+.output-bar {
+  background: var(--composer-fill);
+  border-color: var(--composer-rule);
 }
 .system-light {
   --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%);
@@ -4728,11 +4737,8 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
 }
 @media (min-width: 768px) {
   .footer {
-    background: var(--composer-bg, color-mix(in srgb, var(--backdrop), #fff 5%));
-    border-color: var(--composer-line, color-mix(in srgb, var(--backdrop), #fff 9%));
-  }
-  .footer:focus-within {
-    border-color: var(--composer-focus-line, rgb(var(--accent-rgb) / 0.45));
+    background: var(--composer-fill);
+    border-color: var(--composer-rule);
   }
 }
 
@@ -5337,9 +5343,6 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   background: rgb(0 0 0 / 0.72);
   animation: fade var(--fast) var(--ease-out);
 }
-.sheet-layer .sheet.reactions-sheet .sheet-head {
-  display: none;
-}
 .sheet.reactions-sheet {
   width: 440px;
   max-width: calc(100vw - 16px);
@@ -5478,12 +5481,16 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   background: rgb(var(--accent-rgb) / 0.16);
 }
 /* Emoji picker: a raised popover with search, a category rail, groups and a name strip,
-   at Discord's 498 x 486. The rail and the strip sit one step darker than the body. */
+   at Discord's 498 x 486. The rail and the strip sit one step darker than the body.
+   A Sheet card: its own size and edges in place of a menu's. */
 .emoji-picker {
   position: fixed;
   z-index: 80;
   width: min(498px, calc(100vw - 16px));
+  min-width: 0;
+  max-width: none;
   height: min(486px, calc(100dvh - 16px));
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -9195,17 +9202,17 @@ html[data-voice='on'] .side-main {
 .activity-pane .panel-title { text-align: left; color: var(--text-strong); }
 .activity-pane .panel-title:hover { text-decoration: underline; }
 
-/* Overview on a wide page (Overview.tsx Grid, 1500px of page and up): cards for what needs him,
+/* Overview on a wide page (Overview.tsx Grid, 1500px of page and up): cards for what needs the reader,
    every machine's agents side by side, and a rail for extensions' footers and finished work from 2400px. */
 .ovg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 8px 24px 24px; }
 .ovg.with-rail { grid-template-columns: minmax(0, 1fr) clamp(420px, 22%, 640px); }
 .ovg-band + .ovg-band { margin-top: 24px; }
 .ovg-band > h3, .ovg-rail h3 { font: 600 14px/20px var(--font); color: var(--text); margin: 12px 0 8px; }
-.ovg-cards { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
-.ovg-cards > .ov-item, .ovg-cards > .ov-section > .ov-item { flex: 1 1 420px; max-width: 960px; }
+/* One set of columns for every card on the page, so rows with three cards and rows with seven line up. */
+.ovg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
 .ovg-cards > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
 .ovg-cards > .ov-section { display: contents; }
-.ovg-cards > .ov-section > h3 { flex: 0 0 100%; margin: 8px 0 0; font: 600 13px/18px var(--font); color: var(--text-muted); }
+.ovg-cards > .ov-section > h3 { grid-column: 1 / -1; margin: 8px 0 0; font: 600 13px/18px var(--font); color: var(--text-muted); }
 .ovg-cards > .ov-section > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
 .ovg-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
 .ovg-machine { padding: 8px 8px 10px; background: var(--bg-1); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
@@ -9236,13 +9243,25 @@ html[data-voice='on'] .side-main {
   .mentions-page > :not(.mention-row) {
     grid-column: 1 / -1;
   }
+  /* A card keeps to its own column (the list row's bleed would run it under its neighbour),
+     starts its text at the top however tall its row is, and shows a long mention's first lines. */
   .mentions-page > .mention-row {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    width: auto;
     margin: 0;
     padding: 12px 16px;
     text-align: left;
     background: var(--bg-3);
     border-radius: var(--r-card, 8px);
     box-shadow: inset 0 0 0 1px var(--line-raised);
+  }
+  .mentions-page > .mention-row > .ov-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
   }
 }
 

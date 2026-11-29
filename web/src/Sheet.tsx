@@ -3,6 +3,8 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, Tick, type IconName } from './icons.tsx'
+import { useModal } from './layers.ts'
+import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
 import { PHONE, useMediaQuery } from './viewport.ts'
@@ -11,8 +13,8 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
-export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end' } | { rect: DOMRect; side: 'left' | 'right' }
-export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string }
+export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' }
+export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -29,6 +31,21 @@ if (typeof window !== 'undefined') {
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
 export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void } = {}
 
+// A sheet's history entry can outlive it: the chat changed under an open menu, and the new
+// page went on top of the entry. Going back or forward steps over what is left.
+const live = new Set<string>()
+if (typeof window !== 'undefined') {
+  const nav = (window as { navigation?: EventTarget & { currentEntry: { index: number } | null } }).navigation
+  let from = -1
+  nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
+  window.addEventListener('popstate', () => {
+    const id = history.state?.sheet
+    if (typeof id !== 'string' || live.has(id)) return
+    if (from >= 0 && (nav?.currentEntry?.index ?? -1) > from) history.forward()
+    else history.back()
+  })
+}
+
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
 export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () => void; picker?: Picker }) {
@@ -42,31 +59,38 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
-  const isPhone = useMediaQuery(PHONE)
+  const isPhone = useMediaQuery(PHONE) && !spec.popover
 
   useEffect(() => {
     const url = location.href
+    live.add(sheetId)
     if (history.state?.sheet !== sheetId) history.pushState({ sheet: sheetId }, '')
     const onPop = () => {
       if (history.state?.sheet === sheetId) return
       onClose()
-      if (picker?.trigger.isConnected) picker.trigger.focus({ preventScroll: true })
       const run = after.current
       after.current = null
       if (run) window.setTimeout(run, 0)
     }
-    // An open menu owns Esc and the arrows, so it hears them first (capture) and keeps them.
-    // A right-clicked message stays focused under its menu and takes the same keys for itself:
-    // left to bubble, they never reached the menu.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return }
-      if ((picker || spec.card) && e.key === 'Tab') {
-        const buttons = [...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
-        if (!buttons.length) return
-        if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons.at(-1)!.focus() }
-        else if (!e.shiftKey && document.activeElement === buttons.at(-1)) { e.preventDefault(); buttons[0]!.focus() }
-        return
-      }
+    window.addEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      // Unmounted by its parent (a live edit removed the control, the pane was replaced): its
+      // history entry goes with it. Also tolerate the dev mount/unmount probe.
+      queueMicrotask(() => {
+        if (panel.current) return
+        live.delete(sheetId)
+        if (history.state?.sheet === sheetId && location.href === url) history.back()
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
+  // right-clicked message stays focused under its menu and takes the same keys for itself:
+  // left to bubble, they never reached the menu. Focus returns to what opened the sheet.
+  const modal = useModal(panel, () => close(), {
+    opener: picker?.trigger,
+    key: (e) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       const items = [...(panel.current?.querySelectorAll<HTMLElement>('.sheet-item:not(:disabled)') ?? [])]
       if (!items.length) return
@@ -74,17 +98,8 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
       e.stopPropagation()
       const i = items.indexOf(document.activeElement as HTMLElement)
       items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]!.focus()
-    }
-    window.addEventListener('popstate', onPop)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('popstate', onPop)
-      window.removeEventListener('keydown', onKey, true)
-      // A live edit may remove an open selector. Also tolerate the dev mount/unmount probe.
-      if (picker) queueMicrotask(() => { if (!panel.current && history.state?.sheet === sheetId && location.href === url) history.back() })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    },
+  })
 
   // Start on the current choice. On an action menu only move focus for keyboard input.
   // Once placed: a desktop menu is hidden until then, and hidden buttons take no focus.
@@ -94,7 +109,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     if (!placed || focused.current) return
     focused.current = true
     if (!picker && (spec.card || lastInput !== 'key')) {
-      if (spec.card) panel.current?.focus({ preventScroll: true })
+      if (spec.card) (panel.current?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current)?.focus({ preventScroll: true })
       return
     }
     const current = panel.current?.querySelector<HTMLElement>('[aria-selected=true]')
@@ -119,7 +134,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
         const up = below < wants && above > below
         el.style.maxHeight = `${Math.max(0, Math.min(264, up ? above : below))}px`
         const { width, height } = el.getBoundingClientRect()
-        const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8))
+        const left = fitX(r.left, width)
         const top = Math.max(8, up ? r.top - 8 - height : r.bottom + 8)
         setPos((p) => p?.left === left && p.top === top ? p : { left, top })
       }
@@ -133,25 +148,21 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     }
     const { width, height } = el.getBoundingClientRect()
     const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
-    const clampX = (x: number) => Math.min(Math.max(8, x), window.innerWidth - width - 8)
-    if ('side' in at) {
-      const { rect, side } = at
-      setPos({ left: clampX(side === 'left' ? rect.left - 8 - width : rect.right + 8), top: Math.min(Math.max(8, rect.top), window.innerHeight - height - 8) })
-    } else if ('rect' in at) {
-      // Below the control (above it if there's no room), its edge lined up with the control's.
-      const { rect, align } = at
-      const top = rect.bottom + 8 + height <= window.innerHeight - 8 ? rect.bottom + 8 : Math.max(8, rect.top - 8 - height)
-      setPos({ left: clampX(align === 'end' ? rect.right - width : rect.left), top })
-    } else setPos({ left: clampX(at.x), top: Math.min(Math.max(8, at.y), window.innerHeight - height - 8) })
+    if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
+    else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))
+    else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
   }, [isPhone, spec.at, trigger])
 
   const close = () => {
     if (closing.current) return
     closing.current = true
     const go = () => history.state?.sheet === sheetId ? history.back() : onClose()
-    // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed).
-    if (spec.confirm) leave(layer.current, go, 120)
-    else go()
+    // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
+    // keys and focus are back with what is under it as it starts to.
+    if (spec.confirm) {
+      modal.release()
+      leave(layer.current, go, 120)
+    } else go()
   }
   const finish = (run: () => void) => {
     if (closing.current) return
@@ -163,7 +174,17 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   }
 
   return (
-    <div ref={layer} className={`sheet-layer${isPhone ? ' phone' : ''}`} onPointerDown={(e) => e.target === e.currentTarget && close()} onContextMenu={(e) => e.preventDefault()}>
+    <div
+      ref={layer}
+      className={`sheet-layer${isPhone ? ' phone' : ''}`}
+      onPointerDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here.
+        if (e.pointerType !== 'mouse') swallowRelease()
+        close()
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <div
         ref={panel}
         className={`sheet${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
@@ -192,14 +213,14 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
       >
         {isPhone && <div className="grab" />}
         {spec.card?.(finish)}
-        <div className="sheet-head" hidden={(spec.plain && !isPhone) || Boolean(spec.card)}>
+        {!spec.card && <div className="sheet-head" hidden={spec.plain && !isPhone}>
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">
             <div className="sheet-title">{spec.title}</div>
             {spec.subtitle && <div className="sheet-sub">{spec.subtitle}</div>}
           </div>
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}><Icon name="close" size={16} /></button>}
-        </div>
+        </div>}
         {picker ? picker.body(finish, close) : spec.groups
           .map((group, i) => ({ group, heading: isPhone ? spec.headings?.[i] : undefined }))
           .filter(({ group }) => group.length)
@@ -231,21 +252,22 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
 // Long press (500 ms, cancelled by 10 px of movement or by starting on an inner
 // control) on touch, right click on desktop. The click after a long press is eaten.
 // The menu opens under the finger, so the tap the browser makes when the finger lifts
-// would land on a menu item (Delete, say). Swallow that tap: everything until shortly
-// after the lift.
+// would land on a menu item (Delete, say). Swallow that tap: everything up to its click,
+// or until shortly after the lift when no click comes.
 function swallowRelease() {
-  const swallow = (e: Event) => {
-    e.preventDefault()
-    e.stopPropagation()
-  }
   const kinds = ['click', 'mousedown', 'mouseup'] as const
-  for (const k of kinds) window.addEventListener(k, swallow, true)
   let done = false
   const stop = () => {
     if (done) return
     done = true
     for (const k of kinds) window.removeEventListener(k, swallow, true)
   }
+  const swallow = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type === 'click') stop()
+  }
+  for (const k of kinds) window.addEventListener(k, swallow, true)
   const lifted = () => window.setTimeout(stop, 400)
   window.addEventListener('pointerup', lifted, { capture: true, once: true })
   window.addEventListener('pointercancel', lifted, { capture: true, once: true })

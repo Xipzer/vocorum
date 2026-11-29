@@ -1152,7 +1152,7 @@
 .new-bar-close {
   display: none;
 }
-/* Touch: Discord iPad's bar (his crop at 2x), edge to edge under the header, 57.5pt tall,
+/* Touch: Discord iPad's bar, edge to edge under the header, 57.5pt tall,
    semibold 16 at 21.5pt in, and a 14pt X of 2.5 strokes centred 27pt from the right. */
 @media (pointer: coarse) {
   .new-bar {

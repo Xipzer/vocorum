@@ -11,12 +11,14 @@ import { startAuthentication } from '@simplewebauthn/browser'
 import { api, call, type Bookmark, type Channel, type HubRequest, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionSummary } from './api.ts'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { useLayer } from './layers.ts'
+import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessions, useMachineName, useStore } from './store.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { can, P } from './perms.ts'
-import { clock, displayName, plain } from './text.ts'
+import { clock, displayName, plain, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
@@ -91,7 +93,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
     const place = () => {
       const trigger = [...document.querySelectorAll<HTMLElement>(anchor)].find((el) => !el.closest('.side-panel') && el.getBoundingClientRect().width > 0)
       const width = box.current?.offsetWidth ?? 0
-      const fit = (left: number) => Math.round(Math.max(8, Math.min(left, innerWidth - 8 - width)))
+      const fit = (left: number) => Math.round(fitX(left, width))
       const r = trigger?.getBoundingClientRect()
       if (trigger && r && r.top > innerHeight / 2) {
         const foot = (trigger.closest('.user-panel') ?? trigger).getBoundingClientRect()
@@ -123,13 +125,8 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.sheet-layer, .overlay')) onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  // Under every menu and dialog on the layer stack: Escape reaches a panel last.
+  useLayer(true, onClose, { late: true })
   return (
     <aside ref={box} className={`side-panel${kind ? ` ${kind}-panel` : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
       <header className="panel-head">
@@ -176,10 +173,7 @@ export function SearchPanel({ onClose, onJump, initial = '' }: { onClose: () => 
   }
   const channelName = (id: string) => (hubState?.channels.find((c) => c.id === id) ?? hubState?.threads.find((c) => c.id === id))?.name ?? null
   // A bot's result carries the name the chat shows for it: its machine's.
-  const author = (r: SearchResult) => {
-    const machine = r.message.author.bot && hubState ? machineOf(hubState, (hubState.threads.find((c) => c.id === r.channel.id) ?? hubState.channels.find((c) => c.id === r.channel.id)) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)) : null
-    return authorName(hubState?.machine_bots, r.message.author, machine)
-  }
+  const author = (r: SearchResult) => authorName(hubState?.machine_bots, r.message.author, machineOf(hubState, store.channel(r.channel.id) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)))
 
   useEffect(() => input.current?.focus(), [])
   useEffect(() => {
@@ -311,7 +305,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                 </button>}
               </span>
             </div>
-            <div className="pin-body">{m.content ? <Markdown text={m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content} ctx={ctx} /> : <span className="muted">Attachment or components</span>}</div>
+            <div className="pin-body">{m.content ? <Markdown text={m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content} ctx={ctx} /> : <span className="muted">{summary(m)}</span>}</div>
           </div>
         ))}
       </div>
@@ -354,7 +348,7 @@ function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boo
         </span>
         <span className="ov-age num">{when(m.message.timestamp)}</span>
       </span>
-      <span className="ov-line">{plain(m.message.content, name) || 'Attachment or components'}</span>
+      <span className="ov-line">{summary(m.message, name)}</span>
     </button>
   )
 }
@@ -504,15 +498,15 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
 function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump }) {
   const where = useWhere()
   const [error, setError] = useState<string | null>(null)
-  const text = plain(b.message.content) || 'Attachment or components'
+  const text = summary(b.message)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
-  const machine = b.message.author.bot && state ? machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)) : null
+  const name = authorName(state?.machine_bots, b.message.author, machineOf(state, store.channel(b.channel.id) ?? ({ ...b.channel, name: b.channel.name ?? undefined } as Channel)))
   return (
     <div className="reminder-row">
       <button className="reminder-main" onClick={() => onJump(b.channel.id, b.message.id)}>
         <span className="reminder-text">
-          <b>{authorName(state?.machine_bots, b.message.author, machine)}: </b>
+          <b>{name}: </b>
           {text.slice(0, 140)}
         </span>
         <span className="reminder-when num">
@@ -544,7 +538,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
   return (
     <div className={`reminder-row${due ? ' due' : ''}`}>
       <button className="reminder-main" onClick={go}>
-        {text && <span className="reminder-text">{message?.author && !r.note ? <b>{displayName(message.author)}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
+        {text && <span className="reminder-text">{message?.author && !r.note ? <b>{authorName(store.data.state?.machine_bots, message.author, machineOf(store.data.state, channel))}: </b> : null}{fullText ? text : text.slice(0, 140)}</span>}
         <span className="reminder-when num">
           <Icon name="bell" size={14} />
           <time dateTime={new Date(r.at).toISOString()}>{remindTime(r.at)}</time>
@@ -759,7 +753,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const machineName = useMachineName()
   const threads = useStore((d) => d.state?.threads)
   const channels = useStore((d) => d.state?.channels)
-  const sessions = useStore((d) => d.sessions)
+  const sessions = useLinkedSessions(channelId)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     store.loadLinks(channelId).catch((e: Error) => setError(e.message))
@@ -834,7 +828,7 @@ function ServiceRow({ service, status, onOpen }: { service: Service; status: Ser
   return (
     <button className="result service-row" onClick={onOpen}>
       <span className="link-title">
-        <i className={`st ${SERVICE_DOT[status]}`} aria-label={SERVICE_LABEL[status]} />
+        <i className={`st ${SERVICE_DOT[status]}`} role="img" aria-label={SERVICE_LABEL[status]} />
         <b>{short(service.unit)}</b>
         <span className="service-meta num">{service.kind === 'timer' ? until(service.next) : status === 'running' ? since(service.since) : SERVICE_LABEL[status].toLowerCase()}</span>
       </span>
@@ -1341,7 +1335,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <button key={u.id} className={`member${st === 'offline' || st === 'invisible' ? ' away' : ''}${opened === u.id ? ' open' : ''}`} onClick={(e) => profile(e, u.id, { user: u })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={u.global_name ?? u.username} size="panel" version={u.avatar} />
-          <i className={`presence ${st}`} aria-label={STATUS_TEXT[st]} />
+          <i className={`presence ${st}`} role="img" aria-label={STATUS_TEXT[st]} />
         </span>
         <span className="member-name">
           <span className="member-line">
@@ -1367,7 +1361,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       <button key={r.key} className={`member${r.machine.online ? '' : ' away'}${opened === r.key ? ' open' : ''}`} onClick={(e) => profile(e, r.key, { user: u, machine: r.machine!.machine })}>
         <span className="member-avatar">
           <Avatar id={u.id} name={machineName(r.machine.machine)} size="panel" src={machineIcon(state.machine_icons, r.machine.machine, 'avatar')} />
-          <i className={`presence ${r.machine.online ? 'online' : 'offline'}`} aria-label={r.machine.online ? 'online' : 'offline'} />
+          <i className={`presence ${r.machine.online ? 'online' : 'offline'}`} role="img" aria-label={r.machine.online ? 'online' : 'offline'} />
         </span>
         <span className="member-name">
           <span className="member-line">

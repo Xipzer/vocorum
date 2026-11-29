@@ -131,6 +131,44 @@ test.skipIf(!ready)('Cancel drops the shared files on a phone', async () => {
   await page.close()
 }, 120_000)
 
+test.skipIf(!ready)('on a touch phone focus starts in the dialog, Enter in the message is a new line, and Send sends', async () => {
+  // A real touch context: the pointer is coarse, as on the phones the share sheet lives on.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true })
+  const posts: string[] = []
+  phone.on('request', (r) => r.method() === 'POST' && /\/client\/(uploads|channels\/\d+\/messages)/.test(r.url()) && posts.push(r.url()))
+  const first = await phone.newPage()
+  await first.goto(origin)
+  await first.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).waitFor()
+  await first.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  await first.close()
+
+  const page = await phone.newPage()
+  await share(page, { text: 'Line one' })
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+  const dialog = page.getByRole('dialog', { name: 'Share to' })
+  // Focus is in the dialog, on the card itself: no field, so the keyboard stays down.
+  await expect.poll(() => dialog.evaluate((el) => el === document.activeElement)).toBe(true)
+  const message = dialog.getByLabel('Message')
+  await expect.poll(() => message.inputValue()).toBe('Line one')
+  await message.tap()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Line two')
+  expect(await message.inputValue()).toBe('Line one\nLine two')
+  // With a destination picked Enter is still a new line: only the button sends.
+  await dialog.getByRole('option', { name: /Fix footer on short turns/ }).tap()
+  await message.tap()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Enter')
+  expect(await message.inputValue()).toBe('Line one\nLine two\n')
+  expect(await dialog.count()).toBe(1)
+  expect(posts).toEqual([])
+  await dialog.getByRole('button', { name: 'Send' }).tap()
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(async () => [...(await demo.thread.messages.fetch({ limit: 10 })).values()].some((m) => m.content === 'Line one\nLine two')).toBe(true)
+  await phone.close()
+}, 120_000)
+
 test.skipIf(!ready)('a share is offered again after a reload with the dialog open, until it is cancelled', async () => {
   const page = await context.newPage()
   await share(page, { text: 'Still here after a reload' })

@@ -1,6 +1,7 @@
 // Slash command options of type user and attachment, filled in the browser, reach the bot
 // as Discord sends them: snowflake values with the objects in data.resolved. A channel
-// option offers only channels the person can see.
+// option offers only channels the person can see. A file still uploading holds the command
+// back, and the list of people is worked with the keyboard alone.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -109,6 +110,91 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a chann
     expect(forMember.some((n) => n.includes('#general'))).toBe(true)
     expect(forMember.some((n) => n.includes('owners-only'))).toBe(false)
     expect((await offered(owner, LOGIN)).some((n) => n.includes('owners-only'))).toBe(true)
+  } finally { await browser.close(); await bot.destroy(); await t.cleanup() }
+}, 60_000)
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file still uploading blocks Run; a user option is picked with the keyboard', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  const minted = await t.hub.store.addBot('desktop'); await t.hub.reload()
+  const bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
+  const ready = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
+  await bot.login(`${minted.clientId}:${minted.secret}`); await ready
+  try {
+    const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+    await bot.application!.commands.create({ name: 'send', description: 'send a note', options: [{ type: 3, name: 'note', description: 'the note', required: true }, { type: 11, name: 'file', description: 'a file' }] }, t.config.guildId)
+    await bot.application!.commands.create({ name: 'poke', description: 'poke someone', options: [{ type: 6, name: 'who', description: 'who', required: true }] }, t.config.guildId)
+    // Two people whose names overlap, so typing can never narrow the list to one.
+    for (const username of ['sam', 'samantha']) await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username } })
+    const got: Array<{ name: string; file?: string | null; who?: string }> = []
+    bot.on('interactionCreate', async (i) => {
+      if (!i.isChatInputCommand()) return
+      got.push(i.commandName === 'send' ? { name: 'send', file: i.options.getAttachment('file')?.name ?? null } : { name: i.commandName, who: i.options.getUser('who', true).username })
+      await i.reply(`ok ${i.commandName}`)
+    })
+
+    const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); p.setDefaultTimeout(8000); await p.goto(`${owner.origin}/#/c/${general.id}`)
+    const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' }), hint = p.locator('.slash-hint')
+    // Every command the page asks the hub to run.
+    const ran: string[] = []
+    p.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands') ran.push(r.postDataJSON().name) })
+    const open = async (name: string) => {
+      await box.fill(`/${name}`)
+      // The command palette is a list of options, the highlighted one marked.
+      await p.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: new RegExp(`/${name}`), selected: true }).waitFor()
+      await box.press('Enter')
+    }
+
+    // The upload is held until the test lets it through.
+    let arrive = () => {}
+    const held = new Promise<void>((done) => { arrive = done })
+    await p.route('**/client/uploads', async (route) => { await held; await route.continue() })
+    await open('send')
+    const note = p.locator('.slash-arg input[data-option="note"]')
+    await note.fill('hello')
+    await expect.poll(() => hint.textContent()).toBe('Enter to run')
+    await p.locator('.slash-arg input[type=file]').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x'.repeat(2000)) })
+    await p.getByText('Uploading big.txt…').waitFor()
+    expect(await run.isDisabled()).toBe(true)
+    expect(await hint.textContent()).toBe('Uploading…')
+    // Enter does not run it without the file either.
+    await note.press('Enter')
+    expect(await p.locator('.slash-line').getAttribute('aria-busy')).toBe('false')
+    arrive()
+    await p.getByRole('button', { name: 'file: big.txt' }).waitFor()
+    await expect.poll(() => run.isDisabled()).toBe(false)
+    expect(await hint.textContent()).toBe('Enter to run')
+    expect(ran).toEqual([])
+    await note.press('Enter')
+    await p.getByText('ok send').waitFor()
+    expect(ran).toEqual(['send'])
+    expect(got).toEqual([{ name: 'send', file: 'big.txt' }])
+    await p.unroute('**/client/uploads')
+
+    // The people list: arrows move the highlight, Enter takes it. No mouse.
+    await open('poke')
+    const who = p.locator('.slash-arg input[data-option="who"]')
+    await who.fill('sam')
+    const list = p.getByRole('listbox', { name: 'who' }), marked = () => list.getByRole('option', { selected: true }).locator('.slash-name').textContent()
+    await expect.poll(() => list.getByRole('option').locator('.slash-name').allTextContents()).toEqual(['sam', 'samantha'])
+    expect(await marked()).toBe('sam')
+    expect(await who.getAttribute('aria-activedescendant')).toBe(await list.getByRole('option', { selected: true }).getAttribute('id'))
+    await who.press('ArrowDown')
+    await expect.poll(marked).toBe('samantha')
+    await who.press('ArrowDown')
+    await expect.poll(marked).toBe('sam')
+    await who.press('ArrowUp')
+    await expect.poll(marked).toBe('samantha')
+    expect(await run.isDisabled()).toBe(true)
+    await who.press('Enter')
+    await expect.poll(() => who.inputValue()).toBe('@samantha')
+    await expect.poll(() => run.isDisabled()).toBe(false)
+    expect(ran).toEqual(['send'])
+    await p.keyboard.press('Enter')
+    await p.getByText('ok poke').waitFor()
+    expect(got[1]).toEqual({ name: 'poke', who: 'samantha' })
   } finally { await browser.close(); await bot.destroy(); await t.cleanup() }
 }, 60_000)
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionSummary } from './api.ts'
+import { useLayer } from './layers.ts'
 import './thread-filter.css'
 
 export const choices = ['Working', 'Waiting for you', 'Failed', 'Unread', 'Quiet'] as const
@@ -25,10 +26,10 @@ export function ThreadFilter({ mask, change }: { mask: number; change: (n: numbe
     if (!open) return
     wrap.current?.querySelector<HTMLInputElement>('input')?.focus({preventScroll:true})
     const down = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); trigger.current?.focus() } }
-    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true) }
+    document.addEventListener('pointerdown', down)
+    return () => document.removeEventListener('pointerdown', down)
   }, [open])
+  useLayer(open, () => { setOpen(false); trigger.current?.focus() })
   return <div ref={wrap} className="mark-filter" onBlur={e=>{if(e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))setOpen(false)}}>
     <button ref={trigger} type="button" className="icon-button mark-trigger" aria-label="Filter threads by status" aria-expanded={open} title="Filter threads by status" data-filtered={mask!==ALL_MARKS || undefined} onClick={()=>setOpen(v=>!v)}>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>

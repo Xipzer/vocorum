@@ -2,8 +2,9 @@
 // backing history: one folded group can stand for many different messages.
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Message } from './api.ts'
+import { Dialog } from './Dialog.tsx'
 import { Icon, Tick } from './icons.tsx'
-import { leave, plain } from './text.ts'
+import { plain } from './text.ts'
 
 const LIMIT = 100
 const rows = (root: Element | null) => [...(root?.querySelectorAll<HTMLButtonElement>('button[data-pick-id]') ?? [])]
@@ -94,34 +95,15 @@ export function PickRow({ message, allowed, selection, children }: { message: Me
   </div>
 }
 
-// A modal layer like the app's other dialogs (a native <dialog> stretches to the full window
-// height in the Mac web view). Focus starts on Cancel, stays inside, and the final action
-// sits away from the button that opened it (including a double click or tap).
+// The dialog shell, centred on phones too (a native <dialog> stretches to the full window
+// height in the Mac web view). Focus starts on Cancel, and the final action sits away from
+// the button that opened it (including a double click or tap).
 function DeleteReview({ count, back, submit }: { count: number; back: () => void; submit: () => void }) {
-  const panel = useRef<HTMLDivElement>(null)
-  const layer = useRef<HTMLDivElement>(null)
-  const cancel = () => leave(layer.current, back, 120)
   const title = `Delete ${count} ${count === 1 ? 'message' : 'messages'}?`
-  useLayoutEffect(() => {
-    const opener = document.activeElement as HTMLElement | null
-    panel.current?.querySelector<HTMLButtonElement>('button')?.focus()
-    return () => opener?.focus?.({ preventScroll: true })
-  }, [])
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); return }
-    if (e.key !== 'Tab') return
-    const buttons = [...(panel.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
-    const first = buttons[0], last = buttons.at(-1)
-    if (!first || !last) return
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-  }
-  return <div ref={layer} className="overlay delete-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) cancel() }} onKeyDown={onKeyDown}>
-    <div ref={panel} className="delete-review" role="dialog" aria-modal="true" aria-label={title}>
-      <h2>{title}</h2><p>This cannot be undone.</p>
-      <div><button className="button" onClick={cancel}>Cancel</button><button className="button danger" onClick={submit}>Delete</button></div>
-    </div>
-  </div>
+  return <Dialog title={title} bare className="delete-review" layer="delete-layer" exit={120} onClose={back}>{(cancel) => <>
+    <h2>{title}</h2><p>This cannot be undone.</p>
+    <div><button className="button" onClick={cancel}>Cancel</button><button className="button danger" onClick={submit}>Delete</button></div>
+  </>}</Dialog>
 }
 
 export function SelectionDock({ selection: s }: { selection: Selection }) {

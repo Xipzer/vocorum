@@ -38,11 +38,12 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 
 initColumns()
 import { Icon, type IconName } from './icons.tsx'
+import { layerOpen, useLayer } from './layers.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
-import { plain, displayName, motion } from './text.ts'
+import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { drawn, rendered } from './perf.ts'
 
@@ -224,12 +225,14 @@ function UserPanel({ state }: { state: HubState }) {
     const timer = window.setTimeout(() => redraw((n) => n + 1), Math.min(expires - Date.now() + 1, 2 ** 31 - 1))
     return () => window.clearTimeout(timer)
   }, [expires])
-  useEffect(() => {
-    if (!open) return
-    const close = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [open])
+  // Closing the menu puts focus back on its button, so what an item opens next (the custom
+  // status dialog, settings) returns focus there too.
+  const trigger = useRef<HTMLButtonElement>(null)
+  const close = () => {
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
+  useLayer(open, close)
   const pick = (value: string) => {
     setAccent(value)
     localStorage.setItem('accent', value)
@@ -237,7 +240,7 @@ function UserPanel({ state }: { state: HubState }) {
   }
   return (
     <div className="user-panel">
-      <button className="user-panel-me" onClick={() => (setOpen(!open), setAccent(localStorage.getItem('accent') ?? 'cyan'))} aria-expanded={open} aria-label="Settings" title="Settings">
+      <button ref={trigger} className="user-panel-me" onClick={() => (setOpen(!open), setAccent(localStorage.getItem('accent') ?? 'cyan'))} aria-expanded={open} aria-label="Settings" title="Settings">
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
           <SystemLight status={status} />
@@ -252,7 +255,7 @@ function UserPanel({ state }: { state: HubState }) {
       <HubUpdateBadge />
       {open && (
         <div className="menu-pop" role="menu">
-          <StatusItems state={state} onDone={() => setOpen(false)} onCustom={() => setCustomOpen(true)} />
+          <StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />
           {savedTheme() === 'vocorum' && (
             <>
               <div className="menu-label">Accent colour</div>
@@ -264,7 +267,7 @@ function UserPanel({ state }: { state: HubState }) {
               </button>
             </>
           )}
-          <button className="menu-item" onClick={() => (setOpen(false), sessionActions.settings?.())}>
+          <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User settings
           </button>
           {!signedIn.local && (
@@ -274,7 +277,7 @@ function UserPanel({ state }: { state: HubState }) {
           )}
         </div>
       )}
-      {customOpen && createPortal(<CustomStatusModal state={state} onClose={() => setCustomOpen(false)} />, document.body)}
+      {customOpen && <CustomStatusModal state={state} onClose={() => setCustomOpen(false)} />}
       <SettingsHost />
     </div>
   )
@@ -600,7 +603,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
     onSheet({
       at,
       title: `#${channel.name}`,
-      subtitle: channel.topic ?? undefined,
+      subtitle: topicText(channel.topic) || undefined,
       groups: [
         [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
         [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) }],
@@ -1564,7 +1567,7 @@ function Main() {
           e.preventDefault()
           emoji.click()
         }
-      } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message') && !document.querySelector('.overlay, .sheet')) {
+      } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message') && !layerOpen()) {
         // Typing anywhere goes to the message box, as in Discord.
         document.querySelector<HTMLTextAreaElement>('.chat .composer textarea')?.focus()
       } else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -1577,7 +1580,8 @@ function Main() {
           setCurrent(next.dataset['nav'])
           next.scrollIntoView({ block: 'nearest' })
         }
-      } else if (e.key === 'Escape' && !e.defaultPrevented && !mod && !e.altKey && (!typing(e) || (e.target as HTMLTextAreaElement).value === '') && !document.querySelector('.overlay, .sheet, .side-panel .panel-head')) {
+      } else if (e.key === 'Escape' && !e.defaultPrevented && !mod && !e.altKey && (!typing(e) || (e.target as HTMLTextAreaElement).value === '')) {
+        // Nothing was open to take it: an open layer or side panel has Escape before this (layers.ts).
         const id = routeNow()
         if (!id) return
         if (e.shiftKey) {
@@ -1884,7 +1888,8 @@ function Main() {
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {wide && !overview && !page && (!panel || (wider && panel.kind === 'workspace')) && <ActivityPane onOpen={open} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
-      {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher(null)} />}
+      {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
+      {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}
       {shared && <ShareDialog shared={shared} onClose={endShare} onSent={(id) => { endShare(); open(id) }} />}
       {modal && modal.channelId === channel?.id && (
         <ModalDialog

@@ -1,10 +1,13 @@
 // The emoji picker: the server's own emoji, then every standard emoji, searchable, grouped
 // like Discord's, with the ones you use most on top. The lists load when it first opens.
+// It is a Sheet card, so placement, focus, Escape and the press outside are the menus' own.
 
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { LoadingMark } from './components.tsx'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, serverEmoji } from './emoji.tsx'
+import { Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { useStore } from './store.ts'
 
 type Groups = Array<{ name: string; emoji: Array<[string, string]> }>
@@ -21,6 +24,23 @@ export function rememberEmoji(emoji: string) {
 }
 
 export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMRect; guildId?: string; onPick: (emoji: string) => void; onClose: () => void }) {
+  // Below the button, right edges aligned; above it when there's no room. Inside the pane
+  // that holds the button: opened from a reaction at the left of a row, it must not lie over
+  // the channel list (unless the window is too narrow for anything else).
+  const pane = useMemo(() => {
+    const x = anchor.left + anchor.width / 2, y = anchor.top + anchor.height / 2
+    return [...document.querySelectorAll('.chat')].findLast((el) => {
+      const r = el.getBoundingClientRect()
+      return r.left <= x && x <= r.right && r.top <= y && y <= r.bottom
+    })
+  }, [anchor])
+  const at = useMemo<SheetAt>(() => ({ rect: anchor, align: 'end', pane: pane?.getBoundingClientRect() }), [anchor, pane])
+  const spec: SheetSpec = { title: 'Pick an emoji', groups: [], popover: true, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => onPick(e))} /> }
+  // In the pane, where the pane's own menus go: it takes the pane's surface colours.
+  return createPortal(<Sheet spec={spec} onClose={onClose} />, pane ?? document.body)
+}
+
+function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) => void }) {
   const [groups, setGroups] = useState<Groups | null>(cache)
   const [server, setServer] = useState<Array<[string, string]>>([])
   const guild = useStore((d) => d.state?.guilds?.find((g) => g.id === guildId) ?? d.state?.guild)
@@ -31,31 +51,10 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
   }, [guildId])
   const [q, setQ] = useState('')
   const [hover, setHover] = useState<[string, string] | null>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useEffect(() => {
     if (!groups) void load().then(setGroups)
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    const away = (e: PointerEvent) => !panel.current?.contains(e.target as Node) && onClose()
-    window.addEventListener('keydown', key)
-    window.addEventListener('pointerdown', away, true)
-    return () => {
-      window.removeEventListener('keydown', key)
-      window.removeEventListener('pointerdown', away, true)
-    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  // Below the button, right edges aligned; above it when there's no room.
-  useLayoutEffect(() => {
-    const el = panel.current
-    if (!el) return
-    const { width, height } = el.getBoundingClientRect()
-    // Inside the pane that holds the button: opened from a reaction at the left of a row,
-    // it must not lie over the channel list.
-    const pane = el.closest('.chat')?.getBoundingClientRect()
-    const left = Math.max((pane?.left ?? 0) + 8, Math.min(anchor.right - width, (pane?.right ?? window.innerWidth) - width - 8))
-    const top = anchor.bottom + 8 + height <= window.innerHeight - 8 ? anchor.bottom + 8 : Math.max(8, anchor.top - 8 - height)
-    setPos({ left, top })
-  }, [anchor, groups])
   const term = q.trim().toLowerCase()
   const names = useMemo(() => new Map([...(groups ?? []).flatMap((g) => g.emoji), ...server]), [groups, server])
   // Another server's emoji in the recent list can't be sent here: leave them out.
@@ -103,14 +102,13 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
   const pick = (e: string) => {
     rememberEmoji(e)
     onPick(e)
-    onClose()
   }
   return (
-    <div ref={panel} className="emoji-picker" role="dialog" aria-label="Pick an emoji" style={pos ?? { visibility: 'hidden' }}>
+    <>
       <div className="emoji-head">
         <label className="search">
           <Icon name="search" size={18} />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
+          <input data-autofocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find the perfect emoji" aria-label="Search emoji" />
         </label>
       </div>
       <div className="emoji-body">
@@ -152,6 +150,6 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
         </div>
       </div>
       <div className="emoji-foot">{hover ? <><span className="emoji-big">{emojify(hover[0])}</span>:{hover[1].replace(/\s+/g, '_')}:</> : 'Pick an emoji'}</div>
-    </div>
+    </>
   )
 }

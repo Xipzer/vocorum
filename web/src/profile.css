@@ -7,9 +7,6 @@
   overflow: hidden;
   --backdrop: var(--sheet);
 }
-.sheet-layer .sheet.profile-sheet .sheet-head {
-  display: none;
-}
 .profile-banner {
   height: 105px;
 }

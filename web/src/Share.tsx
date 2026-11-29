@@ -69,59 +69,64 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   }
 
   return (
-    <Dialog title="Share to…" label="Share to" className="share" grab onClose={onClose}>
-      {(close) => (
+    <Dialog
+      title="Share to"
+      heading="Share to…"
+      className="share"
+      flat
+      onClose={onClose}
+      footer={(close) => (
         <>
-        <div className="share-search">
-          <Icon name="search" size={16} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search channels and DMs" spellCheck={false} />
-        </div>
-        <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
-          {rows.map((r) => (
-            <button key={r.channel.id} role="option" aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
-              <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
-              <span className="switcher-label">{r.label}</span>
-              {r.parent && <span className="switcher-sub">{r.parent}</span>}
-              <span className="switcher-gap" />
-              {(r.dm || servers) && <span className="switcher-side">{r.dm ? 'Direct message' : r.server}</span>}
-              {target === r.channel.id && <Icon name="check" size={16} />}
-            </button>
-          ))}
-          {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
-        </div>
-        <div className="share-message">
-          {files.length > 0 && (
-            <ul className="share-files" aria-label="Attachments">
-              {files.map((f, i) => (
-                <li key={`${i}${f.name}`} className="share-file" aria-label={f.name}>
-                  {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
-                  <span title={f.name}>{f.name}</span>
-                  <button type="button" className="icon-button" aria-label={`Remove ${f.name}`} title="Remove attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <textarea value={text} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              void send()
-            }
-          }} />
-          {long && <span className="share-count num">{LIMIT - text.length}</span>}
-        </div>
-        {error && <div className="error share-error">{error}</div>}
-        <div className="modal-footer">
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="button" className="button medium primary" disabled={!target || busy || long || (!text.trim() && !files.length)} onClick={() => void send()}>
             {busy ? 'Sending…' : 'Send'}
           </button>
-        </div>
         </>
       )}
+    >
+      <div className="share-search">
+        <Icon name="search" size={16} />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search channels and DMs" spellCheck={false} />
+      </div>
+      <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
+        {rows.map((r) => (
+          <button key={r.channel.id} role="option" aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
+            <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
+            <span className="switcher-label">{r.label}</span>
+            {r.parent && <span className="switcher-sub">{r.parent}</span>}
+            <span className="switcher-gap" />
+            {(r.dm || servers) && <span className="switcher-side">{r.dm ? 'Direct message' : r.server}</span>}
+            {target === r.channel.id && <Icon name="check" size={16} />}
+          </button>
+        ))}
+        {rows.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
+      </div>
+      <div className="share-message">
+        {files.length > 0 && (
+          <ul className="share-files" aria-label="Attachments">
+            {files.map((f, i) => (
+              <li key={`${i}${f.name}`} className="share-file" aria-label={f.name}>
+                {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
+                <span title={f.name}>{f.name}</span>
+                <button type="button" className="icon-button" aria-label={`Remove ${f.name}`} title="Remove attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+                  <Icon name="close" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <textarea value={text} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
+          // The composer's rule: on a touch keyboard Enter is a new line and the button sends.
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
+            e.preventDefault()
+            void send()
+          }
+        }} />
+        {long && <span className="share-count num">{LIMIT - text.length}</span>}
+      </div>
+      {error && <div className="error share-error">{error}</div>}
     </Dialog>
   )
 }

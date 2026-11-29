@@ -157,6 +157,15 @@
     border-radius: 8px;
     background: var(--fill-hover);
     color: var(--text-strong);
+    position: relative;
+  }
+  /* A 32pt chip is drawn as Discord draws it and answers a 44pt touch: the chips sit 12pt apart,
+     so 6pt of reach on each side never meets the next one's. */
+  .voice-view > .chat-header .icon-button.menu::after,
+  .voice-chip::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
   .voice-view > .chat-header .voice-name-chip {
     display: inline-flex;

@@ -962,6 +962,23 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
     return kept.current.value
   })
 }
+// The sessions of one thread's linked threads, drawn again only when one of those changes
+// (the whole session map changes with every agent message anywhere).
+export function useLinkedSessions(channelId: string): Record<string, SessionSummary | undefined> {
+  return useStore((d) => Object.fromEntries((d.linked[channelId] ?? []).map((l) => [l.id, d.sessions[l.id]])), sameValues)
+}
+// The same for those linked threads themselves (their names and state marks).
+export function useLinkedThreads(channelId: string): Record<string, Channel | undefined> {
+  return useStore((d) => Object.fromEntries((d.linked[channelId] ?? []).map((l) => [l.id, d.state ? byId(d.state.threads, l.id) : undefined])), sameValues)
+}
+// The name a machine's agent posts under in a channel, or null where no machine's agent does.
+export function useAgentName(channelId: string): string | null {
+  return useStore((d) => {
+    const channel = d.state && (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId))
+    const machine = channel ? machineOf(d.state!, channel) : null
+    return machine ? agentName(d.state!.machine_bots, machine) : null
+  })
+}
 export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
   const keys = Object.keys(a)
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
@@ -969,7 +986,8 @@ export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
 
 // The machine whose agent posts in a channel: its project's category names it (Discord's
 // "Kimaki <machine>" categories). Bots there are shown by that name everywhere.
-export function machineOf(state: HubState, channel: Channel): string | null {
+export function machineOf(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
+  if (!state || !channel) return null
   const project = THREAD_TYPES.has(channel.type) ? (state.channels.find((c) => c.id === channel.parent_id) ?? channel) : channel
   const category = state.channels.find((c) => c.id === project.parent_id)
   return category ? machineNamed(state, category.name ?? '') : null
@@ -986,7 +1004,8 @@ export function machineNamed(state: HubState, category: string): string | null {
 // How a machine's agent is named: its Discord bot's name ("Desk PC"), else the machine's.
 export const agentName = (bots: HubState['machine_bots'], machine: string) => bots?.[machine]?.name ?? machineLabel(machine)
 // Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
-export const authorName = (bots: HubState['machine_bots'], user: { username: string; global_name?: string | null }, machine: string | null | undefined) => (machine ? agentName(bots, machine) : displayName(user))
+// The caller knows the machine: a message row has its chat's, a list resolves it from the channel (machineOf).
+export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null } | undefined, machine: string | null | undefined) => (user?.bot && machine ? agentName(bots, machine) : displayName(user))
 // A machine named as its messages show it: once, from the loaded state, or in a component that follows changes.
 export const machineName = (machine: string) => agentName(store.data.state?.machine_bots, machine)
 export function useMachineName() {

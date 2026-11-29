@@ -77,7 +77,7 @@ afterAll(async () => {
 
 const scans = () => page.evaluate(() => (window as unknown as { emojiScans: { count: number } }).emojiScans.count)
 // How often the app drew a part, from its own stall log.
-const draws = (part: 'message' | 'sidebar') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
+const draws = (part: 'message' | 'sidebar' | 'workspace') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
 const rowDraws = () => draws('message')
 
 test.skipIf(!ready)('a message or presence change elsewhere does not make the open chat read its text again; a rename still updates mentions', async () => {
@@ -180,4 +180,24 @@ test.skipIf(!ready)('a session\'s messages draw its own row, not the whole chann
   }
   await page.waitForTimeout(600)
   expect((await draws('sidebar')) - before).toBe(0)
+}, 60_000)
+
+test.skipIf(!ready)('an agent working in another thread does not draw the open Workspace again; this thread\'s own messages do', async () => {
+  const other = await demo.kimaki.threads.create({ name: 'Another session' })
+  await other.send('Starting on the other task')
+  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await page.locator('.messages .message').last().waitFor()
+  await page.getByLabel('Workspace', { exact: true }).click()
+  await page.locator('.side-panel', { hasText: 'Workspace' }).waitFor()
+  await page.waitForTimeout(600)
+  const before = await draws('workspace')
+  expect(before).toBeGreaterThan(0)
+  // Each message changes that thread's session, and so the session map every part of the app can read.
+  for (let i = 0; i < 3; i++) await other.send(`Elsewhere, step ${i}`)
+  await page.locator('.sidebar .channel', { hasText: 'Another session' }).waitFor()
+  await page.waitForTimeout(600)
+  expect((await draws('workspace')) - before).toBe(0)
+  await demo.thread.send('Here, a result')
+  await page.locator('.messages .message', { hasText: 'Here, a result' }).waitFor()
+  await expect.poll(async () => (await draws('workspace')) - before).toBeGreaterThan(0)
 }, 60_000)

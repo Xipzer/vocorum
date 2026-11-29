@@ -10,6 +10,7 @@ import { E } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
+import { topicText } from './text.ts'
 import { snowflakeGt, store, useStore } from './store.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
@@ -35,7 +36,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
               </span>
             </span>
           </div>
-          {channel.topic && <span className="chat-sub">{channel.topic}</span>}
+          {topicText(channel.topic) && <span className="chat-sub">{topicText(channel.topic)}</span>}
         </div>
         <span className="chat-actions">
           <SearchField onSearch={onSearch} />

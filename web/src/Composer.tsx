@@ -3,14 +3,15 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Dialog } from './Dialog.tsx'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
-import { busy } from './busy.ts'
+import { hold } from './busy.ts'
+import { Dialog } from './Dialog.tsx'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { store, useStore } from './store.ts'
 import { loadVoice, saveVoice, type VoiceDraft } from './voiceDraft.ts'
+import { useRecorder } from './recorder.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Attachment, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
@@ -85,39 +86,47 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
   const [description, setDescription] = useState(upload.description)
   const valid = name.trim().length > 0
   return (
-    <Dialog title={upload.name} label="Modify attachment" className="upload-editor" onClose={onClose} onSubmit={() => valid && onSave(name.trim(), description.trim())}>
-      {(close) => (
+    <Dialog
+      title="Modify attachment"
+      heading={upload.name}
+      className="upload-editor"
+      grab={false}
+      onClose={onClose}
+      onSubmit={(close) => {
+        if (!valid) return
+        // Let go of the app first: saving puts focus back in the message box.
+        close()
+        onSave(name.trim(), description.trim())
+      }}
+      footer={(close) => (
         <>
-        <div className="modal-body">
-          <label className="field">
-            <span className="field-label">File name</span>
-            <input
-              value={name}
-              maxLength={200}
-              autoFocus
-              onFocus={(e) => {
-                const dot = e.target.value.lastIndexOf('.')
-                e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length)
-              }}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label className="field">
-            <span className="field-label">Description</span>
-            <span className="field-description">Alt text for people using screen readers.</span>
-            <input value={description} maxLength={1024} placeholder="Add a description" onChange={(e) => setDescription(e.target.value)} />
-          </label>
-        </div>
-        <div className="modal-footer">
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary" disabled={!valid}>
             Save
           </button>
-        </div>
         </>
       )}
+    >
+      <label className="field">
+        <span className="field-label">File name</span>
+        <input
+          value={name}
+          maxLength={200}
+          autoFocus
+          onFocus={(e) => {
+            const dot = e.target.value.lastIndexOf('.')
+            e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length)
+          }}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span className="field-label">Description</span>
+        <span className="field-description">Alt text for people using screen readers.</span>
+        <input value={description} maxLength={1024} placeholder="Add a description" onChange={(e) => setDescription(e.target.value)} />
+      </label>
     </Dialog>
   )
 }
@@ -195,6 +204,8 @@ function SlashForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [uploading, setUploading] = useState<Record<string, boolean>>({})
+  const [choicePick, setChoicePick] = useState<number | null>(null)
+  const listId = useId()
   const timer = useRef<number | undefined>(undefined)
   const submitting = useRef(false)
   const form = useRef<HTMLFormElement>(null)
@@ -250,9 +261,10 @@ function SlashForm({
 
   // Text typed into a picked option that was never chosen from the list counts as missing too.
   const missing = options.filter((o) => !values[o.name] && (o.required || (PICKED_TYPES.has(o.type) && labels[o.name]?.trim())))
-  const waiting = Object.values(uploading).some(Boolean)
+  // A file still on its way up is not in the command yet: running now would drop it.
+  const sendingFile = Object.values(uploading).some(Boolean)
   const run = async () => {
-    if (submitting.current || missing.length || waiting) return
+    if (submitting.current || missing.length || sendingFile) return
     submitting.current = true
     setBusy(true)
     setError(null)
@@ -303,6 +315,13 @@ function SlashForm({
                 : focusedOption.autocomplete
                   ? choices
                   : []
+  // The highlighted choice, as in the mention suggestions: the one the arrows moved to, else
+  // the one already chosen, else the first of a list that has to be picked from (a required
+  // option, or one being searched). Free text and autocomplete start with none, so Enter
+  // still runs the command with what was typed.
+  const chosen = focusedOption ? values[focusedOption.name] : undefined
+  const marked = choicePick ?? (chosen !== undefined ? listed.findIndex((c) => String(c.value) === chosen) : focusedOption && PICKED_TYPES.has(focusedOption.type) && (focusedOption.required || typedText) ? 0 : -1)
+  useEffect(() => setChoicePick(null), [focused, typedText])
   const choose = (option: CommandOption, choice: Choice) => {
     setValues({ ...values, [option.name]: String(choice.value) })
     setLabels({ ...labels, [option.name]: choice.name })
@@ -318,10 +337,10 @@ function SlashForm({
   return (
     <div className="slash-line-wrap">
       {focusedOption && listed.length > 0 && (
-        <div className="palette" role="listbox">
-          <div className="palette-head">{focusedOption.name}: {focusedOption.description}</div>
-          {listed.map((choice) => (
-            <button key={String(choice.value)} className="slash-item" onMouseDown={(e) => e.preventDefault()} onClick={() => choose(focusedOption, choice)}>
+        <div className="palette" role="listbox" id={listId} aria-label={focusedOption.name}>
+          <div className="palette-head" role="presentation">{focusedOption.name}: {focusedOption.description}</div>
+          {listed.map((choice, index) => (
+            <button key={String(choice.value)} type="button" id={`${listId}-${index}`} role="option" aria-selected={index === marked} tabIndex={-1} className={`slash-item${index === marked ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(focusedOption, choice)}>
               {choice.glyph && <span className="suggest-glyph">{choice.glyph}</span>}
               <span className="slash-name">{choice.glyph ? choice.name.replace(/^@/, '') : choice.name}</span>
               {choice.hint && <span className="muted">{choice.hint}</span>}
@@ -371,6 +390,7 @@ function SlashForm({
               value={labels[option.name] ?? values[option.name] ?? ''}
               placeholder={option.description}
               inputMode={option.type === 4 || option.type === 10 ? 'decimal' : 'text'}
+              {...(focused === option.name && listed.length > 0 && { role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': listed[marked] ? `${listId}-${marked}` : undefined })}
               size={Math.max(4, Math.min(28, (labels[option.name] ?? values[option.name] ?? option.description ?? '').length + 1))}
               onFocus={() => {
                 setFocused(option.name)
@@ -384,8 +404,20 @@ function SlashForm({
                 lookup(option, e.target.value)
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat && focused === option.name && listed.length === 1 && values[option.name] !== String(listed[0]!.value)) {
-                  e.preventDefault(); choose(option, listed[0]!)
+                const open = focused === option.name && listed.length > 0
+                if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                  e.preventDefault()
+                  setChoicePick(e.key === 'ArrowDown' ? (marked + 1) % listed.length : marked <= 0 ? listed.length - 1 : marked - 1)
+                  return
+                }
+                // Enter or Tab takes the highlighted choice; Enter also takes the only one left.
+                if (open && !e.shiftKey && !e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Tab')) {
+                  const choice = listed[marked] ?? (e.key === 'Enter' && listed.length === 1 ? listed[0] : undefined)
+                  if (choice && values[option.name] !== String(choice.value)) {
+                    e.preventDefault()
+                    if (!e.repeat) choose(option, choice)
+                    return
+                  }
                 }
                 if (e.key === 'Backspace' && i === 0 && !(labels[option.name] ?? values[option.name] ?? '')) onCancel()
               }}
@@ -393,8 +425,8 @@ function SlashForm({
             )}
           </label>
         ))}
-        <span className="slash-hint muted" role="status">{busy ? `Sending /${command.name}…` : missing.length ? `${missing.length} required` : waiting ? 'Uploading…' : 'Enter to run'}</span>
-        <button type="submit" autoFocus={!options.length} className="icon-button send" disabled={busy || missing.length > 0 || waiting} aria-label="Run command" title="Run (Enter)">
+        <span className="slash-hint muted" role="status">{busy ? `Sending /${command.name}…` : sendingFile ? 'Uploading…' : missing.length ? `${missing.length} required` : 'Enter to run'}</span>
+        <button type="submit" autoFocus={!options.length} className="icon-button send" disabled={busy || sendingFile || missing.length > 0} aria-label="Run command" title="Run (Enter)">
           <Icon name="send" />
         </button>
         <button type="button" disabled={busy} className="icon-button" onClick={onCancel} aria-label="Cancel command" title="Cancel (Esc)">
@@ -408,7 +440,6 @@ function SlashForm({
 
 const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-// Live input level as a row of bars.
 // The live waveform, as Discord's: a dotted track that fills from the right with one
 // sample every 100ms, a bar where there was sound. With reduced motion the track stays
 // still and only the bars at its end follow the level.
@@ -500,10 +531,7 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
   }
 }
 
-function pickMime() {
-  for (const type of ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4']) if (MediaRecorder.isTypeSupported(type)) return type
-  return ''
-}
+const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'}`
 
 // A typed draft survives closing the window, a relaunch and an app update: it lives in
 // localStorage per chat and is removed once it is sent or emptied. A draft from before
@@ -550,16 +578,11 @@ export function Composer({
   const draftKey = `draft:${channelId}`
   const [text, setText] = useState(() => readDraft(draftKey))
   const [uploads, setUploads] = useState<Upload[]>([])
+  // A file on its way up would be lost by a restart for an update or a move to a new build.
+  const uploading = uploads.some((u) => !u.attachment && !u.error)
+  useEffect(() => (uploading ? hold('upload') : undefined), [uploading])
   const [command, setCommand] = useState<Command | null>(null)
   const [pick, setPick] = useState(0)
-  const [recording, setRecording] = useState<{ started: number; cancel: boolean } | null>(null)
-  useEffect(() => {
-    if (!recording) return
-    busy.add('recording')
-    return () => void busy.delete('recording')
-  }, [recording])
-  const [now, setNow] = useState(Date.now())
-  const recorder = useRef<{ media: MediaRecorder; chunks: Blob[]; stream: MediaStream; cancelled: boolean } | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -570,9 +593,13 @@ export function Composer({
   const retained = draft?.key === voiceKey ? draft : undefined
   const [saveUrl, setSaveUrl] = useState('')
   useEffect(() => { if (!retained) { setSaveUrl(''); return }; const url = URL.createObjectURL(retained.blob); setSaveUrl(url); return () => URL.revokeObjectURL(url) }, [retained])
+  // What the recorder is doing, for screen readers, once the recording bar has gone.
+  const [said, setSaid] = useState('')
+  const replyNow = useRef(replyTo)
+  replyNow.current = replyTo
   const deliverVoice = async (d: VoiceDraft) => {
     if (voiceSending.current) return
-    voiceSending.current = true; setVoiceBusy(true); setDraft(d)
+    voiceSending.current = true; setVoiceBusy(true); setDraft(d); setSaid('Sending the voice message.')
     let durable = false
     try {
       await saveVoice(d.key,d).then(() => { durable = true }, () => {})
@@ -583,9 +610,54 @@ export function Composer({
       }
       const posted = await api.send(channelId,{ content:'', attachmentIds:[d.attachment], voice:true, ...(d.reply && reply(d.reply, d.ping ?? true)) })
       store.confirmSent(posted)
-      await saveVoice(d.key).catch(() => {}); setDraft(undefined); onCancelReply()
-    } catch { onError(durable ? 'Voice note not confirmed. Your recording is saved on this device.' : 'Keep this window open. Save a copy of your recording before closing.') }
+      await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
+      // The reply it answered is done; one chosen since belongs to the next message.
+      if (d.reply && replyNow.current?.id === d.reply) onCancelReply()
+    } catch { setSaid(''); onError(durable ? 'Voice note not confirmed. Your recording is saved on this device.' : 'Keep this window open. Save a copy of your recording before closing.') }
     finally { voiceSending.current = false; setVoiceBusy(false) }
+  }
+  // Voice notes, as Discord's. Touch: hold the mic to record and release to send; slide up
+  // onto the lock to keep recording hands-free, or onto the bin to drop it. A quick tap only
+  // shows how. A mouse click, the keyboard or the + menu start recording locked on: then
+  // Send or Enter sends, the bin or Esc drops it. The lifecycle lives in recorder.ts.
+  const trash = useRef<HTMLButtonElement>(null)
+  const [tip, setTip] = useState('')
+  useEffect(() => {
+    if (!tip) return
+    const id = window.setTimeout(() => setTip(''), 2000)
+    return () => window.clearTimeout(id)
+  }, [tip])
+  const [recorder, rec] = useRecorder({
+    // The reply and its @ are whatever the reply bar shows now, as the note is sent.
+    onNote: (audio) => void deliverVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing }),
+    // Not a send: kept as the unsent note, for the person to send, save or discard.
+    onLost: (audio, reason) => {
+      const kept: VoiceDraft = { key: voiceKey, blob: audio, name: voiceFile(audio), reason }
+      setDraft(kept)
+      setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
+      void saveVoice(kept.key, kept).catch(() => {})
+    },
+    onDiscard: () => setSaid('Recording discarded.'),
+    onTap: () => {
+      setTip('Hold to record, release to send')
+      setSaid('Nothing recorded. Hold the button to record.')
+    },
+    onError: (message) => {
+      setSaid('')
+      onError(message)
+    },
+    bin: () => trash.current?.getBoundingClientRect(),
+  })
+  const recording = rec.phase === 'holding' || rec.phase === 'locked'
+  // Not while a note waits to be sent or is on its way.
+  const mayRecord = () => {
+    if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
+    if (retained || voiceSending.current) return false
+    setTip('')
+    return true
+  }
+  const startRecording = () => {
+    if (mayRecord()) recorder.start()
   }
   const [caret, setCaret] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
   const [suggestPick, setSuggestPick] = useState(0)
@@ -595,25 +667,6 @@ export function Composer({
   const [dragging, setDragging] = useState(false)
   const [bar, setBar] = useState<{ x: number; y: number } | null>(null)
   const emojiButton = useRef<HTMLButtonElement>(null)
-  const mic = useRef<HTMLButtonElement>(null)
-  const trash = useRef<HTMLButtonElement>(null)
-  const pressed = useRef(false)
-  const locked = useRef(false)
-  const sendDown = useRef(false)
-  const downAt = useRef(0)
-  const downPos = useRef<{ x: number; y: number } | null>(null)
-  const lastPos = useRef<{ x: number; y: number } | null>(null)
-  // A held recording: 'hold' sends on release, 'lock' and 'trash' are the finger over
-  // the lock or the bin, 'locked' records hands-free until Send or the bin.
-  const [phase, setPhase] = useState<'hold' | 'lock' | 'trash' | 'locked'>('hold')
-  const [tip, setTip] = useState('')
-  useEffect(() => {
-    if (!tip) return
-    const id = window.setTimeout(() => setTip(''), 2000)
-    return () => window.clearTimeout(id)
-  }, [tip])
-  const meter = useRef<AudioContext | null>(null)
-  const levels = useRef<AnalyserNode | null>(null)
 
   const [editing, setEditing] = useState<string | null>(null)
   const pending = useRef(new Map<string, Promise<Attachment | null>>())
@@ -657,13 +710,8 @@ export function Composer({
   useEffect(() => {
     if (replyTo) textarea.current?.focus()
   }, [replyTo])
-  useEffect(() => {
-    if (!recording) return
-    const id = window.setInterval(() => setNow(Date.now()), 200)
-    return () => window.clearInterval(id)
-  }, [recording])
 
-  const slashQuery = !command && /^\/(\S*)$/.exec(text)?.[1]
+  const slashQuery = !command && !recording && /^\/(\S*)$/.exec(text)?.[1]
   const matches = slashQuery !== undefined && slashQuery !== false && slashQuery !== null ? commands.filter((c) => c.name.startsWith(slashQuery.toLowerCase())).slice(0, 12) : []
 
   const token = tokenAt(text, caret.start)
@@ -872,7 +920,7 @@ export function Composer({
           if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
           setSheet(scheduleSheet(at))
         } }] : []),
-        ...(!recording && !retained ? [{ label: 'Record voice message', icon: 'mic' as const, run: () => void startRecording() }] : []),
+        ...(!recording && !retained ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
   }
@@ -925,140 +973,45 @@ export function Composer({
     }
   }
 
-  // Voice notes, as Discord's. Touch: hold the mic to record and release to send;
-  // slide up onto the lock to keep recording hands-free, or onto the bin to drop it.
-  // A quick tap only shows how. A mouse click, the keyboard or the + menu start
-  // recording locked on: then Send or Enter sends, the bin or Esc drops it.
-  const startRecording = async (event?: React.PointerEvent) => {
-    event?.preventDefault()
-    if (recorder.current || retained || voiceSending.current) return
-    if (event) mic.current?.setPointerCapture(event.pointerId)
-    pressed.current = Boolean(event)
-    downAt.current = Date.now()
-    downPos.current = lastPos.current = event ? { x: event.clientX, y: event.clientY } : null
-    locked.current = !event || event.pointerType === 'mouse'
-    sendDown.current = false
-    setTip('')
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      // Released before the microphone opened: a hold that ended (drop it) unless it was a tap (lock on).
-      if (!pressed.current && !locked.current) {
-        stream.getTracks().forEach((track) => track.stop())
-        return
-      }
-      const mimeType = pickMime()
-      const media = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
-      const state = { media, chunks: [] as Blob[], stream, cancelled: false }
-      media.ondataavailable = (e) => e.data.size && state.chunks.push(e.data)
-      media.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop())
-        meter.current?.close().catch(() => {})
-        meter.current = null
-        if (state.cancelled) return
-        const blob = new Blob(state.chunks, { type: media.mimeType || mimeType || 'audio/webm' })
-        // The recorder stopped before the microphone delivered sound: only container framing.
-        if (blob.size < 1024) return onError('Nothing was recorded. Check the microphone and try again.')
-        const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm'
-        await deliverVoice({key:voiceKey, blob, name:`voice-message.${ext}`, reply:replyTo?.id, ping:replyPing})
-      }
-      // A live level meter while recording.
-      try {
-        const audio = new AudioContext()
-        const analyser = audio.createAnalyser()
-        analyser.fftSize = 256
-        audio.createMediaStreamSource(stream).connect(analyser)
-        // Opened after an await: some browsers start it suspended.
-        void audio.resume().catch(() => {})
-        meter.current = audio
-        levels.current = analyser
-      } catch {
-        levels.current = null
-      }
-      media.start(250)
-      recorder.current = state
-      setPhase(locked.current ? 'locked' : 'hold')
-      setRecording({ started: Date.now(), cancel: false })
-      setNow(Date.now())
-    } catch (e) {
-      onError(`Microphone unavailable: ${e instanceof Error ? e.message : String(e)}`)
-    }
+  const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    if (mayRecord()) recorder.press(e)
   }
-
-  // Where the finger is: from moves, since some browsers report 0,0 on release.
-  // Up past the lock's middle locks; over the bin drops.
-  const heldOver = (): 'hold' | 'lock' | 'trash' => {
-    const at = lastPos.current, from = downPos.current
-    if (!at || !from) return 'hold'
-    const bin = trash.current?.getBoundingClientRect()
-    if (bin && at.x < bin.right + 16 && Math.abs(at.y - (bin.top + bin.height / 2)) < 44) return 'trash'
-    return from.y - at.y >= 72 ? 'lock' : 'hold'
+  // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
+  const held = {
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => recorder.move(e),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => recorder.lift(e),
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => recorder.drop(e),
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    // A held key presses the button again and again: once is enough.
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() },
   }
-
-  const moveRecording = (event: React.PointerEvent) => {
-    if (!pressed.current) return
-    lastPos.current = { x: event.clientX, y: event.clientY }
-    if (recorder.current && !locked.current) setPhase(heldOver())
-  }
-
-  const finish = (send: boolean) => {
-    pressed.current = false
-    locked.current = false
-    const state = recorder.current
-    recorder.current = null
-    setRecording(null)
-    setPhase('hold')
-    if (!state) return
-    state.cancelled = !send
-    if (state.media.state !== 'inactive') state.media.stop()
-  }
-
-  const stopRecording = () => {
-    pressed.current = false
-    if (locked.current) return
-    // A quick tap records nothing, as in Discord: it says how instead.
-    if (Date.now() - downAt.current < 300) {
-      setTip('Hold to record, release to send')
-      return finish(false)
-    }
-    const over = heldOver()
-    if (over === 'lock' && recorder.current) {
-      locked.current = true
-      return setPhase('locked')
-    }
-    finish(over !== 'trash')
-  }
-
-  useEffect(() => {
-    if (!recording) return
-    const onKey = (e: KeyboardEvent) => {
-      if (!locked.current) return
-      if (e.key === 'Enter') {
-        e.preventDefault()
-        finish(true)
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        finish(false)
-      }
-    }
-    window.addEventListener('keydown', onKey, { capture: true })
-    return () => window.removeEventListener('keydown', onKey, { capture: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recording])
-
-  // Leaving the channel mid-recording drops the note.
-  const recordingIn = useRef(channelId)
-  useEffect(() => {
-    if (recordingIn.current !== channelId && recorder.current) finish(false)
-    recordingIn.current = channelId
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channelId])
+  const discardVoice = (at: SheetAt) =>
+    setSheet({
+      at,
+      title: 'Discard this recording?',
+      confirm: true,
+      groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => void saveVoice(voiceKey).then(() => setDraft(undefined), () => onError('Could not discard the draft.')) }]],
+    })
+  const heard = !recording ? said : rec.phase === 'locked' ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
 
   return (
     <>
       <div className="composer-box">
-        {retained && <div className="footer-line" role="group" aria-label="Voice recording"><span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>{!voiceBusy && <><button className="button" onClick={() => void deliverVoice(retained)}>Retry</button>{saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}<button onClick={() => { if (window.confirm('Discard this recording?')) void saveVoice(voiceKey).then(() => setDraft(undefined), () => onError('Could not discard the draft.')) }}>Discard</button></>}</div>}
+        {retained && (
+          <div className="footer-line" role="group" aria-label="Voice recording">
+            <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
+            {!voiceBusy && (
+              <>
+                {retained.reason && <span>{retained.reason}</span>}
+                {/* A note the microphone cut short was never sent: it takes the reply as it stands now. */}
+                <button className="button" onClick={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, reply: replyTo?.id, ping: replyPing } : retained)}>Retry</button>
+                {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
+                <button className="button" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
+              </>
+            )}
+          </div>
+        )}
         {replyTo && (
           <div className="footer-line">
             <span>
@@ -1076,9 +1029,9 @@ export function Composer({
         )}
         {command && <SlashForm command={command} channelId={channelId} channels={channels} onCancel={() => setCommand(null)} onResult={onResult} />}
         {matches.length > 0 && (
-          <div className="palette" role="listbox">
+          <div className="palette" role="listbox" aria-label="Commands">
             {matches.map((c, index) => (
-              <button key={c.id} className={`slash-item${index === pick ? ' on' : ''}`} onMouseEnter={() => setPick(index)} onClick={() => chooseCommand(c)}>
+              <button key={c.id} role="option" aria-selected={index === pick} className={`slash-item${index === pick ? ' on' : ''}`} onMouseEnter={() => setPick(index)} onClick={() => chooseCommand(c)}>
                 <span className="slash-name">/{c.name}</span>
                 <span className="muted">{c.description}</span>
               </button>
@@ -1152,7 +1105,7 @@ export function Composer({
         })()}
         {!command && (
           <div
-            className={`composer${recording ? ' recording' : ''}${dragging ? ' dropping' : ''}`}
+            className={`composer${dragging ? ' dropping' : ''}`}
             onDragOver={(e) => {
               if (![...e.dataTransfer.types].includes('Files')) return
               e.preventDefault()
@@ -1167,7 +1120,7 @@ export function Composer({
             }}
           >
             {recording ? (
-              <button ref={trash} className={`icon-button rec-trash${phase === 'trash' ? ' over' : ''}`} onClick={() => finish(false)} aria-label="Discard voice message" title="Discard (Esc)">
+              <button ref={trash} className={`icon-button rec-trash${rec.zone === 'trash' ? ' over' : ''}`} onClick={() => recorder.cancel()} aria-label="Discard voice message" title="Discard (Esc)">
                 <TrashGlyph />
               </button>
             ) : (
@@ -1182,8 +1135,8 @@ export function Composer({
             {recording ? (
               <div className="recording-label">
                 <span className="rec-dot" />
-                <span className="num">{clockSecs(Math.floor((now - recording.started) / 1000))}</span>
-                <Wave analyser={levels.current} />
+                <span className="num">{clockSecs(rec.seconds)}</span>
+                <Wave analyser={rec.analyser} />
               </div>
             ) : (
               <textarea
@@ -1271,22 +1224,7 @@ export function Composer({
             )}
             {recording ? (
               // The same element as the mic under the finger, so the press carries on.
-              <button
-                ref={mic}
-                className={`icon-button mic send${phase === 'lock' ? ' plain' : ''}`}
-                onPointerMove={moveRecording}
-                onPointerUp={stopRecording}
-                onPointerCancel={() => locked.current || finish(false)}
-                onContextMenu={(e) => e.preventDefault()}
-                // The release that starts or locks a recording may also click: only a new press sends.
-                onPointerDown={() => { sendDown.current = true }}
-                onClick={(e) => {
-                  if (locked.current && (e.detail === 0 || sendDown.current)) finish(true)
-                  sendDown.current = false
-                }}
-                aria-label="Send voice message"
-                title="Send (Enter)"
-              >
+              <button className={`icon-button mic send${rec.zone === 'lock' ? ' plain' : ''}`} {...held} onPointerDown={(e) => recorder.press(e)} onClick={(e) => recorder.click(e.detail)} aria-label="Send voice message" title="Send (Enter)">
                 <SendGlyph />
               </button>
             ) : text.trim() || uploads.length ? (
@@ -1294,16 +1232,16 @@ export function Composer({
                 <SendGlyph />
               </button>
             ) : (
-              <button ref={mic} className="icon-button mic" onPointerDown={(e) => void startRecording(e)} onPointerMove={moveRecording} onPointerUp={stopRecording} onPointerCancel={() => locked.current || finish(false)} onContextMenu={(e) => e.preventDefault()} onClick={(e) => e.detail === 0 && void startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
+              <button className="icon-button mic" {...held} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />
               </button>
             )}
-            {recording && phase !== 'locked' && (
+            {rec.phase === 'holding' && (
               <>
-                <span className="rec-tip" role="status">{phase === 'lock' ? 'Release to Lock' : phase === 'trash' ? 'Release to Discard' : 'Release to Send'}</span>
-                <span className={`rec-lock${phase === 'lock' ? ' on' : ''}`} aria-hidden>
-                  <Padlock open={phase !== 'lock'} />
-                  {phase !== 'lock' && (
+                <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Discard' : 'Release to Send'}</span>
+                <span className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>
+                  <Padlock open={rec.zone !== 'lock'} />
+                  {rec.zone !== 'lock' && (
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="m7.5 14 4.5-4.5 4.5 4.5" />
                     </svg>
@@ -1311,11 +1249,13 @@ export function Composer({
                 </span>
               </>
             )}
-            {!recording && tip && <span className="rec-tip" role="status">{tip}</span>}
+            {!recording && tip && <span className="rec-tip">{tip}</span>}
           </div>
         )}
+        {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
+        <span className="rec-live" role="status">{heard}</span>
       </div>
-      {plusMenu && <Sheet spec={plusMenu} onClose={() => { setPlusMenu(null); attach.current?.focus({ preventScroll: true }) }} />}
+      {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>
   )

@@ -20,7 +20,7 @@ import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, mach
 import { workspaceWaiting } from './Workspace.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { customName, E, Emoji, emojify } from './emoji.tsx'
-import { clock, glide, pageStep, plain, wallHue, motion, type Glide } from './text.ts'
+import { clock, glide, pageStep, plain, summary, topicText, wallHue, motion, type Glide } from './text.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
 import { useMessageHistory } from './useMessageHistory.ts'
@@ -107,20 +107,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
   )
 }
 
-// What a reply shows for a message with no text.
-function attachmentLabel(message: Message) {
-  const first = message.attachments[0]
-  if (!first) return 'Message'
-  if (((message.flags ?? 0) & IS_VOICE) !== 0) {
-    const s = Math.round(first.duration_secs ?? 0)
-    return s ? `Voice message, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'Voice message'
-  }
-  const type = first.content_type ?? ''
-  const kind = type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
-  return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
-}
-
-// A bot message still waiting on the owner: live buttons or selects, or a mention of him.
+// A bot message still waiting on the owner: live buttons or selects, or a mention of them.
 function hasOpenComponents(components: Component[] | undefined): boolean {
   return (components ?? []).some((c) => ((c.type === 2 && c['style'] !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)) ? !c['disabled'] : hasOpenComponents(c['components']) || (c['accessory'] ? hasOpenComponents([c['accessory']]) : false))
 }
@@ -489,7 +476,7 @@ const MessageItem = memo(function MessageItem({
               <Avatar id={reference.author.id} name={reference.author.global_name ?? reference.author.username} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} src={reference.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
             </span>
             <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</strong>
-            <span className="reply-text">{plain(reference.content, ctx.userName, ctx.channelName) || attachmentLabel(reference)}</span>
+            <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
             {!reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
           </div>
         ) : (
@@ -741,7 +728,9 @@ const dayLabel = (iso: string) => {
 
 // The callback and the first visible reply are two different events. A late
 // reply can be fetched without sending the command (and its side effects) twice.
-function CommandReceipt({ name, id, channelId, dismiss }: { name: string; id: string; channelId: string; dismiss: () => void }) {
+// Its words are also said through `say`: a live region that was there before them (one that
+// arrives together with its text is often skipped by screen readers).
+function CommandReceipt({ name, id, channelId, dismiss, say }: { name: string; id: string; channelId: string; dismiss: () => void; say: (text: string) => void }) {
   const [late, setLate] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState(false)
@@ -753,8 +742,13 @@ function CommandReceipt({ name, id, channelId, dismiss }: { name: string; id: st
     setChecking(true); setError(false)
     try { await store.loadMessages(channelId, { refresh: true }) } catch { setError(true) } finally { setChecking(false) }
   }
+  const text = error ? 'Could not check the thread.' : late ? `The bot accepted /${name}. No reply yet.` : `Waiting for /${name}…`
+  useEffect(() => {
+    say(text)
+    return () => say('')
+  }, [text, say])
   return <div className="footer-line command-receipt">
-    <span role="status">{error ? 'Could not check the thread.' : late ? `The bot accepted /${name}. No reply yet.` : `Waiting for /${name}…`}</span>
+    <span>{text}</span>
     {late && <><small>Ref {id}</small><button className="link-button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Checking…' : 'Check for reply'}</button></>}
     <button className="icon-button" aria-label="Dismiss command status" onClick={dismiss}><Icon name="close" size={14} /></button>
   </div>
@@ -896,10 +890,7 @@ function useWorking(channelId: string) {
   }, [next])
   return live.map(([id]) => {
     const user = users?.find((u) => u.id === id)
-    const state = store.data.state
-    const channel = user?.bot && state ? store.channel(channelId) : undefined
-    const machine = channel && state ? machineOf(state, channel) : null
-    return { name: machine ? agentName(state!.machine_bots, machine) : (user?.global_name ?? user?.username ?? 'Someone'), bot: Boolean(user?.bot) }
+    return { name: authorName(store.data.state?.machine_bots, user, machineOf(store.data.state, store.channel(channelId))), bot: Boolean(user?.bot) }
   })
 }
 
@@ -1015,6 +1006,7 @@ export function Chat({
   const [replyPing, setReplyPing] = useState(true)
   const startReply = useCallback((m: Message, ping = true) => { setReplyTo(m); setReplyPing(ping) }, [])
   const [receipts, setReceipts] = useState<Array<{ id: string; name: string; channelId: string }>>([])
+  const [said, setSaid] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -1056,7 +1048,7 @@ export function Chat({
       at,
       plain: true,
       title,
-      subtitle: [parent ? `#${parent.name}` : null, project.topic].filter(Boolean).join(' · ') || undefined,
+      subtitle: [parent ? `#${parent.name}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         !selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : [],
         (isPhone()
@@ -1113,6 +1105,7 @@ export function Chat({
   useEffect(() => store.show(channel.id), [channel.id])
   const parent = isThread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
   const project = parent ?? channel
+  const topic = topicText(project.topic)
   const privateReplies = useStore((d) => d.privateReplies[channel.id])
   // The message carrying the thread's board is shown in the Workspace, not in the chat.
   const list = useMemo(() => {
@@ -1387,7 +1380,8 @@ export function Chat({
 
   return (
     <section ref={selection.pane} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
-      if (e.key === 'Escape' && selection.picked && !sheet && !selection.review && !document.querySelector('.overlay,.sheet')) {
+      // An open menu or dialog is the top layer and had Escape before this (layers.ts).
+      if (e.key === 'Escape' && selection.picked) {
         e.preventDefault(); e.stopPropagation(); selection.cancel()
       }
       // As Discord: Page Up and Page Down in the message box page the messages, the browser's own step and glide.
@@ -1447,10 +1441,10 @@ export function Chat({
             </div>
           )}
           <WorkingTitle channelId={channel.id}>
-            {((project.topic && !isThread) || (isThread && parent)) && (
+            {((topic && !isThread) || (isThread && parent)) && (
               <span className="chat-sub">
                 {isThread && parent && <span className="sub-parent">#{parent.name}</span>}
-                {project.topic && !isThread && <span className="sub-topic">{project.topic}</span>}
+                {topic && !isThread && <span className="sub-topic">{topic}</span>}
               </span>
             )}
           </WorkingTitle>
@@ -1620,7 +1614,7 @@ export function Chat({
                 {isThread
                   ? `Started${list[0] ? ` ${when(list[0].timestamp)}` : ''}${parent ? ` in #${parent.name}` : ''}.`
                   : `This is the start of #${title}.`}
-                {!isThread && project.topic ? ` ${project.topic}` : ''}
+                {!isThread && topic ? ` ${topic}` : ''}
               </p>
             </div>
           )}
@@ -1733,7 +1727,8 @@ export function Chat({
             )
           )}
           <FooterStatus channelId={channel.id} scheduled={scheduledHere} />
-          {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
+          <span className="visually-hidden" role="status">{said}</span>
+          {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
           <Profiler id="composer" onRender={rendered}>
             <Composer
               channelId={channel.id}

@@ -13,11 +13,12 @@ import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { store, THREAD_TYPES, useStore } from './store.ts'
-import { clock, leave, plain } from './text.ts'
+import { clock, leave, plain, topicText } from './text.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
@@ -53,7 +54,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, chil
   const scrim = useRef<HTMLDivElement>(null)
   // The app behind is usable again as soon as the layer starts to fade.
   const shut = () => {
-    document.getElementById('root')?.removeAttribute('inert')
+    modal.release()
     leave(scrim.current ?? layer.current, () => closeRef.current())
   }
   const close = () => {
@@ -61,29 +62,19 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, chil
     else shut()
   }
 
-  // Modal: the app behind is inert, phone Back and Esc leave, focus comes back after.
+  // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
+  // In the search field Esc clears what was typed first.
+  const escape = () => {
+    const field = document.activeElement
+    if (field instanceof HTMLInputElement && field.closest('.settings-search') && field.value) setQuery('')
+    else close()
+  }
+  const modal = useModal(layer, escape, { hold: true })
   useEffect(() => {
-    const root = document.getElementById('root')
-    const before = document.activeElement as HTMLElement | null
-    root?.setAttribute('inert', '')
     history.pushState({ settings: true }, '')
     const onPop = shut
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      e.preventDefault()
-      e.stopPropagation()
-      // In the search field Esc clears what was typed first.
-      if (e.target instanceof HTMLInputElement && e.target.closest('.settings-search') && e.target.value) setQuery('')
-      else close()
-    }
     window.addEventListener('popstate', onPop)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      root?.removeAttribute('inert')
-      window.removeEventListener('popstate', onPop)
-      window.removeEventListener('keydown', onKey, true)
-      before?.focus?.()
-    }
+    return () => window.removeEventListener('popstate', onPop)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -339,7 +330,7 @@ function DevicesPage() {
                 <Confirm text={d.current ? 'Sign out this device? You will need a new pairing code.' : `Sign out ${d.name}? It will need a new pairing code.`} action="Sign out" onCancel={() => setRevoking(null)} onConfirm={() => revoke(d)} />
               ) : (
                 <>
-                  <i className={`settings-online${d.online ? ' on' : ''}`} aria-label={d.online ? 'Online' : 'Offline'} />
+                  <i className={`settings-online${d.online ? ' on' : ''}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} />
                   <div className="settings-item-text">
                     <div className="settings-label">
                       {d.name}
@@ -771,7 +762,7 @@ function ChannelsPage({ state }: { state: HubState }) {
       {c.type !== 4 && <Icon name={c.type === 15 ? 'threads' : c.type === 5 ? 'feed' : 'hash'} size={18} />}
       <div className="settings-item-text">
         <div className="settings-label">{c.name}</div>
-        {c.topic && <div className="settings-item-note">{c.topic}</div>}
+        {topicText(c.topic) && <div className="settings-item-note">{topicText(c.topic)}</div>}
       </div>
       <div className="settings-row-tools">
         <button className="icon-button" disabled={index === 0} onClick={() => move(list, index, -1)} aria-label={`Move ${c.name} up`} title="Move up">
@@ -937,12 +928,11 @@ function workspace(state: HubState, channel: Channel) {
 function ChannelOverview({ state, channel }: { state: HubState; channel: Channel }) {
   const thread = THREAD_TYPES.has(channel.type)
   const category = channel.type === 4
-  const sessions = useStore((d) => d.sessions)
+  const session = useStore((d) => d.sessions[channel.id])
   const feedback = useFeedback()
   const apply = (c: Channel) => store.apply(thread ? 'THREAD_UPDATE' : 'CHANNEL_UPDATE', c)
   const categories = state.channels.filter((c) => c.type === 4 && c.guild_id === channel.guild_id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   const ws = workspace(state, channel)
-  const session = sessions[channel.id]
   const editable = can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
   const facts = thread
     ? [

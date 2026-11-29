@@ -77,36 +77,36 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
     }
   }
   return (
-    <Dialog title="Set a custom status" grab onClose={onClose} onSubmit={(close) => void save(close)}>
-      {(close) => (
+    <Dialog
+      title="Set a custom status"
+      onClose={onClose}
+      onSubmit={(close) => void save(close)}
+      footer={(close) => (
         <>
-        <div className="modal-body">
-          <label className="field">
-            <span className="field-label">What's cookin', {me?.global_name ?? me?.username ?? 'you'}?</span>
-            <input value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => setText(e.target.value)} />
-          </label>
-          <label className="field">
-            <span className="field-label">Clear after</span>
-            <select value={after} onChange={(e) => setAfter(Number(e.target.value))}>
-              {CLEAR_AFTER.map((c, i) => (
-                <option key={c.label} value={i}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {error && <div className="error">{error}</div>}
-        </div>
-        <div className="modal-footer">
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary">
             Save
           </button>
-        </div>
         </>
       )}
+    >
+      <label className="field">
+        <span className="field-label">What's cookin', {me?.global_name ?? me?.username ?? 'you'}?</span>
+        <input value={text} maxLength={128} autoFocus placeholder="Support has arrived!" onChange={(e) => setText(e.target.value)} />
+      </label>
+      <label className="field">
+        <span className="field-label">Clear after</span>
+        <select value={after} onChange={(e) => setAfter(Number(e.target.value))}>
+          {CLEAR_AFTER.map((c, i) => (
+            <option key={c.label} value={i}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <div className="error">{error}</div>}
     </Dialog>
   )
 }

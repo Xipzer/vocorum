@@ -98,7 +98,7 @@ const SECTIONS: Array<{ state: SessionSummary['state']; title: string }> = [
   { state: 'done', title: 'Done since you looked' },
 ]
 
-// Wide (1500px of page and up): what needs him as a band of cards, then every machine's agents
+// Wide (1500px of page and up): what needs the reader as a band of cards, then every machine's agents
 // side by side, with extensions' footers and what finished in a rail from 2400px.
 function useWidth() {
   const ref = useRef<HTMLElement>(null)

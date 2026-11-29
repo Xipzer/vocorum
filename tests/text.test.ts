@@ -1,0 +1,40 @@
+import { expect, test } from 'vitest'
+import { topicText } from '../web/src/text.ts'
+
+test("a project channel's topic reads as its folder, not as the bot's tags", () => {
+  expect(topicText('<kimaki><directory>/home/alice/code/site</directory><app>123456789012345678</app></kimaki>')).toBe('~/code/site')
+  expect(topicText('<kimaki><directory>/Users/alice/site</directory></kimaki>')).toBe('~/site')
+  expect(topicText('<kimaki><directory>/srv/site</directory><app>1</app></kimaki>')).toBe('/srv/site')
+  expect(topicText('Docs live here <kimaki><directory>/home/alice</directory></kimaki>')).toBe('Docs live here ~')
+  expect(topicText('<kimaki><app>1</app></kimaki>')).toBe('')
+  expect(topicText('~/code/kimaki')).toBe('~/code/kimaki')
+  expect(topicText('Use <b> for bold')).toBe('Use <b> for bold')
+  expect(topicText(null)).toBe('')
+})
+
+test('a message with no text of its own is summed up by what its components say, else by what it carries', async () => {
+  const { summary } = await import('../web/src/text.ts')
+  const base = { content: '', attachments: [], flags: 0, components: [] }
+  expect(summary({ ...base, content: '**Done** <@1>' }, () => 'alice')).toBe('Done @alice')
+  expect(summary({ ...base, components: [{ type: 17, components: [{ type: 10, content: '## Deploy' }, { type: 9, components: [{ type: 10, content: 'All **green**' }], accessory: { type: 2, label: 'Open' } }] }] })).toBe('Deploy All green')
+  expect(summary({ ...base, attachments: [{ filename: 'a.png', content_type: 'image/png' }, { filename: 'b.png', content_type: 'image/png' }] as never })).toBe('Image and 1 more')
+  expect(summary({ ...base, flags: 1 << 13, attachments: [{ filename: 'v.ogg', content_type: 'audio/ogg', duration_secs: 75 }] as never })).toBe('Voice message, 1:15')
+  expect(summary(base)).toBe('Message')
+})
+
+test('a page moves to a newer build only when that costs the person nothing', async () => {
+  const { entryOf, mayReload } = await import('../web/src/fresh.ts')
+  expect(entryOf('<head><script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-AbC123.js"></script></head>')).toBe('/assets/index-AbC123.js')
+  expect(entryOf('<script type="module" src="/src/main.tsx"></script>')).toBeNull()
+  const minute = 60_000
+  // Hidden: yes, unless a call, recording or upload would be cut off.
+  expect(mayReload({ hidden: true, busy: false, sinceTouch: 0, sinceShown: 10 * minute })).toBe(true)
+  expect(mayReload({ hidden: true, busy: true, sinceTouch: 10 * minute, sinceShown: 10 * minute })).toBe(false)
+  // In view and in use: no. Untouched for five minutes: yes.
+  expect(mayReload({ hidden: false, busy: false, sinceTouch: 20_000, sinceShown: 10 * minute })).toBe(false)
+  expect(mayReload({ hidden: false, busy: false, sinceTouch: 5 * minute, sinceShown: 10 * minute })).toBe(true)
+  // Just come back to the page and not yet touched it: yes. Touched since arriving: no.
+  expect(mayReload({ hidden: false, busy: false, sinceTouch: 2 * minute, sinceShown: 1_000 })).toBe(true)
+  expect(mayReload({ hidden: false, busy: false, sinceTouch: 400, sinceShown: 1_000 })).toBe(false)
+  expect(mayReload({ hidden: false, busy: false, sinceTouch: 2 * minute, sinceShown: 4_000 })).toBe(false)
+})

@@ -16,6 +16,7 @@ import path from 'node:path'
 import { createClient } from '@libsql/client'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { findSecrets, jobDir, openHubDb, openTwin, readJson, writeJson } from './local.ts'
+import { componentFiles } from '../mirror-files.ts'
 import { DiscordRest, snowflakeTime, THREAD_TYPES } from './rest.ts'
 
 export type PurgeOptions = {
@@ -140,7 +141,9 @@ export async function makePlan(rest: DiscordRest, config: HubConfig, paths: HubP
         }
         // Safe only when the hub holds a copy of every file, or Discord had already lost it.
         const files = JSON.parse(String(r['attachments'] ?? '[]')) as Array<{ id?: string; url?: string; missing?: boolean }>
-        if (files.some((f) => !f.missing && (CDN.test(f.url ?? '') || !copies.has(String(f.id))))) {
+        // A file shown only through components counts too (mirror-files.ts): one the hub has not listed yet is not copied.
+        const shown = String(r['components'] ?? '').includes('discordapp') ? componentFiles(JSON.parse(String(r['components']))) : []
+        if (files.some((f) => !f.missing && (CDN.test(f.url ?? '') || !copies.has(String(f.id)))) || shown.some((s) => !files.some((f) => f.id === s.id))) {
           state.unsafe = true
           skipped.not_copied++
           continue

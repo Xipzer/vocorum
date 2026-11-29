@@ -1,3 +1,22 @@
-// What a restart of the app would cut off right now: a joined call, a voice note being
-// recorded. An automatic update waits while anything is listed here.
-export const busy = new Set<'call' | 'recording'>()
+// What a restart or reload of the app would cut off right now: a joined call, a voice note being
+// recorded, a file being uploaded. An automatic update or a move to a new build waits while
+// anything is listed here.
+type Kind = 'call' | 'recording' | 'upload'
+export const busy = new Set<Kind>()
+
+const counts = new Map<Kind, number>()
+
+/** One more thing of this kind is under way (two chats side by side can each be recording or
+ *  uploading); the function it returns ends it, once. */
+export function hold(kind: Kind): () => void {
+  counts.set(kind, (counts.get(kind) ?? 0) + 1)
+  busy.add(kind)
+  let held = true
+  return () => {
+    if (!held) return
+    held = false
+    const left = (counts.get(kind) ?? 1) - 1
+    counts.set(kind, left)
+    if (!left) busy.delete(kind)
+  }
+}

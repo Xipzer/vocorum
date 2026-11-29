@@ -7,7 +7,7 @@ import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
-import { agentName, store, useStore } from './store.ts'
+import { authorName, store, useStore } from './store.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import './profile.css'
 
@@ -15,7 +15,7 @@ export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void }
 
 export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | null): SheetSpec {
-  const title = of.machine ? agentName(store.data.state?.machine_bots, of.machine) : (of.user.global_name ?? of.user.username)
+  const title = authorName(store.data.state?.machine_bots, of.user, of.machine)
   return { title, at, groups: [], card: (finish) => <ProfileCard of={of} channelId={channelId} finish={finish} /> }
 }
 
@@ -29,7 +29,7 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
   const running = machine ? p?.machines?.find((m) => m.machine.toLowerCase() === machine.toLowerCase()) : undefined
   const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
-  const name = machine ? agentName(state.machine_bots, machine) : (user.global_name ?? user.username)
+  const name = authorName(state.machine_bots, user, machine)
   const hue = user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
   const where = (id: string | null) => {
     if (!id) return 'Overview'
@@ -57,7 +57,7 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
       <div className="profile-banner" style={{ background: hue }} />
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} src={machine ? machineIcon(state.machine_icons, machine, 'avatar') : null} />
-        <i className={`presence ${status}`} aria-label={STATUS_TEXT[status]} />
+        <i className={`presence ${status}`} role="img" aria-label={STATUS_TEXT[status]} />
       </div>
       <div className="profile-body">
         <div className="profile-name"><E>{name}</E></div>

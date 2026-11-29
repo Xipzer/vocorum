@@ -152,6 +152,100 @@ test.skipIf(!ready)('a modal select, radio group and checkboxes reach the bot as
   await page.context().close()
 })
 
+test.skipIf(!ready)('the modal by keyboard alone: a named dialog, Escape for the list then the modal, every field reached', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1584, height: 991 }, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(10_000)
+  await page.goto(`${owner.origin}/#/c/${channel.id}`)
+  const order = page.locator('.message').getByRole('button', { name: 'Order', exact: true })
+  const modal = page.getByRole('dialog', { name: 'Place an order' })
+  const focused = (el: ReturnType<Page['locator']>) => el.evaluate((node) => node === document.activeElement)
+  const inside = (el: ReturnType<Page['locator']>) => el.evaluate((node) => node.contains(document.activeElement))
+  const flavours = modal.getByRole('button', { name: /^Flavours/ })
+  const list = page.getByRole('listbox', { name: 'Choose flavours' })
+  const sent = submits.length
+
+  await order.focus()
+  await page.keyboard.press('Enter')
+  await modal.waitFor()
+  expect(await modal.getAttribute('aria-modal')).toBe('true')
+  // Focus starts on the first text field; the select before it is one step back.
+  await expect.poll(() => focused(modal.getByRole('textbox'))).toBe(true)
+  await page.keyboard.press('Shift+Tab')
+  expect(await focused(flavours)).toBe(true)
+
+  // Escape closes the open list and nothing else; focus is back on the select.
+  await page.keyboard.press('Enter')
+  await list.waitFor()
+  await expect.poll(() => focused(list.getByRole('option', { name: 'Apple' }))).toBe(true)
+  await page.keyboard.press('Escape')
+  await list.waitFor({ state: 'detached' })
+  expect(await modal.count()).toBe(1)
+  await expect.poll(() => focused(flavours)).toBe(true)
+
+  // Two flavours: Enter picks, the arrows move, Tab stays in the list and reaches Done.
+  await page.keyboard.press('Enter')
+  await list.waitFor()
+  await expect.poll(() => focused(list.getByRole('option', { name: 'Apple' }))).toBe(true)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  expect(await focused(list.getByRole('option', { name: /Cherry/ }))).toBe(true)
+  await page.keyboard.press('Enter')
+  const done = page.getByRole('button', { name: 'Done' })
+  for (let i = 0; i < 6 && !(await focused(done)); i++) {
+    await page.keyboard.press('Tab')
+    expect(await inside(page.locator('.sheet.choice-sheet'))).toBe(true)
+  }
+  await page.keyboard.press('Enter')
+  await list.waitFor({ state: 'detached' })
+  await expect.poll(() => flavours.textContent()).toBe('Apple, Cherry')
+  await expect.poll(() => focused(flavours)).toBe(true)
+
+  // On through the name, the optional select, the radios, the checkboxes and the buttons.
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Bea')
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('button', { name: /^Deliver to/ }))).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('radio', { name: /Small/ }))).toBe(true)
+  await page.keyboard.press('ArrowDown')
+  expect(await modal.getByRole('radio', { name: /Large/ }).isChecked()).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('checkbox', { name: 'Sprinkles' }))).toBe(true)
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('checkbox', { name: 'Gift wrap' }))).toBe(true)
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('button', { name: 'Cancel' }))).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await focused(modal.getByRole('button', { name: 'Submit' }))).toBe(true)
+  // Tab past the last control comes round to the first, inside the modal.
+  await page.keyboard.press('Tab')
+  expect(await inside(modal)).toBe(true)
+  await page.keyboard.press('Shift+Tab')
+  expect(await focused(modal.getByRole('button', { name: 'Submit' }))).toBe(true)
+  await page.keyboard.press('Enter')
+  await modal.waitFor({ state: 'detached' })
+  await expect.poll(() => submits.length).toBe(sent + 1)
+  const answers = Object.fromEntries((submits.at(-1)!['components'] as Array<{ component: { custom_id: string; value?: unknown; values?: unknown } }>).map((c) => [c.component.custom_id, c.component.value ?? c.component.values]))
+  expect(answers).toMatchObject({ flavours: ['apple', 'cherry'], name: 'Bea', size: 'large', extras: ['sprinkles'], gift: true })
+  // Focus is back on the button that asked for the modal.
+  await expect.poll(() => focused(order)).toBe(true)
+
+  // Escape closes the modal itself, and focus returns again.
+  await page.keyboard.press('Enter')
+  await modal.waitFor()
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'detached' })
+  await expect.poll(() => focused(order)).toBe(true)
+  await ctx.close()
+}, 60_000)
+
 test.skipIf(!ready)('phone: the modal select opens as a sheet', async () => {
   const page = await open({ width: 390, height: 844 }, true)
   await page.screenshot({ path: path.join(shots, 'modal-fields-phone.png') })

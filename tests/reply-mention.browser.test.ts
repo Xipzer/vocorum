@@ -60,3 +60,48 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the rep
     expect(await toggle.count()).toBe(0)
   } finally { await browser.close(); await demo.stop(); await t.cleanup() }
 }, 60_000)
+
+// The same for a voice note: the reply and its @ are read when the note is sent, not when recording began.
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a voice note replies, and pings, as the reply bar stands when it is sent', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), demo = await startDemoBot(t.hub)
+  const browser = await chromium.launch({ executablePath: chrome, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  try {
+    const channel = demo.website.id
+    const question = await demo.website.send('Which logo should we use?')
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await ctx.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const page = await ctx.newPage(); page.setDefaultTimeout(10_000)
+    await page.goto(`${owner.origin}/#/c/${channel}`)
+    await page.locator(`#m-${question.id}`).waitFor()
+    const toggle = page.locator('.footer-line .reply-ping'), notes = page.locator('.message .voice-message')
+    // Records until the timer shows a second, so there is sound to send.
+    const record = async () => {
+      await page.getByRole('button', { name: 'Record a voice message' }).click()
+      await page.locator('.recording-label .num').filter({ hasText: /^0:0[1-9]/ }).waitFor()
+    }
+    const posted = () => page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/client/channels/${channel}/messages`))
+
+    // The ping is turned off while recording.
+    await hoverReply(page, question.id)
+    await expect.poll(() => toggle.textContent()).toBe('@ ON')
+    await record()
+    await toggle.click()
+    await expect.poll(() => toggle.textContent()).toBe('@ OFF')
+    let sent = posted()
+    await page.getByRole('button', { name: 'Send voice message' }).click()
+    expect((await sent).postDataJSON()).toMatchObject({ voice: true, message_reference: { message_id: question.id }, allowed_mentions: { replied_user: false } })
+    await notes.nth(0).waitFor()
+    await expect.poll(() => toggle.count()).toBe(0)
+
+    // Reply is chosen while recording: the note is that reply, and the reply bar clears after it.
+    await record()
+    await hoverReply(page, question.id)
+    await expect.poll(() => toggle.textContent()).toBe('@ ON')
+    sent = posted()
+    await page.getByRole('button', { name: 'Send voice message' }).click()
+    expect((await sent).postDataJSON()).toMatchObject({ voice: true, message_reference: { message_id: question.id }, allowed_mentions: { replied_user: true } })
+    await notes.nth(1).waitFor()
+    await expect.poll(() => toggle.count()).toBe(0)
+  } finally { await browser.close(); await demo.stop(); await t.cleanup() }
+}, 60_000)

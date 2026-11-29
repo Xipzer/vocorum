@@ -5,9 +5,9 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Channel, SessionSummary } from './api.ts'
+import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
-import { Dialog } from './Dialog.tsx'
 import { native } from './native.ts'
 import { plain } from './text.ts'
 
@@ -106,53 +106,47 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
   }
 
   return (
-    <div className="overlay switcher-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="switcher" role="dialog" aria-label="Quick switcher">
-        <div className="switcher-field">
-          <input
-            ref={input}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Where would you like to go?"
-            aria-label="Where would you like to go?"
-            spellCheck={false}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault()
-                if (items.length) setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
-              } else if (e.key === 'Enter') {
-                e.preventDefault()
-                choose(query.trim() ? items[pick] : undefined)
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                e.stopPropagation()
-                onClose()
-              }
-            }}
-          />
-        </div>
-        <div className="switcher-list" ref={list}>
-          {items.map((item, index) => (
-            <Fragment key={`${item.kind}${item.id}`}>
-            {!query.trim() && (index === 0 || items[index - 1]!.needs !== item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
-            <button className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`} onMouseMove={() => setPick(index)} onClick={() => choose(item)}>
-              <Icon name={item.icon} size={16} />
-              <span className="switcher-label">{item.label}</span>
-              {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
-              {item.sub && <span className="switcher-sub">{item.sub}</span>}
-              {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
-              {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} aria-label={item.state === 'busy' ? 'Working' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
-              {item.side && <span className="switcher-side">{item.side}</span>}
-            </button>
-            </Fragment>
-          ))}
-          {query.trim() && items.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
-        </div>
-        <div className="switcher-tip">
-          Type <kbd>#</kbd> for channels, <kbd>*</kbd> for servers, <kbd>@</kbd> for people. <kbd>Enter</kbd> on empty goes back.
-        </div>
+    <Dialog title="Quick switcher" bare className="switcher" layer="switcher-overlay" exit={0} onClose={onClose}>
+      <div className="switcher-field">
+        <input
+          ref={input}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Where would you like to go?"
+          aria-label="Where would you like to go?"
+          spellCheck={false}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              if (items.length) setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length)
+            } else if (e.key === 'Enter') {
+              e.preventDefault()
+              choose(query.trim() ? items[pick] : undefined)
+            }
+          }}
+        />
       </div>
-    </div>
+      <div className="switcher-list" ref={list}>
+        {items.map((item, index) => (
+          <Fragment key={`${item.kind}${item.id}`}>
+          {!query.trim() && (index === 0 || items[index - 1]!.needs !== item.needs) && <div className="switcher-head">{item.needs ? 'Needs you' : 'Recent and unread'}</div>}
+          <button className={`switcher-item${index === pick ? ' picked' : ''}${item.unread ? ' unread' : ''}`} onMouseMove={() => setPick(index)} onClick={() => choose(item)}>
+            <Icon name={item.icon} size={16} />
+            <span className="switcher-label">{item.label}</span>
+            {item.mentions > 0 && <span className="badge num">{item.mentions}</span>}
+            {item.sub && <span className="switcher-sub">{item.sub}</span>}
+            {item.why ? <span className="switcher-why">{item.why}</span> : <span className="switcher-gap" />}
+            {item.state && item.state !== 'idle' && item.state !== 'done' && <i className={`st ${item.state}`} role="img" aria-label={item.state === 'busy' ? 'Working' : item.state === 'waiting' ? 'Waiting for you' : 'Failed'} />}
+            {item.side && <span className="switcher-side">{item.side}</span>}
+          </button>
+          </Fragment>
+        ))}
+        {query.trim() && items.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
+      </div>
+      <div className="switcher-tip">
+        Type <kbd>#</kbd> for channels, <kbd>*</kbd> for servers, <kbd>@</kbd> for people. <kbd>Enter</kbd> on empty goes back.
+      </div>
+    </Dialog>
   )
 }
 
@@ -194,15 +188,13 @@ function Keys({ keys }: { keys: string }) {
 
 export function ShortcutSheet({ onClose }: { onClose: () => void }) {
   return (
-    <Dialog title="Keyboard shortcuts" className="shortcuts" onClose={onClose}>
-      <div className="modal-body">
-        {SHORTCUTS.map(([keys, what]) => (
-          <div key={keys} className="shortcut-row">
-            <span>{what}</span>
-            <Keys keys={keys} />
-          </div>
-        ))}
-      </div>
+    <Dialog title="Keyboard shortcuts" className="shortcuts" grab={false} onClose={onClose}>
+      {SHORTCUTS.map(([keys, what]) => (
+        <div key={keys} className="shortcut-row">
+          <span>{what}</span>
+          <Keys keys={keys} />
+        </div>
+      ))}
     </Dialog>
   )
 }

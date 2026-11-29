@@ -1,6 +1,7 @@
 // Voice notes in the built PWA, with Chromium's fake microphone: click to
 // record on desktop (Enter sends, Esc cancels) and hold to record on a touch
 // phone. The demo bot answers voice notes. Screenshots go to $HUB_SCREENSHOTS.
+// Wherever a recording ends, the microphone, the recorder and the level meter are let go.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 
 import fs from 'node:fs'
@@ -65,6 +66,44 @@ afterAll(async () => {
   await hub?.stop()
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
+
+type MediaSeen = { asked: number; tracks: MediaStreamTrackState[]; recorders: RecordingState[]; contexts: AudioContextState[] }
+declare global {
+  interface Window {
+    mediaWatch: { hold: () => void; open: () => void; unplug: () => void; read: () => MediaSeen }
+  }
+}
+
+// Every microphone stream, MediaRecorder and AudioContext the page opens, so a test can see
+// each one let go. `hold` keeps the next microphone from opening until `open`; `unplug` ends
+// the tracks the way a pulled headset does.
+function watchMedia() {
+  if (!navigator.mediaDevices) return
+  const streams: MediaStream[] = [], recorders: MediaRecorder[] = [], contexts: AudioContext[] = []
+  let asked = 0, gate: Promise<void> | null = null, open = () => {}
+  const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    asked++
+    const wait = gate, stream = await get(constraints)
+    streams.push(stream)
+    await wait
+    return stream
+  }
+  window.AudioContext = class extends AudioContext { constructor(options?: AudioContextOptions) { super(options); contexts.push(this) } }
+  window.MediaRecorder = class extends MediaRecorder { constructor(stream: MediaStream, options?: MediaRecorderOptions) { super(stream, options); recorders.push(this) } }
+  window.mediaWatch = {
+    hold: () => { gate = new Promise((done) => { open = () => { gate = null; done() } }) },
+    open: () => open(),
+    unplug: () => { for (const stream of streams) for (const track of stream.getTracks()) { track.stop(); track.dispatchEvent(new Event('ended')) } },
+    read: () => ({ asked, tracks: streams.flatMap((s) => s.getTracks().map((t) => t.readyState)), recorders: recorders.map((r) => r.state), contexts: contexts.map((c) => c.state) }),
+  }
+}
+const media = (page: Page) => page.evaluate(() => window.mediaWatch.read())
+// Nothing of a recording is left open: no live track, no running recorder, no open audio context.
+const released = (page: Page) => expect.poll(async () => {
+  const m = await media(page)
+  return [...m.tracks.filter((s) => s !== 'ended'), ...m.recorders.filter((s) => s !== 'inactive'), ...m.contexts.filter((s) => s !== 'closed')]
+}, SLOW).toEqual([])
 
 const voiceNotes = (page: Page) => page.locator('.message .voice-message')
 // Waits are on the page's own state and clock, so they hold however busy the machine is.
@@ -197,13 +236,20 @@ test.skipIf(!ready)('a mirrored voice message plays its own local bytes after re
 
 test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter sends; Esc cancels', async () => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(watchMedia)
   const page = await context.newPage()
   await pair(page)
   await page.goto(`${origin}/#/c/${demo.thread.id}`)
   const before = await voiceNotes(page).count()
+  // What a screen reader is told: one status element, there before any recording, whose text changes.
+  const said = page.locator('.footer [role=status].rec-live')
+  await said.waitFor({ state: 'attached' })
+  expect(await said.textContent()).toBe('')
+  const told = await said.elementHandle()
   const timer = await watchTimer(page, 'pointerdown')
   await page.getByRole('button', { name: 'Record a voice message' }).click()
   await page.locator('.recording-label').waitFor()
+  expect(await said.textContent()).toBe('Recording a voice message. Enter sends it, Escape discards it.')
   await timerAt(page, 1)
   await pageWait(page, 500)
   // The timer counts real seconds on the page's clock.
@@ -212,6 +258,8 @@ test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter send
   await page.keyboard.press('Enter')
   await noteArrives(page, before)
   expect(await voiceNotes(page).count()).toBe(before + 1)
+  await expect.poll(() => said.textContent()).toBe('Voice message sent.')
+  await released(page)
   await page.getByRole('button', { name: 'Play voice note' }).last().click()
   await playing(voiceNotes(page).last())
   await page.locator('.message', { hasText: 'Got it: your voice message' }).last().waitFor(SLOW)
@@ -222,6 +270,10 @@ test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter send
   await timerAt(page, 0)
   await page.keyboard.press('Escape')
   await page.locator('.recording-label').waitFor({ state: 'detached' })
+  expect(await said.textContent()).toBe('Recording discarded.')
+  expect(await told!.evaluate((el) => el.isConnected)).toBe(true)
+  await released(page)
+  expect((await media(page)).asked).toBe(2)
   // Long enough on the page's clock for a send to show, had there been one.
   await pageWait(page, 1500)
   await expect(voiceNotes(page).count()).resolves.toBe(before + 1)
@@ -230,6 +282,7 @@ test.skipIf(!ready)('desktop: click the mic, see the timer and level, Enter send
 
 test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys open, move and close it', async () => {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(watchMedia)
   const page = await context.newPage()
   await pair(page)
   await page.goto(`${origin}/#/c/${demo.thread.id}`)
@@ -270,14 +323,202 @@ test.skipIf(!ready)('desktop: + opens a menu to upload, schedule or record; keys
   await page.getByRole('button', { name: 'Send voice message' }).click()
   await noteArrives(page, before)
   expect(await voiceNotes(page).count()).toBe(before + 1)
+  await released(page)
   await expect(page.locator('.composer textarea').inputValue()).resolves.toBe('Later, please')
   await context.close()
+}, 120_000)
+
+// A paired desktop page on the session thread, watching what it opens and what it uploads.
+async function desktop() {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' })
+  await context.addInitScript(watchMedia)
+  const page = await context.newPage()
+  await pair(page)
+  page.setDefaultTimeout(8000)
+  await page.goto(`${origin}/#/c/${demo.thread.id}`)
+  await page.locator('.message').last().waitFor()
+  const uploads: string[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/uploads') uploads.push(r.url()) })
+  // A native confirm() would be dismissed unseen: the app asks in its own sheet.
+  page.on('dialog', (d) => { uploads.push(`dialog: ${d.message()}`); void d.dismiss() })
+  const mic = page.getByRole('button', { name: 'Record a voice message' }), bar = page.locator('.recording-label')
+  // No note is on its way, waiting or refused.
+  const quiet = async () => {
+    expect(uploads).toEqual([])
+    expect(await page.getByText(/voice note|Nothing was recorded/).count()).toBe(0)
+  }
+  return { context, page, uploads, mic, bar, quiet }
+}
+
+test.skipIf(!ready)('leaving the channel while recording, or while the microphone is still opening, lets go of it', async () => {
+  const { context, page, mic, bar, quiet } = await desktop()
+  try {
+    const before = await voiceNotes(page).count()
+    const leave = async () => { await page.locator('.sidebar .channel', { hasText: 'website' }).first().click(); await page.locator('.chat-title', { hasText: 'website' }).waitFor() }
+    const back = async () => { await page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).first().click(); await page.locator('.chat-title', { hasText: 'Fix footer' }).waitFor(); await mic.waitFor() }
+    await mic.click()
+    await bar.waitFor()
+    await timerAt(page, 1)
+    expect(await media(page)).toMatchObject({ asked: 1, tracks: ['live'], recorders: ['recording'] })
+    await leave()
+    await released(page)
+
+    // The microphone opens after the chat has gone: closed at once, and never recorded from.
+    await back()
+    await page.evaluate(() => window.mediaWatch.hold())
+    await mic.click()
+    await expect.poll(async () => (await media(page)).tracks).toEqual(['ended', 'live'])
+    await leave()
+    await page.evaluate(() => window.mediaWatch.open())
+    await released(page)
+    expect(await media(page)).toMatchObject({ asked: 2, recorders: ['inactive'] })
+
+    // Nothing was sent or kept, and the thread's mic is ready again.
+    await back()
+    expect(await bar.count()).toBe(0)
+    expect(await voiceNotes(page).count()).toBe(before)
+    await quiet()
+  } finally { await context.close() }
+}, 120_000)
+
+test.skipIf(!ready)('a double click or a held Enter starts one recording; Esc lets go of everything', async () => {
+  const { context, page, mic, bar, quiet } = await desktop()
+  try {
+    const box = (await mic.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+    const cancel = async () => { await page.keyboard.press('Escape'); await bar.waitFor({ state: 'detached' }); await released(page) }
+    // Both clicks land while the microphone is opening.
+    await page.evaluate(() => window.mediaWatch.hold())
+    await page.mouse.dblclick(x, y)
+    await page.evaluate(() => window.mediaWatch.open())
+    await bar.waitFor()
+    expect(await media(page)).toMatchObject({ asked: 1, tracks: ['live'], recorders: ['recording'] })
+    await cancel()
+
+    // The microphone opens between the clicks: the second lands on Send and does not send.
+    await page.mouse.click(x, y)
+    await bar.waitFor()
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await frames(page, 2)
+    expect(await bar.count()).toBe(1)
+    expect((await media(page)).asked).toBe(2)
+    await cancel()
+
+    // Enter held on the mic: its repeats neither open a second microphone nor send the note.
+    await mic.focus()
+    await page.evaluate(() => window.mediaWatch.hold())
+    await page.keyboard.down('Enter')
+    for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+    await page.evaluate(() => window.mediaWatch.open())
+    await bar.waitFor()
+    for (let i = 0; i < 3; i++) await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter')
+    await frames(page, 2)
+    expect(await bar.count()).toBe(1)
+    expect(await media(page)).toMatchObject({ asked: 3, recorders: ['inactive', 'inactive', 'recording'] })
+    await cancel()
+    await quiet()
+  } finally { await context.close() }
+}, 120_000)
+
+test.skipIf(!ready)('the microphone going away mid-recording sends nothing: the note waits as an unsent draft', async () => {
+  const { context, page, uploads, mic, bar } = await desktop()
+  try {
+    const before = await voiceNotes(page).count()
+    const draft = page.getByRole('group', { name: 'Voice recording' })
+    // How many recordings the device is keeping.
+    const kept = () => page.evaluate(() => new Promise<number>((done, fail) => {
+      const open = indexedDB.open('vocorum-voice-drafts')
+      open.onerror = () => fail(open.error)
+      open.onsuccess = () => { const count = open.result.transaction('drafts').objectStore('drafts').count(); count.onsuccess = () => done(count.result) }
+    }))
+    const lose = async () => {
+      await mic.click()
+      await bar.waitFor()
+      await timerAt(page, 1)
+      await page.evaluate(() => window.mediaWatch.unplug())
+      await draft.getByText('Unsent voice note', { exact: true }).waitFor()
+      await draft.getByText('The microphone stopped.', { exact: true }).waitFor()
+      expect(await bar.count()).toBe(0)
+      await released(page)
+    }
+    await lose()
+    expect(uploads).toEqual([])
+    expect(await voiceNotes(page).count()).toBe(before)
+    // The recording bar is gone for good: the bin has nothing left to pretend to discard.
+    expect(await page.getByRole('button', { name: 'Discard voice message' }).count()).toBe(0)
+    // Kept on the device: still there after a reload, with the audio to save. Retry sends it.
+    await page.reload()
+    const saved = page.waitForEvent('download')
+    await draft.getByRole('link', { name: 'Save audio' }).click()
+    expect(fs.statSync((await (await saved).path())!).size).toBeGreaterThan(1024)
+    expect(uploads).toEqual([])
+    await draft.getByRole('button', { name: 'Retry', exact: true }).click()
+    await noteArrives(page, before)
+    await draft.waitFor({ state: 'detached' })
+    expect(await kept()).toBe(0)
+
+    // Lost again, and discarded: the app asks first, in its own sheet.
+    await lose()
+    await draft.getByRole('button', { name: 'Discard', exact: true }).click()
+    expect(await draft.count()).toBe(1)
+    await expect.poll(kept).toBe(1)
+    await page.getByRole('menuitem', { name: 'Discard' }).click()
+    await draft.waitFor({ state: 'detached' })
+    expect(await kept()).toBe(0)
+    expect(await voiceNotes(page).count()).toBe(before + 1)
+    expect(uploads.length).toBe(1)
+  } finally { await context.close() }
+}, 120_000)
+
+test.skipIf(!ready)('a locked recording leaves Esc to an open menu and Enter to the search field', async () => {
+  const { context, page, mic, bar, uploads } = await desktop()
+  try {
+    const before = await voiceNotes(page).count()
+    await mic.click()
+    await bar.waitFor()
+    await timerAt(page, 1)
+    // Esc closes the menu, and only the menu.
+    await page.locator('.message').first().click({ button: 'right' })
+    await page.getByRole('menu').waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('menu').waitFor({ state: 'detached' })
+    expect(await bar.count()).toBe(1)
+    // Enter in the search field searches, and only searches.
+    await page.keyboard.press('Control+f')
+    const search = page.getByRole('textbox', { name: 'Search messages' })
+    await search.fill('footer')
+    await search.press('Enter')
+    await page.locator('.side-panel .panel-meta', { hasText: /\d+ results?/ }).waitFor()
+    expect(await bar.count()).toBe(1)
+    expect(uploads).toEqual([])
+    // Esc there closes the search; the recording is still running.
+    await search.press('Escape')
+    await search.waitFor({ state: 'detached' })
+    expect(await bar.count()).toBe(1)
+    expect(await media(page)).toMatchObject({ tracks: ['live'], recorders: ['recording'] })
+    // With nothing open and no field in use, Enter sends as before.
+    await page.keyboard.press('Enter')
+    await noteArrives(page, before)
+    await released(page)
+    // Enter on the bin is the bin's: it discards, it does not send.
+    await mic.click()
+    await bar.waitFor()
+    await timerAt(page, 1)
+    await page.getByRole('button', { name: 'Discard voice message' }).focus()
+    await page.keyboard.press('Enter')
+    await bar.waitFor({ state: 'detached' })
+    await released(page)
+    expect(uploads.length).toBe(1)
+    expect(await page.getByText('Sending voice note…').count()).toBe(0)
+  } finally { await context.close() }
 }, 120_000)
 
 // Phones record as Discord does on iPhone: hold the mic, release to send, slide up
 // onto the lock to keep recording hands-free, the bin to drop it.
 async function phone() {
   const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, serviceWorkers: 'block' })
+  await context.addInitScript(watchMedia)
   const page = await context.newPage()
   const cdp = await pair(page)
   page.setDefaultTimeout(8000)
@@ -365,6 +606,7 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
     expect(await voiceNotes(page).count()).toBe(before + 1)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Record a voice message' }).waitFor()
+    await released(page)
   } finally { await context.close() }
 }, 120_000)
 
@@ -396,6 +638,7 @@ test.skipIf(!ready)('phone: slide up onto the lock, recording carries on after r
     await noteArrives(page, before)
     expect(await voiceNotes(page).count()).toBe(before + 1)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
+    await released(page)
   } finally { await context.close() }
 }, 120_000)
 
@@ -411,6 +654,7 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     await page.locator('.rec-lock').waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'Discard voice message' }).tap()
     await page.locator('.recording-label').waitFor({ state: 'detached' })
+    await released(page)
     // Held, slid onto the bin, released.
     await touch('touchStart')
     await page.locator('.recording-label').waitFor()
@@ -422,6 +666,7 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     await page.getByText('Release to Discard', { exact: true }).waitFor()
     await touch('touchEnd', over)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
+    await released(page)
     // A tap records nothing and shows the hint. The app tells a tap from a hold by the time
     // between its own pointer events, so they are stamped in the page and the release follows
     // the touch at once.
@@ -438,6 +683,8 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     await pageWait(page, 1500)
     expect(await page.locator('.recording-label').count()).toBe(0)
     expect(await voiceNotes(page).count()).toBe(before)
+    // The tap's microphone, opened after the finger had gone, was closed too.
+    await released(page)
   } finally { await context.close() }
 }, 120_000)
 

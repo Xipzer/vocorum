@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
-import { Client, GatewayIntentBits, type Message } from 'discord.js'
+import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
@@ -236,6 +236,74 @@ test('live: a file sent only as a Discord link is downloaded to the hub once; a 
   expect((await put('/messages/980000000000000010', { ...message, content: 'results v3', edited_timestamp: '2026-11-24T20:01:00.000Z' })).status).toBe(200)
   ;[copy, kept] = await load()
   expect(kept).toMatchObject({ filename: 'old.csv', missing: true, url: '' })
+})
+
+// Kimaki's uploads on Discord are Components V2 messages: the file is in a File component (or a
+// gallery), not in the attachments list, behind a signed link that works for a day.
+const shownFile = (attachment: string, name: string, extra: Record<string, unknown> = {}) => ({ url: `https://cdn.discordapp.com/attachments/1/${attachment}/${name}?ex=1&hm=2`, proxy_url: `https://media.discordapp.net/attachments/1/${attachment}/${name}?ex=1&hm=2`, attachment_id: attachment, ...extra })
+const adminPost = (path: string, body: string | Buffer, type = 'application/json') =>
+  fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': type }, body })
+
+test('live: files a message shows only through its components are copied to the hub, and the components point at the copies', async () => {
+  const CH = '920000000000000012'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'uploads' })
+  const report = shownFile('990000000000000020', 'report.md', { content_type: 'text/markdown' }), chart = shownFile('990000000000000021', 'chart.png', { content_type: 'image/png', width: 800, height: 600 })
+  const components = [
+    { type: 17, components: [{ type: 10, content: 'The report' }, { type: 13, file: report, name: 'report.md', size: 951 }] },
+    { type: 12, items: [{ media: chart, description: 'chart' }] },
+    { type: 9, components: [{ type: 10, content: 'Elsewhere' }], accessory: { type: 11, media: { url: 'https://example.com/logo.png' } } },
+  ]
+  const message = { channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: '', flags: 32768, attachments: [], components }
+  downloads.length = 0
+  expect((await put('/messages/980000000000000020', message)).status).toBe(200)
+  expect(downloads).toEqual([report.url, chart.url])
+  const load = async () => (await phone.json(`/client/channels/${CH}/messages`)).messages.find((m: { id: string }) => m.id === '980000000000000020')
+  let got = await load()
+  expect(got.attachments).toMatchObject([{ id: '990000000000000020', filename: 'report.md', content_type: 'text/markdown' }, { id: '990000000000000021', filename: 'chart.png', width: 800, height: 600 }])
+  for (const a of got.attachments) expect((await phone.fetch(a.url)).status).toBe(200)
+  const stored = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: '980000000000000020' } })
+  expect(stored.components).not.toContain('discordapp')
+  expect(stored.components).toContain('https://example.com/logo.png')
+  expect(JSON.parse(stored.components)[0].components[1].file.url).toBe(JSON.parse(stored.attachments)[0].url)
+  // Discord sends the same message again with fresh links: nothing is fetched twice, the copies stay.
+  downloads.length = 0
+  expect(await (await put('/messages/980000000000000020', message)).json()).toMatchObject({ created: false })
+  expect(downloads).toEqual([])
+  expect((await put('/messages/980000000000000020', { ...message, components: [{ type: 10, content: 'Edited' }, ...components], edited_timestamp: '2026-11-24T21:00:00.000Z' })).status).toBe(200)
+  expect(downloads).toEqual([])
+  got = await load()
+  expect(got.attachments.map((a: { url: string }) => a.url.startsWith('/attachments/'))).toEqual([true, true])
+  expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: '980000000000000020' } })).components).not.toContain('discordapp')
+})
+
+test('import: a file shown through a component is listed, copied like an attachment, and found again in copies made before files were kept', async () => {
+  const CH = '920000000000000013'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'old-uploads' })
+  const author = { id: '960000000000000001', username: 'Desktop PC', bot: true }
+  const withFile = (id: string, attachment: string) => ({ id, channel_id: CH, author, content: '', flags: 32768, timestamp: '2026-11-01T10:00:00.000Z', attachments: [], components: [{ type: 13, file: shownFile(attachment, 'export.zip'), name: 'export.zip', size: 4 }] })
+  const fresh = withFile('980000000000000030', '990000000000000030'), old = withFile('980000000000000031', '990000000000000031')
+  expect((await adminPost('messages', JSON.stringify([fresh, old]))).status).toBe(200)
+  // The older copy: as the hub stored such messages before, with the file in the component only.
+  await t.hub.twin.prisma.message.update({ where: { id: old.id }, data: { attachments: '[]' } })
+  const left = async () => ((await (await adminPost('files-left', JSON.stringify({ channel_id: CH }))).json()) as { files: Array<{ message_id: string; id: string; url: string; size: number | null }> }).files
+  expect(await left()).toEqual([fresh, old].map((m) => ({ message_id: m.id, id: m.components[0]!.file.attachment_id, url: m.components[0]!.file.url, size: 4 })))
+  for (const m of [fresh, old]) expect((await adminPost(`attachments/${m.id}/${m.components[0]!.file.attachment_id}`, Buffer.from('504b0304', 'hex'), 'application/octet-stream')).status).toBe(200)
+  expect(await left()).toEqual([])
+  for (const m of [fresh, old]) {
+    const stored = await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: m.id } })
+    const [file] = JSON.parse(stored.attachments)
+    expect(file).toMatchObject({ id: m.components[0]!.file.attachment_id, filename: 'export.zip', size: 4 })
+    expect(JSON.parse(stored.components)[0].file.url).toBe(file.url)
+    expect((await phone.fetch(new URL(file.url).pathname + new URL(file.url).search)).status).toBe(200)
+  }
+  // Read again by a later import: the hub's copies and the components' links stay.
+  expect((await adminPost('messages', JSON.stringify([{ ...fresh, pinned: true }, old]))).status).toBe(200)
+  for (const m of [fresh, old]) expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: m.id } })).components).not.toContain('discordapp')
+  // A hub message is never touched, whatever its components say.
+  const own = await bot.channels.fetch(CH).then((c) => (c as TextChannel).send({ content: 'mine', components: [] }))
+  await t.hub.twin.prisma.message.update({ where: { id: own.id }, data: { components: JSON.stringify(fresh.components) } })
+  expect(await left()).toEqual([])
+  expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: own.id } })).attachments).toBe('[]')
 })
 
 test('a link that is not Discord\'s CDN is never fetched', async () => {

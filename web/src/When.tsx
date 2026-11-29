@@ -46,47 +46,48 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
     }
   }
   return (
-    <Dialog title={spec.title} className="when" grab onClose={onClose} onSubmit={(close) => void submit(close)}>
-      {(close) => (
+    <Dialog
+      title={spec.title}
+      className="when"
+      onClose={onClose}
+      onSubmit={(close) => void submit(close)}
+      footer={(close) => (
         <>
-        <div className="modal-body">
-          <div className="when-row">
-            <label className="field">
-              <span className="field-label">Date</span>
-              <input type="date" value={date} min={dateValue(new Date())} onChange={(e) => setDate(e.target.value)} required />
-            </label>
-            <label className="field">
-              <span className="field-label">Time</span>
-              <input type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
-            </label>
-          </div>
-          {spec.repeat && (
-            <label className="field">
-              <span className="field-label">Repeat</span>
-              <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
-                <option value="once">Once</option>
-                <option value="daily">Every day</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="weekly">Every {weekday || 'week'}</option>
-              </select>
-            </label>
-          )}
-          <span className="field-description">
-            {valid ? (repeat === 'once' ? `${remindTime(at.getTime())}, ` : '') : ''}
-            {zone.replace(/_/g, ' ')} time.{repeat !== 'once' ? ' Repeats keep to UTC, so the hour can move when the clocks change.' : ''}
-          </span>
-          {error && <div className="error">{error}</div>}
-        </div>
-        <div className="modal-footer">
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary" disabled={busy}>
             {spec.action}
           </button>
-        </div>
         </>
       )}
+    >
+      <div className="when-row">
+        <label className="field">
+          <span className="field-label">Date</span>
+          <input type="date" value={date} min={dateValue(new Date())} onChange={(e) => setDate(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span className="field-label">Time</span>
+          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} required />
+        </label>
+      </div>
+      {spec.repeat && (
+        <label className="field">
+          <span className="field-label">Repeat</span>
+          <select value={repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
+            <option value="once">Once</option>
+            <option value="daily">Every day</option>
+            <option value="weekdays">Weekdays</option>
+            <option value="weekly">Every {weekday || 'week'}</option>
+          </select>
+        </label>
+      )}
+      <span className="field-description">
+        {valid ? (repeat === 'once' ? `${remindTime(at.getTime())}, ` : '') : ''}
+        {zone.replace(/_/g, ' ')} time.{repeat !== 'once' ? ' Repeats keep to UTC, so the hour can move when the clocks change.' : ''}
+      </span>
+      {error && <div className="error">{error}</div>}
     </Dialog>
   )
 }

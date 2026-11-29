@@ -12,6 +12,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import { match, readBody, readJson, UPLOAD_LIMIT } from './http.ts'
 import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
+import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
 import type { Hub } from './hub.ts'
 
 const THREAD_TYPES = new Set([10, 11, 12])
@@ -42,16 +43,6 @@ export type DiscordMessage = {
 // Discord message fields the hub keeps as they are (forwards, polls, stickers,
 // calls, who used which command).
 const PASSTHROUGH = ['message_snapshots', 'poll', 'sticker_items', 'call', 'interaction_metadata', 'interaction', 'activity', 'application_id', 'webhook_id']
-const CDN_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net'])
-function isDiscordCdn(url: string | undefined) {
-  try {
-    const parsed = new URL(url ?? '')
-    return parsed.protocol === 'https:' && CDN_HOSTS.has(parsed.hostname)
-  } catch {
-    return false
-  }
-}
-
 // Incoming attachments, with the hub's copy kept where one exists.
 function keepCopies(stored: string, incoming: string) {
   const copies = new Map((JSON.parse(stored) as DiscordAttachment[]).filter((a) => a.missing || (a.url && !isDiscordCdn(a.url))).map((a) => [a.id, a]))
@@ -269,10 +260,15 @@ export class Mirror {
     const extra = voice ? { ...(before?.extra ? JSON.parse(before.extra) : {}), ...passthrough(message), voice_note: voice.note } : passthrough(message)
     const pinned = message.pinned ?? (voice ? before?.pinned : false) ?? false
     const same = before && before.content === content && previousEdit === edited && before.pinned === pinned && before.flags === flags
-    if (!voice && same && !files.size) return { change: 'same' }
+    const stored: DiscordAttachment[] = before ? JSON.parse(before.attachments) : []
+    // Files shown only through components (mirror-files.ts) are the message's files too. A copy
+    // from before they were kept is not "the same" until it has them.
+    const incoming = withComponentFiles(message)
+    const kept = incoming.slice(message.attachments?.length ?? 0).every((a) => stored.some((s) => s.id === a.id))
+    if (!voice && same && !files.size && kept) return { change: 'same' }
     const attachments: DiscordAttachment[] = voice?.file ? [voice.file] : []
-    const copies = new Map(before ? (JSON.parse(before.attachments) as DiscordAttachment[]).filter((a) => a.missing || !isDiscordCdn(a.url)).map((a) => [a.id, a]) : [])
-    for (const a of voice?.others ?? message.attachments ?? []) {
+    const copies = new Map(stored.filter((a) => a.missing || !isDiscordCdn(a.url)).map((a) => [a.id, a]))
+    for (const a of voice?.others ?? incoming) {
       if (!files.has(a.id) && copies.has(a.id)) {
         attachments.push(copies.get(a.id)!)
         continue
@@ -305,7 +301,7 @@ export class Mirror {
         flags,
         // Mentions inside embeds and components (Kimaki's status lines) too.
         embeds: this.rewriteDeep(message.embeds ?? []),
-        components: this.rewriteDeep(message.components ?? []),
+        components: this.rewriteDeep(pointAtCopies(message.components ?? [], attachments)),
         attachments,
         mentions,
         mentionEveryone: message.mention_everyone ?? false,
@@ -339,6 +335,29 @@ export class Mirror {
     await this.ownGuild(machine, channel.guildId)
     const row = await this.prisma.message.findFirst({ where: { channelId }, orderBy: { id: 'desc' }, select: { id: true } })
     return { message_id: row?.id ?? null }
+  }
+
+  // What an import still has to fetch for a channel it has read: the files of its mirrored
+  // messages whose link is still Discord's (a failed download, or a file shown only through
+  // components that an older copy did not keep; those become attachments here first). Voice
+  // messages are not listed: their audio has its own path.
+  async filesLeft(channelId: string) {
+    const prisma = this.prisma
+    const rows = await prisma.message.findMany({ where: { channelId, OR: [{ attachments: { contains: 'discordapp' } }, { components: { contains: 'discordapp' } }] }, select: { id: true, flags: true } })
+    const mirrored = new Set(rows.length ? (await this.hub.store.db.execute({ sql: "SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (SELECT value FROM json_each(?))", args: [JSON.stringify(rows.map((r) => r.id))] })).rows.map((r) => String(r['id'])) : [])
+    const files: Array<{ message_id: string; id: string; url: string; size: number | null }> = []
+    for (const { id, flags } of rows) {
+      if (!mirrored.has(id) || isVoice(flags)) continue
+      await this.withMessage(id, async () => {
+        const message = await prisma.message.findUnique({ where: { id }, select: { attachments: true, components: true } })
+        if (!message) return
+        const stored: DiscordAttachment[] = JSON.parse(message.attachments)
+        const all = withComponentFiles({ attachments: stored, components: JSON.parse(message.components) })
+        if (all.length !== stored.length) await prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(all) } })
+        for (const a of all) if (!a.missing && isDiscordCdn(a.url)) files.push({ message_id: id, id: a.id, url: a.url!, size: a.size ?? null })
+      })
+    }
+    return { files }
   }
 
   // An import batch, written in a few statements: new messages in one insert,
@@ -380,7 +399,7 @@ export class Mirror {
       flags: m.flags ?? 0,
       embeds: JSON.stringify(this.rewriteDeep(m.embeds ?? [])),
       components: JSON.stringify(this.rewriteDeep(m.components ?? [])),
-      attachments: JSON.stringify(m.attachments ?? []),
+      attachments: JSON.stringify(withComponentFiles(m)),
       mentions: JSON.stringify((m.mentions ?? []).map((u) => ({ ...u, id: this.userId(u.id) }))),
       mentionEveryone: m.mention_everyone ?? false,
       pinned: m.pinned ?? false,
@@ -390,11 +409,15 @@ export class Mirror {
     const fresh = rows.filter((r) => !existing.has(r.id))
     const changed = rows.filter((r) => {
       const before = existing.get(r.id)
-      return before && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra)
+      // Also a copy from before the files its components show were kept (mirror-files.ts).
+      return before && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
     })
     if (fresh.length) await prisma.message.createMany({ data: fresh })
     // Files already copied to the hub keep their hub links.
-    for (const r of changed) await prisma.message.update({ where: { id: r.id }, data: { ...r, attachments: keepCopies(existing.get(r.id)!.attachments, r.attachments) } })
+    for (const r of changed) {
+      const attachments = keepCopies(existing.get(r.id)!.attachments, r.attachments)
+      await prisma.message.update({ where: { id: r.id }, data: { ...r, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
+    }
     for (const [channelId, channel] of channels) {
       const added = fresh.filter((r) => r.channelId === channelId)
       if (!added.length) continue
@@ -440,6 +463,7 @@ export class Mirror {
       return { channels: channels.length }
     }
     if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))
+    if (pathname === '/admin/mirror/files-left') return this.filesLeft(String((await readJson<{ channel_id?: unknown }>(req)).channel_id ?? ''))
     // Raw bytes of one attachment of an imported message: stored on the hub,
     // and the message's attachment URL points at the hub copy from then on.
     const attachment = /^\/admin\/mirror\/attachments\/(\d{1,20})\/(\d{1,20})(\/missing)?$/.exec(pathname)
@@ -467,7 +491,7 @@ export class Mirror {
           const saved = await this.hub.attachments.save({ id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', data, uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null })
           list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size }
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
-        await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list) } })
+        await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })
         return data ? { url: list[index]!.url } : { missing: true }
       })
     }

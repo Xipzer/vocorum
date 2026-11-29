@@ -146,78 +146,78 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
   )
 
   return (
-    <Dialog title={modal.data.title} grab onClose={onClose} onSubmit={() => void submit()}>
-      {(close) => (
+    <Dialog
+      title={modal.data.title}
+      onClose={onClose}
+      onSubmit={() => void submit()}
+      footer={(close) => (
         <>
-        <div className="modal-body">
-          {list.map((field, index) => {
-            if (field.kind === 'display') return <Markdown key={index} text={field.content} ctx={ctx} />
-            if (field.kind === 'file')
-              return (
-                <label key={field.customId} className="field">
-                  {head(field)}
-                  <input type="file" multiple={field.max > 1} onChange={(e) => setFiles({ ...files, [field.customId]: [...(e.target.files ?? [])].slice(0, field.max) })} />
-                </label>
-              )
-            if (field.kind === 'select') {
-              const options = field.type === 3 ? field.options : ctx.selectOptions?.(field.type, field.channelTypes) ?? []
-              return (
-                <div key={field.customId} className="field">
-                  {head(field)}
-                  <SelectMenu options={options} min={field.min} max={field.max} placeholder={field.placeholder} picked={picks[field.customId] ?? []} optional={!field.required} label={field.label} onPick={(next) => pick(field.customId, next)} />
-                </div>
-              )
-            }
-            if (field.kind === 'radio')
-              return (
-                <div key={field.customId} className="field">
-                  {head(field)}
-                  <Radios name={field.customId} label={field.label} value={picks[field.customId]?.[0] ?? null} options={field.options.map((o) => ({ id: o.value, label: o.label, note: o.description }))} onChange={(value) => pick(field.customId, [value])} onClear={field.required ? undefined : () => pick(field.customId, [])} />
-                </div>
-              )
-            if (field.kind === 'checks') {
-              const picked = picks[field.customId] ?? []
-              return (
-                <div key={field.customId} className="field">
-                  {head(field)}
-                  <div className="settings-radios" role="group" aria-label={field.label}>
-                    {field.options.map((o) => {
-                      const on = picked.includes(o.value)
-                      return <Check key={o.value} label={o.label} note={o.description} checked={on} disabled={!on && picked.length >= field.max} onChange={() => pick(field.customId, on ? picked.filter((v) => v !== o.value) : [...picked, o.value])} />
-                    })}
-                  </div>
-                </div>
-              )
-            }
-            if (field.kind === 'checkbox')
-              return (
-                <div key={field.customId} className="field">
-                  <Check label={field.label} note={field.description} checked={Boolean(checks[field.customId])} onChange={() => setChecks({ ...checks, [field.customId]: !checks[field.customId] })} />
-                </div>
-              )
-            return (
-              <label key={field.customId} className="field">
-                {head(field)}
-                {field.style === 2 ? (
-                  <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
-                ) : (
-                  <input value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
-                )}
-              </label>
-            )
-          })}
-          {error && <div className="error">{error}</div>}
-        </div>
-        <div className="modal-footer">
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
           <button type="submit" className="button medium primary" disabled={busy || invalid}>
             {busy ? 'Submitting…' : 'Submit'}
           </button>
-        </div>
         </>
       )}
+    >
+      {list.map((field, index) => {
+        if (field.kind === 'display') return <Markdown key={index} text={field.content} ctx={ctx} />
+        if (field.kind === 'file')
+          return (
+            <label key={field.customId} className="field">
+              {head(field)}
+              <input type="file" multiple={field.max > 1} onChange={(e) => setFiles({ ...files, [field.customId]: [...(e.target.files ?? [])].slice(0, field.max) })} />
+            </label>
+          )
+        if (field.kind === 'select') {
+          const options = field.type === 3 ? field.options : ctx.selectOptions?.(field.type, field.channelTypes) ?? []
+          return (
+            <div key={field.customId} className="field">
+              {head(field)}
+              <SelectMenu options={options} min={field.min} max={field.max} placeholder={field.placeholder} picked={picks[field.customId] ?? []} optional={!field.required} label={field.label} onPick={(next) => pick(field.customId, next)} />
+            </div>
+          )
+        }
+        if (field.kind === 'radio')
+          return (
+            <div key={field.customId} className="field">
+              {head(field)}
+              <Radios name={field.customId} label={field.label} value={picks[field.customId]?.[0] ?? null} options={field.options.map((o) => ({ id: o.value, label: o.label, note: o.description }))} onChange={(value) => pick(field.customId, [value])} onClear={field.required ? undefined : () => pick(field.customId, [])} />
+            </div>
+          )
+        if (field.kind === 'checks') {
+          const picked = picks[field.customId] ?? []
+          return (
+            <div key={field.customId} className="field">
+              {head(field)}
+              <div className="settings-radios" role="group" aria-label={field.label}>
+                {field.options.map((o) => {
+                  const on = picked.includes(o.value)
+                  return <Check key={o.value} label={o.label} note={o.description} checked={on} disabled={!on && picked.length >= field.max} onChange={() => pick(field.customId, on ? picked.filter((v) => v !== o.value) : [...picked, o.value])} />
+                })}
+              </div>
+            </div>
+          )
+        }
+        if (field.kind === 'checkbox')
+          return (
+            <div key={field.customId} className="field">
+              <Check label={field.label} note={field.description} checked={Boolean(checks[field.customId])} onChange={() => setChecks({ ...checks, [field.customId]: !checks[field.customId] })} />
+            </div>
+          )
+        return (
+          <label key={field.customId} className="field">
+            {head(field)}
+            {field.style === 2 ? (
+              <textarea rows={4} value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
+            ) : (
+              <input value={values[field.customId] ?? ''} placeholder={field.placeholder} minLength={field.min} maxLength={field.max} autoFocus={field === firstText} onChange={(e) => setValues({ ...values, [field.customId]: e.target.value })} />
+            )}
+          </label>
+        )
+      })}
+      {error && <div className="error">{error}</div>}
     </Dialog>
   )
 }

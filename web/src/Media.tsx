@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
+import { useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
@@ -59,24 +60,17 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   const close = useRef<HTMLButtonElement>(null)
   const item = items[index] ?? items[0]!
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
-    close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      else if (e.key === 'ArrowLeft' && items.length > 1) step(-1)
-      else if (e.key === 'ArrowRight' && items.length > 1) step(1)
-      else return
+  // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
+  // back to the picture's thumbnail afterwards.
+  useModal(layer, () => onClose(), {
+    key: (e) => {
+      if (items.length < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+      step(e.key === 'ArrowLeft' ? -1 : 1)
       e.preventDefault()
       e.stopPropagation()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      before?.focus?.()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.length])
+    },
+  })
+  useEffect(() => close.current?.focus({ preventScroll: true, focusVisible: false } as FocusOptions), [])
   useEffect(() => setZoom(null), [index])
   // Zoom keeps the clicked point under the pointer.
   useLayoutEffect(() => {

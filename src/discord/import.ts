@@ -11,6 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
+import { withComponentFiles } from '../mirror-files.ts'
 import { findSecrets, HubAdmin, jobDir, mask, openTwin, readJson, writeJson } from './local.ts'
 import { DiscordRest, snowflakeTime, TEXT_TYPES, THREAD_TYPES } from './rest.ts'
 
@@ -167,7 +168,8 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
           continue
         }
         for (const m of fresh) seen.set(m.id, m)
-        const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+        // Files shown only through components are the message's files too (mirror-files.ts).
+        const messages = [...seen.values()].sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => ({ ...m, attachments: withComponentFiles(m, { isCdn }) }))
         for (const m of messages) {
           for (const s of findSecrets(m)) {
             if (secretSeen.has(s.value)) continue
@@ -180,7 +182,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
         if (options.files !== false) {
-          const files = await copyFiles(rest, hub, messages)
+          const files = await copyFiles(rest, hub, c.id, messages)
           stats.files_copied += files.copied
           stats.files_missing += files.missing
           stats.files_failed += files.failed
@@ -293,8 +295,12 @@ async function download(url: string): Promise<Buffer | null | 'gone'> {
   }
 }
 
-async function copyFiles(rest: DiscordRest, hub: HubAdmin, messages: Message[]) {
+async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[]) {
   const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a })))
+  // And what earlier runs left on Discord in messages not read again this time.
+  const tried = new Set(all.map(({ message, a }) => `${message}/${a.id}`))
+  const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
+  for (const f of left) if (!tried.has(`${f.message_id}/${f.id}`)) all.push({ message: f.message_id, a: { id: f.id, filename: '', url: f.url, ...(f.size !== null && { size: f.size }) } })
   const todo = all.filter(({ a }) => isCdn(a.url) && (a.size ?? 0) <= MAX_FILE)
   let copied = 0
   let missing = 0

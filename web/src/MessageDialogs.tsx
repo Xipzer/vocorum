@@ -58,27 +58,27 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
     )
   }
   return (
-    <Dialog title="Create Thread" grab onClose={onClose} onSubmit={create}>
-      {(close) => (
+    <Dialog
+      title="Create Thread"
+      onClose={onClose}
+      onSubmit={create}
+      footer={(close) => (
         <>
-          <div className="modal-body">
-            <Quote message={message} name={name} ctx={ctx} />
-            <label className="field">
-              <span className="field-label">Thread Name</span>
-              <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            {error && <div className="error">{error}</div>}
-          </div>
-          <div className="modal-footer">
-            <button type="button" className="button medium" onClick={close}>
-              Cancel
-            </button>
-            <button type="submit" className="button medium primary" disabled={!ready}>
-              {busy ? 'Creating…' : 'Create Thread'}
-            </button>
-          </div>
+          <button type="button" className="button medium" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="button medium primary" disabled={!ready}>
+            {busy ? 'Creating…' : 'Create Thread'}
+          </button>
         </>
       )}
+    >
+      <Quote message={message} name={name} ctx={ctx} />
+      <label className="field">
+        <span className="field-label">Thread Name</span>
+        <input value={title} maxLength={100} autoFocus placeholder="New Thread" onFocus={(e) => e.target.select()} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      {error && <div className="error">{error}</div>}
     </Dialog>
   )
 }
@@ -113,34 +113,39 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
     }
   }
   return (
-    <Dialog title="Forward To" className="forward-dialog" grab onClose={onClose} onSubmit={(close) => void send(close)}>
-      <p className="modal-sub">Select where you want to share this message.</p>
-      <div className="modal-body">
-        <input className="forward-search" value={query} autoFocus placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), targets[0] && toggle(targets[0].channel.id))} />
-        <div className="forward-list" role="listbox" aria-multiselectable="true" aria-label="Destinations">
-          {targets.map(({ channel, label, parent, server, dm, thread }) => {
-            const on = picked.includes(channel.id)
-            const sub = dm ? 'Direct Message' : [thread && parent, server].filter(Boolean).join(' · ')
-            return (
-              <button type="button" key={channel.id} role="option" aria-selected={on} className={`forward-item${on ? ' on' : ''}`} onClick={() => toggle(channel.id)}>
-                {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : 'hash'} size={18} />}
-                <span className="forward-label">{label}</span>
-                {sub && <span className="forward-sub">{sub}</span>}
-                <span className="forward-check">{on && <Icon name="check" size={14} />}</span>
-              </button>
-            )
-          })}
-          {targets.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
-        </div>
-        <Quote message={message} name={name} ctx={ctx} />
-        {error && <div className="error">{error}</div>}
+    <Dialog
+      title="Forward To"
+      sub="Select where you want to share this message."
+      className="forward-dialog"
+      onClose={onClose}
+      onSubmit={(close) => void send(close)}
+      footer={
+        <>
+          <input className="forward-note" value={note} maxLength={2000} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
+          <button type="submit" className="button medium primary" disabled={!picked.length || busy}>
+            {busy ? 'Sending…' : 'Send'}
+          </button>
+        </>
+      }
+    >
+      <input className="forward-search" value={query} autoFocus placeholder="Search" aria-label="Search" spellCheck={false} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), targets[0] && toggle(targets[0].channel.id))} />
+      <div className="forward-list" role="listbox" aria-multiselectable="true" aria-label="Destinations">
+        {targets.map(({ channel, label, parent, server, dm, thread }) => {
+          const on = picked.includes(channel.id)
+          const sub = dm ? 'Direct Message' : [thread && parent, server].filter(Boolean).join(' · ')
+          return (
+            <button type="button" key={channel.id} role="option" aria-selected={on} className={`forward-item${on ? ' on' : ''}`} onClick={() => toggle(channel.id)}>
+              {dm ? <DmAvatar channel={channel} size="inline" /> : <Icon name={thread ? 'thread' : 'hash'} size={18} />}
+              <span className="forward-label">{label}</span>
+              {sub && <span className="forward-sub">{sub}</span>}
+              <span className="forward-check">{on && <Icon name="check" size={14} />}</span>
+            </button>
+          )
+        })}
+        {targets.length === 0 && <div className="switcher-empty">Nothing matches.</div>}
       </div>
-      <div className="modal-footer">
-        <input className="forward-note" value={note} maxLength={2000} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
-        <button type="submit" className="button medium primary" disabled={!picked.length || busy}>
-          {busy ? 'Sending…' : 'Send'}
-        </button>
-      </div>
+      <Quote message={message} name={name} ctx={ctx} />
+      {error && <div className="error">{error}</div>}
     </Dialog>
   )
 }

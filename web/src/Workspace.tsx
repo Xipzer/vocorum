@@ -1,16 +1,19 @@
 // The agent-maintained thread brief, decisions, outputs and links. A hub with no
 // published board still shows Now from its pinned or latest bot message.
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentBoard } from './AgentBoard.tsx'
 import { can, P } from './perms.ts'
 import type { Attachment, Component, Message } from './api.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
+import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { bytes, Lightbox } from './Media.tsx'
-import { machineName, snowflakeGt, store, useStore } from './store.ts'
-import { plain } from './text.ts'
+import { drawn } from './perf.ts'
+import { useStable } from './stable.ts'
+import { byId, machineName, snowflakeGt, store, useAgentName, useLinkedSessions, useLinkedThreads, useStore } from './store.ts'
+import { displayName, plain } from './text.ts'
 import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
 import { Switch } from './SettingsKit.tsx'
 import { isPhone } from './viewport.ts'
@@ -100,11 +103,25 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
   return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
 
-export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServices }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onServices: () => void }) {
-  const state = useStore((d) => d.state)
+type WorkspaceProps = { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onServices: () => void }
+
+// The panel is drawn for what it shows, not each time the app around it is: its parent makes
+// its handlers anew on every draw, so they reach the body under one identity.
+export function WorkspacePanel({ channelId, ctx, ...handlers }: WorkspaceProps) {
+  return <WorkspaceBody channelId={channelId} ctx={ctx} {...useStable(handlers)} />
+}
+
+const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJump, onOpen, onServices }: WorkspaceProps) {
+  drawn('workspace')
+  // Each read is as narrow as what the panel shows: the state as a whole changes with every message anywhere.
+  const me = useStore((d) => d.state?.me.id)
+  const thread = useStore((d) => (d.state ? (byId(d.state.threads, channelId) ?? byId(d.state.channels, channelId)) : undefined))
+  const agent = useAgentName(channelId)
+  const linkedThreads = useLinkedThreads(channelId)
   const links = useStore((d) => d.linked[channelId])
   const services = useStore((d) => d.services)
-  const sessions = useStore((d) => d.sessions)
+  const session = useStore((d) => d.sessions[channelId])
+  const linkedSessions = useLinkedSessions(channelId)
   const [boardMessage, setBoardMessage] = useState<string | null>(null)
   const { list, outputs, loading, more, loadEarlier } = useOutputs(channelId, boardMessage)
   const outputOnly = useStore(d => d.output[channelId])
@@ -119,24 +136,14 @@ export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServ
   useEffect(() => {
     void store.loadLinks(channelId).catch(() => {})
   }, [channelId])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('.sheet-layer, .overlay, .lightbox')) return
-      if (look) setLook(null)
-      else onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [look, onClose])
+  // A side panel on the layer stack: Escape closes the open look first, then the panel.
+  useLayer(true, () => (look ? setLook(null) : onClose()), { late: true })
 
-  const me = state?.me.id
   const waiting = list.filter((m) => m.author.bot && (hasOpen(m.components) || (me && m.content.includes(`<@${me}>`) && !FOOTER.test(m.content)))).reverse()
   const pinned = [...list].reverse().find((m) => m.pinned && m.author.bot)
   const latest = [...list].reverse().find((m) => m.author.bot && gist(m))
-  const session = sessions[channelId]
   const threadServices = (services ?? []).filter((s) => s.threads.includes(channelId))
   const open = look ? outputs.find((o) => o.key === look.key) : null
-  const thread = state?.threads.find((t) => t.id === channelId) ?? state?.channels.find((c) => c.id === channelId)
 
   if (open) return <Look output={open} v={look!.v} ctx={ctx} onV={(v) => setLook({ key: open.key, v })} onBack={() => setLook(null)} onClose={onClose} onJump={(m) => onJump(channelId, m.id)} />
 
@@ -146,7 +153,7 @@ export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServ
     <div className="ws-now">{session && <i className={`st ${session.state}`} />}<div className="ws-now-text">
       {pinned || latest ? <button className="ws-link" onClick={() => onJump(channelId, (pinned ?? latest)!.id)}>
         <span className="ws-now-line">{plain(gist((pinned ?? latest)!))}</span>
-        <span className="ws-meta">{pinned ? 'Pinned' : latest!.author.global_name ?? latest!.author.username} · {ago((pinned ?? latest)!.id)}</span>
+        <span className="ws-meta">{pinned ? 'Pinned' : (latest!.author.bot && agent) || displayName(latest!.author)} · {ago((pinned ?? latest)!.id)}</span>
       </button> : <span className="ws-meta">{thread ? plain(thread.name ?? '') : ''}</span>}
     </div></div>
   </Section>
@@ -207,8 +214,8 @@ export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServ
         {links && links.length > 0 && (
           <Section title="Linked" count={links.length}>
             {links.slice(0, 6).map((link) => {
-              const t = state?.threads.find((x) => x.id === link.id)
-              const s = sessions[link.id]
+              const t = linkedThreads[link.id]
+              const s = linkedSessions[link.id]
               return (
                 <button key={link.id} className="ws-row" onClick={() => onOpen(link.id)}>
                   <i className={`st ${s?.state ?? 'idle'}`} />
@@ -233,7 +240,7 @@ export function WorkspacePanel({ channelId, ctx, onClose, onJump, onOpen, onServ
       </div>
     </aside>
   )
-}
+})
 
 // Opt-in: the agent's thinking headlines as Kimaki streams them. Off by default,
 // because it is a running commentary, not a result.
