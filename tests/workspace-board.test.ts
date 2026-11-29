@@ -147,6 +147,24 @@ test('validates local UTF-8 bytes and the byte limit; ordinary files and externa
   await msg.delete(); await waitFor(async () => (await view(id)).board === null); expect((await view(id)).seen_version).toBeNull()
 })
 
+test('a board file is refused by where it goes before its text is read: not a thread, a closed thread, another writer', async () => {
+  // Text that is no board: once read, the answer is 400. Read for the writer only.
+  const unread = 'no header, so no board'
+  const files = async () => Number((await t.hub.store.db.execute(`SELECT count(*) AS n FROM attachments WHERE filename='${BOARD_FILE}'`)).rows[0]!.n)
+  const th = await parent.threads.create({ name: 'refused-early' }), id = th.id
+  await th.send({ content: 'Board updated', files: [file(document(1))] })
+  const closed = await parent.threads.create({ name: 'refused-closed' })
+  await t.hub.twin.prisma.channel.update({ where: { id: closed.id }, data: { locked: true } })
+  const kept = await files()
+  const refused = async (res: Response, message: string) => { expect(res.status).toBe(403); expect(await res.json()).toEqual({ message }) }
+  await refused(await publish(parent.id, unread), 'Boards belong to threads')
+  await refused(await publish(closed.id, unread), 'Thread is closed')
+  await refused(await publish(id, unread, undefined, peer), 'Board belongs to another bot')
+  expect((await publish(id, unread)).status).toBe(400)
+  expect(await files()).toBe(kept)
+  expect((await view(id)).board.versions).toHaveLength(1)
+})
+
 const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + (typeof value === 'string' ? value : JSON.stringify(value)) + '\n```'
 const messages = async (id: string) => (await owner.json(`/client/channels/${id}/messages`)).messages as Array<{ id: string; content: string; board_carrier?: true }>
 

@@ -118,7 +118,8 @@ function time(v: unknown, name: string) {
 }
 function multiline(v: unknown, max: number, name: string) {
   if (typeof v !== 'string') return fail(`${name} must be text`)
-  const s = v.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '')
+  // trimEnd, not /\s+$/: that pattern reads every run of spaces inside the text once per space in it.
+  const s = v.replace(/\r\n?/g, '\n').replace(/^\n+/, '').trimEnd()
   if (!s) return fail(`${name} is empty`)
   if (s.length > max) return fail(`${name} is longer than ${max} characters`)
   if (MULTILINE_CONTROL.test(s)) return fail(`${name} has control characters`)
@@ -213,7 +214,7 @@ function validate(kind: Kind, v: Obj): Block {
       fields(v, kind, ['title', 'lines', 'total', 'file'])
       const lines = list(v.lines, CAPS.logLines, 'lines').map((l) => {
         if (typeof l !== 'string' || l.length > CAPS.logLine || /[\x00-\x08\x0a-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(l)) fail(`log lines must be single lines of up to ${CAPS.logLine} characters`)
-        return (l as string).replace(/\s+$/, '')
+        return (l as string).trimEnd()
       })
       const total = optCount(v.total, 'total')
       if (total !== undefined && total < lines.length) fail('total must count at least the lines shown')

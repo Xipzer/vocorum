@@ -33,6 +33,14 @@ describe('deriveState', () => {
     expect(result.ask?.choices?.map((c) => c.label)).toEqual(['Commit', 'Other'])
   })
 
+  test('a question too long to be read whole is answered where it can be read, not from the list', () => {
+    const long = deriveState([owner('fix it'), bot('Commit changes? ' + 'details '.repeat(3000), { components: buttons('Commit', 'Other') })], OWNER, { now: NOW })
+    expect(long.state).toBe('waiting')
+    expect(long.ask?.text.startsWith('Commit changes? details')).toBe(true)
+    expect(long.ask?.openOnly).toBe(true)
+    expect(long.ask?.choices).toBeUndefined()
+  })
+
   test('a question followed by a footer still waits', () => {
     expect(deriveState([owner('go'), bot('**Question:** which one?', { components: [{ type: 1, components: [{ type: 3, custom_id: 's', options: [] }] }] }), bot(FOOTER)], OWNER, { now: NOW }).state).toBe('waiting')
   })

@@ -8,8 +8,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { hubPaths } from '../src/config.ts'
+import { updateSources } from '../src/extensions.ts'
 import { check, staleBuild } from '../src/updates.ts'
-import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
+import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-updates-'))
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -112,6 +113,29 @@ test('a checkout that moved after its build is stale, even to a commit dated bef
   const older = new Date(Date.now() - 60_000)
   for (const f of ['dist/hub.mjs', 'web/dist/index.html']) fs.utimesSync(path.join(repo, f), older, older)
   expect(await staleBuild(repo)).toBe(true)
+})
+
+test('a hub that starts on the version an update was installing settles that update, whatever it was installed from', async () => {
+  const t = await startTestHub()
+  // A hub that is not a git checkout: its source says what runs.
+  const runs = 'a'.repeat(40)
+  updateSources.push({ runs: () => true, commit: async () => runs, look: async () => 'not asked', install: async () => {} })
+  const interrupted = (to: string) => {
+    fs.writeFileSync(path.join(t.paths.root, 'update.json'), JSON.stringify({ run: { from: 'b'.repeat(40), to, started_at: Date.now(), finished_at: null, status: 'running', step: 'restart', error: null } }))
+    t.hub.updates.stop()
+    t.hub.updates.start()
+  }
+  try {
+    interrupted(runs)
+    await waitFor(() => t.hub.updates.summary().run?.status === 'done')
+    // Started on something else (the update is still at work, or went back): left for the updater to say.
+    interrupted('c'.repeat(40))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(t.hub.updates.summary().run?.status).toBe('running')
+  } finally {
+    updateSources.pop()
+    await t.cleanup()
+  }
 })
 
 test('only the hub owner sees or starts updates, and nothing can be installed when nothing is new', async () => {

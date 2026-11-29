@@ -24,10 +24,12 @@ function reject(status: number, message: string): never {
 
 const ASSIGNMENT = `(?:export[ \\t]+)?${SECRET_NAME}[ \\t]*=`
 // A line that assigns a secret, also as an added, removed or context line of a diff.
-const SECRET_LINE = new RegExp(`^[ \\t]*[+\\- ]?[ \\t]*${ASSIGNMENT}[^\\n]*`, 'gmi')
+// Each character of the indent has one way to match (the first class takes every space and
+// tab), so a long run of spaces is read once and not once per way of splitting it.
+const SECRET_LINE = new RegExp(`^[ \\t]*(?:[+\\-][ \\t]*)?${ASSIGNMENT}[^\\n]*`, 'gmi')
 // The same inside raw JSON text, where a line starts after a quote or an escaped newline.
 // The match stops before the closing quote or the next escape, so the JSON stays valid.
-const SECRET_JSON = new RegExp(`((?:"|\\\\n)[ \\t]*[+\\- ]?[ \\t]*)${ASSIGNMENT}(?:[^"\\\\\\n]|\\\\[^n])*`, 'gi')
+const SECRET_JSON = new RegExp(`((?:"|\\\\n)[ \\t]*(?:[+\\-][ \\t]*)?)${ASSIGNMENT}(?:[^"\\\\\\n]|\\\\[^n])*`, 'gi')
 
 function mask(text: string) {
   // The import scanner flags the PEM header; here we must also remove the material.
@@ -277,17 +279,31 @@ export class WorkspaceBoards {
   // The twin has already checked the bot's credential and that the thread is in one of its
   // machine's servers, which is all a bot needs to post there. A board asks for nothing more:
   // people read it by their own rights (canRead).
+  // What a board write needs before its file matters: a registered machine, an open thread of
+  // the hub, and no other writer. Returns the machine and the thread's board, if it has one.
+  private async writable(machine: string | undefined, id: string, author: string) {
+    if (!machine) reject(403, 'Registered thread bot required')
+    const thread = await this.thread(id)
+    if (!thread) reject(403, 'Boards belong to threads')
+    if (thread.archived || thread.locked) reject(403, 'Thread is closed')
+    const head = (await this.db.execute({ sql: 'SELECT * FROM panels WHERE thread=?', args: [id] })).rows[0]
+    if (head && (head.machine !== machine || head.author !== author)) reject(403, 'Board belongs to another bot')
+    return { machine, head }
+  }
+
+  // The same refusals when a board file arrives, before it is read and masked. write() makes
+  // them again in the thread's turn, which is the check that counts.
+  async refuse(machine: string | undefined, to: Pick<ChannelMessageWrite, 'authorId' | 'channelId'>) {
+    await this.settled(to.channelId)
+    await this.writable(machine, to.channelId, to.authorId)
+  }
+
   async write(machine: string | undefined, m: ChannelMessageWrite, write: () => Promise<APIMessage>): Promise<APIMessage> {
     const board = m.uploaded.filter(isBoard), carrier = m.previous.some(isBoard) || board.length !== 0
     if (!carrier) return write()
     const id = m.channelId, author = m.authorId
     return this.serial(id, async () => {
-      if (!machine) reject(403, 'Registered thread bot required')
-      const thread = await this.thread(id)
-      if (!thread) reject(403, 'Boards belong to threads')
-      if (thread.archived || thread.locked) reject(403, 'Thread is closed')
-      const head = (await this.db.execute({ sql: 'SELECT * FROM panels WHERE thread=?', args: [id] })).rows[0]
-      if (head && (head.machine !== machine || head.author !== author)) reject(403, 'Board belongs to another bot')
+      const { machine: writer, head } = await this.writable(machine, id, author)
       if (head && m.edit && head.message !== m.messageId) reject(409, 'Edit the existing board message')
       if (m.attachments.filter(isBoard).length > 1) reject(400, 'Use one board attachment')
       if (!board.length) {
@@ -330,7 +346,7 @@ export class WorkspaceBoards {
       await this.db.batch([
         // A first board starts clean, even after a release that did not know these tables cleared one.
         ...(head ? [] : ['panel_open', 'panel_choices'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=?`, args: [id] }))),
-        { sql: 'INSERT INTO panels VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v', args: [id, machine, author, m.messageId, doc.v] },
+        { sql: 'INSERT INTO panels VALUES(?,?,?,?,?) ON CONFLICT(thread) DO UPDATE SET v=excluded.v', args: [id, writer, author, m.messageId, doc.v] },
         { sql: 'INSERT INTO panel_versions VALUES(?,?,?,?,?,?)', args: [id, doc.v, doc.title, doc.markdown, updated, upload.id] },
         ...stale.flatMap(r => ['panel_versions', 'panel_open', 'panel_choices'].map(table => ({ sql: `DELETE FROM ${table} WHERE thread=? AND v=?`, args: [id, Number(r.v)] }))),
         // A new version carries the writer's latest blocks: live replacements of the last one go.

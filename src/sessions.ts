@@ -53,8 +53,12 @@ const BUSY_TTL = 60 * 60_000
 
 // Markdown marks removed; mentions, channels and timestamps are kept for the
 // client, which knows the names and the owner's time zone.
+// Only the first PLAIN_MAX characters are read: a message has no size limit here, and the
+// link and emphasis patterns take the square of its length on a long run of [ or *a.
+export const PLAIN_MAX = 16_000
 export function plainText(text: string): string {
   return text
+    .slice(0, PLAIN_MAX)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')
@@ -164,10 +168,12 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   })
   const fresh = (iso: string, ttl: number) => now - new Date(iso).getTime() < ttl
   if (asking && fresh(asking.timestamp, ASK_TTL)) {
-    const body = plainText(text(asking).replace(new RegExp(`<@!?${ownerId}>`, 'g'), ''))
+    const whole = text(asking).replace(new RegExp(`<@!?${ownerId}>`, 'g'), '')
+    const body = plainText(whole)
     const choices = choicesOf(asking)
     const draftInTurn = turn.some((m) => m.attachments.some((a) => /\.(md|eml)$/i.test(a.filename ?? '')))
-    const openOnly = Boolean(choices && (draftInTurn || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
+    // A question too long to be read whole here is answered where it can be read.
+    const openOnly = Boolean(choices && (draftInTurn || whole.length > PLAIN_MAX || /\bsudo\b/.test(body) || choices.some((c) => RISKY.test(c.label))))
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body, 160), messageId: asking.id, ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }

@@ -159,7 +159,9 @@ type GuildChannelCreateBody = RESTPostAPIGuildChannelJSONBody & {
 
 // Stores an uploaded file and returns the URL messages should carry. Default: a data: URI.
 // It may also give the image's size, which Discord sends as width and height.
-export type AttachmentStore = (file: { id: string; filename: string; contentType: string; data: Buffer }) => Promise<string | { url: string; size?: number; width?: number | null; height?: number | null }>
+// `to` names the registered client and the channel of a channel post or edit, so a store can
+// refuse a file by where it goes before doing any work on its bytes.
+export type AttachmentStore = (file: { id: string; filename: string; contentType: string; data: Buffer; to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> }) => Promise<string | { url: string; size?: number; width?: number | null; height?: number | null }>
 
 export type ChannelMessageWrite = {
   clientKey: string; authorId: string; channelId: string; messageId: string; edit: boolean
@@ -188,7 +190,7 @@ export interface HttpExtension {
   gatewayUrl?: (host: string | undefined) => string | undefined
 }
 
-async function readMessageBody(request: Request, storeAttachment?: AttachmentStore): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
+async function readMessageBody(request: Request, storeAttachment?: AttachmentStore, to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> | null): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
   if (!request.headers.get('content-type')?.startsWith('multipart/form-data')) {
     const body = await request.json() as RESTPostAPIChannelMessageJSONBody
     return { ...body, uploadedAttachments: [] }
@@ -202,7 +204,7 @@ async function readMessageBody(request: Request, storeAttachment?: AttachmentSto
     const id = generateSnowflake()
     const data = Buffer.from(await file.arrayBuffer())
     const contentType = file.type || 'application/octet-stream'
-    const stored = storeAttachment ? await storeAttachment({ id, filename: file.name, contentType, data }) : `data:${contentType};base64,${data.toString('base64')}`
+    const stored = storeAttachment ? await storeAttachment({ id, filename: file.name, contentType, data, ...(to && { to }) }) : `data:${contentType};base64,${data.toString('base64')}`
     const { url: uri, width, height, size } = typeof stored === 'string' ? { url: stored, width: null, height: null, size: file.size } : stored
     uploadedAttachments.push({ id, filename: file.name, size: size ?? file.size, content_type: file.type, url: uri, proxy_url: uri, ...(width != null && height != null && { width, height }) })
   }
@@ -425,11 +427,16 @@ export function createServer({
   // The bot user a REST request acts as: the shared bot, or the client's own user.
   const acting = new AsyncLocalStorage<string>()
   const actor = () => acting.getStore() ?? botUserId
-  const channelWrite = (request: Request, input: Omit<ChannelMessageWrite, 'clientKey' | 'authorId'>, write: () => Promise<APIMessage>) => {
+  // The registered client behind a REST request and the user it acts as, in gateway-proxy mode.
+  const writer = (request: Request) => {
     const token = request.headers.get('authorization')?.replace(/^Bot\s+/i, '')
-    return gatewayProxy && tokenKey && token && extension?.channelMessage
-      ? extension.channelMessage({ ...input, clientKey: tokenKey(token), authorId: actor() }, write) : write()
+    return gatewayProxy && tokenKey && token ? { clientKey: tokenKey(token), authorId: actor() } : null
   }
+  const channelWrite = (request: Request, input: Omit<ChannelMessageWrite, 'clientKey' | 'authorId'>, write: () => Promise<APIMessage>) => {
+    const by = writer(request)
+    return by && extension?.channelMessage ? extension.channelMessage({ ...input, ...by }, write) : write()
+  }
+  const uploadTo = (request: Request, channelId: string) => { const by = writer(request); return by && { ...by, channelId } }
   const state = { port: 0 }
   const typingEvents: TypingEventRecord[] = []
 
@@ -771,7 +778,7 @@ export function createServer({
       method: 'POST',
       path: '/channels/:channel_id/messages',
       async handler({ params, request }): Promise<APIMessage> {
-        const body = await readMessageBody(request, storeAttachment)
+        // The channel is looked up before the body is read: no file is stored for an unknown one.
         const channel = await prisma.channel.findUnique({
           where: { id: params.channel_id },
         })
@@ -785,6 +792,7 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
+        const body = await readMessageBody(request, storeAttachment, uploadTo(request, channel.id))
         const messageId = generateSnowflake()
         return channelWrite(request, { channelId: channel.id, messageId, edit: false, uploaded: body.uploadedAttachments, previous: [], attachments: body.uploadedAttachments }, async () => {
         await prisma.message.create({
@@ -924,7 +932,7 @@ export function createServer({
           )
         }
         if (existing.authorId !== actor()) throw Response.json({ message: 'Cannot edit another author’s message' }, { status: 403 })
-        const body = await readMessageBody(request, storeAttachment)
+        const body = await readMessageBody(request, storeAttachment, uploadTo(request, channel.id))
         const previous: APIAttachment[] = JSON.parse(existing.attachments)
         // Only retain attachments already on THIS message, using their stored metadata.
         const change = Array.isArray(body.attachments) || body.uploadedAttachments.length > 0

@@ -163,6 +163,8 @@ export class Hub {
       ...(config.publicUrl && { gatewayUrlOverride: `${config.publicUrl.replace(/^http/, 'ws')}/gateway` }),
       storeAttachment: async (file) => {
         const board = file.filename === BOARD_FILE
+        // Refused by where it goes (not a thread, not the writer) before its text is read and masked.
+        if (board && file.to) await this.boards.refuse(this.activeBotTokens.get(file.to.clientKey), file.to)
         const saved = await this.attachments.save(board
           ? { ...file, data: safeBoardUpload(file.data), contentType: 'text/markdown', uploadedBy: BOARD_UPLOAD }
           : { ...file, uploadedBy: 'bot' })

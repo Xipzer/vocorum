@@ -47,6 +47,9 @@ const save = (paths: HubPaths, change: Saved) => {
 export type UpdateSource = {
   // Whether the hub in this folder was put there this way.
   runs(repo: string): boolean
+  // The commit the hub in this folder runs. With it, a hub that starts finds out by itself
+  // that the update which restarted it worked, when the updater was ended before it could say.
+  commit?(repo: string): Promise<string>
   // What runs now and what is newer, or a sentence saying why this hub does not update itself.
   look(repo: string): Promise<Found | string>
   // Puts found.target in place and restarts the hub on it. If that fails it leaves the hub
@@ -70,6 +73,7 @@ async function upstream(repo: string): Promise<{ remote: string; branch: string 
 
 const gitCheckout: UpdateSource = {
   runs: () => true,
+  commit: (repo) => git(repo, ['rev-parse', 'HEAD']),
 
   // Asks the remote what is newest. Reads only; nothing in the checkout changes.
   async look(repo) {
@@ -216,7 +220,7 @@ export class Updates {
   start() {
     // A restart from the app's own update can end the updater before it wrote its last line.
     const last = load(this.paths).run
-    if (last?.status === 'running' && last.step === 'restart') void git(this.repo, ['rev-parse', 'HEAD']).then((head) => head === last.to && save(this.paths, { run: { ...last, status: 'done', finished_at: Date.now() } }), () => {})
+    if (last?.status === 'running' && last.step === 'restart') void source(this.repo).commit?.(this.repo).then((commit) => commit === last.to && save(this.paths, { run: { ...last, status: 'done', finished_at: Date.now() } }), () => {})
     // The admin agent's rules and limits belong to the version that runs: an update brings new ones.
     if (this.hub.options.config.adminGuildId) void import('./admin.ts').then(({ writeWorkspace }) => writeWorkspace(this.paths)).catch(() => {})
     if (this.mode === 'off') return
