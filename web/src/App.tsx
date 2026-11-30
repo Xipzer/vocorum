@@ -843,13 +843,30 @@ function DmRail({ current, onGuild }: { current: string; onGuild: (id: string) =
   )
 }
 
-// Hovering "N older" previews those threads, as Discord's "More Active Threads" popout does,
-// with See all opening the channel's Threads panel. Pointer devices only.
-function OlderThreads({ threads, onOpen, onSeeAll, children }: { threads: Channel[]; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
+// Hovering "N older", or a text channel with active threads, previews those threads, as
+// Discord's "More Active Threads" popout does, with See all opening the channel's threads.
+// Pointer devices only; Escape, a scroll or a press closes it.
+function OlderThreads({ threads, title = 'More threads', onOpen, onSeeAll, children }: { threads: Channel[]; title?: string; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
   const [at, setAt] = useState<DOMRect | null>(null)
   const timer = useRef(0)
   const wrap = useRef<HTMLDivElement>(null)
-  const enter = () => {
+  const close = useCallback(() => {
+    clearTimeout(timer.current)
+    setAt(null)
+  }, [])
+  useLayer(Boolean(at), close, { late: true })
+  useEffect(() => {
+    if (!at) return
+    const scrolled = (e: Event) => e.target instanceof Node && wrap.current && e.target.contains(wrap.current) && close()
+    window.addEventListener('scroll', scrolled, true)
+    return () => window.removeEventListener('scroll', scrolled, true)
+  }, [at, close])
+  const pop = useRef<HTMLDivElement>(null)
+  // Only the pointer on the row or on the popout itself: React also reports an enter when the
+  // popout goes from under the pointer, which would bring it straight back.
+  const enter = (e: React.MouseEvent) => {
+    const on = e.target as Node
+    if (!wrap.current?.contains(on) && !pop.current?.contains(on)) return
     if (!threads.length || !window.matchMedia('(hover: hover)').matches) return
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setAt(wrap.current!.getBoundingClientRect()), at ? 0 : 300)
@@ -861,21 +878,26 @@ function OlderThreads({ threads, onOpen, onSeeAll, children }: { threads: Channe
   useEffect(() => () => clearTimeout(timer.current), [])
   const list = threads.slice(0, 8)
   return (
-    <div ref={wrap} onMouseEnter={enter} onMouseLeave={leave}>
+    <div ref={wrap} onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => wrap.current?.contains(e.target as Node) && close()}>
       {children}
       {at &&
         createPortal(
-          <div className="threads-popout" role="dialog" aria-label="More threads" style={{ left: at.right + 8, top: Math.min(at.top - 8, window.innerHeight - 64 - list.length * 40) }} onMouseEnter={enter} onMouseLeave={leave}>
-            <div className="threads-popout-title">More threads</div>
+          <div ref={pop} className="threads-popout" role="dialog" aria-label={title} style={{ left: at.right + 8, top: Math.min(at.top - 8, window.innerHeight - 64 - list.length * 40) }} onMouseEnter={enter} onMouseLeave={leave}>
+            <div className="threads-popout-title">{title}</div>
             {list.map((t) => (
-              <button key={t.id} className="threads-popout-row" onClick={() => { setAt(null); onOpen(t.id) }}>
+              <button key={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
                 <Icon name="thread" size={16} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
                 <span className="threads-popout-age num">{ago(snowflakeTime(t.last_message_id ?? t.id))}</span>
               </button>
             ))}
             {onSeeAll && (
-              <button className="threads-popout-all" onClick={() => { setAt(null); onSeeAll() }}>
+              <button className="threads-popout-all" onClick={() => {
+                close()
+                // Focus goes back to the row when what See all opens is closed.
+                wrap.current?.querySelector<HTMLElement>('.channel')?.focus({ preventScroll: true })
+                onSeeAll()
+              }}>
                 See all
               </button>
             )}
@@ -1102,6 +1124,17 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     const machine = machineNamed(state, category.name ?? '')?.toLowerCase()
     return machines.find((x) => x.name.toLowerCase() === machine || x.name.toLowerCase() === (category.name ?? '').toLowerCase() || `kimaki ${x.name.toLowerCase()}` === (category.name ?? '').toLowerCase())
   }
+  // A text channel with active threads previews them on hover, newest activity first.
+  const active = (channel: Channel, threads: Channel[], node: ReactNode) => {
+    const live = channel.type === 0 || channel.type === 5 ? threads.filter((t) => !t.thread_metadata?.archived) : []
+    if (!live.length) return node
+    const recent = [...live].sort((a, b) => (snowflakeGt(b.last_message_id ?? b.id, a.last_message_id ?? a.id) ? 1 : -1))
+    return (
+      <OlderThreads title="More active threads" threads={recent} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
+        {node}
+      </OlderThreads>
+    )
+  }
   const row = (thread: Channel) => (
     <Fragment key={thread.id}>
       <ThreadRow thread={thread} title={title(thread)} current={thread.id === current} unread={unread(thread)} muted={muted(thread)} favourite={favourites.includes(thread.id)} mentions={thread.id === current && !(thread.id in held) ? 0 : (mentionCounts[thread.id] ?? 0)} onOpen={onOpen} onSheet={setSheet} />
@@ -1114,7 +1147,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     if (thread) return inGuild(thread) && hit(thread) && passes(thread) ? [row(thread)] : []
     const channel = text.find((c) => c.id === id)
     if (!channel || (q && !hit(channel)) || filtering) return []
-    return [<ProjectRow key={channel.id} channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />]
+    return [<Fragment key={channel.id}>{active(channel, threadList.byParent.get(channel.id) ?? [], <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threadList.byParent.get(channel.id) ?? []} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite onOpen={onOpen} onSheet={setSheet} />)}</Fragment>]
   })
   // Favorites folds per server.
   const favouritesKey = `favourites:${guild}`
@@ -1279,7 +1312,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
             if (!kept(channel) && visible.length === 0) return []
             return [
               <div key={channel.id} className={drag && !drag.category ? `drop-target${line(channel.id)}` : undefined} onDragOver={drag && !drag.category ? (e) => over(e, channel.id, e.currentTarget.firstElementChild!) : undefined} onDrop={drag ? place : undefined}>
-                <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite={favourites.includes(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />
+                {active(channel, threads, <ProjectRow channel={channel} current={channel.id === current} unread={unread(channel)} muted={muted(channel)} threads={threads} mentions={channel.id === current && !(channel.id in held) ? 0 : (mentionCounts[channel.id] ?? 0)} favourite={favourites.includes(channel.id)} drag={source(channel)} onOpen={onOpen} onSheet={setSheet} />)}
                 {channel.type === 2 && <VoicePeople state={state} channel={channel} />}
                 {(visible.length > 0 || (!hidden && older.length > 0)) && (
                   <Tree>
@@ -1536,7 +1569,7 @@ function Main() {
   const wide = useMediaQuery('(min-width: 2400px)')
   const wider = useMediaQuery('(min-width: 3200px)')
   const [autoBoard, setAutoBoard] = useState(() => localStorage.getItem('wide:workspace') !== 'off')
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
   const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' ? panel : null
@@ -1898,7 +1931,7 @@ function Main() {
       <Tooltips />
       <WhenHost />
       <Profiler id="sidebar" onRender={rendered}>
-        <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId })} />
+        <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} />
       </Profiler>
       {overview ? (
         <Overview onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search' })} />
@@ -1948,7 +1981,7 @@ function Main() {
           jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
           onSearch={() => setPanel({ kind: 'search' })}
-          open={panel && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? (panel.kind === 'services' && panel.threadId !== channel.id ? null : panel.kind) : null}
+          open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? (panel.kind === 'services' && panel.threadId !== channel.id ? null : panel.kind) : null}
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
@@ -2020,7 +2053,7 @@ function Main() {
       {panel?.kind === 'scheduled' && <ScheduledPanel key={`sch${panel.channelId ?? ''}`} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false); if (isPhone()) setPanel(null) }} />}
       {panel?.kind === 'inbox' && <InboxPanel onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
-      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
+      {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
       {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}

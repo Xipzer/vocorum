@@ -57,7 +57,7 @@
 .user-panel-me,
 .member,
 .result,
-.side-panel .thread-row,
+:is(.side-panel, .threads-modal) .thread-row,
 .thread-card,
 .crumb-parent,
 .sheet-item,
@@ -103,12 +103,12 @@
 /* Cards: a lift on hover, more when pressed. */
 @media (hover: hover) {
   .thread-card:hover,
-  .side-panel .thread-row:hover {
+  :is(.side-panel, .threads-modal) .thread-row:hover {
     background: color-mix(in srgb, var(--bg-3), #fff 6%);
   }
 }
 .thread-card:active,
-.side-panel .thread-row:active {
+:is(.side-panel, .threads-modal) .thread-row:active {
   background: color-mix(in srgb, var(--bg-3), #fff 10%);
 }
 /* Menu items: hover and keyboard focus look the same; icons follow the label. */

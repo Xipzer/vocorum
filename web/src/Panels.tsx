@@ -12,6 +12,7 @@ import { api, call, type Bookmark, type Channel, type HubRequest, type Reminder,
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { useLayer } from './layers.ts'
+import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -1169,7 +1170,7 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
 function threadKeys(e: React.KeyboardEvent<HTMLElement>) {
   if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
   const target = e.target as HTMLElement
-  const panel = target.closest('.side-panel')
+  const panel = target.closest('.side-panel, .threads-modal')
   const field = panel?.querySelector<HTMLElement>('.thread-search-tools .search input')
   const cards = [...(panel?.querySelectorAll<HTMLElement>('.thread-open') ?? [])]
   const at = cards.indexOf(target.closest('.panel-thread')?.querySelector<HTMLElement>('.thread-open') as HTMLElement)
@@ -1181,7 +1182,9 @@ function threadKeys(e: React.KeyboardEvent<HTMLElement>) {
 }
 
 // The threads of a channel, newest activity first, like Discord's Threads popout.
-export function ThreadsPanel({ channelId, onClose, onOpen, onCreate }: { channelId: string; onClose: () => void; onOpen: (id: string) => void; onCreate: () => void }) {
+// The same list as a centred dialog over the darkened app (See all in the channel list), as
+// Discord's thread browser: the header holds the search, the filter, Create and the close button.
+export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { channelId: string; modal?: boolean; onClose: () => void; onOpen: (id: string) => void; onCreate: () => void }) {
   const state = useStore((d) => d.state)
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
@@ -1231,6 +1234,57 @@ export function ThreadsPanel({ channelId, onClose, onOpen, onCreate }: { channel
     </div>
   )
   const row = (t: Channel) => <ThreadCard key={t.id} thread={t} session={sessions[t.id]} unread={unread(t)} starter={loaded.get(t.id)} from={from} names={names} onOpen={onOpen} />
+  const body = (
+    <div className="panel-body" onKeyDown={threadKeys}>
+      {threads.length === 0 &&
+        (named.length > 0 ? (
+          <div className="mark-empty" role="status">
+            No matching threads. <button onClick={() => setMask(ALL_MARKS)}>Show all statuses</button>
+          </div>
+        ) : q ? (
+          <Empty icon="search" title="No matching threads" />
+        ) : (
+          <Empty icon="threads" title="No threads yet">A message in{channel ? ` #${channel.name}` : ' this channel'} starts one.</Empty>
+        ))}
+      {open.length > 0 && (
+        <div className="panel-section">
+          Active <span className="num">{open.length}</span>
+        </div>
+      )}
+      {open.length > 0 && <div className="thread-group">{open.map(row)}</div>}
+      {older.length > 0 && (
+        <div className="panel-section">
+          Archived <span className="num">{older.length}</span>
+        </div>
+      )}
+      {older.length > 0 && <div className="thread-group">{older.map(row)}</div>}
+    </div>
+  )
+  if (modal)
+    return (
+      <Dialog title="Threads" className="modal threads-modal" bare onClose={onClose}>
+        {(close) => (
+          <>
+            <header className="threads-modal-head">
+              <Icon name="threads" size={24} />
+              <h2>Threads</h2>
+              <div className="panel-search" onKeyDown={threadKeys}>
+                {search}
+              </div>
+              {creates && (
+                <button className="button primary thread-create" onClick={onCreate}>
+                  Create
+                </button>
+              )}
+              <button type="button" className="icon-button" onClick={close} aria-label="Close">
+                <Icon name="close" size={18} />
+              </button>
+            </header>
+            {body}
+          </>
+        )}
+      </Dialog>
+    )
   return (
     <Panel
       title="Threads"
@@ -1266,30 +1320,7 @@ export function ThreadsPanel({ channelId, onClose, onOpen, onCreate }: { channel
           {search}
         </div>
       )}
-      <div className="panel-body" onKeyDown={threadKeys}>
-        {threads.length === 0 &&
-          (named.length > 0 ? (
-            <div className="mark-empty" role="status">
-              No matching threads. <button onClick={() => setMask(ALL_MARKS)}>Show all statuses</button>
-            </div>
-          ) : q ? (
-            <Empty icon="search" title="No matching threads" />
-          ) : (
-            <Empty icon="threads" title="No threads yet">A message in{channel ? ` #${channel.name}` : ' this channel'} starts one.</Empty>
-          ))}
-        {open.length > 0 && (
-          <div className="panel-section">
-            Active <span className="num">{open.length}</span>
-          </div>
-        )}
-        {open.length > 0 && <div className="thread-group">{open.map(row)}</div>}
-        {older.length > 0 && (
-          <div className="panel-section">
-            Archived <span className="num">{older.length}</span>
-          </div>
-        )}
-        {older.length > 0 && <div className="thread-group">{older.map(row)}</div>}
-      </div>
+      {body}
     </Panel>
   )
 }

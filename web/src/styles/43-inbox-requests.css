@@ -40,11 +40,11 @@
 
 /* Threads panel cards: a 16px name over a 14px meta line, both in the body colour. The meta
    line starts under the name, not under the status dot. */
-.side-panel .thread-row .link-title {
+:is(.side-panel, .threads-modal) .thread-row .link-title {
   font: 600 16px/20px var(--font);
   color: var(--text);
 }
-.side-panel .thread-row .result-where {
+:is(.side-panel, .threads-modal) .thread-row .result-where {
   padding-left: 16px;
   font: 400 14px/18px var(--font);
   color: var(--text);

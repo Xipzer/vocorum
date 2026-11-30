@@ -110,7 +110,8 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   font: 500 14px/18px var(--font);
 }
 /* Discord's Threads popout heads its lists in semibold body colour; its member list in a dim grey. */
-.threads-panel .panel-section {
+.threads-panel .panel-section,
+.threads-modal .panel-section {
   font-weight: 600;
   color: var(--text);
 }
@@ -140,7 +141,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   }
 }
 /* Threads panel rows are cards, as in Discord's Threads popout: 72px with a one-line name. */
-.side-panel .thread-row {
+:is(.side-panel, .threads-modal) .thread-row {
   background: var(--bg-3);
   border: 1px solid var(--line-strong);
   border-radius: var(--r-control);
@@ -148,7 +149,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   margin-bottom: 8px;
 }
 @media (hover: hover) {
-  .side-panel .thread-row:hover {
+  :is(.side-panel, .threads-modal) .thread-row:hover {
     background: var(--bg-4);
   }
   .message:not(.needs):hover {
@@ -250,7 +251,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
 
 /* Borders on raised pieces step up from their own surface, not from the page. */
 .thread-card,
-.side-panel .thread-row,
+:is(.side-panel, .threads-modal) .thread-row,
 .search-field,
 .output-bar {
   border-color: var(--line-card);

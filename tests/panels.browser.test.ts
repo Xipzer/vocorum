@@ -1193,7 +1193,7 @@ test.skipIf(!ready)('media: embeds, attachment mosaics with a lightbox, spoilers
   await context.close()
 }, 180_000)
 
-test.skipIf(!ready)('older threads: hovering the older row previews them, See all opens the Threads panel', async () => {
+test.skipIf(!ready)('older threads: hovering the older row previews them, See all opens the threads in a dialog', async () => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const older = page.locator('.channel.older').first()
@@ -1201,7 +1201,9 @@ test.skipIf(!ready)('older threads: hovering the older row previews them, See al
   await page.locator('.threads-popout .threads-popout-row').first().waitFor()
   await page.screenshot({ path: path.join(shots, 'older-popout.png'), clip: { x: 0, y: 150, width: 700, height: 300 } })
   await page.locator('.threads-popout-all').click()
-  await page.locator('.side-panel', { hasText: 'Threads' }).first().waitFor()
+  await page.locator('.overlay').getByRole('dialog', { name: 'Threads' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.overlay').waitFor({ state: 'detached' })
 })
 
 test.skipIf(!ready)('relays and tool lines: Kimaki-injected prompt stays quiet, opens to subtext lists', async () => {
