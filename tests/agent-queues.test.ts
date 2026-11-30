@@ -293,3 +293,26 @@ test("a requests block links only messages of its own thread", async () => {
   const view = await waitFor(async () => (await owner.json(`/client/threads/${thread.id}/panels`)).board)
   expect(view.messages).toEqual([asked.id])
 })
+
+test('in a server where several machines post through the hub, a thread is the machine that posted in it', async () => {
+  const guild = bot!.guilds.cache.get(t.config.guildId)!
+  const plain = (await guild.channels.create({ name: 'Text Channels', type: ChannelType.GuildCategory })) as CategoryChannel
+  const general = (await guild.channels.create({ name: 'general', type: ChannelType.GuildText, parent: plain.id })) as TextChannel
+  const peerBot = await connect(peer)
+  try {
+    const mine = (await general.threads.create({ name: 'runner question' })) as ThreadChannel
+    await mine.send('Looking into it')
+    const theirs = (await ((await peerBot.channels.fetch(general.id)) as TextChannel).threads.create({ name: 'peer question' })) as ThreadChannel
+    await theirs.send('On it')
+    await waitFor(() => summary(mine.id)?.machine === machine)
+    await waitFor(() => summary(theirs.id)?.machine === 'fixture-peer')
+    // The runner said hello earlier on this connection: the choice is offered in its thread only.
+    expect((await hello()).status).toBe(200)
+    await waitFor(() => summary(mine.id)?.sendChoice === true)
+    expect(summary(theirs.id)).not.toHaveProperty('sendChoice')
+    // Kept across a restart of the hub's state.
+    expect((await t.hub.store.db.execute({ sql: 'SELECT machine FROM thread_machines WHERE thread = ?', args: [theirs.id] })).rows[0]?.['machine']).toBe('fixture-peer')
+  } finally {
+    await peerBot.destroy()
+  }
+})

@@ -186,7 +186,11 @@ export class Hub {
         return { url: saved.url, size: saved.size, width: saved.width, height: saved.height }
       },
       extension: {
-        channelMessage: (input, write) => this.boards.write(this.activeBotTokens.get(input.clientKey), input, write),
+        channelMessage: async (input, write) => {
+          const machine = this.activeBotTokens.get(input.clientKey)
+          await this.sessions.posted(input.channelId, machine)
+          return this.boards.write(machine, input, write)
+        },
         channelMessageDelete: (input, remove) => this.boards.removeCarrier(this.activeBotTokens.get(input.clientKey), input, remove),
         beforeListen: () => this.boards.expireWaiting(),
         // A click on a board's carrier, and its token, go to the board's writer alone; nobody else

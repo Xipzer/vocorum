@@ -2477,8 +2477,9 @@ test.skipIf(!ready)('emoji draw as Twemoji images, only those shown are fetched,
     ['🇬🇧', '/emoji/twemoji-17/1f1ec-1f1e7.svg', true],
     ['👨‍👩‍👧', '/emoji/twemoji-17/1f468-200d-1f469-200d-1f467.svg', true],
   ])
-  const response = await p.request.get(`${origin}/emoji/twemoji-17/1f389.svg`)
-  expect(response.headers()['cache-control']).toContain('immutable')
+  // Asked from the page itself: a fresh request there, not one reusing a test-side connection the hub may have closed.
+  const cacheControl = await p.evaluate(async () => (await fetch('/emoji/twemoji-17/1f389.svg', { cache: 'no-store' })).headers.get('cache-control'))
+  expect(cacheControl).toContain('immutable')
   // A string, not a function: the test runner's transform would add helpers the page lacks.
   const copied = await p.evaluate(`(() => {
     const el = [...document.querySelectorAll('.message .markdown')].filter((m) => m.textContent.includes('Shipped')).pop()

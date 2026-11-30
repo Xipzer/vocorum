@@ -1220,19 +1220,17 @@ function mergeById(base: Message[], incoming: Message[]) {
 
 export const store = new Store()
 
-// A number that changes only when a channel or thread is added, removed or renamed.
-const named = { channels: undefined as unknown, threads: undefined as unknown, text: '', version: 0 }
+// A number that changes only when a channel or thread is added, removed or renamed. Asked on
+// every message (each replaces the lists), so it compares the lists entry by entry and makes
+// nothing: joining every name into one text made about 100 KB of strings a message for the
+// garbage collector, whose sweeps of them showed up as a 1.3 s stall on the Mac.
+const named = { channels: [] as Channel[], threads: [] as Channel[], version: 0 }
+const sameNames = (a: Channel[], b: Channel[]) => a === b || (a.length === b.length && a.every((c, i) => c === b[i] || (c.id === b[i]!.id && c.name === b[i]!.name)))
 export function nameVersion(state: HubState | null): number {
   if (!state || (state.channels === named.channels && state.threads === named.threads)) return named.version
+  if (!sameNames(named.channels, state.channels) || !sameNames(named.threads, state.threads)) named.version++
   named.channels = state.channels
   named.threads = state.threads
-  let text = ''
-  for (const c of state.channels) text += `${c.id}:${c.name ?? ''}\n`
-  for (const c of state.threads) text += `${c.id}=${c.name ?? ''}\n`
-  if (text !== named.text) {
-    named.text = text
-    named.version++
-  }
   return named.version
 }
 

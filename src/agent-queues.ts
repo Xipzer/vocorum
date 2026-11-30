@@ -138,6 +138,12 @@ export class AgentQueues {
     return Boolean(hello && row.reportedAt >= hello.at)
   }
 
+  /** The one machine that reports a list for this thread on its current connection, if just one does. */
+  reporter(thread: string) {
+    const machines = [...(this.rows.get(thread)?.keys() ?? [])].filter((m) => this.hellos.has(m))
+    return machines.length === 1 ? machines[0]! : null
+  }
+
   /** A session summary's part: whether the choice is offered, and while vouched for, the count and the sleep. */
   summary(thread: string, machine: string | null, viaDiscord: boolean): { sendChoice?: true; queued?: number; sleep?: Sleep } {
     if (!machine) return {}

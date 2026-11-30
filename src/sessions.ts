@@ -207,6 +207,9 @@ export class Sessions {
   private summaries = new Map<string, SessionSummary>()
   // Threads whose agent last posted through Discord (a mirrored bot), not through the hub.
   private viaDiscord = new Set<string>()
+  // Thread -> the machine whose hub credential last posted in it. Machines share the hub's bot
+  // user, so where several are in one server the posts alone cannot say whose a thread is.
+  private postedBy = new Map<string, string>()
   private typing = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
   private unobserve: (() => void) | null = null
@@ -262,6 +265,11 @@ export class Sessions {
     this.byGuild = new Map([...inGuild].filter(([, machines]) => machines.length === 1).map(([guild, machines]) => [guild, machines[0]!]))
   }
 
+  // A machine name as registered (its case), when it is still a registered machine.
+  private registered(name: string | null | undefined) {
+    return name ? (this.botMachines.find((m) => m.toLowerCase() === name.toLowerCase()) ?? null) : null
+  }
+
   // The machine a category stands for, when it is one the hub knows (a
   // registered bot, or a machine's Discord bot name: a mirrored "Kimaki
   // Laptop" category is the machine whose Discord bot is "Laptop"). Other
@@ -288,6 +296,8 @@ export class Sessions {
   async start() {
     this.stopped = false
     this.journal.start()
+    await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS thread_machines (thread TEXT PRIMARY KEY, machine TEXT NOT NULL, at INTEGER NOT NULL)')
+    for (const r of (await this.hub.store.db.execute('SELECT thread, machine FROM thread_machines')).rows) this.postedBy.set(String(r['thread']), String(r['machine']))
     await this.reloadBots()
     void this.links.start()
     void this.services.start()
@@ -336,6 +346,16 @@ export class Sessions {
     return [...this.summaries.values()]
   }
 
+  // A machine's hub credential posts in a channel (before the message is written, so the state
+  // worked out from it already knows whose thread it is). Kept for threads only.
+  async posted(channelId: string, machine: string | undefined) {
+    if (!machine || this.postedBy.get(channelId) === machine) return
+    const channel = await this.prisma.channel.findUnique({ where: { id: channelId }, select: { type: true } })
+    if (!channel || !THREAD_TYPES.has(channel.type)) return
+    this.postedBy.set(channelId, machine)
+    await this.hub.store.db.execute({ sql: 'INSERT INTO thread_machines (thread, machine, at) VALUES (?, ?, ?) ON CONFLICT(thread) DO UPDATE SET machine = excluded.machine, at = excluded.at', args: [channelId, machine, Date.now()] })
+  }
+
   summaryOf(id: string): SessionSummary | undefined {
     return this.summaries.get(id)
   }
@@ -351,6 +371,11 @@ export class Sessions {
     for (const id of ids) {
       const before = this.summaries.get(id)
       if (!before) continue
+      // Whose thread it is may only now be known: the machine that reports a list for it.
+      if (!before.machine) {
+        void this.recompute(id)
+        continue
+      }
       const summary = this.withQueue(before)
       if (JSON.stringify(before) === JSON.stringify(summary)) continue
       this.summaries.set(id, summary)
@@ -433,7 +458,8 @@ export class Sessions {
       title: plainText(thread.name ?? '') || 'untitled',
       projectId: parent?.id ?? null,
       project: parent?.name ?? null,
-      machine: this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null),
+      // Its agent's posts, its machine's category, the machine whose credential posted here, the one reporting a list for it.
+      machine: this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId)),
       lastMessageId: thread.lastMessageId,
       ...derived,
       runStartedAt,
