@@ -6,7 +6,7 @@ import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
 import type { ChannelMessageWrite } from 'discord-digital-twin/src/server'
 import { P, THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
-import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, blockFiles, blockOf, blockText, checkBlock, fenceOf, findBlock, isBlockId, parseBlock, readBlock, readBoard, splitBoard, type ActionForm, type Block, type ChoiceRefusal, type Parsed } from './board-blocks.ts'
+import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, BOARD_VERSIONS, LIVE_KINDS, actionCustomId, blockFiles, blockMessages, blockOf, blockText, checkBlock, fenceOf, findBlock, isBlockId, parseBlock, readBlock, readBoard, splitBoard, type ActionForm, type Block, type ChoiceRefusal, type Parsed } from './board-blocks.ts'
 import { SECRET_NAME, SECRET_PATTERNS } from './discord/local.ts'
 import type { Hub } from './hub.ts'
 
@@ -208,6 +208,9 @@ function mask(text: string) {
   safe = safe.replace(BEARER, `$1${REDACTED}`).replace(URL_PASSWORD, `$1${REDACTED}`)
   return maskAssigned(safe)
 }
+
+// The same masking for a line of text kept elsewhere (agent-queues.ts).
+export const maskSecrets = (text: string) => mask(text)
 
 // A value kept beside a name: a status item's value under a label that is a secret's name, a
 // table cell in a row or a column that starts with one, a JSON field whose key is one. One
@@ -492,13 +495,18 @@ export class WorkspaceBoards {
     if (!row) return { board: null, seen_version: null }
     const opened = new Set(open!.rows.map(r => Number(r.v))), versioned = new Set(forms!.rows.map(r => Number(r.v)))
     const { v, author, ...board } = row
-    const names = [...live!.rows.flatMap(r => { const fence = fenceOf(String(r.text)), parsed = fence && parseBlock(fence.kind, fence.body); return parsed && 'block' in parsed ? blockFiles(parsed.block) : [] }),
-      ...[...versions!.rows].reverse().flatMap(r => this.namesIn(String(r.attachment), String(r.markdown)))]
+    const blocks = live!.rows.flatMap(r => { const fence = fenceOf(String(r.text)), parsed = fence && parseBlock(fence.kind, fence.body); return parsed && 'block' in parsed ? [parsed.block] : [] })
+    const names = [...blocks.flatMap(blockFiles), ...[...versions!.rows].reverse().flatMap(r => this.namesIn(String(r.attachment), String(r.markdown)))]
+    // The messages a requests block names, by the latest version and its live blocks.
+    const latest = versions!.rows.at(-1)
+    const named = [...new Set([...blocks, ...(latest ? readBoard(String(latest.markdown)).flatMap(part => { const block = blockOf(part); return block ? [block] : [] }) : [])].flatMap(blockMessages))]
     return {
       board: {
         ...board,
         // The thread attachments the blocks name, by file name; a name with no entry has no file.
         files: await this.files(thread, String(author), String(row.message_id), names),
+        // Of those, the ids of messages in this thread; a link to any other is not shown.
+        messages: named.length ? (await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, id: { in: named.slice(0, 500) } }, select: { id: true } })).map(m => m.id) : [],
         versions: versions!.rows.map(({ attachment: _, ...r }): Record<string, unknown> => {
           const waiting = [...this.choosing.values()].filter(p => p.thread === thread && p.v === Number(r.v)).map(p => ({ block: p.block, option: p.option, user_id: p.user, at: p.at, state: p.state }))
           return { ...r, ...(opened.has(Number(r.v)) && { open: true }), ...(versioned.has(Number(r.v)) && { actions: 2 }), choices: choices!.rows.filter(c => Number(c.v) === Number(r.v)).map(({ v: _, ...c }) => c), ...(waiting.length && { pending: waiting }) }

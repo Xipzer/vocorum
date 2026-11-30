@@ -34,6 +34,7 @@ test('every kind validates its documented example and drops nothing it was given
     preview: { title: 'Site', url: 'https://example.com/a?b=1', shots: ['desktop.png', 'phone.png'] },
     log: { title: 'build', lines: ['one', 'two'], total: 900, file: 'build.log' },
     actions: { prompt: 'Ship it?', options: [{ id: 'ship', label: 'Ship', send: 'Ship it', style: 'primary' }] },
+    requests: { id: 'ledger', items: [{ id: 'm1', at: '2026-11-28T10:04:00Z', words: 'Make it faster and say what it skips', message: '1234567890123456789', asks: [{ id: 'm1-a', text: 'Make it faster', state: 'doing' }, { id: 'm1-b', text: 'Say what it skips', state: 'waiting-you', note: 'Needs your pick' }] }] },
   }
   expect(Object.keys(examples).sort()).toEqual([...BLOCK_KINDS].sort())
   for (const [kind, value] of Object.entries(examples)) {
@@ -48,6 +49,31 @@ test('every kind validates its documented example and drops nothing it was given
   // A chart without labels is stored canonical too (its empty label list reads back).
   expect(stored(fence('chart', { series: [{ name: 'a', values: [1, 2] }] }))).toBe('```board:chart\n{"type":"bar","labels":[],"series":[{"name":"a","values":[1,2]}]}\n```')
   bad('chart', { labels: ['only one'], series: [{ name: 'a', values: [1, 2, 3] }] })
+})
+
+test('requests: ids on every item and ask, a note where something is waited on, and the caps', () => {
+  const ask = (over: Record<string, unknown> = {}) => ({ id: 'a1', text: 'Do it', ...over })
+  const item = (over: Record<string, unknown> = {}) => ({ id: 'm1', at: '2026-11-28T10:04:00Z', words: 'Do it please', asks: [ask()], ...over })
+  expect(ok('requests', { items: [item()] })).toEqual({ kind: 'requests', items: [{ id: 'm1', at: '2026-11-28T10:04:00Z', words: 'Do it please', asks: [{ id: 'a1', text: 'Do it', state: 'open' }] }] })
+  for (const state of ['waiting-you', 'waiting-agent']) {
+    expect(bad('requests', { items: [item({ asks: [ask({ state })] })] })).toContain('needs a note')
+    ok('requests', { items: [item({ asks: [ask({ state, note: 'Your pick of two' })] })] })
+  }
+  bad('requests', { items: [item({ id: undefined })] })
+  bad('requests', { items: [item({ asks: [{ text: 'no id' }] })] })
+  bad('requests', { items: [item({ asks: [ask(), ask()] })] })
+  bad('requests', { items: [item({ asks: [ask({ id: 'm1' })] })] })
+  bad('requests', { items: [item(), item()] })
+  bad('requests', { items: [item({ at: 'yesterday' })] })
+  bad('requests', { items: [item({ at: undefined })] })
+  bad('requests', { items: [item({ message: 'not-an-id' })] })
+  bad('requests', { items: [item({ asks: [ask({ state: 'struck' })] })] })
+  bad('requests', { items: [item({ asks: [] })] })
+  bad('requests', { items: [item({ words: 'x'.repeat(CAPS.words + 1) })] })
+  bad('requests', { items: [item({ asks: [ask({ note: 'x'.repeat(CAPS.note + 1) })] })] })
+  bad('requests', { items: [item({ asks: Array.from({ length: CAPS.asks + 1 }, (_, i) => ask({ id: `a${i}` })) })] })
+  bad('requests', { items: Array.from({ length: CAPS.requests + 1 }, (_, i) => item({ id: `m${i}`, asks: [ask({ id: `m${i}-a` })] })) })
+  ok('requests', { items: Array.from({ length: CAPS.requests }, (_, i) => item({ id: `m${i}`, asks: Array.from({ length: CAPS.asks }, (_, j) => ask({ id: `m${i}-${j}` })) })) })
 })
 
 test('the summary forms: a diffstat or an attached patch, the last log lines with a total', () => {
@@ -237,6 +263,7 @@ test('PASS, KEY and SEED count only as a whole part of a name; the longer words 
     tests: s => ({ passed: 1, failed: 1, failures: [{ name: 'a', message: s }] }), table: s => ({ columns: ['a'], rows: [[s]] }),
     chart: s => ({ series: [{ name: s, values: [1, 2] }] }), image: s => ({ file: 'a.png', alt: s }), preview: s => ({ title: 't', note: s }),
     log: s => ({ lines: [s] }), actions: s => ({ options: [{ id: 'a', label: 'A', send: s }] }),
+    requests: s => ({ items: [{ id: 'm', at: '2026-11-28T10:00:00Z', words: 'w', asks: [{ id: 'a', text: 't', state: 'done', note: s }] }] }),
   }
   expect(Object.keys(where).sort()).toEqual([...BLOCK_KINDS].sort())
   for (const probe of [...kept, ...redacted]) {

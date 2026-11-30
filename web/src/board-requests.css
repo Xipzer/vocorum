@@ -1,0 +1,63 @@
+/* The request ledger block (BoardBlocks.tsx, kind `requests`): a count by state with one thin
+   bar, then each of the person's messages as a quote with its asks. The states use the app's
+   own tones: ok for done, the working pink for doing, the accent for what waits on the person,
+   warn for what waits on an agent, the muted steps for open and not doing. */
+.bb-requests { display: flex; flex-direction: column; min-width: 0; }
+/* Each count stays whole; a narrow plane wraps between counts. */
+.bb-req-summary { display: flex; flex-wrap: wrap; column-gap: 0.3em; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.bb-req-summary b { font-weight: 600; color: var(--text-strong); }
+.bb-req-summary > * { white-space: nowrap; }
+.bb-req-bar { display: flex; height: 4px; gap: 2px; margin: 6px 0 4px; border-radius: 2px; overflow: hidden; }
+.bb-req-bar > i { min-width: 3px; background: var(--line-raised); }
+.bb-req-bar [data-state='done'] { background: var(--ok); }
+.bb-req-bar [data-state='doing'] { background: var(--busy); }
+.bb-req-bar [data-state='waiting-you'] { background: var(--accent); }
+.bb-req-bar [data-state='waiting-agent'] { background: var(--warn); }
+.bb-req-bar [data-state='open'] { background: var(--text-faint); }
+
+.bb-req-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bb-req-group { padding: 10px 0 6px; border-top: 1px solid var(--line-card); }
+.bb-req-group:first-child { border-top: 0; }
+.bb-req-group[data-folded] { padding: 2px 0; }
+.bb-req-head { display: flex; align-items: center; gap: 12px; min-height: 20px; }
+.bb-req-head > .ws-meta { margin-right: auto; }
+.bb-req-open, .bb-req-more { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--r-inline); font: 500 12px/16px var(--font); color: var(--text-muted); }
+.bb-req-open:hover, .bb-req-more:hover { color: var(--text-strong); }
+.bb-req-open:focus-visible, .bb-req-more:focus-visible, .bb-req-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bb-req-hide > svg { rotate: 180deg; }
+
+/* His words: Discord's quote, a bar and the text, two lines until asked for more. */
+.bb-req-quote { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin: 4px 0 6px; padding-left: 12px; box-shadow: inset 4px 0 0 var(--line-raised); border-radius: 2px; }
+.bb-req-words { margin: 0; font: 400 14px/20px var(--font); color: var(--text); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bb-req-words[data-open] { display: block; }
+
+.bb-asks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bb-asks > li { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; font-size: 14px; line-height: 20px; color: var(--text); }
+.bb-ask-mark { display: grid; place-items: center; width: 18px; height: 20px; flex: none; color: var(--text-muted); }
+.bb-ask-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--busy); box-shadow: 0 0 0 4px rgb(var(--busy-rgb) / 0.18); }
+.bb-ask-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.bb-ask-text > .ws-meta { color: var(--text-muted); }
+.bb-ask-state { flex: none; font: 500 12px/20px var(--font); color: var(--text-muted); white-space: nowrap; }
+.bb-asks [data-state='done'] .bb-ask-mark, .bb-asks [data-state='done'] .bb-ask-state { color: var(--ok); }
+.bb-asks [data-state='doing'] .bb-ask-state { color: var(--busy); }
+.bb-asks [data-state='waiting-you'] .bb-ask-mark, .bb-asks [data-state='waiting-you'] .bb-ask-state { color: var(--accent); }
+.bb-asks [data-state='waiting-you'] .bb-ask-text > span:first-child { color: var(--text-strong); font-weight: 500; }
+.bb-asks [data-state='waiting-agent'] .bb-ask-mark, .bb-asks [data-state='waiting-agent'] .bb-ask-state { color: var(--warn); }
+.bb-asks [data-state='done'] .bb-ask-text > span:first-child, .bb-asks [data-state='not-doing'] .bb-ask-text > span:first-child { color: var(--text-muted); }
+
+/* All settled: one line that opens. */
+.bb-req-fold { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 6px; margin: 0 -6px; border-radius: var(--r-inline); text-align: start; color: var(--text-muted); }
+.bb-req-fold:hover { background: var(--fill-selected); }
+.bb-req-fold > .ws-meta { flex: none; }
+.bb-req-fold-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
+.bb-req-fold-count { flex: none; font: 500 12px/16px var(--font); color: var(--ok); }
+.bb-req-fold > svg { flex: none; }
+
+@media (max-width: 767px) {
+  .bb-req-fold { min-height: 44px; }
+  .bb-req-open, .bb-req-more { min-height: 32px; }
+  /* The state goes under the ask where a line is short. */
+  .bb-asks > li { flex-wrap: wrap; column-gap: 10px; row-gap: 0; }
+  .bb-ask-text { flex-basis: calc(100% - 28px); }
+  .bb-ask-state { margin-left: 28px; line-height: 16px; padding-bottom: 2px; }
+}

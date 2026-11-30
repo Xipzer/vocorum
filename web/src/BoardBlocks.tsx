@@ -1,9 +1,9 @@
 // Draws the typed blocks of a Workspace Board with Vocorum's own components. Blocks are data
 // validated by src/board-blocks.ts; text goes through React escaping or the chat's inline
 // Markdown, media only from this thread's attachments, and charts are drawn from numbers.
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from './api.ts'
-import { ACTION_FAILED_MS, type Block, type Cell, type FileItem, type StepItem, type StepState } from '../../src/board-blocks.ts'
+import { ACTION_FAILED_MS, type AskState, type Block, type Cell, type FileItem, type RequestItem, type StepItem, type StepState } from '../../src/board-blocks.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
@@ -21,6 +21,8 @@ export type BlockContext = {
   choices: Record<string, { option: string; user_id: string; at: string }>
   // Choices sent and not acknowledged yet, or not in time, by actions block id.
   pending?: Record<string, { option: string; user_id: string; at: string; state: 'waiting' | 'failed' }>
+  // Show one of this thread's messages in the chat (a request's own message).
+  openMessage?: (messageId: string) => void
 }
 
 const STATE_LABEL: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
@@ -102,6 +104,7 @@ function Body({ block, ctx }: { block: Block; ctx: BlockContext }) {
       {block.file && <FileLink name={block.file} ctx={ctx}>Full log · {block.file}</FileLink>}
     </figure>
     case 'actions': return <Actions block={block} ctx={ctx} />
+    case 'requests': return <Requests items={block.items} ctx={ctx} />
   }
 }
 
@@ -222,6 +225,81 @@ function Chart({ block }: { block: Extract<Block, { kind: 'chart' }> }) {
     </svg>
     {block.labels.length > 0 && <div className="bb-labels num"><span>{block.labels[0]}</span><span>{block.labels.at(-1)}</span></div>}
   </figure>
+}
+
+// The request ledger: what each of the person's messages asked for, and where each ask stands.
+// One line on top counts the asks by state, in the order the bar under it is drawn.
+const ASK_ORDER: AskState[] = ['done', 'doing', 'waiting-you', 'waiting-agent', 'open', 'not-doing']
+const ASK_LABEL: Record<AskState, string> = { open: 'Open', doing: 'Doing', done: 'Done', 'waiting-you': 'Waiting on you', 'waiting-agent': 'Waiting on the agent', 'not-doing': 'Not doing' }
+const settled = (item: RequestItem) => item.asks.every((a) => a.state === 'done' || a.state === 'not-doing')
+const asksOf = (n: number) => `${n} ${n === 1 ? 'ask' : 'asks'}`
+function askedAt(iso: string) {
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
+}
+
+function AskMark({ state }: { state: AskState }) {
+  return <span className="bb-ask-mark" data-state={state} aria-hidden="true">{state === 'done' ? <Icon name="check" size={16} /> : state === 'doing' ? <i /> : state === 'waiting-you' ? <Icon name="at" size={16} /> : state === 'waiting-agent' ? <Icon name="clock" size={16} /> : state === 'not-doing' ? '–' : '○'}</span>
+}
+
+function Requests({ items, ctx }: { items: RequestItem[]; ctx: BlockContext }) {
+  const asks = items.flatMap((item) => item.asks)
+  const counts = ASK_ORDER.map((state) => ({ state, n: asks.filter((a) => a.state === state).length })).filter((c) => c.n > 0)
+  // Newest first, whatever order they were written in.
+  const newest = [...items].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return <div className="bb-requests">
+    <div className="bb-req-summary num"><b>{asksOf(asks.length)}</b>{counts.map((c) => <span key={c.state} data-state={c.state}>· {c.n} {ASK_LABEL[c.state].toLowerCase()}</span>)}</div>
+    <div className="bb-req-bar" aria-hidden="true">{counts.map((c) => <i key={c.state} data-state={c.state} style={{ flexGrow: c.n }} />)}</div>
+    <ol className="bb-req-groups">{newest.map((item) => <RequestGroup key={item.id} item={item} ctx={ctx} />)}</ol>
+  </div>
+}
+
+function RequestGroup({ item, ctx }: { item: RequestItem; ctx: BlockContext }) {
+  // A message whose asks are all done or not being done folds to one line until it is opened.
+  const done = settled(item)
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const open = chosen ?? !done
+  if (!open) return <li className="bb-req-group" data-folded="">
+    <button className="bb-req-fold" aria-expanded={false} onClick={() => setChosen(true)}>
+      <span className="ws-meta num">{askedAt(item.at)}</span>
+      <span className="bb-req-fold-words">{item.words}</span>
+      <span className="bb-req-fold-count">{asksOf(item.asks.length)}, all settled</span>
+      <Icon name="down" size={16} />
+    </button>
+  </li>
+  return <li className="bb-req-group">
+    <div className="bb-req-head">
+      <span className="ws-meta num">{askedAt(item.at)}</span>
+      {item.message && ctx.openMessage && <button className="bb-req-open" onClick={() => ctx.openMessage!(item.message!)}><Icon name="chat" size={14} />Open message</button>}
+      {done && <button className="bb-req-open bb-req-hide" aria-expanded={true} onClick={() => setChosen(false)}>{asksOf(item.asks.length)}, all settled<Icon name="down" size={14} /></button>}
+    </div>
+    <Words text={item.words} />
+    <ul className="bb-asks">{item.asks.map((a) => <li key={a.id} data-state={a.state}>
+      <AskMark state={a.state} />
+      <div className="bb-ask-text"><span>{md(a.text, ctx)}</span>{a.note && <span className="ws-meta">{md(a.note, ctx)}</span>}</div>
+      <span className="bb-ask-state">{ASK_LABEL[a.state]}</span>
+    </li>)}</ul>
+  </li>
+}
+
+// The person's own words, as a quote: two lines, and the rest on request. Drawn as plain text.
+function Words({ text }: { text: string }) {
+  const quote = useRef<HTMLQuoteElement>(null)
+  const [open, setOpen] = useState(false), [long, setLong] = useState(false)
+  useLayoutEffect(() => {
+    const el = quote.current
+    if (!el || open) return
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [open, text])
+  return <div className="bb-req-quote">
+    <blockquote ref={quote} className="bb-req-words" data-open={open || undefined}>{text}</blockquote>
+    {(long || open) && <button className="bb-req-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>}
+  </div>
 }
 
 export function showDiff(root: HTMLElement | null, path: string) {

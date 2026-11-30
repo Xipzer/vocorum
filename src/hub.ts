@@ -10,6 +10,7 @@ import type http from 'node:http'
 import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
 import { DigitalDiscord, generateSnowflake } from 'discord-digital-twin/src'
+import { AgentQueues } from './agent-queues.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
@@ -105,6 +106,7 @@ export class Hub {
   readonly auth: HubAuth
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
+  readonly queues: AgentQueues
   readonly files: MessageFiles
   readonly events: ClientEvents
   readonly privateListener: PrivateListener | null
@@ -142,6 +144,7 @@ export class Hub {
     assertLoopback(host)
     this.store = new HubStore(`file:${paths.hubDb}`)
     this.boards = new WorkspaceBoards(this)
+    this.queues = new AgentQueues(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
@@ -188,7 +191,10 @@ export class Hub {
         beforeListen: () => this.boards.expireWaiting(),
         // A click on a board's carrier, and its token, go to the board's writer alone; nobody else
         // edits or deletes the carrier through an interaction.
-        interactionAudience: async ({ messageId }) => {
+        // A queue action goes to the bot of the machine whose list it is (agent-queues.ts).
+        interactionAudience: async ({ channelId, messageId, customId }) => {
+          const queue = this.queues.clickAudience(channelId, customId)
+          if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)
           const machine = await this.boards.writerOf(messageId)
           return machine === null ? null : new Set([...this.activeBotTokens].flatMap(([key, m]) => (m === machine ? [key] : [])))
         },
@@ -347,8 +353,10 @@ export class Hub {
       await this.store.migrate()
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
       await this.boards.init()
+      await this.queues.init()
     })
     await timed('twin', () => this.twin.start())
+    this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())
     void this.files.fill()
@@ -400,6 +408,7 @@ export class Hub {
     this.updates.stop()
     this.presence.stop()
     this.sessions.stop()
+    this.queues.stop()
     this.voice.stop()
     this.events.stop()
     await this.twin.stop()
@@ -597,6 +606,15 @@ export class Hub {
     return messages.some((m) => m.channel.guildId !== null && allowed.has(m.channel.guildId))
   }
 
+  // A server a machine's bot is in: the ones it joined, or the primary when it joined none. The
+  // Admin server only for the admin machine, once its bot is ready there.
+  async machineInGuild(machine: string, guild: string) {
+    const { guildId, adminGuildId, adminBotReady } = this.options.config
+    if (machine.toLowerCase() === 'admin') return Boolean(adminBotReady && guild === adminGuildId)
+    const memberships = [...(await this.store.botGuilds())].find(([m]) => m.toLowerCase() === machine.toLowerCase())?.[1]?.filter(id => this.guildIds.has(id) && id !== adminGuildId)
+    return guild !== adminGuildId && (memberships?.length ? memberships.includes(guild) : guild === guildId)
+  }
+
   isBotAuthorization(header: string | undefined) {
     return this.botMachine(header) !== null
   }
@@ -632,6 +650,7 @@ export class Hub {
         const machine = this.botMachine(req.headers.authorization)
         if (!machine) throw new HttpError(401, 'Bot token required')
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
+        if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }
       if (pathname.startsWith('/attachments/')) {
@@ -645,10 +664,7 @@ export class Hub {
           if (machine) {
             // A bot reads a board in its machine's servers, as it reads any file there.
             const guild = (await this.twin.prisma.channel.findUnique({ where: { id: thread }, select: { guildId: true } }))?.guildId
-            const { guildId, adminGuildId, adminBotReady } = this.options.config
-            const memberships = (await this.store.botGuilds()).get(machine)?.filter(id => this.guildIds.has(id) && id !== adminGuildId)
-            const allowed = machine === 'admin' ? Boolean(adminBotReady && guild === adminGuildId) : guild !== adminGuildId && (memberships?.length ? memberships.includes(guild ?? '') : guild === guildId)
-            if (!allowed) throw new HttpError(404, 'Unknown attachment')
+            if (!guild || !(await this.machineInGuild(machine, guild))) throw new HttpError(404, 'Unknown attachment')
           } else {
             if (!device) throw new HttpError(404, 'Unknown attachment')
             await this.checkHuman(req, pathname)

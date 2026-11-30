@@ -1,0 +1,295 @@
+// Queued and forked sends: offered only where the thread's bot said it takes them on its current
+// connection, the bot's reported list (vouched for or not), outcomes on messages, actions to that
+// bot alone, schedules, and the messages a requests block may link.
+import os from 'node:os'
+import path from 'node:path'
+import { once } from 'node:events'
+import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type CategoryChannel, type Interaction, type TextChannel, type ThreadChannel } from 'discord.js'
+import WebSocket from 'ws'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { BOARD_FILE } from '../src/workspace-board.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+
+type Sent = { id: string; content: string; delivery?: string }
+const machine = 'fixture-runner'
+let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice
+let bot: Client<true> | null = null, token: string, peer: string, parent: TextChannel
+const raws: Array<{ t: string; d: Record<string, unknown> }> = []
+const clients: Client[] = []
+const frames: Array<{ t: string; d: Record<string, unknown> }> = []
+let socket: WebSocket
+
+const connect = async (credential: string) => {
+  const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${t.hub.localUrl}/api` } })
+  clients.push(client)
+  const ready = once(client, 'clientReady')
+  await client.login(credential)
+  await ready
+  return client as Client<true>
+}
+const hub = (path: string, method: string, body: unknown, credential = token) =>
+  fetch(`${t.hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const hello = (credential = token, features = ['delivery']) => hub('/hub/hello', 'POST', { features }, credential)
+const report = (thread: string, body: unknown, credential = token) => hub(`/hub/queues/${thread}`, 'PUT', body, credential)
+const summary = (id: string) => t.hub.sessions.summaryOf(id)
+const send = (id: string, json: Record<string, unknown>, device = owner) => device.fetch(`/client/channels/${id}/messages`, { method: 'POST', json })
+const queue = (id: string, device = owner) => device.json(`/client/threads/${id}/queue`)
+const act = (id: string, json: unknown, device = owner) => device.fetch(`/client/threads/${id}/queue/actions`, { method: 'POST', json })
+const message = (channel: string, id: string) => t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id } }).then((m) => ({ ...m, extra: m.extra ? JSON.parse(m.extra) : {} })) as Promise<{ channelId: string; content: string; extra: Record<string, unknown> }>
+
+// A session thread of the machine: in a project under its category, opened by its bot.
+async function session(name: string) {
+  const project = (await bot!.channels.fetch(parent.id)) as TextChannel
+  const thread = (await project.threads.create({ name })) as ThreadChannel
+  await thread.send('Working on it')
+  await waitFor(() => summary(thread.id)?.machine === machine)
+  return thread
+}
+
+beforeAll(async () => {
+  vi.stubEnv('VOCORUM_KIMAKI_DIRS', path.join(os.tmpdir(), 'no-workspace-peers-fixture'))
+  vi.stubEnv('VOCORUM_SYSTEMCTL', '/bin/false')
+  t = await startTestHub({ extensions: [] })
+  owner = await pairedDevice(t.hub)
+  const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
+  const one = await t.hub.store.addBot(machine), two = await t.hub.store.addBot('fixture-peer')
+  token = `${one.clientId}:${one.secret}`
+  peer = `${two.clientId}:${two.secret}`
+  await t.hub.reload()
+  member = new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' })
+  await member.pair(invite.code)
+  socket = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  socket.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+  await waitFor(() => frames.some((f) => f.t === 'HELLO'))
+  bot = await connect(token)
+  bot.on('raw', (p: { t: string; d: Record<string, unknown> }) => p.t === 'MESSAGE_CREATE' && raws.push(p))
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const category = (await guild.channels.create({ name: `Kimaki ${machine}`, type: ChannelType.GuildCategory })) as CategoryChannel
+  parent = (await guild.channels.create({ name: 'sample-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
+})
+
+afterAll(async () => {
+  try {
+    socket?.close()
+    for (const client of clients) await client.destroy()
+    if (t) await t.cleanup()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+test('the choice is offered only after the bot says it takes it on a live connection, and a send that asks for it elsewhere is refused, never sent', async () => {
+  const thread = await session('before-hello')
+  const state = await owner.json('/client/state')
+  expect(state.features).toContain('delivery')
+  expect(summary(thread.id)).not.toHaveProperty('sendChoice')
+  expect((await send(thread.id, { content: 'later please', delivery: 'queue' })).status).toBe(409)
+  expect((await send(thread.id, { content: 'odd', delivery: 'side' })).status).toBe(400)
+  // A bot with no gateway connection has nothing to hold a hello to.
+  expect((await hello(peer)).status).toBe(409)
+  // One that does not name the feature is not offered it.
+  expect((await hello(token, ['something-else'])).status).toBe(200)
+  expect(summary(thread.id)).not.toHaveProperty('sendChoice')
+  const said = await hello()
+  expect(await said.json()).toEqual({ features: ['delivery'] })
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  // A channel that is not a session, and a forward, never take one.
+  expect((await send(parent.id, { content: 'x', delivery: 'queue' })).status).toBe(409)
+  const first = await thread.send('A message to forward')
+  expect((await send(thread.id, { message_reference: { type: 1, channel_id: thread.id, message_id: first.id }, delivery: 'fork' })).status).toBe(400)
+  // Nothing was posted by the refused sends.
+  expect((await t.hub.twin.prisma.message.findMany({ where: { channelId: thread.id, content: { in: ['later please', 'odd', 'x'] } } })).length).toBe(0)
+})
+
+test('a queued send reaches the bot beside its text, keeps it through an edit, and its outcome is what the bot reports', async () => {
+  const thread = await session('queued-send')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const res = await send(thread.id, { content: 'run the tests after this', delivery: 'queue' })
+  expect(res.status).toBe(200)
+  const sent = (await res.json()) as Sent
+  expect(sent.delivery).toBe('queue')
+  expect(sent.content).toBe('run the tests after this')
+  const got = await waitFor(() => raws.find((p) => p.d['id'] === sent.id))
+  expect(got.d['delivery']).toBe('queue')
+  expect(got.d['content']).toBe('run the tests after this')
+  await owner.fetch(`/client/channels/${thread.id}/messages/${sent.id}`, { method: 'PATCH', json: { content: 'run the tests after this, all of them' } })
+  expect((await message(thread.id, sent.id)).extra['delivery']).toBe('queue')
+
+  const now = Date.now()
+  const long = 'z'.repeat(400)
+  const first = await report(thread.id, {
+    seq: 10,
+    items: [
+      { id: 'q-1', messageId: sent.id, from: { kind: 'agent', name: 'ignored for a message' }, text: 'ignored too', queuedAt: now },
+      { id: 'q-2', from: { kind: 'routine', name: 'nightly', userId: '42' }, text: `check the build, ${long}`, queuedAt: new Date(now).toISOString(), undelivered: 'password=letmein' },
+      { id: 'q-3', messageId: '1234567890123456789', queuedAt: now },
+    ],
+    sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' },
+  })
+  expect(first.status).toBe(200)
+  expect(await first.json()).toEqual({ stored: 3, total: 3 })
+  const list = await queue(thread.id)
+  expect(list).toMatchObject({ channel_id: thread.id, machine, total: 3, vouched: true, sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' } })
+  // A hub message speaks for itself; a message not in the thread is not linked.
+  expect(list.items[0]).toEqual({ id: 'q-1', messageId: sent.id, queuedAt: now })
+  expect(list.items[1].text).toMatch(/^check the build, z+$/)
+  expect([...list.items[1].text]).toHaveLength(160)
+  expect(list.items[1]).toMatchObject({ from: { kind: 'routine', name: 'nightly' }, undelivered: 'password=[redacted]', queuedAt: now })
+  expect(list.items[2]).toEqual({ id: 'q-3', queuedAt: now })
+  expect(summary(thread.id)).toMatchObject({ sendChoice: true, queued: 3, sleep: { reason: 'rate limited until the hour' } })
+  // Reports only move forward.
+  expect((await report(thread.id, { seq: 10, items: [] })).status).toBe(409)
+  expect((await report(thread.id, { seq: 11, items: [{ id: 'x', queuedAt: now }, { id: 'x', queuedAt: now }] })).status).toBe(400)
+  // Another machine reports only where its bot is; this thread is in its servers too, but it is not the session's machine.
+  expect((await report(thread.id, { seq: 1, items: [{ id: 'other', text: 'not shown', queuedAt: now }] }, peer)).status).toBe(200)
+  expect((await queue(thread.id)).items.map((i: { id: string }) => i.id)).toEqual(['q-1', 'q-2', 'q-3'])
+
+  // Another machine does not speak for this session's messages.
+  expect((await report(thread.id, { seq: 2, items: [], left: [{ id: 'q-1', messageId: sent.id, outcome: 'removed' }] }, peer)).status).toBe(200)
+  expect((await message(thread.id, sent.id)).extra).not.toHaveProperty('delivery_outcome')
+  // Left as delivered: kept on its message. An item gone with no outcome says nothing.
+  expect((await report(thread.id, { seq: 12, items: [], left: [{ id: 'q-1', outcome: 'delivered' }] })).status).toBe(200)
+  expect((await message(thread.id, sent.id)).extra).toMatchObject({ delivery: 'queue', delivery_outcome: 'delivered' })
+  // Readers get the whole message (they replace theirs with it) and the list.
+  const update = await waitFor(() => frames.find((f) => f.t === 'MESSAGE_UPDATE' && f.d['id'] === sent.id && f.d['delivery_outcome']))
+  expect(update.d).toMatchObject({ content: 'run the tests after this, all of them', delivery: 'queue', delivery_outcome: 'delivered', author: { id: t.config.ownerUserId } })
+  expect(frames.findLast((f) => f.t === 'THREAD_QUEUE' && f.d['channel_id'] === thread.id)?.d).toMatchObject({ total: 0, items: [], vouched: true })
+  expect(summary(thread.id)).not.toHaveProperty('queued')
+  expect(summary(thread.id)).not.toHaveProperty('sleep')
+  // An outcome goes only on a message sent with a delivery, in this thread.
+  const plain = (await send(thread.id, { content: 'a plain interrupt' }).then((r) => r.json())) as Sent
+  expect((await report(thread.id, { seq: 13, items: [], left: [{ id: 'p', messageId: plain.id, outcome: 'removed' }] })).status).toBe(200)
+  expect((await message(thread.id, plain.id)).extra).not.toHaveProperty('delivery_outcome')
+})
+
+test('a fork records its thread once the bot reports it, only a thread of the same server', async () => {
+  const thread = await session('fork-send')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const sent = (await send(thread.id, { content: 'look into the flaky test on the side', delivery: 'fork' }).then((r) => r.json())) as Sent
+  expect(sent.delivery).toBe('fork')
+  const side = await ((await bot!.channels.fetch(parent.id)) as TextChannel).threads.create({ name: 'side-thread' })
+  expect((await report(thread.id, { seq: 1, items: [], left: [{ id: 'f', messageId: sent.id, outcome: 'delivered', thread: parent.id }] })).status).toBe(200)
+  expect((await message(thread.id, sent.id)).extra).not.toHaveProperty('fork_thread')
+  expect((await report(thread.id, { seq: 2, items: [], left: [{ id: 'f', messageId: sent.id, outcome: 'delivered', thread: side.id }] })).status).toBe(200)
+  expect((await message(thread.id, sent.id)).extra).toMatchObject({ delivery: 'fork', delivery_outcome: 'delivered', fork_thread: side.id })
+})
+
+test('an action is a click to the bot of that machine alone, and the app gets what it answered', async () => {
+  const thread = await session('actions')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const now = Date.now()
+  expect((await report(thread.id, { seq: 1, items: [{ id: 'a-1', text: 'first', queuedAt: now }, { id: 'a-2', text: 'second', queuedAt: now }] })).status).toBe(200)
+  const peerBot = await connect(peer)
+  const peerGot: string[] = [], got: string[] = []
+  let answer: 'done' | 'started' | 'silent' = 'done'
+  const onPeer = (i: Interaction) => void (i.isButton() && i.channelId === thread.id && peerGot.push(i.customId))
+  const onBot = (i: Interaction) => {
+    if (!i.isButton() || i.channelId !== thread.id) return
+    got.push(i.customId)
+    if (answer === 'silent') return
+    const body = answer === 'started' ? { type: 6, data: { outcome: 'started' } } : { type: 6 }
+    void fetch(`${t.hub.localUrl}/api/v10/interactions/${i.id}/${(i as ButtonInteraction).token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  }
+  peerBot.on('interactionCreate', onPeer)
+  bot!.on('interactionCreate', onBot)
+  try {
+    const first = await act(thread.id, { item: 'a-2', action: 'first' })
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual({ custom_id: 'queue:first:a-2', result: 'done' })
+    answer = 'started'
+    expect(await (await act(thread.id, { item: 'a-1', action: 'remove' })).json()).toEqual({ custom_id: 'queue:remove:a-1', result: 'started' })
+    answer = 'silent'
+    const silent = act(thread.id, { item: 'a-1', action: 'retry' })
+    await waitFor(() => got.length === 3)
+    // The same action again while the first waits for its answer: not sent twice.
+    const twice = await act(thread.id, { item: 'a-1', action: 'retry' })
+    expect([twice.status, ((await twice.json()) as { reason: string }).reason]).toEqual([409, 'waiting'])
+    expect(await (await silent).json()).toEqual({ custom_id: 'queue:retry:a-1', result: 'unanswered' })
+    expect(got).toEqual(['queue:first:a-2', 'queue:remove:a-1', 'queue:retry:a-1'])
+    expect(peerGot).toEqual([])
+    // Not in the list, or an unknown action: refused before any click.
+    const gone = await act(thread.id, { item: 'nope', action: 'remove' })
+    expect([gone.status, ((await gone.json()) as { reason: string }).reason]).toEqual([404, 'gone'])
+    expect((await act(thread.id, { item: 'a-1', action: 'shuffle' })).status).toBe(400)
+    expect(got).toHaveLength(3)
+  } finally {
+    peerBot.off('interactionCreate', onPeer)
+    bot!.off('interactionCreate', onBot)
+    await peerBot.destroy()
+  }
+})
+
+test('when the bot disconnects its lists are only as of a time, nothing is offered or clickable, and at the next connect its sweep is the truth', async () => {
+  const thread = await session('reconnect')
+  const kept = await session('reconnect-kept')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const now = Date.now()
+  expect((await report(thread.id, { seq: 5, items: [{ id: 'r-1', text: 'waiting', queuedAt: now }] })).status).toBe(200)
+  expect((await report(kept.id, { seq: 5, items: [{ id: 'k-1', text: 'still waiting', queuedAt: now }] })).status).toBe(200)
+  await waitFor(() => summary(thread.id)?.queued === 1)
+  await bot!.destroy()
+  bot = null
+  await waitFor(() => summary(thread.id)?.sendChoice === undefined)
+  expect(summary(thread.id)).not.toHaveProperty('queued')
+  expect(await queue(thread.id)).toMatchObject({ vouched: false, why: 'offline', total: 1, items: [{ id: 'r-1' }] })
+  expect((await send(thread.id, { content: 'queue me', delivery: 'queue' })).status).toBe(409)
+  const refused = await act(thread.id, { item: 'r-1', action: 'remove' })
+  expect([refused.status, ((await refused.json()) as { reason: string }).reason]).toEqual([409, 'not-current'])
+
+  bot = await connect(token)
+  bot.on('raw', (p: { t: string; d: Record<string, unknown> }) => p.t === 'MESSAGE_CREATE' && raws.push(p))
+  expect((await hello()).status).toBe(200)
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  // Said before this connection: not vouched for until reported again.
+  expect(await queue(thread.id)).toMatchObject({ vouched: false, why: 'restarted' })
+  const sweep = await hub('/hub/queues', 'PUT', { threads: [{ thread: kept.id, seq: 6, items: [{ id: 'k-1', text: 'still waiting', queuedAt: now }] }, { thread: '1', seq: 1, items: [] }] })
+  expect(await sweep.json()).toEqual({ threads: 1, emptied: expect.any(Number), refused: [{ thread: '1', status: 404, message: 'Unknown thread' }] })
+  expect(await queue(kept.id)).toMatchObject({ vouched: true, total: 1 })
+  // Not in the sweep: it has nothing waiting now.
+  expect(await queue(thread.id)).toMatchObject({ vouched: true, total: 0, items: [] })
+  expect(await queue(thread.id)).not.toHaveProperty('why')
+  await waitFor(() => summary(kept.id)?.queued === 1)
+  expect(summary(thread.id)).not.toHaveProperty('queued')
+  // The number still only grows.
+  expect((await report(thread.id, { seq: 5, items: [] })).status).toBe(409)
+})
+
+test('a scheduled message keeps its delivery, and is refused when it comes due where it cannot be honoured', async () => {
+  const thread = await session('scheduled')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const at = Date.now() + 60_000
+  expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: parent.id, content: 'x', at, delivery: 'queue' } })).status).toBe(409)
+  expect((await owner.fetch('/client/schedules', { method: 'POST', json: { kind: 'reminder', channel_id: thread.id, content: 'x', at, delivery: 'queue' } })).status).toBe(400)
+  const made = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: thread.id, content: 'scheduled for the queue', at, delivery: 'queue' } })
+  expect(made.delivery).toBe('queue')
+  await t.hub.schedules.runDue(at + 1)
+  const posted = await t.hub.twin.prisma.message.findFirstOrThrow({ where: { channelId: thread.id, content: 'scheduled for the queue' } })
+  expect(JSON.parse(posted.extra ?? '{}')).toEqual({ delivery: 'queue' })
+  // Its bot gone, the next one fails and posts nothing.
+  const later = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: thread.id, content: 'not as an interrupt', at, delivery: 'fork' } })
+  await bot!.destroy()
+  bot = null
+  await waitFor(() => summary(thread.id)?.sendChoice === undefined)
+  await t.hub.schedules.runDue(at + 2)
+  const row = (await t.hub.store.db.execute({ sql: 'SELECT status, last_result FROM schedules WHERE id = ?', args: [later.id] })).rows[0]!
+  expect(row['status']).toBe('failed')
+  expect(String(row['last_result'])).toMatch(/does not take/)
+  expect(await t.hub.twin.prisma.message.count({ where: { channelId: thread.id, content: 'not as an interrupt' } })).toBe(0)
+  bot = await connect(token)
+  expect((await hello()).status).toBe(200)
+})
+
+test("a requests block links only messages of its own thread", async () => {
+  const thread = await session('requests')
+  const asked = (await send(thread.id, { content: 'please fix the footer' }).then((r) => r.json())) as Sent
+  const elsewhere = await ((await bot!.channels.fetch(parent.id)) as TextChannel).send('a message in the project channel')
+  const block = { id: 'req', items: [
+    { id: 'i1', at: new Date().toISOString(), words: 'please fix the footer', message: asked.id, asks: [{ id: 'a1', text: 'Fix the footer', state: 'doing' }] },
+    { id: 'i2', at: new Date().toISOString(), words: 'elsewhere', message: elsewhere.id, asks: [{ id: 'a2', text: 'Something', state: 'waiting-you', note: 'Which page?' }] },
+  ] }
+  const text = `---\npanel: board\ntitle: Requests\nv: 1\n---\n\`\`\`board:requests\n${JSON.stringify(block)}\n\`\`\`\n`
+  await thread.send({ content: 'Board updated', files: [{ name: BOARD_FILE, attachment: Buffer.from(text) }] })
+  const view = await waitFor(async () => (await owner.json(`/client/threads/${thread.id}/panels`)).board)
+  expect(view.messages).toEqual([asked.id])
+})

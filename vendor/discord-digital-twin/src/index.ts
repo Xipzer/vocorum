@@ -1273,7 +1273,8 @@ export class DigitalDiscord {
     const commandName = type === InteractionType.ApplicationCommand && typeof data?.['name'] === 'string' ? data['name'] : undefined
     this.server.interactions.set(interactionId, { id: interactionId, type, user: userToAPI(user), ...(commandName && { name: commandName }), ...(messageId && { interacted_message_id: messageId }) })
     // A click on a message goes to the clients the local application names for it, if it does.
-    const audience = messageId && this.options.extension?.interactionAudience ? await this.options.extension.interactionAudience({ channelId, messageId }) : null
+    const customId = typeof data?.['custom_id'] === 'string' ? data['custom_id'] : undefined
+    const audience = messageId && this.options.extension?.interactionAudience ? await this.options.extension.interactionAudience({ channelId, messageId, ...(customId !== undefined && { customId }) }) : null
     if (audience) this.server.audiences.set(interactionId, audience)
     setTimeout(() => { this.server?.interactions.delete(interactionId); this.server?.audiences.delete(interactionId) }, 15 * 60_000).unref?.()
 

@@ -24,7 +24,7 @@ import { signOut } from './signout.ts'
 import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
 import { bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
-import { setPlace } from './TitleBar.tsx'
+import { setPlace, type PlaceMark } from './TitleBar.tsx'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge } from './HubUpdate.tsx'
 import { loginError } from './login.ts'
@@ -1873,10 +1873,13 @@ function Main() {
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
   const placeName = overview ? 'Overview' : inbox ? 'Mentions' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
   const here = overview || inbox || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
+  const placeGuild = overview || inbox || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
+  const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : inbox ? { glyph: 'at' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : placeGuild?.icon ? { image: `/client/guild-icons/${placeGuild.id}?v=${placeGuild.icon}` } : { initials: initials(placeName) }
+  const placeKey = JSON.stringify(placeMark)
   useEffect(() => {
-    setPlace(placeName)
+    setPlace(placeName, placeMark)
     document.title = here && activeGuild !== DM_GUILD ? `${here} | ${placeName}` : here ?? placeName
-  }, [placeName, here, activeGuild])
+  }, [placeName, placeKey, here, activeGuild])
 
   return (
     <div className={`app${wide ? ' wide-screen' : ''}`}>

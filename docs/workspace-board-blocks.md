@@ -56,10 +56,11 @@ Caps are characters for text and entries for lists. Times are ISO 8601 with a zo
 | `preview` | `title`, `url?` (https only, no user or password), `shots?` (file names), `note?` | 3 shots, url 400 |
 | `log` | `lines`, `title?`, `total?` (lines in the whole log), `file?` | 200 lines, 300 per line |
 | `actions` | `prompt?`, `options`: `{id, label, send, style?}`, style `primary` `secondary` `danger` | 4 options, id 32, label 48, send 500. Needs a block `id` to be answered; see Actions. |
+| `requests` | `items`: `{id, at, words, message?, asks}`, one per message of the person; `asks`: `{id, text, state?, note?}` with state `open` `doing` `done` `waiting-you` `waiting-agent` `not-doing` (default `open`) | 40 items, 12 asks each, words 200, text 160, note 160. Draft; see Requests. |
 
 `file`, `shots` and `image.file` name an attachment in the same thread by its filename, such as `desktop.png` or `full.patch`. Paths, `..` and URLs are refused, so the hub's attachment access checks always apply. The hub resolves each name and returns the result with the board (`board.files`): the newest attachment of that name on a message in the thread posted by the board's own bot user with its hub credential, wherever it is in the thread's history (among that bot's newest 2000 messages with files there). A file of the same name from anyone else (a person, another bot user, a message copied from Discord) is never used. So post the files a board names with the same credential that publishes it; before or after the board, in any order: readers are told when one arrives. With no such file the block says the agent has not attached it. Bots that share one bot user are not told apart here.
 
-Wide kinds (`step`, `steps`, `diff`, `table`, `chart`, `log`, `preview`, `actions`) span the whole Workspace; the others flow into columns of at least 280px. A board with at least one block widens the Workspace:
+Wide kinds (`step`, `steps`, `diff`, `table`, `chart`, `log`, `preview`, `actions`, `requests`) span the whole Workspace; the others flow into columns of at least 280px. A board with at least one block widens the Workspace:
 
 | Window | Workspace |
 |---|---|
@@ -144,6 +145,20 @@ When a block would contain a secret, redact the value or drop that block, set `r
 ## Steps
 
 A producer that records steps (such as Kimaki's Steps recorder) writes them as one `steps` block, built from its rows: `label`, `tool`, `outcome`, `started`, `ended`, and `active: true` on the current one. That block replaces the plain `## Steps` list: put it under a `## Steps` heading and stop writing the `- [ ]` lines. Give it a stable `id` such as `steps`. A single `step` block with `id: "now"` is the place for the one thing running right now.
+
+## Requests
+
+A draft kind, for a ledger of what the person asked for in a thread: one item per message of theirs, and under it the asks that message contained, each with where it stands.
+
+```board:requests
+{"id":"ledger","items":[{"id":"m3","at":"2026-11-28T10:04:00Z","words":"Make the export faster and tell me which rows it skips.","message":"1234567890123456789","asks":[{"id":"m3-a","text":"Make the export faster","state":"doing"},{"id":"m3-b","text":"Say which rows the export skips","state":"waiting-you","note":"Needs your pick: list them in the file or in the chat"}]}]}
+```
+
+- `at` is when the message was sent. `words` is the person's own text, cut by the publisher to about 200 characters and to one line; it is drawn as plain text, as a quote of two lines that opens. `message`, when given, is the id of that message in the thread: the quote then offers "Open message". The hub lists the ids that are messages of the thread in the board's `messages`; a reader links only those.
+- Every item and every ask has an `id` (1 to 32 of `A-Z a-z 0-9 - _`), unique among the items and asks of the block. Keep them the same across versions.
+- `state`: `open` (not started), `doing`, `done`, `waiting-you` (it needs the person), `waiting-agent` (it waits on another agent), `not-doing`. `note` is one line saying what proves it is done, what it waits on, or why not; `waiting-you` and `waiting-agent` must have one.
+- Drawn newest message first, under one line that counts the asks by state. A message whose asks are all `done` or `not-doing` folds to one line.
+- The 24 KiB block cap applies as to any block: 40 items of 12 asks fit only with short text. Leave out the oldest settled items first.
 
 ## Optional automatic blocks
 

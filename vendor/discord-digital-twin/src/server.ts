@@ -183,7 +183,7 @@ export interface HttpExtension {
   // The gateway clients (by client key) a click on this message is delivered to. null: every
   // client in the guild, as before. An interaction's token is a credential for the clicked
   // message, so a local application can keep it to the client that owns that message.
-  interactionAudience?: (input: { channelId: string; messageId: string }) => Promise<ReadonlySet<string> | null>
+  interactionAudience?: (input: { channelId: string; messageId: string; customId?: string }) => Promise<ReadonlySet<string> | null>
   // An interaction's callback or webhook is about to edit or delete an existing message.
   // `clients` is the audience the interaction was delivered to (null: everyone, or not known
   // any more). The local application may refuse by throwing a Response.

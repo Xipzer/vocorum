@@ -25,6 +25,7 @@ import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { MESSAGE_MAX } from './limits.ts'
 import { ChoiceRefused } from './workspace-board.ts'
+import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 
 const INTERACTION_WAIT_MS = 3000
 const MAX_SELECTED_MESSAGES = 100
@@ -38,6 +39,10 @@ const str = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value.length === 0) throw new HttpError(400, `${name} is required`)
   return value
 }
+const badDelivery = (): never => {
+  throw new HttpError(400, 'delivery must be queue or fork')
+}
+
 // A message's text, whole. One longer than the limit is refused: it is never cut short.
 export function messageText(value: unknown): string {
   const content = typeof value === 'string' ? value : ''
@@ -107,6 +112,20 @@ export class ClientApi {
       } catch (error) {
         // A refusal names its reason, so a client need not read the message.
         if (error instanceof ChoiceRefused) return send(error.status, { error: error.message, reason: error.reason })
+        throw error
+      }
+    }
+    // What the thread's agent holds back, as its machine's bot last reported it (agent-queues.ts).
+    if (method === 'GET' && (params = match('/client/threads/:id/queue', pathname))) {
+      await this.channel(v, params['id']!)
+      return send(200, this.hub.queues.read(params['id']!))
+    }
+    // Remove, move first or retry an item: a click to that bot alone, and what it answered.
+    if (method === 'POST' && (params = match('/client/threads/:id/queue/actions', pathname))) {
+      try {
+        return send(200, await this.queueAction(v, params['id']!, await readJson(req)))
+      } catch (error) {
+        if (error instanceof QueueRefused) return send(error.status, { error: error.message, reason: error.reason })
         throw error
       }
     }
@@ -403,6 +422,9 @@ export class ClientApi {
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
+      // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
+      // (offered per thread: a session's sendChoice).
+      features: [FEATURE],
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
@@ -691,6 +713,10 @@ export class ClientApi {
     const closed = this.hub.dms.closedNote(channelId)
     if (closed) throw new HttpError(409, closed)
     if (!(await this.hub.access.can(v.userId, channelId, thread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
+    // Queue or fork instead of interrupting: only where the thread's agent takes it now, never
+    // turned into an interrupt. A forward carries none.
+    const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : isDelivery(body['delivery']) ? body['delivery'] : badDelivery()
+    if (delivery && !(await this.hub.queues.offered(channelId))) throw new HttpError(409, 'This thread does not take a queued or forked message now')
     // Sending a message in a thread joins it, as on Discord.
     const sent = async <T>(message: T) => {
       if (thread) await this.hub.twin.simulateThreadMember({ channelId, userId: v.userId, joined: true })
@@ -700,7 +726,7 @@ export class ClientApi {
     const reference = body['message_reference'] as Body | undefined
     if (reference?.['type'] === 1) {
       const source = await this.messageIn(v, str(reference['channel_id'], 'message_reference.channel_id'), str(reference['message_id'], 'message_reference.message_id'), P.READ_MESSAGE_HISTORY)
-      if (body['content'] || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
+      if (body['content'] || delivery || (Array.isArray(body['attachmentIds']) && body['attachmentIds'].length)) throw new HttpError(400, 'A forward carries only the forwarded message')
       const from = await this.prisma.channel.findUnique({ where: { id: source.channelId } })
       const forwarded = await this.hub.twin.simulateUserMessage({
         channelId,
@@ -733,6 +759,7 @@ export class ClientApi {
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
+      ...(delivery && { extra: { delivery } satisfies { delivery: Delivery } }),
     })
     return sent(message)
   }
@@ -922,6 +949,36 @@ export class ClientApi {
       throw error
     } finally {
       await choice.settle(acknowledged)
+    }
+  }
+
+  async queueAction(v: Viewer, threadId: string, body: Body) {
+    const channel = await this.channel(v, threadId)
+    if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
+    const click = await this.hub.queues.click(threadId, body)
+    let started: { id: string }
+    try {
+      click.arm()
+      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: click.messageId, customId: click.customId })
+    } catch (error) {
+      click.done()
+      throw error
+    } finally {
+      click.disarm()
+    }
+    try {
+      const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'queue' }, v.userId)
+      // Not acknowledged in time: expired, so the bot cannot act on it later.
+      if (!ack.acknowledged && (await this.hub.twin.expireInteraction(started.id))) return { custom_id: click.customId, result: 'unanswered' }
+      // Its answer, also when it came just as the wait ended.
+      const data = ack.acknowledged ? ack.data : JSON.parse((await this.prisma.interactionResponse.findUnique({ where: { interactionId: started.id } }))?.data ?? 'null')
+      const said = (data as { outcome?: unknown } | null)?.outcome
+      return { custom_id: click.customId, result: ACTION_RESULTS.find((r) => r === said) ?? 'done' }
+    } catch (error) {
+      await this.hub.twin.expireInteraction(started.id).catch(() => {})
+      throw error
+    } finally {
+      click.done()
     }
   }
 

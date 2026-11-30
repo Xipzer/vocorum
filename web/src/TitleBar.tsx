@@ -4,18 +4,21 @@
 // the system's own. On Linux, and in a browser, the window keeps its usual frame.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Icon, type IconName } from './icons.tsx'
 import { invoke, native } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
 
 export const chrome: 'mac' | 'windows' | null = !native ? null : /Mac OS X|Macintosh/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'windows' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
 
-// Where you are (the server, Direct messages, Overview), set by the app as you move.
-let place = ''
+// Where you are (the server, Direct messages, Overview), set by the app as you move, with its
+// mark beside it as Discord shows the server's icon: a glyph, the server's image or its initials.
+export type PlaceMark = { glyph: IconName } | { image: string } | { initials: string }
+let place: { text: string; mark: PlaceMark | null } = { text: '', mark: null }
 const listeners = new Set<() => void>()
-export function setPlace(text: string) {
-  if (text === place) return
-  place = text
+export function setPlace(text: string, mark: PlaceMark | null = null) {
+  if (text === place.text && JSON.stringify(mark) === JSON.stringify(place.mark)) return
+  place = { text, mark }
   for (const f of listeners) f()
 }
 const subscribe = (f: () => void) => {
@@ -43,7 +46,7 @@ if (native) {
 }
 
 export function TitleBar() {
-  const text = useSyncExternalStore(subscribe, () => place)
+  const { text, mark } = useSyncExternalStore(subscribe, () => place)
   const [maximized, setMaximized] = useState(false)
   const [focused, setFocused] = useState(() => document.hasFocus())
   useEffect(() => {
@@ -72,7 +75,10 @@ export function TitleBar() {
         else void act('drag')
       }}
     >
-      <span className="titlebar-place">{text}</span>
+      <span className="titlebar-place">
+        {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : 'image' in mark ? <img className="titlebar-mark" src={mark.image} alt="" /> : <i className="titlebar-mark">{mark.initials}</i>)}
+        <span>{text}</span>
+      </span>
       <UpdateReadyButton />
       {chrome === 'windows' && (
         <div className="titlebar-controls">

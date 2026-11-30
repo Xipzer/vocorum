@@ -13,6 +13,7 @@ import { HttpError } from './auth.ts'
 import { match, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
+import { isDelivery, type Delivery } from './agent-queues.ts'
 import { P, THREAD_TYPES } from './access.ts'
 
 export type ScheduleKind = 'message' | 'reminder'
@@ -27,6 +28,8 @@ export type Schedule = {
   zone: string | null
   /** Discord's message flags the message is sent with; only SuppressNotifications (@silent) is kept. */
   flags: number
+  /** queue or fork: checked again when it is sent, and refused then rather than sent as an interrupt. */
+  delivery: Delivery | null
   cron: string | null
   next_at: number | null
   status: 'pending' | 'done' | 'failed' | 'cancelled'
@@ -158,6 +161,7 @@ export class Schedules {
     )`)
     await this.hub.store.addColumn('schedules', 'flags', 'INTEGER NOT NULL DEFAULT 0')
     await this.hub.store.addColumn('schedules', 'zone', 'TEXT')
+    await this.hub.store.addColumn('schedules', 'delivery', 'TEXT')
     this.arm()
   }
 
@@ -175,6 +179,7 @@ export class Schedules {
       message_id: r['message_id'] == null ? null : String(r['message_id']),
       content: String(r['content']),
       flags: Number(r['flags'] ?? 0),
+      delivery: isDelivery(r['delivery']) ? r['delivery'] : null,
       cron: r['cron'] == null ? null : String(r['cron']),
       zone: r['zone'] == null ? null : String(r['zone']),
       next_at: r['next_at'] == null ? null : Number(r['next_at']),
@@ -229,7 +234,7 @@ export class Schedules {
   private async fire(s: Schedule): Promise<string> {
     const viewer: Viewer = { userId: s.user_id, device: { id: 'schedule', name: 'schedule', userId: s.user_id, kind: 'web', createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
     if (s.kind === 'message') {
-      const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags })
+      const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, ...(s.delivery && { delivery: s.delivery }) })
       return `posted ${message.id}`
     }
     // A reminder: only about something the person can still see.
@@ -278,6 +283,10 @@ export class Schedules {
     const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
+    const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : kind === 'message' && isDelivery(body['delivery']) ? body['delivery'] : null
+    if (body['delivery'] != null && !delivery) throw new HttpError(400, 'delivery must be queue or fork, on a message')
+    // Only a thread can ever take one; whether its agent does is asked when it is sent.
+    if (delivery && !THREAD_TYPES.has(channel.type)) throw new HttpError(409, 'Only a thread takes a queued or forked message')
     if (kind === 'message') {
       if (!content.trim()) throw new HttpError(400, 'content is required')
       if (!(await this.hub.access.can(v.userId, channelId, THREAD_TYPES.has(channel.type) ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot send messages here')
@@ -302,7 +311,7 @@ export class Schedules {
     const count = Number((await this.db.execute({ sql: "SELECT COUNT(*) AS n FROM schedules WHERE user_id = ? AND status = 'pending'", args: [v.userId] })).rows[0]?.['n'] ?? 0)
     if (count >= MAX_PER_PERSON) throw new HttpError(429, `At most ${MAX_PER_PERSON} pending schedules`)
     const id = crypto.randomUUID()
-    await this.db.execute({ sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)", args: [id, v.userId, kind, channelId, messageId, content, flags, cron, zone, next, Date.now()] })
+    await this.db.execute({ sql: "INSERT INTO schedules (id, user_id, kind, channel_id, message_id, content, flags, delivery, cron, zone, next_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)", args: [id, v.userId, kind, channelId, messageId, content, flags, delivery, cron, zone, next, Date.now()] })
     this.arm()
     this.changed(v.userId, id)
     return (await this.rows('id = ?', [id]))[0]

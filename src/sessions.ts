@@ -26,6 +26,11 @@ export type SessionSummary = {
   ask?: { text: string; messageId: string; choices?: Choice[]; openOnly?: boolean }
   lastStep?: string
   error?: string
+  // From the machine's bot (agent-queues.ts): a send here may ask to queue or fork; and, while
+  // its list is vouched for, how many wait and until when the agent sleeps.
+  sendChoice?: true
+  queued?: number
+  sleep?: { until: number; reason: string }
 }
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number }
 
@@ -195,6 +200,8 @@ const TYPING_MS = 12_000
 
 export class Sessions {
   private summaries = new Map<string, SessionSummary>()
+  // Threads whose agent last posted through Discord (a mirrored bot), not through the hub.
+  private viaDiscord = new Set<string>()
   private typing = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
   private unobserve: (() => void) | null = null
@@ -324,6 +331,28 @@ export class Sessions {
     return [...this.summaries.values()]
   }
 
+  summaryOf(id: string): SessionSummary | undefined {
+    return this.summaries.get(id)
+  }
+
+  // A summary with the queue fields as the machine's bot last said them.
+  private withQueue(summary: SessionSummary): SessionSummary {
+    const { sendChoice: _, queued: __, sleep: ___, ...rest } = summary
+    return { ...rest, ...this.hub.queues.summary(summary.id, summary.machine, this.viaDiscord.has(summary.id)) }
+  }
+
+  // The machine's bot said hello, left, or reported: only those fields change.
+  queueChanged(ids: Iterable<string>) {
+    for (const id of ids) {
+      const before = this.summaries.get(id)
+      if (!before) continue
+      const summary = this.withQueue(before)
+      if (JSON.stringify(before) === JSON.stringify(summary)) continue
+      this.summaries.set(id, summary)
+      this.emit('SESSION_STATE', summary)
+    }
+  }
+
   // A fresh connection can have missed the end of a run. Read the current bound
   // record before handing it a clock; a cached UI state is not a start event.
   async forView(visible: Set<string>) {
@@ -359,6 +388,7 @@ export class Sessions {
     const { config } = this.hub.options
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
     if (!thread || !THREAD_TYPES.has(thread.type) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
+      this.viaDiscord.delete(channelId)
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }
@@ -388,7 +418,11 @@ export class Sessions {
     if (runStartedAt !== null && (derived.state === 'idle' || derived.state === 'done')) {
       derived.state = 'busy'
     }
-    const summary: SessionSummary = {
+    // Its agent's newest post came from a machine's Discord bot (mirrored), not from the hub's.
+    const agent = [...messages].reverse().find((m) => m.bot && (this.byDiscordBot.has(m.authorId) || m.authorId === config.botUserId))
+    if (agent && this.byDiscordBot.has(agent.authorId)) this.viaDiscord.add(channelId)
+    else this.viaDiscord.delete(channelId)
+    const summary: SessionSummary = this.withQueue({
       id: channelId,
       title: plainText(thread.name ?? '') || 'untitled',
       projectId: parent?.id ?? null,
@@ -397,7 +431,7 @@ export class Sessions {
       lastMessageId: thread.lastMessageId,
       ...derived,
       runStartedAt,
-    }
+    })
     const before = this.summaries.get(channelId)
     this.summaries.set(channelId, summary)
     if (!quiet && JSON.stringify(before) !== JSON.stringify(summary)) {

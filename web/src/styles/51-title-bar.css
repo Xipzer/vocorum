@@ -21,19 +21,46 @@ html[data-chrome] #root > :not(.titlebar) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-0);
+  /* The rail's and the list's colour (Discord's frame), so the strip and the columns under it
+     read as one surface. */
+  background: var(--bg-1);
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
 }
+/* Discord's: the place's 16px mark, 8px, then its name in 14px medium. */
 .titlebar-place {
   max-width: calc(100% - 300px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 14px/18px var(--font);
+  color: var(--text);
+  pointer-events: none;
+}
+.titlebar-place > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 600 13px/16px var(--font);
+}
+.titlebar-place > svg {
+  flex: none;
   color: var(--text-muted);
-  pointer-events: none;
+}
+.titlebar-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--bg-4);
+  color: var(--text-strong);
+  font: 700 8px/1 var(--font);
+  font-style: normal;
+  overflow: hidden;
 }
 .titlebar.blurred .titlebar-place,
 .titlebar.blurred .titlebar-controls button:not(:hover) {
@@ -45,16 +72,18 @@ html[data-chrome] #root > :not(.titlebar) {
   right: 0;
   display: flex;
 }
+/* Discord's: 36px wide, the glyphs in the muted text colour until hovered. */
 .titlebar-controls button {
-  width: 46px;
+  width: 36px;
   height: 32px;
   display: grid;
   place-items: center;
-  color: var(--text);
+  color: var(--text-muted);
   transition: background var(--fast), color var(--fast);
 }
 .titlebar-controls button:hover {
   background: rgb(255 255 255 / 0.08);
+  color: var(--text-strong);
 }
 .titlebar-controls button:active {
   background: rgb(255 255 255 / 0.12);

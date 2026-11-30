@@ -30,6 +30,7 @@ const hostile: Record<string, unknown> = {
   preview: { title: evil.slice(0, 120), url: 'https://example.com/"><script>', shots: ['shot.png', 'other.png'], note: evil.slice(0, 200) },
   log: { title: '<script>', lines: [evil.slice(0, 300), '\t</pre><script>alert(1)</script>'], total: 900, file: 'shot.png' },
   actions: { prompt: evil.slice(0, 200), options: [{ id: 'go', label: '<b>Go</b>', send: evil.slice(0, 500), style: 'danger' }] },
+  requests: { items: [{ id: 'm', at: '2026-11-28T10:00:00Z', words: evil.slice(0, 200), message: '1234567890123456789', asks: [{ id: 'a', text: evil.slice(0, 160), state: 'waiting-you', note: evil.slice(0, 160) }, { id: 'b', text: '<b>x</b>', state: 'doing' }] }] },
 }
 
 test('every kind renders hostile text inert', async () => {

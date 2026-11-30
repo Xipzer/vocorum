@@ -94,6 +94,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
   const files = board.files
   const blockCtx = useMemo<BlockContext>(() => ({
     md: ctx, file: (name) => files?.[name], showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
+    openMessage: ctx.openMessage && ((id) => ctx.openMessage!(thread, id)),
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
       let answer: { acknowledged: boolean }

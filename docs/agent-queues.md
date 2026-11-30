@@ -1,0 +1,70 @@
+# Queued and forked messages
+
+While an agent works, a message sent to its thread interrupts it. A person can instead queue it (it
+waits its turn) or fork it (the agent takes it up in a thread of its own). The hub runs neither: the
+bot that runs the thread's session holds the list and says what happened, and the hub keeps its last
+report, shows it, and passes actions back to that bot alone. Source: `src/agent-queues.ts`.
+
+## Offered only where it works
+
+- The app's state names the feature: `features: ["delivery"]`.
+- A bot says it takes it after each gateway READY, with its machine credential:
+  `POST /hub/hello {features: ["delivery"]}` (answers the features the hub knows of). It holds for that
+  gateway connection only; a bot with no connection gets 409.
+- A session summary (`GET /client/overview`, `SESSION_STATE`) carries `sendChoice: true` while the
+  thread's machine has said so and the thread's agent posts through the hub, not through Discord.
+- `POST /client/channels/{id}/messages` and `POST /client/schedules` (kind `message`) take
+  `delivery: "queue" | "fork"`. Without it a send is an interrupt, as before. Where the choice is not
+  offered the send is refused with 409, never sent as an interrupt; a schedule is checked when it
+  comes due and fails then. A forward takes none (400). It is fixed at send: an edit keeps it.
+- The message carries `delivery`, and so does the MESSAGE_CREATE its bot gets, beside the content.
+
+## The bot's report
+
+`PUT /hub/queues/{thread}` with the machine credential, the whole list on every change:
+
+```json
+{
+  "seq": 1764500000123,
+  "items": [
+    { "id": "q7", "messageId": "1311...", "queuedAt": 1764499990000 },
+    { "id": "q8", "from": { "kind": "routine", "name": "nightly" }, "text": "Run the slow tests", "queuedAt": "2026-11-30T09:00:00Z", "undelivered": "machine asleep" }
+  ],
+  "left": [{ "id": "q6", "outcome": "delivered", "thread": "1311..." }],
+  "sleep": { "until": 1764503600000, "reason": "rate limited" }
+}
+```
+
+- `seq` only grows for a thread; a lower or equal one is refused (409). A clock in milliseconds that
+  never repeats serves across restarts.
+- `items` in delivery order. `id` is the bot's own, 1 to 64 characters, unique in the list.
+  `messageId` when the item is a hub message of the thread: its author and text come from it, and
+  `from` and `text` are ignored. A message not in the thread is not linked. Otherwise `from`
+  (`kind` `person` with `userId`, `agent`, `routine` or `button`; `name`) and `text`. Text is masked
+  like a board and cut to 160 characters; names and reasons to 80. The first 50 items are kept; the
+  count covers all.
+- `left`: how each item that went since the last report went: `delivered`, `removed` or `dropped`
+  (lost, as in a restart), with the fork's new `thread` for a delivered fork. `messageId` may be given
+  for a message that never was in a list. Kept on the message as `delivery_outcome` and
+  `fork_thread`, only for a message sent with a delivery in this thread. A message that left with no
+  outcome has none: the app says it is not known whether it ran.
+- `sleep` until a time, or null.
+- At connect, after the hello: `PUT /hub/queues {threads: [{thread, seq, items, left, sleep}, ...]}`
+  with every thread that has a list or a sleep. The machine's other lists are empty from then.
+  Answers `{threads, emptied, refused: [{thread, status, message}]}`.
+
+## What the app gets
+
+- The summary: `queued` (how many) and `sleep`, only while the list is vouched for: the machine's bot
+  is connected and has reported since it connected.
+- `GET /client/threads/{id}/queue` and `THREAD_QUEUE` on every change: `{channel_id, machine, items,
+  total, sleep, reportedAt, vouched, why?}`, the report of the machine that runs the session. When
+  `vouched` is false it is only as of `reportedAt`, and `why` says `offline` (its bot is not
+  connected) or `restarted` (connected, not reported since).
+- `POST /client/threads/{id}/queue/actions {item, action}`, action `remove`, `first` or `retry`, for
+  someone who may send in the thread, on a vouched list: the bot gets a button interaction with
+  `custom_id` `queue:<action>:<item id>` on its newest message in the thread, and no other bot gets
+  it. It answers with a deferred update (type 6), with `data: {outcome: "started"}` when the item had
+  begun and nothing was done, or `"gone"` when it was not in the list. The app gets `{custom_id,
+  result}`: `done`, `started`, `gone`, or `unanswered` after 3 seconds (the interaction then expires).
+  Refusals carry `reason`: `not-current`, `gone`, `waiting`.

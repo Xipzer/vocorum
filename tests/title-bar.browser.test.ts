@@ -1,0 +1,90 @@
+// The desktop app's title strip on Windows, as Discord's: one surface with the rail and the list under it,
+// the place's mark and name in 14px medium, window controls 36px wide and muted.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { chromium, type Browser } from 'playwright-core'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+
+const webDir = path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
+const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
+let t: Awaited<ReturnType<typeof startTestHub>>
+let browser: Browser
+let owner: TestDevice
+let channelId = ''
+
+// The app's bridge, standing in for the Rust side: the page is told it is the Windows app, and
+// its events come from the hub's own socket.
+const bridge = `(() => {
+  const callbacks = new Map(); let next = 1
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (cb) => { const id = next++; callbacks.set(id, cb); return id },
+    unregisterCallback: (id) => callbacks.delete(id),
+    invoke: async (cmd, args) => {
+      if (cmd === 'events_subscribe') {
+        const id = args.channel.id; let i = 0
+        const ws = new WebSocket('ws://' + location.host + '/client/events'); window.__ws = ws
+        ws.onmessage = (m) => callbacks.get(id)?.({ index: i++, message: JSON.parse(m.data) })
+        return null
+      }
+      if (cmd === 'set_focus') { if (window.__ws?.readyState === 1) window.__ws.send(JSON.stringify({ op: 'focus', d: args.focus })); return null }
+      if (cmd === 'window_maximized' || cmd === 'take_update_check' || cmd === 'auto_update') return false
+      return null
+    },
+  }
+})()`
+
+beforeAll(async () => {
+  if (!executablePath || !fs.existsSync(path.join(webDir, 'index.html'))) return
+  t = await startTestHub({ extensions: [] })
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] })
+  await t.hub.start()
+  owner = await pairedDevice(t.hub, 'desktop')
+  channelId = (await t.hub.twin.simulateChannelCreate({ guildId: t.config.guildId, type: 0, name: 'general-private' })).id
+  browser = await chromium.launch({ executablePath })
+}, 90_000)
+afterAll(async () => {
+  await browser?.close()
+  await t?.cleanup()
+})
+
+check('the Windows title strip reads as one surface with the columns under it, as Discord\'s', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0' })
+  const k = owner.cookie!.indexOf('=')
+  await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await context.addInitScript(bridge)
+  const p = await context.newPage()
+  p.setDefaultTimeout(10_000)
+  await p.goto(`${owner.origin}/#/c/${channelId}`)
+  const bar = p.locator('.titlebar')
+  await bar.locator('.titlebar-place', { hasText: t.config.guildName }).waitFor()
+  const look = await p.evaluate(() => {
+    const css = (s: string) => getComputedStyle(document.querySelector(s)!)
+    const bar = document.querySelector('.titlebar')!.getBoundingClientRect()
+    return {
+      height: bar.height,
+      strip: css('.titlebar').backgroundColor, rail: css('.sidebar .rail').backgroundColor, list: css('.side-main').backgroundColor,
+      title: [css('.titlebar-place').fontSize, css('.titlebar-place').fontWeight],
+      mark: (() => { const r = document.querySelector('.titlebar-place > :first-child')!.getBoundingClientRect(); return [r.width, r.height] })(),
+      controls: [...document.querySelectorAll('.titlebar-controls button')].map((b) => [b.getBoundingClientRect().width, b.getBoundingClientRect().height, getComputedStyle(b).color]),
+      muted: getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim(),
+    }
+  })
+  expect(look.height).toBe(32)
+  // No colour step between the strip, the rail and the channel list.
+  expect(look.strip).toBe(look.rail)
+  expect(look.strip).toBe(look.list)
+  // The place's 16px mark beside its name in 14px medium.
+  expect(look.title).toEqual(['14px', '500'])
+  expect(look.mark).toEqual([16, 16])
+  // Minimise, maximise and close: 36px wide, in the muted text colour until hovered.
+  expect(look.controls.map(([w, h]) => [w, h])).toEqual([[36, 32], [36, 32], [36, 32]])
+  const muted = await p.evaluate((c) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v }, look.muted)
+  for (const [, , color] of look.controls) expect(color).toBe(muted)
+  await context.close()
+}, 60_000)
