@@ -9,7 +9,7 @@ export type BoardPending = BoardChoice & { state: 'waiting' | 'failed' }
 export type BoardVersion = { v: number; title: string; markdown: string; updated_at: string; open?: boolean; choices?: BoardChoice[]; pending?: BoardPending[] }
 // `live.updated_at` says when each live block was written, by block id. `files` holds the thread
 // attachments the blocks name, resolved by the hub: a name without an entry has no file.
-export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; files?: Record<string, Attachment>; live?: { v: number; blocks: Record<string, string>; updated_at?: Record<string, string> } } | null; seen_version: number | null }
+export type BoardPage = { board: { thread_id: string; message_id: string; machine: string | null; versions: BoardVersion[]; files?: Record<string, Attachment>; messages?: string[]; live?: { v: number; blocks: Record<string, string>; updated_at?: Record<string, string> } } | null; seen_version: number | null }
 export type BoardSection = { heading: string; blocks: string[] }
 
 // Keep tables, fences, and nested lists intact for the existing markdown renderer.

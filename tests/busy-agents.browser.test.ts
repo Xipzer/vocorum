@@ -1,0 +1,1139 @@
+// Messages to a busy agent, in headless Chromium: the send choice on the working line, the
+// agent's queue, the tags on queued messages, the sleep, and the request ledger on the board.
+//
+// The hub here has none of the new fields. What it will send (web/src/busy-contract.ts) is played
+// by `HubFields` below, which only edits the hub's answers and events on their way to the page
+// (routes and the event socket); everything else is the real hub and the real app.
+//
+// BUSY_SHOTS=before  the same data drawn by another build (BUSY_DIST: its web/dist), for pairs
+// BUSY_SHOTS=two     a build with FORK off (BUSY_DIST), for the two-segment control
+// Without BUSY_SHOTS it checks this tree's app. With HUB_SCREENSHOTS set it keeps stills there as
+// <stage>-<name>.png; with a `before` set beside them it also checks that where nothing is offered
+// the app draws exactly as the other build does. Clocks are held at one moment.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadChannel } from 'discord.js'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
+import sharp from 'sharp'
+import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
+import { Hub } from '../src/hub.ts'
+import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
+import type { Route, WebSocketRoute } from 'playwright-core'
+
+const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'two'
+const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
+const shots = process.env['HUB_SCREENSHOTS']
+
+function findChromium(): string | undefined {
+  if (process.env['PLAYWRIGHT_CHROMIUM']) return process.env['PLAYWRIGHT_CHROMIUM']
+  const cache = path.join(os.homedir(), '.cache/ms-playwright')
+  const dirs = fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1])) : []
+  return dirs.map((dir) => path.join(cache, dir, 'chrome-linux64/chrome')).find((bin) => fs.existsSync(bin))
+}
+const executablePath = findChromium()
+const on = Boolean(executablePath && fs.existsSync(path.join(dist, 'index.html')))
+const after = on && stage === 'after'
+const full = on && stage !== 'two'
+
+const SEC = 1000
+const MIN = 60 * SEC
+const HOUR = 60 * MIN
+// One moment for everything: today at 14:07:12 UTC. Pages read it in UTC.
+const NOW = new Date().setUTCHours(14, 7, 12, 0)
+const FOOTER = '-# *website ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ studio-large*'
+
+type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string }
+type Queue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
+type Sleep = { until: number; reason: string }
+
+// The hub's side (docs/agent-queues.md), as the page will see it, without a bot to say hello or
+// report: `sendChoice`, `queued` and `sleep` on session summaries, the queue read and its event,
+// the action answers and refusals, and `delivery`, `delivery_outcome` and `fork_thread` on
+// messages. It edits the real hub's answers and events on their way to the page, and takes a
+// send with a delivery the hub would refuse without a bot (409) as the hub would with one.
+// `tests/busy-agents-hub.browser.test.ts` runs the same app against the hub with a real bot.
+class HubFields {
+  readonly supported = new Set<string>()
+  readonly queues = new Map<string, Queue>()
+  readonly sleeps = new Map<string, Sleep>()
+  readonly scripted = new Map<string, 'started' | 'unanswered' | 'gone' | 'not-current'>()
+  readonly onMessages = new Map<string, Record<string, unknown>>()
+  readonly sending = new Map<string, string>()
+  readonly sockets = new Set<WebSocketRoute>()
+  readonly sent: Array<Record<string, unknown>> = []
+  readonly schedules: Array<Record<string, unknown>> = []
+
+  summary(s: Record<string, unknown>) {
+    const id = String(s['id'])
+    if (!this.supported.has(id)) return s
+    const q = this.queues.get(id), sleep = this.sleeps.get(id)
+    return { ...s, sendChoice: true, ...(q?.vouched && q.total > 0 && { queued: q.total }), ...(q?.vouched !== false && sleep && { sleep }) }
+  }
+  message(m: Record<string, unknown>) {
+    let extra = this.onMessages.get(String(m['id']))
+    const pending = this.sending.get(String(m['content']))
+    if (!extra && pending) {
+      this.sending.delete(String(m['content']))
+      this.onMessages.set(String(m['id']), (extra = { delivery: pending }))
+    }
+    return extra ? { ...m, ...extra } : m
+  }
+  // The bot's next report with a message it was sent to queue: a person's before what agents and routines queued.
+  async queued(threadId: string, messageId: string) {
+    const items = [...(this.queues.get(threadId)?.items ?? [])]
+    const others = items.findIndex((i) => !i.messageId && i.from?.kind !== 'person')
+    items.splice(others < 0 ? items.length : others, 0, { id: `q${messageId}`, messageId, queuedAt: Date.now() })
+    await this.report(threadId, items)
+  }
+
+  async install(context: BrowserContext, { flag = true } = {}) {
+    const json = async (route: Route, edit: (body: any) => unknown) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: edit(await response.json()) })
+    }
+    await context.route('**/client/state', (route) => json(route, (body) => (flag ? { ...body, features: ['delivery'] } : body)))
+    if (!flag) return
+    await context.route('**/client/overview', (route) => json(route, (body) => ({ ...body, sessions: body.sessions.map((s: Record<string, unknown>) => this.summary(s)) })))
+    await context.route(/\/client\/channels\/\d+\/messages(\?.*)?$/, async (route) => {
+      const request = route.request()
+      if (request.method() === 'POST') {
+        const { delivery, ...body } = request.postDataJSON() as Record<string, unknown>
+        this.sent.push({ ...body, ...(delivery !== undefined && { delivery }) })
+        if (delivery === 'queue' || delivery === 'fork') this.sending.set(String(body['content']), delivery)
+        const response = await route.fetch({ postData: JSON.stringify(body) })
+        return route.fulfill({ response, json: this.message(await response.json()) })
+      }
+      if (request.method() !== 'GET') return route.fallback()
+      return json(route, (body) => ({ ...body, messages: body.messages.map((m: Record<string, unknown>) => this.message(m)) }))
+    })
+    await context.route(/\/client\/threads\/\d+\/queue$/, (route) => {
+      const id = /threads\/(\d+)\/queue/.exec(route.request().url())![1]!
+      return route.fulfill({ json: this.wire(id) })
+    })
+    await context.route(/\/client\/threads\/\d+\/queue\/actions$/, async (route) => {
+      const id = /threads\/(\d+)\/queue/.exec(route.request().url())![1]!
+      const { item, action } = route.request().postDataJSON() as { item: string; action: 'remove' | 'first' | 'retry' }
+      const result = await this.act(id, item, action)
+      if (result === 'not-current') return route.fulfill({ status: 409, json: { error: 'The list has changed', reason: 'not-current' } })
+      await route.fulfill({ json: { custom_id: `queue:${action}:${item}`, result } })
+    })
+    await context.route('**/client/schedules', (route) => {
+      if (route.request().method() === 'POST') this.schedules.push(route.request().postDataJSON() as Record<string, unknown>)
+      return route.fallback()
+    })
+    await context.routeWebSocket('**/client/events', (ws) => {
+      const server = ws.connectToServer()
+      this.sockets.add(ws)
+      ws.onClose(() => void this.sockets.delete(ws))
+      server.onMessage((raw) => {
+        const frame = JSON.parse(String(raw)) as { t: string; d: Record<string, unknown> }
+        if (frame.t === 'SESSION_STATE' && !frame.d['removed']) frame.d = this.summary(frame.d)
+        if (frame.t === 'MESSAGE_CREATE' || frame.t === 'MESSAGE_UPDATE') frame.d = this.message(frame.d)
+        ws.send(JSON.stringify(frame))
+      })
+    })
+  }
+  // The read and the event, as the hub sends them.
+  wire(threadId: string) {
+    const q = this.queues.get(threadId) ?? { items: [], total: 0, reportedAt: 0, vouched: true }
+    return { channel_id: threadId, machine: 'studio', items: q.items.slice(0, 50), total: q.total, sleep: this.sleeps.get(threadId) ?? null, reportedAt: q.reportedAt, vouched: q.vouched, ...(q.why && { why: q.why }) }
+  }
+  push(t: string, d: unknown) {
+    for (const ws of this.sockets) ws.send(JSON.stringify({ t, d }))
+  }
+  async session(threadId: string) {
+    const s = (await device.json<{ sessions: Array<Record<string, unknown>> }>('/client/overview')).sessions.find((x) => x['id'] === threadId)
+    if (s) this.push('SESSION_STATE', { ...this.summary(s), server_time_ms: Date.now() })
+  }
+
+  // What a bot's report and the hub's own answers do, as the contract has them.
+  support(threadId: string) {
+    this.supported.add(threadId)
+  }
+  async report(threadId: string, items: QueueItem[], about: { reportedAt?: number; total?: number; unvouched?: 'offline' | 'restarted' | true } = {}) {
+    // When the hub got it: later than any report before it.
+    const at = about.reportedAt ?? Math.max(Date.now(), (this.queues.get(threadId)?.reportedAt ?? 0) + 1)
+    const q: Queue = { items, total: about.total ?? items.length, reportedAt: at, vouched: !about.unvouched, ...(typeof about.unvouched === 'string' && { why: about.unvouched }) }
+    this.queues.set(threadId, q)
+    this.push('THREAD_QUEUE', this.wire(threadId))
+    if (device) await this.session(threadId)
+  }
+  async sleep(threadId: string, sleep: Sleep | null) {
+    if (sleep) this.sleeps.set(threadId, sleep)
+    else this.sleeps.delete(threadId)
+    if (device) await this.session(threadId)
+  }
+  script(_threadId: string, itemId: string, answer: 'started' | 'unanswered' | 'gone' | 'not-current') {
+    this.scripted.set(itemId, answer)
+  }
+  read(threadId: string) {
+    return this.queues.get(threadId)
+  }
+  async leave(threadId: string, itemId: string, outcome?: 'delivered' | 'removed' | 'dropped', fork?: string) {
+    const q = this.queues.get(threadId)
+    const item = q?.items.find((i) => i.id === itemId)
+    if (!q || !item) return
+    if (item.messageId && outcome) {
+      this.onMessages.set(item.messageId, { ...this.onMessages.get(item.messageId), delivery_outcome: outcome, ...(fork && { fork_thread: fork }) })
+      const m = (await device.json<{ messages: Array<Record<string, unknown>> }>(`/client/channels/${threadId}/messages?limit=50`)).messages.find((x) => x['id'] === item.messageId)
+      if (m) this.push('MESSAGE_UPDATE', this.message(m))
+    }
+    await this.report(threadId, q.items.filter((i) => i !== item))
+  }
+  async act(threadId: string, itemId: string, action: 'remove' | 'first' | 'retry') {
+    const q = this.queues.get(threadId)!
+    const item = q.items.find((i) => i.id === itemId)
+    if (!item) return 'gone'
+    const scripted = this.scripted.get(itemId)
+    this.scripted.delete(itemId)
+    if (scripted === 'unanswered') {
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      return 'unanswered'
+    }
+    if (scripted === 'gone' || scripted === 'not-current') {
+      if (scripted === 'gone') await this.report(threadId, q.items.filter((i) => i !== item))
+      return scripted
+    }
+    if (scripted === 'started') {
+      await this.leave(threadId, itemId, 'delivered')
+      return 'started'
+    }
+    if (action === 'remove') await this.leave(threadId, itemId, 'removed')
+    else {
+      const { undelivered: _, ...again } = item
+      await this.report(threadId, action === 'first' ? [item, ...q.items.filter((i) => i !== item)] : q.items.map((i) => (i === item ? again : i)))
+    }
+    return 'done'
+  }
+}
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let fields: HubFields
+let hub: Hub
+let bot: Client
+let browser: Browser
+let device: TestDevice
+let origin: string
+let alice: string
+let project: TextChannel
+type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch'
+const ids = {} as Record<Key, string>
+const sent: Record<string, string> = {}
+
+// A run that started `ago` before now, as the recorder's journal says it.
+function run(kimakiDir: string, threadId: string, ago: number) {
+  const session = `session_fixture_${threadId}`
+  const db = new DatabaseSync(path.join(kimakiDir, 'kimaki.db'))
+  db.exec('CREATE TABLE IF NOT EXISTS thread_sessions (thread_id TEXT PRIMARY KEY, session_id TEXT)')
+  db.prepare('INSERT OR REPLACE INTO thread_sessions VALUES (?,?)').run(threadId, session)
+  db.close()
+  const started = NOW - ago
+  fs.appendFileSync(path.join(kimakiDir, 'session-events', `${threadId}.jsonl`), JSON.stringify({ at: started, event: { id: `evt_${threadId}`, type: 'session.execution.started', created: started, durable: { aggregateID: session, seq: 1, version: 1 }, data: { sessionID: session } } }) + '\n')
+}
+
+// The owner's asks, as the ledger holds them: four messages, every state.
+const LEDGER = [
+  { id: 'm4', at: NOW - 6 * MIN, words: 'Before you ship: get the cold start under two seconds, and tell me which plugins you had to defer to do it. Also, can the splash screen go? It only hides the wait and I would rather see the window.', asks: [
+    { id: 'm4-start', text: 'Get the cold start under two seconds', state: 'doing', note: 'At 2.6 s, down from 4.1 s. Deferring the plugin scan now.' },
+    { id: 'm4-plugins', text: 'Say which plugins were deferred', state: 'waiting-agent', note: 'Waits on Laptop: it is measuring the scan on battery.' },
+    { id: 'm4-splash', text: 'Remove the splash screen', state: 'waiting-you', note: 'Your pick: remove it, or keep it under 300 ms.' },
+  ] },
+  { id: 'm3', at: NOW - 27 * MIN, words: 'Use the new settings store for the window size, not the JSON file. And do not touch the keybindings format.', asks: [
+    { id: 'm3-size', text: 'Read the window size from the settings store', state: 'done', note: 'Commit 4e1c9a2. settings.test.ts passes.' },
+    { id: 'm3-keys', text: 'Leave the keybindings format alone', state: 'done', note: 'No keybinding file changed.' },
+  ] },
+  { id: 'm2', at: NOW - 112 * MIN, words: 'Can you also make the installer smaller and sign the Mac build?', asks: [
+    { id: 'm2-size', text: 'Make the installer smaller', state: 'open' },
+    { id: 'm2-sign', text: 'Sign the Mac build', state: 'waiting-you', note: 'Needs the signing certificate on this machine.' },
+  ] },
+  { id: 'm1', at: NOW - 20 * HOUR - 35 * MIN, words: 'Add a --profile flag that prints the start timeline. Skip Windows for now.', asks: [
+    { id: 'm1-flag', text: 'Add a `--profile` flag that prints the start timeline', state: 'done', note: 'Merged. docs/cli.md lists it.' },
+    { id: 'm1-win', text: 'The same flag on Windows', state: 'not-doing', note: 'You said to skip Windows for now.' },
+  ] },
+] as const
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
+const clockOf = (ms: number) => new Date(ms).toISOString().slice(11, 16)
+const STATE_WORD: Record<string, string> = { open: 'Open', doing: 'Doing', done: 'Done', 'waiting-you': 'Waiting on you', 'waiting-agent': 'Waiting on the agent', 'not-doing': 'Not doing' }
+const board = (title: string, body: string) => ({ name: 'board.panel.md', attachment: Buffer.from(`---\npanel: board\ntitle: ${title}\nv: 1\n---\n${body}\n`) })
+const fence = (kind: string, value: unknown) => '```board:' + kind + '\n' + JSON.stringify(value) + '\n```'
+// The ledger with the blocks every hub has today: a heading and a table for each message.
+const ledgerToday = () => ['## Requests', '9 asks: 3 done, 1 doing, 2 waiting on you, 1 waiting on the agent, 1 open, 1 not doing.',
+  ...LEDGER.flatMap((m) => ['', `## ${m.at < NOW - 12 * HOUR ? 'Yesterday ' : ''}${clockOf(m.at)}`, `> ${m.words}`, fence('table', { columns: ['Ask', 'State', 'Note'], rows: m.asks.map((a) => [a.text, STATE_WORD[a.state]!, 'note' in a ? a.note : null]) })])].join('\n')
+const ledgerBlock = (message: string) => ['## Requests', fence('requests', { id: 'ledger', items: LEDGER.map((m) => ({ ...m, at: iso(m.at), ...(m.id === 'm4' && { message }), ...(m.id === 'm2' && { message: '1234567890123456789' }) })) })].join('\n')
+// At the caps: 40 messages, the first with 12 asks, words of 200 characters and notes of 160,
+// as much of it as one block's 24 KiB holds.
+function ledgerAtCaps() {
+  const words = 'Please look at the export again: it drops the archived rows when the filter is on, the totals no longer match the report, and the file name should carry the date range the person picked in the dialog.'.slice(0, CAPS.words)
+  const note = 'Waits on the nightly import to finish on the other machine, which holds the only copy of the archived rows; it will report the count here once the run has ended.'.slice(0, CAPS.note)
+  const states = ['done', 'doing', 'waiting-you', 'waiting-agent', 'open', 'not-doing'] as const
+  const items = Array.from({ length: CAPS.requests }, (_, i) => ({
+    id: `m${i}`, at: iso(NOW - i * 37 * MIN), words: i % 3 === 0 ? words : words.slice(0, 90),
+    asks: Array.from({ length: i === 0 ? CAPS.asks : i % 5 === 1 ? 3 : 2 }, (_, j) => {
+      const state = i === 0 ? states[j % states.length]! : i % 5 === 1 ? states[(i + j) % states.length]! : j ? 'not-doing' : 'done'
+      const waits = state === 'waiting-you' || state === 'waiting-agent'
+      return { id: `m${i}-${j}`, text: `Keep the archived rows in the export, part ${j + 1}`, state, ...((waits || (i === 0 && j < 3)) && { note: i < 4 ? note : note.slice(0, 44) }) }
+    }),
+  }))
+  const body = JSON.stringify({ id: 'ledger', items })
+  expect(Buffer.byteLength(body)).toBeLessThan(BLOCK_BYTES)
+  expect(parseBlock('requests', body)).toHaveProperty('block')
+  return ['## Requests', '```board:requests', body, '```'].join('\n')
+}
+
+beforeAll(async () => {
+  if (!on) return
+  if (shots) fs.mkdirSync(shots, { recursive: true })
+  fields = new HubFields()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW - 2 * 24 * HOUR)
+  t = await startTestHub()
+  await t.hub.stop()
+  const kimakiDir = path.join(t.paths.root, 'kimaki-test')
+  fs.mkdirSync(path.join(kimakiDir, 'session-events'), { recursive: true })
+  process.env['VOCORUM_KIMAKI_DIRS'] = kimakiDir
+  process.env['VOCORUM_SYSTEMCTL'] = '/bin/false'
+  hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist })
+  await hub.start()
+  const { guildId } = hub.options.config
+  alice = hub.options.config.ownerUserId
+  await hub.twin.mirrorUser({ id: alice, username: 'alice', globalName: 'alice' })
+  const minted = await hub.store.addBot('studio')
+  await hub.reload()
+  bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${hub.localUrl}/api`, version: '10' } })
+  const up = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
+  await bot.login(`${minted.clientId}:${minted.secret}`)
+  await up
+  const guild = await bot.guilds.fetch(guildId)
+  const studio = await guild.channels.create({ name: 'studio', type: ChannelType.GuildCategory })
+  project = (await guild.channels.create({ name: 'website', type: ChannelType.GuildText, parent: studio.id, topic: '~/code/website' })) as TextChannel
+
+  const at = (ago: number) => vi.setSystemTime(NOW - ago)
+  // His message; `extra` is what the hub will send on it (delivery, outcome, fork thread).
+  const say = async (threadId: string, content: string, extra?: Record<string, unknown>) => {
+    const m = await hub.twin.simulateUserMessage({ channelId: threadId, userId: alice, content })
+    if (extra) fields.onMessages.set(m.id, extra)
+    return m
+  }
+  const thread = async (key: Key, ago: number, title: string, prompt: string, then: (th: ThreadChannel) => Promise<unknown>) => {
+    at(ago)
+    const starter = await hub.twin.simulateUserMessage({ channelId: project.id, userId: alice, content: prompt })
+    const made = await project.threads.create({ name: title, startMessage: starter.id })
+    ids[key] = made.id
+    at(ago - 40 * SEC)
+    await then(made)
+    return made
+  }
+  // A turn that ended, then a new ask and the steps of the run it started.
+  const working = async (th: ThreadChannel, answer: string, ask: string, steps: Array<[ago: number, line: string]>, runAgo: number) => {
+    await th.send(`${answer}\n${FOOTER}`)
+    at(runAgo + 6 * SEC)
+    await say(th.id, ask)
+    run(kimakiDir, th.id, runAgo)
+    for (const [ago, line] of steps) { at(ago); await th.send(`-# ┣ ${line}`) }
+  }
+
+  await thread('idle', 26 * HOUR, 'Tidy the README', 'Tidy the README and fix the two broken badge links at the top', (th) => th.send(`Both badges point at the new pipeline now.\n${FOOTER}`))
+  await thread('asleep', 5 * HOUR, 'Review the nightly dependency bumps', 'Go through the dependency bumps every morning and tell me which ones are safe to merge', async (th) => {
+    await th.send(`Three of last night's five bumps are safe. The other two change a public type.\n${FOOTER}`)
+  })
+  await thread('legacy', 50 * MIN, 'Rename the workspace panel', 'Rename the workspace panel to Board everywhere it is shown', (th) =>
+    working(th, 'Renamed in the header and the tooltip.', 'Now the shortcut sheet and the docs too.', [[3 * MIN, 'grep -rn "Workspace" docs'], [35 * SEC, 'edit docs/shortcuts.md']], 4 * MIN + 51 * SEC))
+  await thread('working', 14 * MIN, 'Speed up cold start', 'Cold start takes four seconds on the laptop. Find out where the time goes and cut it down.', (th) =>
+    working(th, 'Most of it is the plugin scan: 2.3 s of the 4.1 s, before the window is even made.', 'Good. Defer the plugin scan until the first command needs it.', [[2 * MIN, 'read src/startup.ts'], [70 * SEC, 'edit src/plugins/scan.ts'], [20 * SEC, 'bash pnpm vitest run tests/startup.test.ts']], 2 * MIN + 14 * SEC + 200))
+  await thread('queue', 55 * MIN, 'Move settings into the database', 'Move the settings store from JSON files to the hub database, keeping a one-time import', async (th) => {
+    await working(th, 'The schema and the one-time import are written. Nothing reads from the database yet.', 'Switch the readers over, one module at a time, and run the suite after each.', [[5 * MIN, 'edit src/settings/store.ts'], [4 * MIN, 'bash pnpm vitest run tests/settings.test.ts']], 6 * MIN + 2 * SEC + 200)
+    at(3 * MIN)
+    sent['queued'] = (await say(th.id, 'When the migration passes, delete the old JSON loader', { delivery: 'queue' })).id
+    at(2 * MIN)
+    sent['undelivered'] = (await say(th.id, 'Post the before and after timings in this thread', { delivery: 'queue' })).id
+    at(25 * SEC)
+    await th.send('-# ┣ edit src/settings/window.ts')
+  })
+  // Every tag a queued or fork message can carry, in one chat.
+  await thread('fork', 4 * MIN, 'Fork: which lockfile is right', 'Which of the two lockfiles is the right one?', (th) => th.send(`pnpm-lock.yaml. The other one is left over from before the switch.\n${FOOTER}`))
+  await thread('tags', 40 * MIN, 'Cut the bundle size', 'The bundle grew by a third last week. Find what did it and cut it back.', async (th) => {
+    await th.send('-# ┣ bash pnpm build --report')
+    const lines: Array<[ago: number, key: string, text: string, extra: Record<string, unknown>]> = [
+      [31 * MIN, 'delivered', 'Also check whether the lockfile changed', { delivery: 'queue', delivery_outcome: 'delivered' }],
+      [26 * MIN, 'removed', 'Skip the Windows build for now', { delivery: 'queue', delivery_outcome: 'removed' }],
+      [22 * MIN, 'dropped', 'Run the full suite once more before you stop', { delivery: 'queue', delivery_outcome: 'dropped' }],
+      [18 * MIN, 'unknown', 'Bump the changelog too', { delivery: 'queue' }],
+      [12 * MIN, 'forkDone', 'Which of the two lockfiles is the right one?', { delivery: 'fork', delivery_outcome: 'delivered', fork_thread: ids.fork }],
+      [6 * MIN, 'tagUndelivered', 'Post the bundle size when the build ends', { delivery: 'queue' }],
+      [3 * MIN, 'starting', 'Is the flaky test the one in startup.test.ts?', { delivery: 'fork' }],
+      [1 * MIN, 'tagQueued', 'Then open a pull request', { delivery: 'queue' }],
+    ]
+    for (const [ago, key, text, extra] of lines) { at(ago); sent[key] = (await say(th.id, text, extra)).id }
+    at(15 * SEC)
+    await th.send('-# ┣ edit vite.config.ts')
+  })
+  await thread('leftover', 30 * MIN, 'Update the changelog', 'Update the changelog for the release', (th) => th.send(`Done: three entries added.\n${FOOTER}`))
+    await thread('scratch', 9 * MIN, 'Fix footer on short turns', 'Fix the footer that goes missing after short turns', async (th) => {
+    at(8 * MIN)
+    await th.send('-# ┣ read src/thread-reducer.ts')
+  })
+  // The ledger's thread: his newest ask is a message here, so the ledger can open it.
+  await thread('ledger', 25 * HOUR, 'Ship the desktop app', 'Get the desktop app ready to ship this week.', async (th) => {
+    await th.send(`Here is where it stands.\n${FOOTER}`)
+    at(6 * MIN)
+    sent['ask'] = (await say(th.id, LEDGER[0].words)).id
+    at(5 * MIN)
+    await th.send(`On it. The ledger on the board has every ask.\n${FOOTER}`)
+    await th.send({ content: 'Board updated', files: [board('What you asked for', stage === 'before' ? ledgerToday() : ledgerBlock(sent['ask']))] })
+  })
+  await thread('long', 26 * HOUR, 'Fix the report export', 'The report export is wrong in three ways.', (th) => (stage === 'before' ? th.send(`Looking at it.\n${FOOTER}`) : th.send({ content: 'Board updated', files: [board('What you asked for', ledgerAtCaps())] })))
+
+  vi.setSystemTime(NOW)
+  // Which threads take a queued send, what waits in them, and who sleeps.
+  for (const key of ['idle', 'asleep', 'working', 'queue', 'tags', 'scratch'] as const) fields.support(ids[key])
+  await fields.report(ids.queue, queueItems())
+  await fields.report(ids.tags, [
+    { id: 'r-41c', messageId: sent['tagUndelivered']!, queuedAt: NOW - 6 * MIN, undelivered: 'the machine was offline' },
+    { id: 'r-41d', messageId: sent['starting']!, queuedAt: NOW - 3 * MIN },
+    { id: 'r-41e', messageId: sent['tagQueued']!, queuedAt: NOW - 1 * MIN },
+  ])
+  fields.support(ids.leftover)
+  await fields.report(ids.leftover, [
+    { id: 'l-1', from: { kind: 'agent', name: 'Laptop' }, text: 'Tag the release once the changelog is merged', queuedAt: NOW - 12 * MIN },
+    { id: 'l-2', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the full test suite and post what fails', queuedAt: NOW - 8 * MIN },
+  ])
+    await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
+  for (const id of Object.values(ids)) await hub.sessions.recompute(id)
+  const read = await hub.twin.prisma.channel.findMany({ where: { id: { in: [project.id, ...Object.values(ids)] } }, select: { id: true, lastMessageId: true } })
+  await hub.store.markRead(alice, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))
+
+  device = await pairedDevice(hub, 'chromium')
+  browser = await chromium.launch({ executablePath })
+  origin = `http://localhost:${hub.port}`
+}, 180_000)
+
+afterAll(async () => {
+  if (!on) return
+  await browser?.close()
+  await bot?.destroy()
+  await hub?.stop()
+  vi.useRealTimers()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+function queueItems(): QueueItem[] {
+  return [
+    { id: 'k7f3a9', messageId: sent['queued']!, queuedAt: NOW - 3 * MIN },
+    { id: 'k7f3b2', messageId: sent['undelivered']!, queuedAt: NOW - 2 * MIN, undelivered: 'the machine was offline' },
+    { id: 'k7f3c4', from: { kind: 'agent', name: 'Laptop' }, text: 'Rebase onto main once the settings migration lands, then run the import benchmark again', queuedAt: NOW - 9 * MIN },
+    { id: 'k7f3d1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the full test suite and post what fails', queuedAt: NOW - 41 * MIN },
+  ]
+}
+
+type View = 'desktop' | 'wide' | 'phone'
+async function open(view: View, width?: number, features = true): Promise<{ context: BrowserContext; page: Page }> {
+  const size = view === 'phone' ? { width: width ?? 390, height: 844 } : view === 'wide' ? { width: 2560, height: 1300 } : { width: 1440, height: 900 }
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: view === 'phone' ? 2 : 1, ...(view === 'phone' && { hasTouch: true, isMobile: true }), serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-GB', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const split = device.cookie!.indexOf('=')
+  await context.addCookies([{ name: device.cookie!.slice(0, split), value: device.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await fields.install(context, { flag: features })
+  vi.setSystemTime(NOW)
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  await page.clock.setFixedTime(NOW)
+  return { context, page }
+}
+// Threads whose agent is working: it types, as a running agent does, so the app's own working
+// line shows above the message box (it stays up while the page's clock is held).
+const TYPING: Key[] = ['working', 'queue', 'tags', 'scratch', 'legacy']
+async function go(page: Page, key: Key, query = '') {
+  await visit(page, `${origin}/#/c/${ids[key]}${query}`)
+  await page.locator('.composer textarea').waitFor()
+  await page.locator('.app .chat .message, .chat .message').last().waitFor()
+  if (!TYPING.includes(key)) return
+  await ((await bot.channels.fetch(ids[key])) as ThreadChannel).sendTyping()
+  await working(page).waitFor()
+}
+// The working line as main has it: the dots and "<agent> is working", above the box (in the dock on a desktop).
+const working = (page: Page) => page.locator('.footer .footer-line', { has: page.locator('.working-dots') })
+// The run clocks, sampled again at the held moment: a clock then reads what it read last time.
+function resample() {
+  for (const s of hub.sessions.list()) if (s.state === 'busy') hub.events.send('SESSION_STATE', { ...s, server_time_ms: Date.now() }, { channelId: s.id })
+}
+// A still, with the run clocks sampled again at the held moment. Animations are stopped where
+// they start, so the working dots are the same in every still.
+async function still(page: Page, name: string, _clock?: string, target: Page | Locator = page) {
+  if (!shots) return
+  resample()
+  await page.waitForTimeout(150)
+  await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
+}
+const strip = (page: Page) => page.locator('.send-strip')
+const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, width: r.width, height: r.height } })
+// Nothing in the strip is cut off or pushed past its edges, and the page does not scroll sideways.
+const fits = (page: Page) => page.evaluate(() => {
+  const line = document.querySelector('.send-strip')
+  if (!line) return 'no strip'
+  const edge = line.getBoundingClientRect()
+  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count, .segmented, .segment, .strip-hint')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > edge.right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || (!el.matches('.strip-hint') && el.scrollWidth > el.clientWidth + 1)))
+  return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
+})
+// What inside a block reaches past its right edge.
+const spill = (l: Locator) => l.evaluate((el) => { const edge = el.getBoundingClientRect().right; return [...el.querySelectorAll<HTMLElement>('*')].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName).slice(0, 5) })
+const way = (page: Page, name: string) => strip(page).getByRole('radio', { name, exact: true })
+const pick = async (page: Page, name: string, phone: boolean) => (phone ? way(page, name).tap() : way(page, name).click())
+const WORKING = '2m 14s'
+const QUEUE = '6m 02s'
+
+test.skipIf(!on)('V1: the send choice on the message box while the agent works', async () => {
+  const text = 'When that passes, write the numbers into docs/performance.md'
+  const views = [{ view: 'desktop' as const, phone: false, ...(await open('desktop')) }, { view: 'phone' as const, phone: true, ...(await open('phone')) }]
+  try {
+    for (const { view, phone, page } of views) {
+      if (stage === 'two') {
+        await go(page, 'working')
+        expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => r.getAttribute('aria-label')))).toEqual(['Interrupt', 'Queue'])
+        await page.mouse.move(0, 0)
+        await still(page, `v1-two-segments-${view}`, WORKING)
+        await pick(page, 'Queue', phone)
+        await page.locator('.composer textarea').fill(text)
+        await page.mouse.move(0, 0)
+        await still(page, `v1-two-segments-queue-${view}`, WORKING)
+        expect(await fits(page)).toBe(true)
+        continue
+      }
+      // Not working: no strip, the message box as it always was.
+      await go(page, 'idle')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-idle-${view}`)
+      const idleBox = await box(page.locator(phone ? '.composer-box' : '.footer'))
+      let legacyBox = idleBox, legacyLine = idleBox
+      // Working, in a thread that cannot queue: the same.
+      await go(page, 'legacy')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-unsupported-${view}`)
+      if (after) {
+        expect(await page.locator('.send-strip').count()).toBe(0)
+        expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message /)
+        // Its sides and bottom stay; on a desktop the working line is inside the dock, as on main.
+        legacyBox = await box(page.locator(phone ? '.composer-box' : '.footer'))
+        legacyLine = await box(working(page))
+        expect([legacyBox.x, legacyBox.right, legacyBox.bottom]).toEqual([idleBox.x, idleBox.right, idleBox.bottom])
+      }
+
+      await go(page, 'working')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-busy-interrupt-${view}`, WORKING)
+      if (phone) {
+        await page.setViewportSize({ width: 320, height: 844 })
+        await page.waitForTimeout(200)
+        await still(page, 'v1-busy-interrupt-phone-320', WORKING)
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.waitForTimeout(200)
+      }
+      if (!after) {
+        // The same words typed in the same chat, for the other build to draw.
+        await page.locator('.composer textarea').fill('@al')
+        await page.locator('.palette.suggest').waitFor()
+        await still(page, `v1-suggest-${view}`)
+        await page.locator('.composer textarea').fill(text)
+        await still(page, `v1-busy-queue-${view}`)
+        await page.locator('.composer textarea').fill('')
+        continue
+      }
+      const line = strip(page)
+      expect(await line.getByRole('radiogroup').getAttribute('aria-label')).toBe('How your next message reaches the agent')
+      expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Interrupt', 'true'], ['Queue', 'false'], ['Fork', 'false']])
+      // The choice is on the app's own working line, at its right end: the line says who is
+      // working as main does, and nothing is taller than in a thread that cannot queue.
+      expect(await line.evaluate((el) => el.querySelector('.working-dots') !== null)).toBe(true)
+      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toBe('Studio is working')
+      expect(await line.locator('[role=timer], .busy-dot').count()).toBe(0)
+      expect(await fits(page)).toBe(true)
+      const [offer, track, busyBox] = [await box(line), await box(line.locator('.segmented')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
+      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
+      expect(Math.abs(track.y + track.height / 2 - (offer.y + offer.height / 2 + (phone ? -1 : 1)))).toBeLessThanOrEqual(1.5)
+      expect(Math.abs(track.right - (offer.right - (phone ? 0 : 7)))).toBeLessThanOrEqual(1)
+
+      // Things that open above the box open above the strip: the @ suggestions.
+      await page.locator('.composer textarea').fill('@al')
+      await page.locator('.palette.suggest').waitFor()
+      await still(page, `v1-suggest-${view}`, WORKING)
+      await page.locator('.composer textarea').fill('')
+      await pick(page, 'Fork', phone)
+      expect(await page.locator('.composer textarea').getAttribute('placeholder')).toBe('Ask in a fork: this run keeps going')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-busy-fork-empty-${view}`, WORKING)
+      await page.locator('.composer textarea').fill('Is the flaky test the one in startup.test.ts?')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-busy-fork-${view}`, WORKING)
+      expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Ask in a fork')
+      if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('This run keeps going')
+
+      await page.locator('.composer textarea').fill('')
+      await pick(page, 'Queue', phone)
+      expect(await page.locator('.composer textarea').getAttribute('placeholder')).toBe('Queue for after the current work')
+      await page.mouse.move(0, 0)
+      await still(page, `v1-busy-queue-empty-${view}`, WORKING)
+      if (!phone) {
+        await way(page, 'Queue').hover()
+        await page.locator('.tip').waitFor()
+        await still(page, 'v1-tooltip-queue-desktop', WORKING)
+        await page.mouse.move(0, 0)
+      }
+      await page.locator('.composer textarea').fill(text)
+      await page.mouse.move(0, 0)
+      await still(page, `v1-busy-queue-${view}`, WORKING)
+      expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Queue message')
+      expect(await page.locator('.composer .send').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgb(0, 210, 255)', 'rgb(255, 255, 255)'])
+      if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('Sent when this run ends')
+      expect(await fits(page)).toBe(true)
+      if (phone) {
+        // 320 wide: still one line, nothing cut, the box where it was.
+        await page.setViewportSize({ width: 320, height: 844 })
+        await page.waitForTimeout(200)
+        expect(await fits(page)).toBe(true)
+        expect((await box(strip(page))).height).toBe(legacyLine.height)
+        expect(await working(page).isVisible()).toBe(true)
+        await still(page, 'v1-busy-queue-phone-320', WORKING)
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.locator('.composer textarea').fill('')
+        await pick(page, 'Interrupt', phone)
+      }
+    }
+    if (stage === 'two') return
+    // His message is sent queued while the run goes on. On the desktop of this build it is sent
+    // from the message box; for the other build the same message is posted for it to draw.
+    const desktop = views[0]!.page
+    if (after) {
+      const posted = desktop.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.working}/messages`))
+      await desktop.locator('.composer textarea').press('Enter')
+      expect((await posted).postDataJSON()).toMatchObject({ content: text, delivery: 'queue' })
+      // The chat says "Queued", the choice is Interrupt again, and the strip counts it.
+      await desktop.locator('.message .queue-tag', { hasText: 'Queued' }).waitFor()
+      expect(await way(desktop, 'Interrupt').getAttribute('aria-checked')).toBe('true')
+      // The bot's next report has it: the strip counts it.
+      const id = (await desktop.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
+      await fields.queued(ids.working, id)
+      await strip(desktop).getByRole('button', { name: '1 waiting' }).waitFor()
+    } else {
+      // The same message for the other build, as the hub keeps it.
+      const m = await device.json<{ id: string }>(`/client/channels/${ids.working}/messages`, { method: 'POST', json: { content: text } })
+      fields.onMessages.set(m.id, { delivery: 'queue' })
+      await fields.queued(ids.working, m.id)
+    }
+    await ((await bot.channels.fetch(ids.working)) as ThreadChannel).send('-# ┣ bash pnpm vitest run tests/startup.test.ts')
+    for (const { view, phone, page } of views) {
+      await go(page, 'working')
+      await page.locator('.message', { hasText: text }).waitFor()
+      await page.mouse.move(0, 0)
+      await still(page, `v1-queued-tag-${view}`, WORKING)
+      if (!after || !phone) continue
+      // With a count beside it the choice keeps one word, at 390 and at 320.
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 })
+        await page.waitForTimeout(200)
+        expect(await fits(page), `fits at ${width}`).toBe(true)
+        expect((await box(strip(page))).height).toBeLessThanOrEqual(24)
+      }
+      await still(page, 'v1-queued-tag-phone-320', WORKING)
+    }
+  } finally {
+    for (const { context } of views) await context.close()
+  }
+}, 240_000)
+
+// With the hub not offering the feature, nothing of it shows anywhere: no choice, no count, no
+// tags, no Delivery field. (Pixels, against the other build's stills: the `unchanged` test.)
+test.skipIf(!full)('flag off: the app is as it was', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const { context, page } = await open(view, undefined, false)
+    try {
+      for (const [key, name] of [['working', 'working'], ['queue', 'queue'], ['tags', 'tags']] as const) {
+        await go(page, key)
+        await page.mouse.move(0, 0)
+        await still(page, `off-${name}-${view}`)
+        if (!after) continue
+        expect(await page.locator('.send-strip, .queue-tag, .segmented').count()).toBe(0)
+        expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message /)
+      }
+      if (view === 'phone' || !after) continue
+      await go(page, 'working')
+      await page.locator('.composer textarea').fill('Rerun it')
+      await page.getByRole('button', { name: 'Add to message' }).click()
+      await page.getByRole('menuitem', { name: 'Schedule message' }).click()
+      await page.getByRole('menuitem', { name: 'Pick a time' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Schedule message' })
+      await dialog.waitFor()
+      expect(await dialog.getByLabel('Delivery').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'detached' })
+      // Alt+Enter sends as Enter does, with nothing about delivery.
+      await go(page, 'idle')
+      await page.locator('.composer textarea').fill('Thanks')
+      const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.idle}/messages`))
+      await page.locator('.composer textarea').press('Alt+Enter')
+      expect((await posted).postDataJSON()).not.toHaveProperty('delivery')
+    } finally {
+      await context.close()
+    }
+  }
+}, 120_000)
+
+test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the sleeping agent and a queue that is only the last report', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const phone = view === 'phone'
+    const { context, page } = await open(view)
+    const list = page.locator('.queue-list')
+    const row = (text: string) => list.locator('.queue-row', { hasText: text })
+    const openList = async () => { const b = strip(page).locator('.strip-count'); await (phone ? b.tap() : b.click()); await list.waitFor() }
+    try {
+      await fields.report(ids.queue, queueItems())
+      await go(page, 'queue')
+      await page.mouse.move(0, 0)
+      await still(page, `v2-strip-${view}`, QUEUE)
+      if (after) expect(await working(page).isVisible()).toBe(true)
+      // Not working, with items still waiting: only the count.
+      await go(page, 'leftover')
+      await page.mouse.move(0, 0)
+      await still(page, `v2-idle-count-${view}`)
+      // Asleep: a moon, until when and why; no choice to make.
+      await go(page, 'asleep')
+      await page.mouse.move(0, 0)
+      await still(page, `v2-asleep-${view}`)
+      if (!after) continue
+      expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
+      expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
+      expect(await strip(page).getByRole('radiogroup').count()).toBe(0)
+      expect(await fits(page)).toBe(true)
+
+      await go(page, 'queue')
+      expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting')
+      expect(await fits(page)).toBe(true)
+      await openList()
+      await page.waitForTimeout(350)
+      // In delivery order: his first, then a divider, then the agent's and the routine's.
+      expect(await list.locator('.queue-who').allInnerTexts()).toEqual(['You', 'You', 'Laptop', 'Routine: Nightly tests'])
+      expect(await list.locator('.queue-text').allInnerTexts()).toEqual(['When the migration passes, delete the old JSON loader', 'Post the before and after timings in this thread', 'Rebase onto main once the settings migration lands, then run the import benchmark again', 'Run the full test suite and post what fails'])
+      expect(await list.locator('.queue-divider').innerText()).toBe('From agents · after yours')
+      expect(await list.locator('.queue-item').nth(2).locator('.queue-divider').count()).toBe(1)
+      expect(await row('Post the before').locator('.queue-why').innerText()).toBe('Not delivered: the machine was offline')
+      expect(await row('Post the before').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe('rgb(255, 77, 94)')
+      const [listBox, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
+      if (phone) {
+        expect([listBox.x, listBox.width, listBox.bottom]).toEqual([0, 390, 844])
+        // Always there, at a finger's size.
+        for (const b of await row('When the migration').locator('.queue-actions button').all()) expect(await box(b)).toMatchObject({ width: 44, height: 44 })
+      } else {
+        // Above the message box, right edges together, as wide as the box up to 560px.
+        expect(listBox.width).toBe(Math.min(560, footer.width))
+        expect(Math.abs(listBox.right - footer.right)).toBeLessThanOrEqual(1)
+        expect(Math.abs(listBox.bottom - (footer.y - 8))).toBeLessThanOrEqual(1)
+        expect(await row('Rebase onto').locator('.queue-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
+      }
+      await page.mouse.move(0, 0)
+      await still(page, `v2-list-${view}`)
+      if (!phone) {
+        await row('Rebase onto').hover()
+        expect(await row('Rebase onto').locator('.queue-actions button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Move first', 'Remove'])
+        await page.waitForTimeout(250)
+        await still(page, 'v2-row-hover-desktop')
+        await row('Post the before').hover()
+        expect(await row('Post the before').locator('.queue-actions button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Retry', 'Remove'])
+        await page.waitForTimeout(250)
+        await still(page, 'v2-undelivered-desktop')
+        // The keyboard reaches the same actions, with a ring.
+        await page.mouse.move(0, 0)
+        await row('When the migration').locator('.queue-main').focus()
+        await page.keyboard.press('Tab')
+        await still(page, 'v2-row-focus-desktop')
+
+        // Every action goes to the hub with the item's id, and the row says what came back.
+        const acted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${ids.queue}/queue/actions`))
+        await row('Run the full').hover()
+        await row('Run the full').getByRole('button', { name: 'Move first' }).click()
+        // The item and the action; the hub makes the bot's interaction of them.
+        expect((await acted).postDataJSON()).toEqual({ item: 'k7f3d1', action: 'first' })
+        await expect.poll(() => list.locator('.queue-who').allInnerTexts()).toEqual(['Routine: Nightly tests', 'You', 'You', 'Laptop'])
+        // No answer in three seconds.
+        fields.script(ids.queue, 'k7f3c4', 'unanswered')
+        await row('Rebase onto').hover()
+        await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await row('Rebase onto').locator('.queue-note', { hasText: 'Waiting for the agent' }).waitFor()
+        await row('Rebase onto').locator('.queue-note', { hasText: "The agent didn't answer. Try again." }).waitFor({ timeout: 6000 })
+        // It had already started: said on the row, which then leaves.
+        fields.script(ids.queue, 'k7f3a9', 'started')
+        await row('When the migration').hover()
+        await row('When the migration').getByRole('button', { name: 'Remove' }).click()
+        await row('When the migration').locator('.queue-note', { hasText: 'Already started: it could not be removed' }).waitFor()
+        await page.mouse.move(0, 0)
+        await still(page, 'v2-row-outcomes-desktop')
+        await row('When the migration').waitFor({ state: 'detached', timeout: 8000 })
+        // The list changed under it: said on the row, and the list read again.
+        fields.script(ids.queue, 'k7f3c4', 'not-current')
+        const reread = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith(`/threads/${ids.queue}/queue`))
+        await row('Rebase onto').hover()
+        await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await row('Rebase onto').locator('.queue-note', { hasText: 'Could not: the list changed' }).waitFor()
+        await reread
+        await row('Rebase onto').locator('.queue-note').waitFor({ state: 'detached', timeout: 8000 })
+        // Gone from the bot's list already: the row leaves quietly.
+        fields.script(ids.queue, 'k7f3c4', 'gone')
+        await row('Rebase onto').hover()
+        await row('Rebase onto').getByRole('button', { name: 'Remove' }).click()
+        await row('Rebase onto').waitFor({ state: 'detached' })
+        expect(await list.getByText('Could not').count()).toBe(0)
+        // Retry clears what was not delivered; Remove takes a row away and says so on its message.
+        await row('Post the before').hover()
+        await row('Post the before').getByRole('button', { name: 'Retry' }).click()
+        await row('Post the before').locator('.queue-why').waitFor({ state: 'detached' })
+        await row('Post the before').hover()
+        await row('Post the before').getByRole('button', { name: 'Remove' }).click()
+        await row('Post the before').waitFor({ state: 'detached' })
+        await page.keyboard.press('Escape')
+        await list.waitFor({ state: 'detached' })
+        await page.locator(`#m-${sent['undelivered']} .queue-tag`, { hasText: 'Removed from the queue' }).waitFor()
+        // A row of his own message jumps to it.
+        await fields.report(ids.queue, queueItems())
+        await openList()
+        await row('Post the before').locator('.queue-main').click()
+        await page.locator(`#m-${sent['undelivered']}.highlight`).waitFor()
+        await page.mouse.move(0, 0)
+        await still(page, 'v2-row-jump-desktop')
+        await list.waitFor({ state: 'detached' })
+      }
+      await page.keyboard.press('Escape')
+
+      // Fifty items: the list scrolls inside six tenths of the window.
+      // Fifty shown of 63: the count is all of them, and the list ends saying how many more.
+      await fields.report(ids.queue, [...queueItems(), ...Array.from({ length: 46 }, (_, i): QueueItem => ({ id: `bulk-${i}`, from: { kind: i % 2 ? 'routine' : 'agent', name: i % 2 ? 'Hourly sync' : 'Laptop' }, text: `Check the import for batch ${i + 1} and report the rows it skipped`, queuedAt: NOW - (45 + i) * MIN }))], { total: 63 })
+      await page.reload()
+      await strip(page).locator('.strip-count', { hasText: '63 waiting' }).waitFor()
+      await ((await bot.channels.fetch(ids.queue)) as ThreadChannel).sendTyping()
+      await working(page).waitFor()
+      await openList()
+      await page.waitForTimeout(350)
+      const rows = await list.locator('.queue-rows').evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight, window: innerHeight, count: el.querySelectorAll('.queue-row').length }))
+      expect(rows.count).toBe(50)
+      expect(await list.locator('.queue-more').innerText()).toBe('and 13 more')
+      expect(rows.shown).toBeLessThanOrEqual(Math.ceil(rows.window * 0.6))
+      expect(rows.all).toBeGreaterThan(rows.shown)
+      expect((await box(page.locator('.sheet.queue-sheet'))).y).toBeGreaterThanOrEqual(0)
+      await page.mouse.move(0, 0)
+      await still(page, `v2-fifty-${view}`)
+      await page.keyboard.press('Escape')
+
+      // The machine went offline: the list is the last report, said so, and nothing in it can be changed.
+      await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
+      await page.reload()
+      await strip(page).locator('.strip-count', { hasText: '4 waiting' }).waitFor()
+      await ((await bot.channels.fetch(ids.queue)) as ThreadChannel).sendTyping()
+      await working(page).waitFor()
+      if (!phone) expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting · as of 14:02')
+      await openList()
+      await page.waitForTimeout(350)
+      expect(await list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is offline.')
+      if (!phone) await row('Rebase onto').hover()
+      const remove = row('Rebase onto').getByRole('button', { name: 'Remove' })
+      expect(await remove.getAttribute('aria-disabled')).toBe('true')
+      expect((await remove.getAttribute('title')) ?? (await remove.getAttribute('data-tip'))).toBe('Last reported 14:02. The machine is offline.')
+      // Not vouched for, with no reason given: one neutral sentence.
+      await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: true })
+      await expect.poll(() => list.locator('.queue-stale').innerText()).toBe('Last reported 14:02. The machine is not reporting now.')
+      await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
+      let asked = 0
+      page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/queue/')) asked++ })
+      await remove.dispatchEvent('click')
+      await page.waitForTimeout(300)
+      expect(asked).toBe(0)
+      expect(await list.locator('.queue-row').count()).toBe(4)
+      await still(page, `v2-unvouched-${view}`)
+      await page.keyboard.press('Escape')
+      await fields.report(ids.queue, queueItems())
+    } finally {
+      await context.close()
+    }
+  }
+}, 240_000)
+
+test.skipIf(!full)('tags: where each queued and fork message stands, after its time', async () => {
+  // The phone first: the desktop walk goes on to change what the tags say.
+  for (const view of ['phone', 'desktop'] as const) {
+    const { context, page } = await open(view)
+    try {
+      await go(page, 'tags')
+      await page.mouse.move(0, 0)
+      await still(page, `tags-${view}`)
+      // Each of those messages alone, for the pairs.
+      if (shots) for (const key of ['delivered', 'removed', 'dropped', 'unknown', 'forkDone', 'tagUndelivered', 'starting', 'tagQueued']) await page.locator(`#m-${sent[key]}`).screenshot({ path: path.join(shots!, `${stage}-tagrow-${key}-${view}.png`), animations: 'disabled' })
+      if (after) expect(await working(page).isVisible()).toBe(true)
+      if (!after) continue
+      const tag = (key: string) => page.locator(`#m-${sent[key]} .queue-tag`)
+      expect(await tag('delivered').count()).toBe(0)
+      expect(await tag('removed').innerText()).toBe('Removed from the queue')
+      expect((await tag('dropped').innerText()).replace(/\s+/g, ' ')).toBe('Not run: the queue was lost in a restart Send again')
+      expect(await tag('unknown').innerText()).toBe('Not known whether this ran')
+      expect(await tag('forkDone').innerText()).toBe('Fork')
+      expect(await tag('tagUndelivered').innerText()).toBe('Not delivered: the machine was offline')
+      expect(await tag('starting').innerText()).toBe('Starting a fork')
+      expect(await tag('tagQueued').innerText()).toBe('Queued')
+      const danger = 'rgb(255, 138, 150)'
+      expect(await Promise.all(['dropped', 'tagUndelivered', 'tagQueued'].map((key) => tag(key).evaluate((el) => getComputedStyle(el).color)))).toEqual([danger, danger, 'rgb(142, 142, 154)'])
+      if (view === 'phone') continue
+      // "Send again" puts the words back in the message box and sends nothing.
+      let posts = 0
+      page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/messages')) posts++ })
+      await tag('dropped').getByRole('button', { name: 'Send again' }).click()
+      await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('Run the full suite once more before you stop')
+      expect(posts).toBe(0)
+      await page.locator('.composer textarea').fill('')
+      // The runner reports the fork: the message links to it, and a notice says so once.
+      await fields.leave(ids.tags, 'r-41d', 'delivered', ids.fork)
+      await tag('starting').filter({ hasText: 'Fork' }).and(page.locator('button')).waitFor()
+      await page.locator('.snackbar', { hasText: 'Fork started' }).getByRole('button', { name: 'Open' }).waitFor()
+      await page.mouse.move(0, 0)
+      await still(page, 'tags-fork-started-desktop')
+      // Open shows it the way the app opens any thread from here: beside the run it left.
+      await page.locator('.snackbar').getByRole('button', { name: 'Open' }).click()
+      await page.locator('.chat-header', { hasText: 'Fork: which lockfile is right' }).waitFor()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(300)
+      await still(page, 'tags-fork-open-desktop')
+    } finally {
+      await context.close()
+    }
+  }
+}, 120_000)
+
+test.skipIf(!full)('V3: the request ledger on the board, docked, wide and on a phone', async () => {
+  for (const view of ['desktop', 'wide', 'phone'] as const) {
+    const { context, page } = await open(view)
+    const region = page.getByRole('region', { name: 'Agent board' })
+    const show = async (key: Key) => {
+      if (view === 'phone') {
+        await go(page, key)
+        await page.locator('.chat-title').first().tap()
+        await page.getByText('Workspace', { exact: true }).filter({ visible: true }).tap()
+      } else await visit(page, `${origin}/#/c/${ids[key]}?p=board`)
+      await region.waitFor()
+      await region.locator(stage === 'before' ? '.ws-table' : '.bb-requests').first().waitFor()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(400)
+    }
+    try {
+      await show('ledger')
+      await still(page, `v3-ledger-${view}`)
+      if (!after) continue
+      const block = region.locator('.bb-requests')
+      expect((await block.locator('.bb-req-summary > *').allInnerTexts()).join(' ')).toBe('9 asks · 3 done · 1 doing · 2 waiting on you · 1 waiting on the agent · 1 open · 1 not doing')
+      expect(await block.locator('.bb-req-bar > i').evaluateAll((all) => all.map((i) => [(i as HTMLElement).dataset['state'], getComputedStyle(i).backgroundColor, (i as HTMLElement).style.flexGrow]))).toEqual([
+        ['done', 'rgb(63, 182, 139)', '3'], ['doing', 'rgb(255, 46, 136)', '1'], ['waiting-you', 'rgb(0, 210, 255)', '2'], ['waiting-agent', 'rgb(229, 165, 10)', '1'], ['open', 'rgb(142, 142, 154)', '1'], ['not-doing', 'rgb(39, 39, 46)', '1']])
+      // Newest first; a message whose asks are all settled is one line.
+      expect(await block.locator('.bb-req-group').evaluateAll((all) => all.map((g) => g.hasAttribute('data-folded')))).toEqual([false, true, false, true])
+      expect(await block.locator('.bb-req-fold-count').allInnerTexts()).toEqual(['2 asks, all settled', '2 asks, all settled'])
+      expect(await block.locator('.bb-ask-state').allInnerTexts()).toEqual(['Doing', 'Waiting on the agent', 'Waiting on you', 'Open', 'Waiting on you'])
+      expect(await block.locator('.bb-asks li[data-state="not-doing"] .bb-ask-text > span').count()).toBe(0)
+      // His words: two lines, and the rest on request.
+      const words = block.locator('.bb-req-words').first()
+      const lines = () => words.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+      if (view !== 'wide') {
+        expect(await lines()).toBe(2)
+        await block.getByRole('button', { name: 'Show more' }).first().click()
+        expect(await lines()).toBeGreaterThan(2)
+        await block.getByRole('button', { name: 'Show less' }).first().click()
+      }
+      // A settled message opens, and its "not doing" ask is muted, not struck through.
+      await block.locator('.bb-req-fold').last().click()
+      const skipped = block.locator('.bb-asks li[data-state="not-doing"] .bb-ask-text > span').first()
+      expect(await skipped.evaluate((el) => [getComputedStyle(el).textDecorationLine, getComputedStyle(el).color])).toEqual(['none', 'rgb(163, 163, 174)'])
+      await page.mouse.move(0, 0)
+      await still(page, `v3-ledger-open-${view}`)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect(await spill(block)).toEqual([])
+      if (view === 'desktop') {
+        // Only a message of this thread links (the hub lists those); m2 names one that is not.
+        expect(await block.getByRole('button', { name: 'Open message' }).count()).toBe(1)
+        // "Open message" shows his message in the chat beside the board.
+        await block.getByRole('button', { name: 'Open message' }).click()
+        await page.locator(`#m-${sent['ask']}.highlight`).waitFor()
+      }
+      if (view === 'wide') continue
+      // At the caps: 40 messages, 12 asks under the first, long words and notes.
+      await show('long')
+      expect(await block.locator('.bb-req-group').count()).toBe(CAPS.requests)
+      expect(await block.locator('.bb-req-group').first().locator('.bb-asks > li').count()).toBe(CAPS.asks)
+      expect(await spill(block)).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await still(page, `v3-ledger-caps-${view}`)
+      await page.locator('.side-panel.workspace .panel-body, .side-panel.workspace .ws-body').first().evaluate((el) => { const scroller = el.closest('.panel-body') ?? el; scroller.scrollTop = scroller.scrollHeight / 2 })
+      await page.waitForTimeout(200)
+      await still(page, `v3-ledger-caps-middle-${view}`)
+    } finally {
+      await context.close()
+    }
+  }
+}, 180_000)
+
+test.skipIf(!full)('the schedule dialog asks the same for a message scheduled into an agent thread', async () => {
+  const { context, page } = await open('desktop')
+  try {
+    await go(page, 'working')
+    await page.locator('.composer textarea').fill('Rerun the start benchmark and post the numbers')
+    await page.getByRole('button', { name: 'Add to message' }).click()
+    await page.getByRole('menuitem', { name: 'Schedule message' }).click()
+    await page.getByRole('menuitem', { name: 'Pick a time' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Schedule message' })
+    await dialog.waitFor()
+    await page.mouse.move(0, 0)
+    await page.waitForTimeout(300)
+    await still(page, 'schedule-desktop')
+    if (!after) return
+    const choice = dialog.getByLabel('Delivery')
+    expect(await choice.locator('option').allInnerTexts()).toEqual(['Interrupt if the agent is working', 'Queue if the agent is working'])
+    expect(await choice.inputValue()).toBe('interrupt')
+    await choice.selectOption('queue')
+    const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/client/schedules'))
+    await dialog.getByRole('button', { name: 'Schedule' }).click()
+    expect((await posted).postDataJSON()).toMatchObject({ kind: 'message', delivery: 'queue' })
+    // A thread that cannot queue is not asked.
+    await go(page, 'legacy')
+    await page.locator('.composer textarea').fill('Rerun it')
+    await page.getByRole('button', { name: 'Add to message' }).click()
+    await page.getByRole('menuitem', { name: 'Schedule message' }).click()
+    await page.getByRole('menuitem', { name: 'Pick a time' }).click()
+    await dialog.waitFor()
+    expect(await dialog.getByLabel('Delivery').count()).toBe(0)
+  } finally {
+    await context.close()
+  }
+}, 60_000)
+
+test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter, a plain send, and what is left when the run ends', async () => {
+  const { context, page } = await open('desktop')
+  try {
+    await go(page, 'scratch')
+    const input = page.locator('.composer textarea')
+    const bodies: Array<Record<string, unknown>> = []
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith(`/channels/${ids.scratch}/messages`)) bodies.push(r.postDataJSON() as Record<string, unknown>) })
+    expect(await working(page).isVisible()).toBe(true)
+    // One Tab stop; the arrows move the choice and wrap.
+    await way(page, 'Interrupt').focus()
+    expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => (r as HTMLElement).tabIndex))).toEqual([0, -1, -1])
+    await page.keyboard.press('ArrowRight')
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Queue')
+    expect(await way(page, 'Queue').getAttribute('aria-checked')).toBe('true')
+    expect(await way(page, 'Queue').evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+    await still(page, 'v1-focus-ring-desktop')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
+    expect((await way(page, 'Queue').getAttribute('title')) ?? (await way(page, 'Queue').getAttribute('data-tip'))).toContain('Alt+Enter')
+
+    // A plain Enter interrupts, as always: nothing about delivery is sent.
+    await input.fill('Stop, use the other branch')
+    await input.press('Enter')
+    await expect.poll(() => bodies.length).toBe(1)
+    expect(bodies[0]).not.toHaveProperty('delivery')
+    // Alt+Enter queues this one message; the choice stays on Interrupt.
+    await input.fill('Then run the tests')
+    await input.press('Alt+Enter')
+    await expect.poll(() => bodies.length).toBe(2)
+    expect(bodies[1]).toMatchObject({ content: 'Then run the tests', delivery: 'queue' })
+    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
+    const queuedTag = page.locator('.message', { hasText: 'Then run the tests' }).locator('.queue-tag')
+    await queuedTag.filter({ hasText: 'Queued' }).waitFor()
+    expect(await page.locator('.message', { hasText: 'Stop, use the other branch' }).locator('.queue-tag').count()).toBe(0)
+    // Not in the list yet, and no outcome: a report from before it was sent changes nothing.
+    await fields.report(ids.scratch, [], { reportedAt: NOW - SEC })
+    await page.waitForTimeout(300)
+    expect(await queuedTag.innerText()).toBe('Queued')
+    // A fork is an item until the runner has made its thread.
+    await way(page, 'Fork').click()
+    await input.fill('Why is the footer a separate message?')
+    await input.press('Enter')
+    await expect.poll(() => bodies.length).toBe(3)
+    expect(bodies[2]).toMatchObject({ delivery: 'fork' })
+    await page.locator('.message', { hasText: 'Why is the footer' }).locator('.queue-tag', { hasText: 'Starting a fork' }).waitFor()
+    // The bot's next report lists both.
+    const mid = async (text: string) => (await page.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
+    const [queuedId, forkId] = [await mid('Then run the tests'), await mid('Why is the footer')]
+    await fields.report(ids.scratch, [{ id: 'q-a', messageId: queuedId, queuedAt: NOW }, { id: 'q-b', messageId: forkId, queuedAt: NOW }])
+    await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
+    expect(await queuedTag.innerText()).toBe('Queued')
+    // A queued message that a report made after it does not list, with no outcome: not known.
+    await input.fill('Also bump the version')
+    await input.press('Alt+Enter')
+    const unknown = page.locator('.message', { hasText: 'Also bump the version' }).locator('.queue-tag')
+    await unknown.filter({ hasText: 'Queued' }).waitFor()
+    await fields.report(ids.scratch, fields.read(ids.scratch)!.items, { reportedAt: NOW + 5 * SEC })
+    await unknown.filter({ hasText: 'Not known whether this ran' }).waitFor()
+
+    // The run ends with messages still waiting: no choice to make, but the count stays.
+    await ((await bot.channels.fetch(ids.scratch)) as ThreadChannel).send(`Stopped and switched branches.\n${FOOTER}`)
+    await working(page).waitFor({ state: 'detached' })
+    await strip(page).getByRole('radiogroup').waitFor({ state: 'detached' })
+    expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
+    await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
+    await page.mouse.move(0, 0)
+    await still(page, 'v2-run-ended-desktop')
+    // They leave: the queued one was delivered, the fork was made. The strip goes.
+    const queue = fields.read(ids.scratch)!.items
+    await fields.leave(ids.scratch, queue[0]!.id, 'delivered')
+    await fields.leave(ids.scratch, queue[1]!.id, 'delivered', ids.fork)
+    await strip(page).waitFor({ state: 'detached' })
+    expect(await page.locator('.message', { hasText: 'Then run the tests' }).locator('.queue-tag').count()).toBe(0)
+    await page.locator('.message', { hasText: 'Why is the footer' }).getByRole('button', { name: 'Fork' }).waitFor()
+    // A sleep goes by this device's clock: shown until its time, gone once that has passed.
+    await fields.sleep(ids.asleep, { until: NOW + 2 * SEC, reason: 'Waiting for the nightly build' })
+    await go(page, 'asleep')
+    await strip(page).getByText('Your next message wakes it').waitFor()
+    await page.clock.setFixedTime(NOW + 3 * SEC)
+    await strip(page).waitFor({ state: 'detached' })
+    await page.clock.setFixedTime(NOW)
+    await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
+  } finally {
+    await context.close()
+  }
+}, 120_000)
+
+// Where nothing is offered, nothing changed: an idle thread, and a working one that cannot queue,
+// are the same picture from both builds, pixel for pixel.
+test.skipIf(!after || !shots)('unchanged: where nothing is offered the app draws as the other build does', async () => {
+  // Idle and a thread whose bot does not take it, with the feature on; and with the hub not
+  // offering the feature at all, a working thread, a thread with queued messages and the tags thread.
+  const same: Array<[before: string, after: string]> = [
+    ...['v1-idle-desktop', 'v1-idle-phone', 'v1-unsupported-desktop', 'v1-unsupported-phone'].map((n): [string, string] => [n, n]),
+    ...(['desktop', 'phone'] as const).flatMap((v): Array<[string, string]> => [`off-working-${v}`, `off-queue-${v}`, `off-tags-${v}`].map((n): [string, string] => [n, n])),
+  ]
+  for (const [beforeName, name] of same) {
+    const before = path.join(shots!, `before-${beforeName}.png`)
+    if (!fs.existsSync(before)) return
+    const [a, b] = await Promise.all([before, path.join(shots!, `after-${name}.png`)].map((file) => sharp(file).raw().toBuffer()))
+    // Same layout and styles; Chromium now and then rasterises a few edge pixels of the header
+    // glyphs a shade apart between runs of the same build, so a handful of faint ones may differ.
+    let off = 0
+    for (let i = 0; i < a!.length; i++) if (Math.abs(a![i]! - b![i]!) > 40) off = Infinity; else if (a![i] !== b![i]) off++
+    expect(off, name).toBeLessThanOrEqual(3 * 64)
+  }
+})
+
+// `before | after`, one picture for each part and size, small enough to read in a chat.
+test.skipIf(!after || !shots)('pairs: before and after side by side', async () => {
+  const pairs: Array<[out: string, name: string, each: number]> = [
+    ['v1-desktop', 'v1-busy-queue-desktop', 990], ['v1-phone', 'v1-busy-queue-phone', 780],
+    ['v2-desktop', 'v2-list-desktop', 990], ['v2-phone', 'v2-list-phone', 780],
+    ['v3-desktop', 'v3-ledger-desktop', 990], ['v3-phone', 'v3-ledger-phone', 780],
+  ]
+  for (const [out, name, each] of pairs) {
+    const before = path.join(shots!, `before-${name.replace('v2-list', 'v2-strip')}.png`)
+    if (!fs.existsSync(before)) return
+    const label = (text: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${each}" height="36"><rect width="100%" height="100%" fill="#060608"/><text x="12" y="24" font-family="sans-serif" font-size="15" font-weight="600" fill="#a3a3ae">${text}</text></svg>`)
+    const side = async (file: string) => sharp(file).resize({ width: each }).png().toBuffer()
+    const [a, b] = [await side(before), await side(path.join(shots!, `after-${name}.png`))]
+    const height = Math.max((await sharp(a).metadata()).height!, (await sharp(b).metadata()).height!)
+    const gap = 16
+    await sharp({ create: { width: each * 2 + gap, height: height + 36, channels: 3, background: '#060608' } })
+      .composite([{ input: label('Before'), left: 0, top: 0 }, { input: label('After'), left: each + gap, top: 0 }, { input: a, left: 0, top: 36 }, { input: b, left: each + gap, top: 36 }])
+      .png().toFile(path.join(shots!, `${out}.png`))
+    expect((await sharp(path.join(shots!, `${out}.png`)).metadata()).width).toBeLessThanOrEqual(2000)
+  }
+})

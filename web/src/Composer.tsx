@@ -19,6 +19,8 @@ import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { MESSAGE_MAX } from '../../src/limits.ts'
+import { SEND_AGAIN, useSendChoice, useWay, wayInfo, WayGlyph, WAY_STICKS, type SendAgain } from './SendWay.tsx'
+import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 
 // A pending file. The server keeps the name it was uploaded under, so a rename or a
 // spoiler toggle uploads the kept File again under the new name.
@@ -583,6 +585,13 @@ export function Composer({
   useEffect(() => (uploading ? hold('upload') : undefined), [uploading])
   const [command, setCommand] = useState<Command | null>(null)
   const [pick, setPick] = useState(0)
+  // While the thread's agent works (and the thread takes it), how the next message reaches it.
+  // Interrupt is what a plain send has always done, and what it goes back to.
+  const choice = useSendChoice(channelId)
+  const [way, setWay] = useWay(channelId)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!choice) setWay('interrupt') }, [choice, channelId])
+  const chosen = choice && way !== 'interrupt' ? way : undefined
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -701,6 +710,17 @@ export function Composer({
     window.addEventListener(BOARD_CORRECT, receive)
     return () => window.removeEventListener(BOARD_CORRECT, receive)
   }, [channelId, command, recording, editing])
+  // "Send again" on a message that never ran: its text comes back here, after what is typed.
+  useEffect(() => {
+    const again = (event: Event) => {
+      const { thread, text: back } = (event as CustomEvent<SendAgain>).detail
+      if (thread !== channelId || command || recording) return
+      setText((t) => (t.trim() ? `${t}\n${back}` : back))
+      requestAnimationFrame(() => { const el = textarea.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } })
+    }
+    window.addEventListener(SEND_AGAIN, again)
+    return () => window.removeEventListener(SEND_AGAIN, again)
+  }, [channelId, command, recording])
   useEffect(() => {
     const el = textarea.current
     if (!el) return
@@ -871,10 +891,11 @@ export function Composer({
   // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const canSchedule = useStore((d) => d.reminders !== null)
-  const schedule = async (when: { at: number } | { cron: string; at: number }) => {
+  const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
+  const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
     const content = text
     const { body, flags } = quiet(content)
-    const s = await api.schedule({ channel_id: channelId, content: await expandEmoji(body, guildId), ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }) })
+    const s = await api.schedule({ channel_id: channelId, content: await expandEmoji(body, guildId), ...(flags && { flags }), ...('cron' in when ? { cron: when.cron } : { at: when.at }), ...deliveryFields(when.delivery) })
     store.upsertScheduled(s)
     setText((t) => (t === content ? '' : t))
     store.notice('cron' in when ? `Scheduled: ${cronLabel(when.cron, s.next_at)}.` : `Message scheduled for ${remindTime(when.at)}.`)
@@ -894,7 +915,7 @@ export function Composer({
       groups: [
         [{ label: 'Send now', icon: 'send', run: () => void send() }],
         options.map((o) => ({ label: o.label, sub: remindTime(o.at).replace(/^Tomorrow /, ''), icon: 'clock' as const, run: () => run({ at: o.at }) })),
-        [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat: true, onPick: schedule }) }],
+        [{ label: 'Pick a time', icon: 'pencil', run: () => whenPicker.open?.({ title: 'Schedule message', action: 'Schedule', repeat: true, choice: scheduleChoice, onPick: schedule }) }],
       ],
     }
   }
@@ -924,7 +945,9 @@ export function Composer({
       ]],
     })
   }
-  const send = async () => {
+  // `once`: this message alone goes that way (Alt+Enter queues one), the choice stays as it is.
+  const send = async (once?: Delivery) => {
+    const delivery = choice ? (once ?? chosen) : undefined
     if (matches.length && slashQuery !== '') {
       chooseCommand(matches[pick] ?? matches[0]!)
       return
@@ -950,15 +973,16 @@ export function Composer({
       }
       const expanded = await expandEmoji(body, guildId)
       // Text alone shows at once and the box clears; files wait for the hub as before.
-      const local = files.length ? undefined : store.sendLocal(channelId, expanded, replyTo ?? undefined, replyPing, flags)
+      const local = files.length ? undefined : store.sendLocal(channelId, expanded, replyTo ?? undefined, replyPing, flags, delivery)
       // Once: what is typed or replied to while the hub answers belongs to the next message.
       const clear = () => {
         setText((t) => (t === content ? '' : t))
         onCancelReply()
       }
       if (local) clear()
+      if (!once && !WAY_STICKS) setWay('interrupt')
       try {
-        const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)) })
+        const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
         store.confirmSent(posted, local)
         if (!local) clear()
         drop(files)
@@ -1147,8 +1171,8 @@ export function Composer({
                 ref={textarea}
                 rows={1}
                 value={text}
-                placeholder={placeholder}
-                aria-label={placeholder}
+                placeholder={(chosen && wayInfo(chosen).placeholder) || placeholder}
+                aria-label={(chosen && wayInfo(chosen).placeholder) || placeholder}
                 onChange={(e) => {
                   setText(e.target.value)
                   setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
@@ -1208,7 +1232,8 @@ export function Composer({
                   const touch = window.matchMedia('(pointer: coarse)').matches
                   if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
                     e.preventDefault()
-                    void send()
+                    // Alt+Enter while the agent works: this one waits for the run to end.
+                    void send(e.altKey && choice ? 'queue' : undefined)
                   }
                   if (e.key === 'Escape' && replyTo) onCancelReply()
                 }}
@@ -1232,8 +1257,8 @@ export function Composer({
                 <SendGlyph />
               </button>
             ) : text.trim() || uploads.length ? (
-              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} aria-label="Send" title={canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
-                <SendGlyph />
+              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+                {chosen ? <WayGlyph way={chosen} /> : <SendGlyph />}
               </button>
             ) : (
               <button className="icon-button mic" {...held} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">

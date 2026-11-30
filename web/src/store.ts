@@ -9,6 +9,9 @@ import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
 import { forgetMissingImages } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { displayName, machineLabel } from './text.ts'
+import { receiveQueue } from './queue.ts'
+import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
+import { sessionActions } from './Sheet.tsx'
 import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept.
@@ -62,6 +65,8 @@ type Data = {
   routines: MachineRoutines[]
   // A short confirmation ("Reminder set for 15:40"), shown for a few seconds.
   notice: string | null
+  // What the notice offers to do ("Open"), when it offers something.
+  noticeAction: { label: string; run: () => void } | null
   linked: Record<string, SessionLink[]>
 }
 
@@ -141,7 +146,7 @@ class Changes<T> {
 type Seen = Record<string, string>
 
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -492,7 +497,7 @@ class Store {
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
   // replaces it when it comes back (the reply to the send or its live event, whichever is first).
-  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number) {
+  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery) {
     const page = this.data.messages[channelId], state = this.data.state
     // The owner's name and picture come from their own last message here, else the user list.
     const me = state && (page?.list.findLast((m) => m.author.id === state.me.id && !m.local)?.author ?? state.users.find((u) => u.id === state.me.id))
@@ -500,7 +505,7 @@ class Store {
     const now = (BigInt(Date.now()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m: Message = { id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...(flags && { flags }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true }
+    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...(flags && { flags }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true }, delivery)
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
   }
@@ -822,6 +827,9 @@ class Store {
         {
           // Full replacement: Discord omits empty fields (components: []).
           const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
+          // The bot has made the thread a fork asked for: said once, as it happens.
+          const forkThread = forkThreadOf(d as Message)
+          if (forkThread && d.author?.id === this.data.state?.me.id && this.data.messages[d.channel_id]?.list.some((m) => m.id === d.id && !forkThreadOf(m))) this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
           this.patchMessages(d.channel_id, replace)
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.
@@ -955,6 +963,9 @@ class Store {
         for (const id of stale) void this.loadLinks(id).catch(() => {})
         break
       }
+      case QUEUE_EVENT:
+        receiveQueue(d)
+        break
       case 'SESSION_STATE': {
         this.loadingOverview?.add(d.id)
         const { [d.id]: _, ...rest } = this.data.sessions
@@ -1043,10 +1054,10 @@ class Store {
   // For a choice made from a menu, which has nowhere else to say why it failed.
   readonly say = (error: Error) => this.notice(error.message)
 
-  notice(text: string) {
+  notice(text: string, action?: { label: string; run: () => void }) {
     window.clearTimeout(this.noticeTimer)
-    this.set({ notice: text })
-    this.noticeTimer = window.setTimeout(() => this.set({ notice: null }), 3000)
+    this.set({ notice: text, noticeAction: action ?? null })
+    this.noticeTimer = window.setTimeout(() => this.set({ notice: null, noticeAction: null }), 3000)
   }
 
   upsertScheduled(s: Schedule) {

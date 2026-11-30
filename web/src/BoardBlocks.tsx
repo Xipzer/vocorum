@@ -23,6 +23,8 @@ export type BlockContext = {
   pending?: Record<string, { option: string; user_id: string; at: string; state: 'waiting' | 'failed' }>
   // Show one of this thread's messages in the chat (a request's own message).
   openMessage?: (messageId: string) => void
+  // Whether a message a block names is a message of this thread (the hub's list): only those link.
+  isThreadMessage?: (messageId: string) => boolean
 }
 
 const STATE_LABEL: Record<StepState, string> = { pending: 'Pending', running: 'Running', done: 'Done', failed: 'Failed', skipped: 'Skipped' }
@@ -271,7 +273,7 @@ function RequestGroup({ item, ctx }: { item: RequestItem; ctx: BlockContext }) {
   return <li className="bb-req-group">
     <div className="bb-req-head">
       <span className="ws-meta num">{askedAt(item.at)}</span>
-      {item.message && ctx.openMessage && <button className="bb-req-open" onClick={() => ctx.openMessage!(item.message!)}><Icon name="chat" size={14} />Open message</button>}
+      {item.message && ctx.openMessage && ctx.isThreadMessage?.(item.message) && <button className="bb-req-open" onClick={() => ctx.openMessage!(item.message!)}><Icon name="chat" size={14} />Open message</button>}
       {done && <button className="bb-req-open bb-req-hide" aria-expanded={true} onClick={() => setChosen(false)}>{asksOf(item.asks.length)}, all settled<Icon name="down" size={14} /></button>}
     </div>
     <Words text={item.words} />

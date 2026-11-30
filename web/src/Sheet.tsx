@@ -13,7 +13,7 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
-export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' }
+export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
 export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean }
 
 /** A menu that drops from the clicked control. */
@@ -55,7 +55,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   const closing = useRef(false)
   const drag = useRef<{ y: number; t: number; dy: number } | null>(null)
   const [offset, setOffset] = useState(0)
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
@@ -136,7 +136,7 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
         const { width, height } = el.getBoundingClientRect()
         const left = fitX(r.left, width)
         const top = Math.max(8, up ? r.top - 8 - height : r.bottom + 8)
-        setPos((p) => p?.left === left && p.top === top ? p : { left, top })
+        setPos((p) => p && 'top' in p && p.left === left && p.top === top ? p : { left, top })
       }
       place()
       const observer = new ResizeObserver(place)
@@ -148,7 +148,8 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     }
     const { width, height } = el.getBoundingClientRect()
     const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
-    if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
+    if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
+    else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
     else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))
     else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
   }, [isPhone, spec.at, trigger])

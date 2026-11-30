@@ -78,5 +78,7 @@ export function cronLabel(cron: string, nextAt: number | null): string {
 }
 
 // The picker for any other time, opened from a menu; the host lives in the app shell.
-export type WhenSpec = { title: string; action: string; repeat: boolean; onPick: (when: { at: number } | { cron: string; at: number }) => Promise<void> }
+// choice: the message goes to a thread whose agent may be working when it is due, and the thread
+// can queue it: the dialog asks which (busy-contract.ts).
+export type WhenSpec = { title: string; action: string; repeat: boolean; choice?: boolean; onPick: (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => Promise<void> }
 export const whenPicker: { open?: (spec: WhenSpec) => void } = {}

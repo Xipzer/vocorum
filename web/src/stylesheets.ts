@@ -93,6 +93,7 @@ import './board-blocks.css'
 import './hub-update.css'
 import './update-check.css'
 import './card-edges.css'
+import './send-way.css'
 import './board-requests.css'
 // 4. Themes.
 import './theme-og.css'

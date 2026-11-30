@@ -95,6 +95,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
   const blockCtx = useMemo<BlockContext>(() => ({
     md: ctx, file: (name) => files?.[name], showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
     openMessage: ctx.openMessage && ((id) => ctx.openMessage!(thread, id)),
+    isThreadMessage: (id) => Boolean(board.messages?.includes(id)),
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
       let answer: { acknowledged: boolean }
@@ -111,7 +112,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
       // Not acknowledged in time: the choice did not count, and anyone may choose again.
       if (!answer.acknowledged) throw new Error("The agent didn't answer. Choose again.")
     },
-  }), [ctx, files, choices, pending, historical, thread, selected.v])
+  }), [ctx, files, board.messages, choices, pending, historical, thread, selected.v])
   return <section ref={root} className="agent-board" aria-label="Agent board">
     <div className="board-heading"><div><span className="ws-label">Board</span><h2>{selected.title}</h2></div>
       <div className="look-versions" role="group" aria-label="Board versions">

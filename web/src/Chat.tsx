@@ -12,6 +12,9 @@ import { Components, unattached, unshown, type Interact } from './components.tsx
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
+import { QueueTag, SendStrip, useStripShown } from './SendWay.tsx'
+import { keepsHead } from './queue.ts'
+import { deliveryOf } from './busy-contract.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
@@ -513,6 +516,7 @@ const MessageItem = memo(function MessageItem({
             {message.author.bot && <span className="bot-tag">BOT</span>}
             <span className="message-time" title={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined}>{clock(message.timestamp)}</span>
             {silent && <SilentMark />}
+            {deliveryOf(message) && <QueueTag message={message} />}
           </div>
         )}
         {spoken && <div className="voice-note-label"><Icon name="mic" size={16} />Voice note</div>}
@@ -791,7 +795,9 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
       prev = message
       continue
     }
-    const compact = Boolean(prev && !prev.private_reply && !message.private_reply && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
+    // A message sent to wait, or to a fork, keeps its own head while it has something to say after
+    // its time; one delivered with nothing to say groups as any other.
+    const compact = Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
     out.push({ kind: 'message', message, compact })
     prev = message
   }
@@ -944,17 +950,21 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
 }
 
 // Above the message box: who is working or typing, else what is scheduled here.
-function FooterStatus({ channelId, scheduled }: { channelId: string; scheduled: number }) {
+// While an agent works in a thread that can queue, the same line also offers how the next
+// message reaches it, at its right end (SendWay.tsx).
+function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const working = useWorking(channelId)
-  if (working.length > 0)
-    return (
-      <div className="footer-line">
-        {working.some((w) => w.bot) ? <WorkingDots /> : <span className="busy-dot" />}
-        <span className="num">
-          <strong>{working.map((w) => w.name).join(', ')}</strong> {working.some((w) => w.bot) ? 'is working' : 'is typing'}
-        </span>
-      </div>
-    )
+  const strip = useStripShown(channelId)
+  const said = working.length > 0 && (
+    <>
+      {working.some((w) => w.bot) ? <WorkingDots /> : <span className="busy-dot" />}
+      <span className="num">
+        <strong>{working.map((w) => w.name).join(', ')}</strong> {working.some((w) => w.bot) ? 'is working' : 'is typing'}
+      </span>
+    </>
+  )
+  if (strip) return <SendStrip channelId={channelId} left={said || undefined} onJump={onJump} />
+  if (said) return <div className="footer-line">{said}</div>
   if (scheduled <= 0) return null
   return (
     <div className="footer-line">
@@ -1016,6 +1026,7 @@ export function Chat({
   const [renaming, setRenaming] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const notice = useStore((d) => d.notice)
+  const noticeAction = useStore((d) => d.noticeAction)
   const scheduledHere = useStore((d) => d.scheduled.filter((s) => s.channel_id === channel.id && s.status === 'pending').length)
   const schedulesOn = useStore((d) => d.reminders !== null)
   // Scrolled a screen or more above the newest, and the "New messages" line out of sight above.
@@ -1671,6 +1682,7 @@ export function Chat({
               <div className="snackbar ok" role="status">
                 <Icon name="check" size={18} />
                 <span>{notice}</span>
+                {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
               </div>
             )
           )}
@@ -1722,10 +1734,11 @@ export function Chat({
               <div className="snackbar ok" role="status">
                 <Icon name="check" size={18} />
                 <span>{notice}</span>
+                {noticeAction && <button className="link-button snackbar-action" onClick={() => { noticeAction.run(); store.notice('') }}>{noticeAction.label}</button>}
               </div>
             )
           )}
-          <FooterStatus channelId={channel.id} scheduled={scheduledHere} />
+          <FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />
           <span className="visually-hidden" role="status">{said}</span>
           {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
           <Profiler id="composer" onRender={rendered}>

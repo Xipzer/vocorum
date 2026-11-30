@@ -1,0 +1,138 @@
+// What the app reads and sends for messages to a busy agent: queue or fork instead of
+// interrupting, the agent's queue and its sleep (the hub's protocol: docs/agent-queues.md).
+// Every name the hub uses for these is here and nowhere else, so a change on the hub's side is
+// a change in this file only. Where the hub sends none of it, every reader answers "nothing",
+// and the app is as it was without it.
+
+import { ApiError, call, type HubState, type Message, type SessionSummary } from './api.ts'
+
+// --- the hub's names
+
+/** In the hub's own description of itself (`/client/state`): the feature is there. */
+const FEATURES = 'features'
+const FEATURE = 'delivery'
+/** On a thread's session summary: that thread's bot, reached through the hub, takes it. */
+const ACCEPTS = 'sendChoice'
+const QUEUED = 'queued'
+const SLEEP = 'sleep'
+/** On a message: how it was sent, how it left the queue, the thread a fork made. */
+const DELIVERY = 'delivery'
+const OUTCOME = 'delivery_outcome'
+const FORK_THREAD = 'fork_thread'
+/** The thread's queue: one read, and an event with the whole list whenever it changes. */
+export const QUEUE_EVENT = 'THREAD_QUEUE'
+const queuePath = (threadId: string) => `/client/threads/${threadId}/queue`
+const actionPath = (threadId: string) => `/client/threads/${threadId}/queue/actions`
+
+// --- what the app works with
+
+export type Delivery = 'queue' | 'fork'
+export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
+/** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
+ *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
+export type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string }
+/** items: the first ones only; total counts them all. vouched: the hub can stand behind the
+ *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can. */
+export type ThreadQueue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
+export type Sleep = { until: number; reason: string }
+export type QueueAction = 'remove' | 'first' | 'retry'
+/** What came back. started: the item had already begun, nothing was done. gone: it was no
+ *  longer in the list. unanswered: the bot did not answer in time. changed: the hub refused it
+ *  because the list it was asked on is not the current one, or an action on it still waits. */
+export type QueueResult = 'done' | 'started' | 'gone' | 'unanswered' | 'changed'
+
+// --- readers
+
+type Raw = Record<string, unknown>
+const raw = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {})
+const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
+/** A time as epoch ms, from ms or an ISO string. */
+const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN)
+
+/** The hub offers queued and fork sends at all. */
+export const deliveryOffered = (state: HubState | null | undefined) => {
+  const list = raw(state)[FEATURES]
+  return Array.isArray(list) && list.includes(FEATURE)
+}
+/** This thread takes them: the hub offers them and the thread's bot said it understands them. */
+export const threadTakesDelivery = (state: HubState | null | undefined, session: SessionSummary | undefined) => deliveryOffered(state) && raw(session)[ACCEPTS] === true
+/** How many items wait in the thread's queue (sent only while the hub vouches for it). */
+export const queuedOf = (session: SessionSummary | undefined) => {
+  const n = raw(session)[QUEUED]
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0
+}
+/** The agent sleeps until when and why; null without one. Whether it has passed is the caller's. */
+export function sleepOf(session: SessionSummary | undefined): Sleep | null {
+  const s = raw(raw(session)[SLEEP])
+  const until = time(s['until'])
+  return Number.isFinite(until) ? { until, reason: text(s['reason'], 80) ?? '' } : null
+}
+
+export const deliveryOf = (m: Message): Delivery | undefined => {
+  const d = raw(m)[DELIVERY]
+  return d === 'queue' || d === 'fork' ? d : undefined
+}
+export const outcomeOf = (m: Message): QueueOutcome | undefined => {
+  const o = raw(m)[OUTCOME]
+  return o === 'delivered' || o === 'removed' || o === 'dropped' ? o : undefined
+}
+export const forkThreadOf = (m: Message): string | undefined => text(raw(m)[FORK_THREAD], 32)
+/** The local copy of a message sent this way, shown until the hub's copy arrives. */
+export const withDelivery = (m: Message, delivery: Delivery | undefined): Message => (delivery ? ({ ...m, [DELIVERY]: delivery } as Message) : m)
+
+/** The fields a send or a scheduled message carries for a way other than interrupt. */
+export const deliveryFields = (delivery: Delivery | undefined): Record<string, Delivery> => (delivery ? { [DELIVERY]: delivery } : {})
+
+function readItem(v: unknown): QueueItem | null {
+  const o = raw(v)
+  const id = text(o['id'], 64)
+  const queuedAt = time(o['queuedAt'])
+  if (!id || !Number.isFinite(queuedAt)) return null
+  const messageId = text(o['messageId'], 32)
+  const from = raw(o['from'])
+  const kind = from['kind']
+  const undelivered = text(o['undelivered'], 80)
+  return {
+    id,
+    queuedAt,
+    ...(messageId
+      ? { messageId }
+      : {
+          ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '' } }),
+          text: text(o['text'], 160) ?? '',
+        }),
+    ...(undelivered && { undelivered }),
+  }
+}
+/** A thread's queue as the hub sends it, in the read or the event; null if it is not one. */
+export function readQueue(v: unknown): ThreadQueue | null {
+  const o = raw(v)
+  const reportedAt = time(o['reportedAt'])
+  if (!Array.isArray(o['items']) || !Number.isFinite(reportedAt)) return null
+  const items = o['items'].map(readItem).filter((i): i is QueueItem => i !== null)
+  const total = typeof o['total'] === 'number' && Number.isInteger(o['total']) && o['total'] >= items.length ? o['total'] : items.length
+  const why = o['why'] === 'offline' || o['why'] === 'restarted' ? o['why'] : undefined
+  return { items, total, reportedAt, vouched: o['vouched'] !== false, ...(why && { why }) }
+}
+/** The change event: which thread, and its queue. */
+export function readQueueEvent(v: unknown): { threadId: string; queue: ThreadQueue } | null {
+  const threadId = text(raw(v)['channel_id'], 32)
+  const queue = readQueue(v)
+  return threadId && queue ? { threadId, queue } : null
+}
+
+// --- calls
+
+export const fetchQueue = async (threadId: string) => readQueue(await call<unknown>(queuePath(threadId)))
+/** An action on one item; the hub passes it to the thread's bot and says what came back. */
+export async function sendQueueAction(threadId: string, itemId: string, action: QueueAction): Promise<QueueResult> {
+  try {
+    const result = raw(await call<unknown>(actionPath(threadId), { method: 'POST', json: { item: itemId, action } }))['result']
+    return result === 'done' || result === 'started' || result === 'gone' ? result : 'unanswered'
+  } catch (error) {
+    // Refusals name their reason: not on the current list, or one already waiting; or gone.
+    if (error instanceof ApiError && error.reason === 'gone') return 'gone'
+    if (error instanceof ApiError && (error.reason === 'not-current' || error.reason === 'waiting')) return 'changed'
+    throw error
+  }
+}

@@ -26,6 +26,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
   const [date, setDate] = useState(dateValue(start))
   const [time, setTime] = useState(timeValue(start))
   const [repeat, setRepeat] = useState<Repeat>('once')
+  const [queue, setQueue] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const at = new Date(`${date}T${time}`)
@@ -37,7 +38,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
     setBusy(true)
     setError(null)
     try {
-      await spec.onPick(repeat === 'once' ? { at: at.getTime() } : { cron: cronFor(at, repeat), at: at.getTime() })
+      await spec.onPick({ ...(repeat === 'once' ? { at: at.getTime() } : { cron: cronFor(at, repeat), at: at.getTime() }), ...(spec.choice && queue && { delivery: 'queue' as const }) })
       close()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -80,6 +81,15 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
             <option value="daily">Every day</option>
             <option value="weekdays">Weekdays</option>
             <option value="weekly">Every {weekday || 'week'}</option>
+          </select>
+        </label>
+      )}
+      {spec.choice && (
+        <label className="field">
+          <span className="field-label">Delivery</span>
+          <select value={queue ? 'queue' : 'interrupt'} onChange={(e) => setQueue(e.target.value === 'queue')}>
+            <option value="interrupt">Interrupt if the agent is working</option>
+            <option value="queue">Queue if the agent is working</option>
           </select>
         </label>
       )}
