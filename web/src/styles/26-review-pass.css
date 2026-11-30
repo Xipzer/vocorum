@@ -336,7 +336,8 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   --backdrop: var(--bg-2);
 }
 .user-panel {
-  background: var(--panel-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
+  --panel-fill: var(--panel-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
+  background: var(--panel-fill);
   border-color: var(--panel-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
 }
 /* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)

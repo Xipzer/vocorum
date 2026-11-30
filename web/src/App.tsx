@@ -338,9 +338,9 @@ function useAppBadge() {
 function InboxButton() {
   const count = useInboxCount()
   return (
-    <button className={`icon-button inbox-button${count ? ' with-count' : ''}`} onClick={() => sessionActions.inbox?.()} aria-label={count ? `Inbox: ${count}` : 'Inbox'} title="Inbox">
+    <button className="icon-button inbox-button" onClick={() => sessionActions.inbox?.()} aria-label={count ? `Inbox: ${count}` : 'Inbox'} title="Inbox">
       <Icon name="bell" />
-      {count > 0 && <span className="num">{count > 99 ? '99+' : count}</span>}
+      {count > 0 && <span className={count > 99 ? 'num capped' : 'num'}>{count > 99 ? '99+' : count}</span>}
     </button>
   )
 }
@@ -1520,7 +1520,8 @@ function Main() {
   const showChannels = () => (isPhone() ? setDrawer(true) : toggleColumn('side', false))
   const [guildPick, setGuildPick] = useState(() => localStorage.getItem('guild') ?? '')
   // Opening a channel moves the sidebar to its server and remembers it as that server's last.
-  const openGuild = current && store.guildOf(current)
+  // A page (#/x/<id>) is in no server: the sidebar stays where it is.
+  const openGuild = current && !current.startsWith('x:') && store.guildOf(current)
   useEffect(() => {
     if (!openGuild || !current || current === 'overview' || current === 'inbox') return
     setGuildPick(openGuild)

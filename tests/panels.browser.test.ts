@@ -1732,7 +1732,8 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   await p2.locator('.channel-list').waitFor()
   await p2.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
   await demo.thread.send('zz-unread ping')
-  await p2.waitForTimeout(1200)
+  // The pill follows the message's arrival, which a busy machine can hold back past any fixed wait.
+  await expect.poll(() => p2.locator('.list-pill').count(), { timeout: 15_000 }).toBe(1)
   const info = await p2.evaluate(() => ({ unread: document.querySelectorAll('.channel-list .channel.unread').length, pills: [...document.querySelectorAll('.list-pill')].map((p) => p.textContent), h: document.querySelector('.channel-list')!.scrollHeight, ch: document.querySelector('.channel-list')!.clientHeight }))
   // Unread, or a mention if an earlier test left one below the fold: either way one pill.
   expect(info.pills.length).toBe(1)

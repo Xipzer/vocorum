@@ -13,6 +13,8 @@
 // (VOCORUM_E2E_WEBDRIVER); Windows runs from WSL with node on Windows.
 
 import fs from 'node:fs'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { throwawayHub } from './hub.ts'
@@ -147,6 +149,20 @@ try {
         return `${m.memoryMB} MB`
       })
     }
+    // Last: the browser it opens can count as the app's own process in the memory checks.
+    if (win) await check('a click on a link opens it in the browser', async () => {
+      // A page only the browser will ask for: the click must leave the app.
+      const asked: string[] = []
+      const probe = http.createServer((req, res) => (asked.push(req.url ?? ''), res.end('Vocorum app test: you can close this tab.')))
+      await new Promise<void>((resolve) => probe.listen(0, '0.0.0.0', resolve))
+      try {
+        const url = `http://127.0.0.1:${(probe.address() as AddressInfo).port}/link-${tag}`
+        await page.eval(`(() => { const a = Object.assign(document.createElement('a'), { href: ${JSON.stringify(url)}, target: '_blank', rel: 'noreferrer', textContent: 'link' }); document.body.append(a); a.click(); a.remove() })()`)
+        await until('the browser to open the link', async () => asked.includes(`/link-${tag}`), 20_000)
+      } finally {
+        probe.close()
+      }
+    })
     await page.stop()
     run = null
   }
