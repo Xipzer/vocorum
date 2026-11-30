@@ -2,7 +2,7 @@ import { ALL_MARKS, markBit, MarkHalo, ThreadFilter, useThreadFilter } from './T
 // App shell: passkey gate, channel list with sessions hung under projects,
 // message pane. On phones the list is a full screen and a thread pushes over it.
 
-import { memo, Fragment, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, Fragment, Profiler, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ago } from './SettingsKit.tsx'
 import { elapsedRun } from './run-clock.ts'
@@ -47,6 +47,7 @@ import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
+import { useLinkedList } from './linked-list.ts'
 import { drawn, rendered } from './perf.ts'
 
 export function applyAccent(accent: string | null) {
@@ -179,7 +180,9 @@ function Tree({ children }: { children: React.ReactNode }) {
     const el = ref.current
     if (!el) return
     const measure = () => {
-      const last = el.lastElementChild as HTMLElement | null
+      // A folded list under the last thread has no branch of its own.
+      const end = el.lastElementChild as HTMLElement | null
+      const last = end && !end.offsetHeight ? (end.previousElementSibling as HTMLElement | null) : end
       setHeight(last ? last.offsetTop + last.offsetHeight / 2 - 4 : 0)
     }
     measure()
@@ -543,40 +546,172 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
 const LINK_LABEL: Record<LinkKind, string> = { liaison: 'liaison', parent: 'started this', spawned: 'started here', mentions: 'mentioned here', mentioned: 'mentions this' }
 const LINKED_ROWS = 4
 const SHORT_KIND: Record<LinkKind, string> = { liaison: 'liaison', parent: 'parent', spawned: 'child', mentions: '', mentioned: '' }
+type SessionState = SessionSummary['state'] | undefined
 
-// The open thread's linked sessions, nested under its row: a quick hop between liaising agents.
+// What a folded list hides that needs you: a session waiting for you comes before one that failed.
+const needsYou = (states: SessionState[]) => (states.includes('waiting') ? 'waiting' : states.includes('failed') ? 'failed' : undefined)
+
+// A mouse pointer resting on a trigger opens a popout beside it, and leaving both closes it.
+// A finger has no peek: its tap is the click.
+function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
+  const [at, setAt] = useState<DOMRect | null>(null)
+  const timer = useRef(0)
+  const close = useCallback(() => {
+    clearTimeout(timer.current)
+    setAt(null)
+  }, [])
+  const enter = (e: React.PointerEvent) => {
+    if (!enabled || e.pointerType !== 'mouse') return
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setAt(anchor()?.getBoundingClientRect() ?? null), at ? 0 : 350)
+  }
+  const leave = () => {
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setAt(null), 250)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => {
+    if (!enabled) close()
+  }, [enabled, close])
+  // It hangs beside its row, so it goes when the list under the pointer scrolls.
+  useEffect(() => {
+    if (!at) return
+    const scrolled = (e: Event) => e.target instanceof Node && e.target.contains(anchor() ?? null) && close()
+    window.addEventListener('scroll', scrolled, true)
+    return () => window.removeEventListener('scroll', scrolled, true)
+  }, [at, close])
+  useLayer(Boolean(at), close, { late: true })
+  return { at, close, hover: { onPointerEnter: enter, onPointerLeave: leave } }
+}
+
+// The open thread's linked sessions: a quick hop between liaising agents. They stay folded
+// behind a count on the thread's row, so opening a thread moves no row. The count unfolds them
+// under the row, and a resting pointer peeks at them in a popout. With "Always shown" in
+// Settings they unfold with the thread and there is no count.
 function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; threadId: string; title: (t: Channel) => string; unread: (t: Channel) => boolean; onOpen: (id: string) => void }) {
+  const always = useLinkedList() === 'shown'
   const links = useStore((d) => d.linked[threadId])
+  // The hub counts a thread's links before they are fetched: the count is there with the thread.
+  const known = useStore((d) => d.links[threadId] ?? 0)
   const threads = useStore((d) => d.state?.threads)
   const states = useStore((d) => Object.fromEntries((d.linked[threadId] ?? []).map((l) => [l.id, d.sessions[l.id]?.state])), sameValues)
+  const [unfolded, setUnfolded] = useState(false)
+  // The rows stay drawn while the list folds away over them.
+  const [leaving, setLeaving] = useState(false)
+  const folding = useRef(0)
+  const box = useRef<HTMLDivElement>(null)
+  const chip = useRef<HTMLButtonElement>(null)
+  const rowsId = useId()
   useEffect(() => {
     void store.loadLinks(threadId).catch(() => {})
   }, [threadId])
-  if (!links?.length) return null
-  const eligible = mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(states[t.id],unread(t))) })
-  if (!eligible.length) return null
-  const shown = [...eligible].sort(newestThreadFirst).slice(0, LINKED_ROWS)
+  useEffect(() => () => clearTimeout(folding.current), [])
+  const eligible = !links ? [] : mask === ALL_MARKS ? links : links.filter(l => { const t = threads?.find(x => x.id === l.id); return t && (mask & markBit(states[t.id],unread(t))) })
+  const count = links ? eligible.length : mask === ALL_MARKS ? known : 0
+  const counted = count > 0 && !always
+  const peek = usePeek(counted && !unfolded, () => box.current?.previousElementSibling)
+  // A button cannot sit inside the row, itself a button. The count is laid over a slot the row
+  // keeps for it: after the name, before the run clock and the mention badge.
+  useLayoutEffect(() => {
+    const row = box.current?.previousElementSibling
+    const name = row?.querySelector<HTMLElement>('.channel-name')
+    if (!counted || !chip.current || !(row instanceof HTMLElement) || !name) return
+    const place = () => {
+      if (!box.current || !chip.current) return
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+      name.style.marginRight = `${chip.current.offsetWidth + gap}px`
+      const from = box.current.getBoundingClientRect(), line = row.getBoundingClientRect()
+      chip.current.style.left = `${name.getBoundingClientRect().right + gap - from.left}px`
+      chip.current.style.top = `${line.top + (line.height - chip.current.offsetHeight) / 2 - from.top}px`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(name)
+    observer.observe(chip.current)
+    return () => {
+      observer.disconnect()
+      name.style.removeProperty('margin-right')
+    }
+  }, [counted])
+  if (!count) return null
+  const sorted = [...eligible].sort(newestThreadFirst)
+  const shown = sorted.slice(0, LINKED_ROWS)
+  const rest = sorted.slice(LINKED_ROWS)
+  const open = always || unfolded
+  const stateOf = (list: typeof sorted) => list.map((l) => states[l.id])
+  const hidden = stateOf(open ? rest : sorted)
+  const needs = needsYou(hidden)
+  const toggle = () => {
+    peek.close()
+    clearTimeout(folding.current)
+    // Reduced motion leaves no time to fold over.
+    const time = parseFloat(getComputedStyle(box.current!).transitionDuration) * 1000 || 0
+    setLeaving(unfolded && time > 0)
+    if (unfolded && time > 0) folding.current = window.setTimeout(() => setLeaving(false), time)
+    setUnfolded(!unfolded)
+  }
+  const tally = (state: SessionState, text: string) => {
+    const n = hidden.filter((s) => s === state).length
+    return n ? `, ${n} ${text}` : ''
+  }
   return (
-    <div className="linked" aria-label="Linked sessions">
-      {shown.map((link) => {
-        const thread = threads?.find((t) => t.id === link.id)
-        const state = states[link.id]
-        const isUnread = Boolean(thread && unread(thread))
-        const mark = threadMark(state, isUnread)
-        return (
-          <button key={link.id} {...mark} className={`channel linked-row${isUnread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
-            {state === 'busy' && <MarkHalo/>}
-            <Icon name="link" size={14} />
-            <span className="channel-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
-            {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
-          </button>
-        )
-      })}
-      {eligible.length > LINKED_ROWS && (
-        <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
-          <span className="channel-name">{eligible.length - LINKED_ROWS} more linked</span>
+    <div ref={box} className="linked-fold" data-open={open || undefined}>
+      {counted && (
+        <button ref={chip} type="button" className="link-chip" data-needs={needs} aria-expanded={unfolded} aria-controls={rowsId} aria-label={`${count} linked ${count === 1 ? 'session' : 'sessions'}${tally('waiting', STATE_LABEL['waiting']!)}${tally('failed', STATE_LABEL['failed']!)}`} onClick={toggle} {...peek.hover}>
+          <Icon name="link" size={14} />
+          <span className="num">{count}</span>
+          {needs === 'waiting' && <i className="st waiting" />}
         </button>
       )}
+      <div id={rowsId} className="linked-clip" inert={!open}>
+        {(open || leaving) && shown.length > 0 && (
+          <div className="linked" aria-label="Linked sessions">
+            {shown.map((link) => {
+              const thread = threads?.find((t) => t.id === link.id)
+              const state = states[link.id]
+              const isUnread = Boolean(thread && unread(thread))
+              const mark = threadMark(state, isUnread)
+              return (
+                <button key={link.id} {...mark} className={`channel linked-row${isUnread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
+                  {state === 'busy' && <MarkHalo/>}
+                  <Icon name="link" size={14} />
+                  <span className="channel-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
+                  {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
+                </button>
+              )
+            })}
+            {rest.length > 0 && (
+              <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
+                <span className="channel-name">{rest.length} more linked</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {peek.at &&
+        createPortal(
+          <div className="threads-popout linked-peek" role="dialog" aria-label="Linked sessions" style={{ left: (box.current?.closest('.sidebar')?.getBoundingClientRect().right ?? peek.at.right) + 8, top: Math.max(8, Math.min(peek.at.top - 8, window.innerHeight - 104 - shown.length * 34)) }} {...peek.hover}>
+            <div className="threads-popout-title">Linked sessions</div>
+            {shown.map((link) => {
+              const thread = threads?.find((t) => t.id === link.id)
+              const state = states[link.id]
+              const quiet = !state || state === 'idle' || state === 'done'
+              return (
+                <button key={link.id} className="threads-popout-row" onClick={() => { peek.close(); onOpen(link.id) }} title={[LINK_LABEL[link.kind], !quiet && STATE_LABEL[state]].filter(Boolean).join('\n')}>
+                  <Icon name="link" size={16} />
+                  <span className="threads-popout-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
+                  {quiet ? <span className="threads-popout-age">{SHORT_KIND[link.kind]}</span> : <i className={`st ${state}`} aria-label={STATE_LABEL[state]} />}
+                </button>
+              )
+            })}
+            {rest.length > 0 && (
+              <button className="threads-popout-all" onClick={() => { peek.close(); sessionActions.links?.(threadId) }}>
+                {rest.length} more linked
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

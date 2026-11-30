@@ -259,6 +259,11 @@ test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under th
 
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const linked = page.locator('.sidebar .linked-row')
+  // They are folded behind the count on the open thread's row until it is clicked.
+  const unfold = () => page.locator('.sidebar .link-chip').click()
+  await expect.poll(() => page.locator('.sidebar .link-chip').textContent(), { timeout: 15_000 }).toBe('2')
+  expect(await linked.count()).toBe(0)
+  await unfold()
   await expect.poll(() => linked.allTextContents(), { timeout: 15_000 }).toEqual(['Spawned helperchild', 'Liaison partnerliaison'])
   await page.getByRole('button', { name: 'Linked sessions: 2' }).click()
   const item = page.locator('.link-item', { hasText: 'Liaison partner' })
@@ -267,11 +272,14 @@ test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under th
   await item.getByRole('button', { name: 'Show the latest reference' }).click()
   await page.locator('.message.highlight', { hasText: 'Replying to' }).waitFor()
   await page.locator('.chat-title', { hasText: 'Liaison partner' }).waitFor()
+  await unfold()
   await expect.poll(() => linked.allTextContents()).toEqual(['Fix footer on short turnsliaison'])
   await page.keyboard.press('Escape')
   await linked.click()
+  await unfold()
   await page.locator('.sidebar .linked-row', { hasText: 'Spawned helper' }).click()
   await page.locator('.chat-title', { hasText: 'Spawned helper' }).waitFor()
+  await unfold()
   await expect.poll(() => page.locator('.sidebar .linked-row').allTextContents()).toEqual(['Fix footer on short turnsparent'])
 })
 

@@ -12,6 +12,7 @@ import { applyAccent, applyTheme, savedTheme, type Theme } from './App.tsx'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
+import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
@@ -495,6 +496,7 @@ function AppearancePage() {
   const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
   const columns = useColumns()
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const linked = useLinkedList()
   const pick = (value: 'cyan' | 'pink') => {
     setAccent(value)
     localStorage.setItem('accent', value)
@@ -533,6 +535,18 @@ function AppearancePage() {
           </button>
         </Item>
         <Item label="Reduced motion" note={reduced ? 'Your system asks for reduced motion, so animations are off.' : 'Follows your system setting, which currently allows animations.'} />
+        <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens. Saved on this device.">
+          <Radios
+            name="linked-list"
+            label="Linked sessions in the channel list"
+            value={linked}
+            onChange={saveLinkedList}
+            options={[
+              { id: 'folded', label: 'Folded' },
+              { id: 'shown', label: 'Always shown' },
+            ]}
+          />
+        </Item>
       </Group>
     </Page>
   )

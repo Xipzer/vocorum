@@ -20,6 +20,85 @@
 .more-links .channel-name {
   color: var(--text-faint);
 }
+/* Folded, the list is a count on the open thread's row, laid over a space after its name; it
+   opens under the row over a short height transition. Open, it keeps the list's own spacing. */
+.linked-fold {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--move) var(--ease-out), margin-bottom var(--move) var(--ease-out);
+}
+.linked-fold[data-open] {
+  grid-template-rows: 1fr;
+  margin-bottom: 2px;
+}
+/* The list's bottom margin and its last row's, which meet outside it on main, are the fold's. */
+.linked-fold .linked,
+.linked-fold .linked > :last-child {
+  margin-bottom: 0;
+}
+.linked-clip {
+  min-height: 0;
+  /* The rows' marks hang out to the edge of the list. */
+  overflow-x: visible;
+  overflow-y: clip;
+}
+.link-chip {
+  --chip: 20px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: var(--chip);
+  padding: 0 4px;
+  border-radius: var(--r-inline);
+  font: 500 12px/16px var(--font);
+  color: var(--text-muted);
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+/* The whole height of the row takes the click or the tap. */
+.link-chip::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--chip) - var(--row)) / 2) -4px;
+}
+.link-chip svg {
+  flex: none;
+}
+.link-chip .st {
+  width: 6px;
+  height: 6px;
+  margin-left: 1px;
+}
+.link-chip[data-needs='waiting'] {
+  color: var(--accent);
+}
+.link-chip[data-needs='failed'] {
+  color: var(--danger-text);
+}
+@media (hover: hover) {
+  .link-chip:hover {
+    background: var(--fill-control-hover);
+  }
+  .link-chip:not([data-needs]):hover {
+    color: var(--text-strong);
+  }
+}
+.link-chip:active {
+  background: var(--fill-control-press);
+}
+.link-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+/* The peek: the unfolded rows in the "More threads" popout; a session at work, waiting or
+   failed shows its state dot where a quiet one shows its kind. */
+.linked-peek .st {
+  margin-right: 4px;
+}
 .icon-button.with-count {
   display: inline-flex;
   align-items: center;

@@ -117,6 +117,10 @@ try {
       const text = `e2e received ${tag}`
       await channel.send(text)
       await until('the message on screen', () => page.eval<boolean>(`document.querySelector('.messages')?.innerText.includes(${JSON.stringify(text)}) ?? false`))
+      // An event over 8 KB reaches the page by another path inside the app.
+      const long = `e2e long ${tag}`
+      await channel.send({ content: long, embeds: [{ description: 'é'.repeat(4000) }] })
+      await until('the long message on screen', () => page.eval<boolean>(`document.querySelector('.messages')?.innerText.includes(${JSON.stringify(long)}) ?? false`))
     })
     if (win?.occupied) skip('shows a native notification', beside)
     else await check('shows a native notification', async () => {
