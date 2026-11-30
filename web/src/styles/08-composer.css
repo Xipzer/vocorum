@@ -1,0 +1,293 @@
+/* Footer: the whole bottom is the input */
+.footer {
+  flex: none;
+  position: relative;
+  background: var(--bg-3);
+  border-top: 1px solid var(--line-strong);
+  /* Even space above and below the input. */
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  transition: border-color var(--fast);
+}
+.footer:focus-within {
+  border-top-color: rgb(var(--accent-rgb) / 0.55);
+}
+.footer-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 8px 0;
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.footer-line strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.footer-line .icon-button {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+}
+/* Discord's reply mention toggle: "@ ON" in the accent, "@ OFF" muted. */
+.footer-line .reply-ping {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: 700 12px/16px var(--font);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.footer-line .reply-ping.on {
+  color: var(--accent);
+}
+.footer-line .reply-ping + .icon-button {
+  margin-left: 0;
+}
+.busy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--busy);
+  flex: none;
+  position: relative;
+  isolation: isolate;
+}
+@keyframes breathe {
+  50% {
+    box-shadow: 0 0 0 5px rgb(var(--busy-rgb) / 0.08);
+  }
+}
+/* The busy halo grows and fades with transform and opacity only, so the
+   compositor runs it without repainting the page on every frame. */
+.busy-dot::before,
+.st.busy::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  background: rgb(var(--busy-rgb) / 0.22);
+  animation: breathe-ring 2.4s ease-in-out infinite;
+}
+@keyframes breathe-ring {
+  50% {
+    transform: scale(1.3);
+    opacity: 0.36;
+  }
+}
+[data-lowfps] .busy-dot::before,
+[data-lowfps] .st.busy::before {
+  animation-timing-function: steps(6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy-dot::before {
+    animation: none;
+  }
+}
+/* Discord's typing dots: three dots rising and brightening in turn. */
+.working-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 8px;
+  flex: none;
+}
+.working-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--busy);
+  opacity: 0.4;
+  animation: working-dot 1.2s ease-in-out infinite;
+}
+.working-dots i:nth-child(2) { animation-delay: 0.15s; }
+.working-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes working-dot {
+  0%, 60%, 100% { transform: none; opacity: 0.4; }
+  30% { transform: translateY(-2px); opacity: 1; }
+}
+[data-lowfps] .working-dots i {
+  animation-timing-function: steps(3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-dots i {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+.working-tail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+}
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-height: 44px;
+}
+.composer textarea {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 11px 4px;
+  font-size: 16px;
+  line-height: 22px;
+  max-height: 33dvh;
+  min-width: 0;
+}
+.composer textarea::placeholder {
+  color: var(--composer-placeholder, var(--text-faint));
+  /* One line, cut with an ellipsis, as Discord's: a long name never wraps under the field. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer .icon-button {
+  width: 44px;
+  height: 44px;
+}
+/* Dock, desktop half: after the base composer rules so it wins without tricks. */
+@media (min-width: 768px) {
+  .footer {
+    margin: 0 8px max(8px, env(safe-area-inset-bottom));
+    min-height: var(--dock-h);
+    padding: 4px;
+    border: 1px solid var(--line-card);
+    border-radius: var(--r-control);
+  }
+  /* Discord's composer: the + and the last icon are centred 28px from the box's edges,
+     and the text starts on the message column (--gutter from the chat's edge). */
+  .composer {
+    min-height: calc(var(--dock-h) - 10px);
+    gap: 0;
+    padding: 0 3px;
+  }
+  .composer .icon-button {
+    width: 32px;
+    height: 32px;
+    margin: 8px 4px;
+    border-radius: var(--r-control);
+  }
+  .composer textarea {
+    padding: 13px 8px 13px 16px;
+  }
+  /* Only the rail showing: the panel shrinks to your avatar. */
+  html[data-side-collapsed='true'] .user-panel-name,
+  html[data-side-collapsed='true'] .user-panel > .services-button {
+    display: none;
+  }
+  html[data-side-collapsed='true'] .user-panel-me {
+    justify-content: center;
+    padding: 0;
+  }
+  html[data-side-collapsed='true'][data-rail-collapsed='true'] .user-panel {
+    display: none;
+  }
+}
+.palette {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  background: var(--sheet);
+  border-radius: var(--r-float);
+  box-shadow: var(--shadow-float);
+  padding: 4px;
+  max-height: 340px;
+  overflow-y: auto;
+  z-index: 20;
+}
+.slash-item {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 8px;
+  border-radius: var(--r-control);
+  text-align: left;
+}
+.slash-item.on {
+  background: var(--active);
+}
+.slash-item .muted {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash-name {
+  font-weight: 600;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+.tab {
+  padding: 6px 0;
+  font: 500 13px/18px var(--font);
+  color: var(--text-muted);
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.tab.on {
+  color: var(--text-strong);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.required {
+  color: var(--danger-text);
+  margin-left: 2px;
+}
+.archived-bar {
+  flex: none;
+  position: relative;
+  background: var(--bg-3);
+  border-top: 1px solid var(--line-strong);
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.edit-box textarea {
+  width: 100%;
+  max-width: var(--measure);
+  background: var(--bg-3);
+  border: 0;
+  border-radius: var(--r-field);
+  padding: 8px 10px;
+  outline: none;
+  resize: vertical;
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
+}
+.snackbar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--sheet);
+  box-shadow: var(--shadow-float);
+  border-radius: var(--r-float);
+  padding: 8px 6px 8px 12px;
+  font-size: 13px;
+  color: var(--text);
+  z-index: 25;
+}
+.snackbar > svg {
+  color: var(--danger);
+  flex: none;
+}
+.snackbar span {
+  flex: 1;
+  min-width: 0;
+}
+

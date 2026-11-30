@@ -1,0 +1,83 @@
+/* Code colours: calm on near-black, no purple. Keywords accent, strings green,
+   numbers amber, functions blue, types sand, comments faint. */
+.tk-kw { color: #5ee3ff; }
+.tk-lit { color: #f0a35e; }
+.tk-str { color: #9fd49a; }
+.tk-num { color: #f0b45b; }
+.tk-com { color: #6b6f7a; font-style: italic; }
+.tk-fn { color: #8ab4ff; }
+.tk-type { color: #e8c88a; }
+.tk-prop { color: #c9d1e0; }
+.tk-tag { color: #ff8a9a; }
+.tk-attr { color: #e8c88a; }
+.diff-line { display: block; margin: 0 -12px; padding: 0 12px; }
+.diff-add { color: #8fd48f; background: rgb(63 182 139 / 0.1); }
+.diff-del { color: #ff8a8a; background: rgb(255 77 94 / 0.1); }
+.diff-hunk { color: #6b6f7a; }
+
+/* Machine tokens in prose. */
+.sem-id {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  color: var(--text-muted);
+}
+.sem-path {
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+.sem-num {
+  font-variant-numeric: tabular-nums;
+}
+.sem-key {
+  color: var(--text-muted);
+}
+
+/* Status gutter shapes: ● ok, ▲ warning, ■ problem, ◆ tool, quiet dots for the rest. */
+.status-row > i {
+  margin-top: 0;
+}
+.status-row.warn > i {
+  border-radius: 0;
+  width: 9px;
+  height: 8px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.status-row.bad > i {
+  border-radius: 2px;
+}
+.status-row.tool > i {
+  border-radius: 1px;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-1px) rotate(45deg);
+  background: var(--accent);
+}
+.status-row.think > i,
+.status-row.say > i,
+.status-row.info > i {
+  background: var(--text-faint);
+  width: 6px;
+  height: 6px;
+}
+.status-row.say > i {
+  background: var(--text-muted);
+}
+.status-row.think .status-text {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.status-row.bad .status-text {
+  color: var(--danger-text);
+}
+.status-text {
+  flex: 1;
+  min-width: 0;
+}
+.status-time {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  font: 400 12px/16px var(--mono);
+  color: var(--text-faint);
+}
+

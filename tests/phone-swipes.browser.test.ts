@@ -98,6 +98,26 @@ async function drag(page: Page, from: [number, number], to: [number, number], pa
   await f.to(to, pace)
   await f.lift()
 }
+// A fling: the whole gesture is sent from inside the page, paced by the page's own clock. Sent
+// move by move from here, a busy machine spreads the events out and the fling reads as slow.
+async function fling(page: Page, from: [number, number], to: [number, number], { steps = 3, ms = 30 } = {}) {
+  await page.evaluate(async ([from, to, steps, ms]) => {
+    const target = document.elementFromPoint(from[0], from[1])!
+    const send = (type: string, x: number, y: number) => {
+      const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y })
+      const down = type === 'touchend' ? [] : [touch]
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
+    }
+    // The clock is read, not trusted to a timer: a late timer must not stretch the gap.
+    const wait = (until: number) => new Promise<void>((done) => { const tick = () => (Date.now() >= until ? done() : setTimeout(tick, 1)); tick() })
+    send('touchstart', from[0], from[1])
+    for (let i = 1; i <= steps; i++) {
+      await wait(Date.now() + ms / steps)
+      send('touchmove', from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps)
+    }
+    send('touchend', to[0], to[1])
+  }, [from, to, steps, ms] as const)
+}
 const box = (page: Page, sel: string) => page.locator(sel).boundingBox()
 const members = '.app > .members-panel'
 const settled = (page: Page) => page.waitForFunction(() => document.documentElement.dataset['pull'] === undefined)
@@ -131,7 +151,7 @@ test.skipIf(!ready)('a short slow swipe springs back; a fast fling opens it', as
   const page = await phone()
   await drag(page, [320, Y], [200, Y])
   await page.locator(members).waitFor({ state: 'detached' })
-  await drag(page, [320, Y], [220, Y], { steps: 3, ms: 30 })
+  await fling(page, [320, Y], [220, Y])
   await settled(page)
   expect((await box(page, members))!.x).toBe(0)
   // A slow swipe right less than half way leaves it open.
@@ -230,7 +250,7 @@ test.skipIf(!ready)('viewer: a short slow swipe springs back; a fast fling up cl
   const at = (await look(page))!
   await drag(page, [195, 420], [195, 520])
   await expect.poll(() => look(page)).toEqual(at)
-  await drag(page, [195, 420], [195, 340], { steps: 3, ms: 30 })
+  await fling(page, [195, 420], [195, 340])
   await gone(page)
   await page.context().close()
 })

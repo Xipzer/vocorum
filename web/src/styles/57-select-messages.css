@@ -1,0 +1,67 @@
+/* Select messages borrows the avatar gutter and the composer dock. Neither
+   the text column nor its drag-to-copy behaviour changes in ordinary chat. */
+.picking > :is(.footer, .archived-bar, .output-bar) { display: none; }
+.pick-row { position: relative; }
+.pick-row, .pick-row .message .markdown { -webkit-user-select: none; user-select: none; }
+.pick-row.picked { background: rgb(var(--accent-rgb) / .10); }
+.pick-row.unavailable .message { opacity: .62; }
+.pick-row:not(.unavailable) :is(.message-head .avatar.inline, .message.system > svg),
+.pick-row .message-actions { visibility: hidden; }
+.message-choice {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  text-align: start;
+  touch-action: pan-y;
+}
+.pick-mark {
+  position: absolute;
+  top: 4px;
+  left: calc(var(--gutter) / 2 - 9px);
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1.5px solid var(--text-faint);
+  border-radius: var(--r-inline);
+  color: var(--accent-ink);
+}
+.picked .pick-mark { border-color: var(--accent); background: var(--accent); }
+.message-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) { .message-choice:hover { background: var(--fill-hover); } }
+.selection-dock {
+  flex: none;
+  margin: 8px;
+  padding: 8px 12px;
+  background: var(--bg-3);
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-control);
+}
+.selection-controls { display: flex; gap: 8px; align-items: center; min-height: 40px; }
+.selection-controls strong { flex: 1; font-size: 14px; color: var(--text-strong); }
+.selection-controls .pick-delete { color: var(--danger-text); }
+.selection-dock > p { margin: 0 0 6px; color: var(--danger-text); overflow-wrap: anywhere; }
+.delete-review {
+  width: min(360px, calc(100% - 32px));
+  padding: 20px;
+  color: var(--text);
+  background: var(--bg-3);
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-float);
+  box-shadow: var(--shadow-float);
+  animation: card-in var(--card-in) var(--pop-ease);
+}
+/* Centred on phones too: a two-button confirmation, not a bottom sheet. */
+.overlay.delete-layer { place-items: center; padding: 16px; }
+.delete-review h2 { margin: 0; font: 600 18px/24px var(--font); }
+.delete-review p { margin: 8px 0 20px; color: var(--text-muted); }
+.delete-review > div { display: flex; justify-content: flex-end; gap: 8px; }
+@media (pointer: coarse) {
+  .pick-row .message { min-height: 44px; }
+  .selection-controls .button, .delete-review .button { min-height: 44px; }
+}
+@media (max-width: 767px) { .selection-dock { margin-bottom: max(8px, env(safe-area-inset-bottom)); } }
+
+/* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
+.message.sending { opacity: 0.5; pointer-events: none; }

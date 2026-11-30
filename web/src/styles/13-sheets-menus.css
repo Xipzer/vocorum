@@ -1,0 +1,234 @@
+/* Action sheet: bottom sheet on phones, menu at the pointer on desktop */
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.sheet-layer.phone {
+  background: rgb(0 0 0 / 0.72);
+  animation: fade var(--fast) var(--ease-out);
+}
+.sheet {
+  position: fixed;
+  min-width: 160px;
+  max-width: 320px;
+  background: var(--sheet);
+  border-radius: var(--r-float);
+  box-shadow: var(--shadow-float);
+  padding: 4px;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 6px;
+}
+.sheet-badge {
+  display: none;
+}
+.sheet-titles {
+  min-width: 0;
+}
+.sheet-title {
+  font: 600 13px/18px var(--font);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-sub {
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-group + .sheet-group {
+  border-top: 1px solid var(--line-strong);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 8px;
+  font: 500 14px/20px var(--font);
+  color: var(--text);
+  text-align: left;
+}
+.sheet-item svg {
+  color: var(--text-muted);
+}
+.sheet-item:hover {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.sheet-item.red,
+.sheet-item.red svg {
+  color: var(--danger-text);
+}
+.sheet-layer.phone .sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-width: none;
+  border-radius: 26px 26px 0 0;
+  padding: 8px 16px max(24px, env(safe-area-inset-bottom));
+  box-shadow: none;
+  touch-action: none;
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  animation: sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+.sheet-layer.phone .grab {
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--group-line);
+  margin: 0 auto 16px;
+}
+.sheet-layer.phone .sheet-head {
+  padding: 0 0 16px;
+  gap: 12px;
+}
+.sheet-layer.phone .sheet-badge {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--bg-1);
+  flex: none;
+}
+.sheet-layer.phone .sheet-badge .st {
+  width: 10px;
+  height: 10px;
+}
+.sheet-layer.phone .sheet-title {
+  font: 600 17px/22px var(--font);
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.sheet-layer.phone .sheet-sub {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Discord iOS action sheets: 56pt rows, groups 24pt apart, 26px glyphs centred 28pt in and
+   labels 56pt in; a row without a glyph starts its label 12pt in. Rules start under the label. */
+.sheet-layer.phone .sheet-group {
+  background: var(--group);
+  border-radius: var(--r-group);
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+.sheet-layer.phone .sheet-group:last-child {
+  margin-bottom: 0;
+}
+.sheet-layer.phone .sheet-item {
+  height: 56px;
+  padding: 0 16px 0 15px;
+  gap: 15px;
+  border-radius: 0;
+  font: 400 16px/20px var(--font);
+  position: relative;
+}
+.sheet-layer.phone .sheet-item > svg {
+  width: 26px;
+  height: 26px;
+}
+.sheet-layer.phone .sheet-item:not(:has(> svg)) {
+  padding-left: 12px;
+}
+.sheet-layer.phone .sheet-item + .sheet-item::before {
+  content: '';
+  position: absolute;
+  left: 56px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--group-line);
+}
+.sheet-layer.phone .sheet-item:not(:has(> svg))::before {
+  left: 12px;
+}
+.sheet-layer.phone .sheet-item .sheet-sub-label {
+  line-height: 16px;
+}
+.sheet-layer.phone .sheet-item:hover {
+  background: none;
+}
+/* Discord's call settings: a muted heading over a group, 8pt above it; on/off rows end in
+   the settings switch. */
+.sheet-layer.phone {
+  --set-switch: 40px;
+  --set-knob: 18px;
+}
+.sheet-layer.phone .sheet-heading {
+  margin: 0 0 8px;
+  font: 400 16px/20px var(--font);
+  color: var(--text-muted);
+}
+.sheet-layer.phone .sheet-item > .settings-switch {
+  margin-left: auto;
+}
+
+/* Message component choices share the action sheet's frame. Only its option list
+   scrolls: the title, drag handle and multi-select Done stay in reach. */
+.sheet.choice-sheet { display: flex; flex-direction: column; max-height: min(400px, calc(100dvh - 16px)); }
+.sheet-layer:not(.phone) .choice-sheet { min-width: 0; max-width: none; overflow: hidden; }
+/* Discord's select list: rows run edge to edge with 8px around 16px text, 38px for
+   a label, 56 with a description under it. */
+.sheet-layer:not(.phone) .choice-sheet { padding: 0; }
+.sheet-layer:not(.phone) .choice-sheet .choice-options .sheet-item { min-height: 38px; padding: 8px; border-radius: 0; font-size: 16px; line-height: 22px; }
+.sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; }
+.sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: 400 16px/18px var(--font); }
+.sheet-layer:not(.phone) .choice-sheet > :is(.choice-foot, .choice-cancel) { margin: 0 8px 8px; }
+@media (min-width: 768px) {
+  /* Discord's select: 40px tall, 16px text, 2px under the line it answers. */
+  .select-trigger { height: 40px; font-size: 16px; line-height: 22px; box-shadow: inset 0 0 0 1px var(--line-raised); }
+  .select.open .select-trigger > svg { transform: rotate(180deg); }
+  .message-body > .action-row:has(> .select:only-child) { margin-top: 2px; }
+}
+.choice-sheet .choice-options { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.choice-sheet .sheet-item { height: auto; min-height: 32px; padding-block: 6px; }
+.choice-sheet .sheet-item-text { flex: 1; overflow-wrap: anywhere; }
+.choice-sheet .sheet-item[aria-selected=true] { background: var(--fill-selected); }
+.choice-sheet .sheet-item[aria-selected=true] > svg { color: var(--accent); }
+.choice-sheet .sheet-item:disabled { opacity: var(--disabled-opacity); }
+.choice-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 4px 0; flex: none; }
+.choice-foot .num, .choice-empty { font: 400 13px/18px var(--font); color: var(--text-muted); }
+.choice-foot .num { margin-right: auto; }
+.choice-empty { display: block; padding: 12px; }
+.sheet-layer.phone .choice-sheet {
+  /* About half a portrait screen for a full page of choices, more room in landscape. */
+  max-height: min(90dvh, max(54dvh, 320px)); touch-action: auto; overflow: hidden;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.sheet-layer.phone .choice-sheet :is(.grab, .sheet-head) { flex: none; touch-action: none; }
+.sheet-layer.phone .choice-sheet .sheet-head { position: relative; justify-content: center; padding-inline: 32px; text-align: center; }
+.choice-close { position: absolute; right: 0; top: -10px; display: grid; place-items: center; width: 44px; height: 44px; color: var(--text-faint); }
+.sheet-layer.phone .choice-options { margin: 0; touch-action: pan-y; }
+/* Discord on iPhone: a 36px handle, 16px labels over 12px descriptions, rows of 54 and 62. */
+.sheet-layer.phone .choice-sheet .grab { width: 36px; }
+.sheet-layer.phone .choice-sheet .sheet-head { padding-bottom: 18px; }
+.sheet-layer.phone .choice-options .sheet-item { height: auto; min-height: 54px; padding: 12px; font-size: 16px; line-height: 20px; }
+.sheet-layer.phone .choice-options .two-line { min-height: 62px; }
+.sheet-layer.phone .choice-options .sheet-sub-label { margin-top: 2px; font: 400 12px/16px var(--font); }
+.sheet-layer.phone .choice-options .sheet-item + .sheet-item::before { left: 12px; }
+/* Discord's select options: the name in bold over a regular description, desktop and phone. */
+.choice-options .sheet-item-text > :first-child { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-layer.phone, .sheet-layer.phone .sheet { animation: none; transition: none; }
+}
+@media (max-width: 767px) {
+  .select-trigger { box-shadow: inset 0 0 0 1px var(--line-raised); }
+  .select-trigger > svg { transform: rotate(-90deg); }
+}
+

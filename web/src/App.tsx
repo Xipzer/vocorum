@@ -21,7 +21,7 @@ import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
-import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
+import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
 import { bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace } from './TitleBar.tsx'
@@ -158,22 +158,6 @@ function Login({ onDone }: { onDone: () => void }) {
 // capture the current route, so a background activity update need not replace it.
 function navigate(next: string) {
   location.hash = next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`
-}
-
-// A number that changes only when a channel or thread is added, removed or renamed.
-const named = { channels: undefined as unknown, threads: undefined as unknown, text: '', version: 0 }
-function nameVersion(state: HubState | null): number {
-  if (!state || (state.channels === named.channels && state.threads === named.threads)) return named.version
-  named.channels = state.channels
-  named.threads = state.threads
-  let text = ''
-  for (const c of state.channels) text += `${c.id}:${c.name ?? ''}\n`
-  for (const c of state.threads) text += `${c.id}=${c.name ?? ''}\n`
-  if (text !== named.text) {
-    named.text = text
-    named.version++
-  }
-  return named.version
 }
 
 function useRoute(): [string | null, (id: string) => void] {
@@ -868,7 +852,9 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
   if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen // the direct messages are ordered by their last message
   if (a.seen !== b.seen && !sameSeen(a, b)) return false
   if (a.state === b.state) return true
-  for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a.state[key] !== b.state[key]) return false
+  for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && key !== 'presence' && a.state[key] !== b.state[key]) return false
+  // Of everyone's presence the list shows the viewer's own status and what people in a call are doing.
+  if (a.state.presence !== b.state.presence && [b.state.me.id, ...(b.state.voice_states ?? []).map((v) => v.user_id)].some((id) => a.state.presence?.[id] !== b.state.presence?.[id])) return false
   return sameRows(a.state.channels, b.state.channels, a.seen, b.seen) && sameRows(a.state.threads, b.state.threads, a.seen, b.seen)
 }
 function sameSeen(a: SidebarProps, b: SidebarProps) {
@@ -1379,6 +1365,7 @@ function ForSession({ id, children }: { id: string; children: ReactNode }) {
 }
 
 function Main() {
+  drawn('app')
   const state = useStore((d) => d.state)
   const [current, setCurrent] = useRoute()
   const [drawer, setDrawer] = useState(() => !location.hash && isPhone())

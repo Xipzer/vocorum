@@ -1,0 +1,188 @@
+/* Emoji picker: a raised popover with search, a category rail, groups and a name strip,
+   at Discord's 498 x 486. The rail and the strip sit one step darker than the body.
+   A Sheet card: its own size and edges in place of a menu's. */
+.emoji-picker {
+  position: fixed;
+  z-index: 80;
+  width: min(498px, calc(100vw - 16px));
+  min-width: 0;
+  max-width: none;
+  height: min(486px, calc(100dvh - 16px));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--float-bg, var(--bg-4));
+  border: 1px solid var(--float-line, var(--line-raised));
+  border-radius: var(--r-control);
+  box-shadow: var(--shadow-float);
+}
+.emoji-head {
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--float-line, var(--line-raised));
+}
+.emoji-picker .search {
+  flex: none;
+  height: 40px;
+}
+.emoji-picker .search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.emoji-picker .search input {
+  flex: 1;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  font: 400 16px/22px var(--font);
+}
+.emoji-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.emoji-rail {
+  flex: none;
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  background: var(--float-well, var(--bg-3));
+}
+.emoji-rail-item {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-inline);
+  color: var(--text-muted);
+}
+.emoji-rail-item img.emoji {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.emoji-rail-item .emoji-rail-server {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+}
+/* The 4px marker on the rail's left edge, like the server rail's pip. */
+.emoji-rail-item[aria-current]::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 4px;
+  width: 4px;
+  height: 24px;
+  border-radius: 0 4px 4px 0;
+  background: var(--text-strong);
+}
+.emoji-rail-item[aria-current] {
+  background: var(--fill-hover);
+  color: var(--text-strong);
+}
+.emoji-rail-item[aria-current] img.emoji {
+  filter: none;
+  opacity: 1;
+}
+@media (hover: hover) {
+  .emoji-rail-item:hover {
+    background: var(--fill-hover);
+    color: var(--text-strong);
+  }
+  .emoji-rail-item:hover img.emoji {
+    filter: none;
+    opacity: 1;
+  }
+}
+.emoji-scroll {
+  position: relative;
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0 0 8px 8px;
+}
+.emoji-scroll h4 {
+  margin: 0;
+  padding: 12px 4px 8px;
+  font: 600 14px/18px var(--font);
+  color: var(--text);
+}
+/* Discord's 48px cells with a 40px emoji, nine across. Rows are 48px whatever is in them:
+   the picker draws only the rows near the view and gives each grid its full height. */
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 48px);
+  grid-auto-rows: 48px;
+}
+.emoji-cell {
+  height: 48px;
+  border-radius: var(--r-inline);
+  font: 40px/1 var(--emoji-font), sans-serif;
+}
+@media (hover: hover) {
+  .emoji-cell:hover {
+    background: var(--fill-control-hover);
+  }
+}
+.emoji-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 16px;
+  border-top: 1px solid var(--float-line, var(--line-raised));
+  background: var(--float-well, var(--bg-3));
+  font: 600 16px/20px var(--font);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.emoji-big {
+  font: 28px/1 var(--emoji-font), sans-serif;
+}
+/* Phones keep the plain sheet: no rail (eleven 40px stops do not fit across), inset parts. */
+@media (max-width: 767px) {
+  .emoji-picker {
+    left: 8px !important;
+    right: 8px;
+    width: auto;
+    padding: 8px;
+    gap: 8px;
+  }
+  .emoji-head,
+  .emoji-body {
+    display: contents;
+  }
+  .emoji-rail {
+    display: none;
+  }
+  .emoji-scroll {
+    padding: 0;
+  }
+  .emoji-grid {
+    grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+  }
+  .emoji-scroll h4 {
+    margin: 8px 4px 4px;
+    padding: 0;
+  }
+  .emoji-foot {
+    padding: 0 8px;
+    border-top: 1px solid var(--line-raised);
+    background: none;
+  }
+}
+

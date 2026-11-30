@@ -1,0 +1,67 @@
+/* Messages: every row, first or follow-up, has the same --row-pad inside the hover band
+   above and below (Discord's 2px on desktop), so lines in a group are evenly spaced and
+   every band has the same breathing room. The last thing in a message adds no margin of
+   its own below the band. */
+.message:not(.needs),
+.message.compact:not(.needs),
+.message.system {
+  padding-top: var(--row-pad);
+  padding-bottom: var(--row-pad);
+}
+.message {
+  margin-top: var(--group-gap);
+}
+.message.compact {
+  margin-top: 0;
+}
+.message-head .avatar.inline {
+  top: calc(var(--row-pad) + 2px);
+}
+.message.system > svg {
+  top: calc(var(--row-pad) + 2px);
+}
+.message-body > :last-child,
+.message-body > :last-child > :last-child,
+.message-body .markdown > :last-child {
+  margin-bottom: 0;
+}
+.message-body > :first-child,
+.message-body > :first-child > :first-child,
+.message-body .markdown > :first-child {
+  margin-top: 0;
+}
+/* Overview items can be dismissed. */
+.ov-item {
+  position: relative;
+}
+.ov-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+}
+.ov-item:hover .ov-dismiss,
+.ov-dismiss:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ov-dismiss {
+    opacity: 1;
+  }
+}
+.ov-item:hover .ov-age {
+  visibility: hidden;
+}
+
+/* A first message is never shorter than its avatar: the band always holds the 40px
+   picture plus the same --row-pad below it (Discord's row min-height). With a reply line
+   above, the picture sits 22px lower, so the row grows by that much. */
+.message:not(.compact):not(.system):not(.needs) {
+  min-height: calc(var(--row-pad) * 2 + 42px);
+}
+.message:not(.compact):not(.system):not(.needs):has(.reply-preview) {
+  min-height: calc(var(--row-pad) * 2 + 64px);
+}
+

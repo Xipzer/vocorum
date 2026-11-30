@@ -1,0 +1,106 @@
+/* Channel list pills (Discord's NEW MENTIONS / NEW UNREADS): sticky to the list's edge. */
+.list-pill-dock {
+  position: sticky;
+  z-index: 3;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+.list-pill-dock.top {
+  top: 0;
+}
+.list-pill-dock.bottom {
+  bottom: 0;
+}
+.list-pill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  font: 700 12px/24px var(--font);
+  text-transform: uppercase;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.45);
+  transition: filter var(--t-fast);
+}
+.list-pill-dock.top .list-pill {
+  top: 4px;
+}
+.list-pill-dock.bottom .list-pill {
+  bottom: 8px;
+}
+.list-pill.mentions {
+  color: #fff;
+}
+.list-pill.unreads {
+  background: var(--pill-bg, var(--bg-4));
+  color: var(--text-strong);
+  border: 1px solid var(--pill-line, var(--line-raised));
+}
+.list-pill:hover {
+  filter: brightness(1.15);
+}
+
+/* Step lines: Discord's tree glyphs, coloured by what the step does. */
+.step-line {
+  --tool: var(--text-faint);
+}
+.step-line.tool-shell { --tool: var(--accent); }
+.step-line.tool-write { --tool: #3fb68b; }
+.step-line.tool-read { --tool: #8ab4ff; }
+.step-line.tool-web { --tool: #e5a50a; }
+.step-line.tool-agent { --tool: #ff7ab8; }
+.step-line.failed .step-glyph { color: var(--danger-text); }
+.step-glyph {
+  color: var(--tool);
+  white-space: pre;
+}
+.step-tool {
+  color: color-mix(in srgb, var(--tool) 80%, var(--text-muted));
+  font-weight: 500;
+}
+/* ⬥: an accent diamond drawn in CSS over the (kept, invisible) character. */
+.text-mark {
+  position: relative;
+  display: inline-block;
+  width: 0.6em;
+  color: transparent;
+}
+.text-mark::before {
+  content: '';
+  position: absolute;
+  left: 0.08em;
+  top: 50%;
+  width: 0.42em;
+  height: 0.42em;
+  background: var(--accent);
+  border-radius: 1px;
+  transform: translateY(-55%) rotate(45deg);
+}
+/* Measured on Discord: the list pills are 26px tall (1px rule inside) and sit 6px above
+   the user panel. */
+.list-pill {
+  box-sizing: border-box;
+  height: 26px;
+  border-radius: 13px;
+  line-height: 24px;
+}
+.list-pill.mentions {
+  border: 1px solid transparent;
+}
+
+/* Inside the neutral border, a full-height insert shares the outer corner. */
+.container.accented {
+  border-left: 1px solid var(--card-line, var(--line-raised));
+  border-radius: 8px;
+  padding-left: 16px;
+}
+/* The bottom pill lives outside the scrolling list (so nothing clips it), anchored to
+   the foot of the sidebar column and lifted to 6px above the user panel. */
+.side-main > .list-pill-dock.bottom {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+}
+

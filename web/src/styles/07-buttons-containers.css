@@ -1,0 +1,252 @@
+/* Components */
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+.action-row + .action-row {
+  margin-top: 6px;
+}
+.action-row .button.primary,
+.action-row .button.primary:hover:not(:disabled),
+.action-row .button.danger {
+  box-shadow: var(--button-ring);
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--control);
+  border-radius: var(--r-control);
+  color: var(--text-strong);
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+.button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: none;
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .button.primary:hover:not(:disabled) {
+    background: rgb(var(--accent-rgb) / 0.86);
+    box-shadow: none;
+  }
+}
+.button:disabled {
+  cursor: not-allowed;
+}
+.button.busy {
+  opacity: 0.7;
+}
+.button.wide {
+  width: 100%;
+  height: 44px;
+}
+/* Discord's two button sizes. Small is for buttons inside cards, lists and tables; medium is for
+   a setting's own action, a page's main action and a dialog's footer. Phones keep one touch
+   size, so both apply from the desktop width up. */
+@media (min-width: 768px) {
+  .button.small {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .button.medium {
+    height: 40px;
+    min-width: 100px;
+    padding: 0 16px;
+    font-size: 16px;
+  }
+}
+/* A destructive step that still asks first, or can be undone: neutral fill, red label.
+   Filled red (.danger, .danger-fill) is for the final confirmation. */
+.button.soft-danger {
+  color: var(--danger-text);
+}
+.select {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  margin-top: 8px;
+}
+.select-trigger {
+  width: 100%;
+  height: var(--control);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 12px;
+  background: var(--select-bg, var(--bg-3));
+  border-radius: var(--r-field);
+  text-align: left;
+  font: 400 16px/22px var(--font);
+  box-shadow: inset 0 0 0 1px var(--select-line, transparent);
+  transition: box-shadow var(--fast);
+}
+.select.open .select-trigger {
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
+}
+.select-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-trigger > svg { flex: none; }
+.select-trigger[aria-busy=true] { opacity: var(--disabled-opacity); cursor: progress; }
+.action-row > .select:only-child { margin: 0; }
+.message-body > .action-row:has(> .select:only-child) { margin: 2px 0; }
+/* Components V2 container: a content-width card, Discord's geometry (r8, 1px rule,
+   16px inset, 8px between children), accent as a 4px bar on the left. */
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: fit-content;
+  min-width: min(280px, 100%);
+  border-radius: 8px;
+}
+.container > .action-row {
+  margin: 0;
+}
+.container .markdown > :first-child,
+.container .markdown h1:first-child,
+.container .markdown h2:first-child,
+.container .markdown h3:first-child {
+  margin-top: 0;
+}
+.container > .separator {
+  background: rgb(255 255 255 / 0.08);
+}
+.section {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.section-body {
+  flex: 1;
+  min-width: 0;
+}
+.separator {
+  height: 1px;
+  background: var(--line-strong);
+  margin: 4px 0;
+}
+.separator.invisible {
+  background: transparent;
+}
+.separator.large {
+  margin: 12px 0;
+}
+.thumbnail {
+  width: 85px;
+  height: 85px;
+  object-fit: cover;
+  border-radius: var(--r-control);
+}
+.gallery {
+  display: grid;
+  gap: 4px;
+  max-width: 640px;
+}
+.gallery-2,
+.gallery-4 {
+  grid-template-columns: 1fr 1fr;
+}
+.gallery-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.media {
+  max-width: min(640px, 100%);
+  max-height: 360px;
+  border-radius: var(--r-control);
+  display: block;
+  object-fit: contain;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+  background: var(--bg-1);
+}
+.file-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: var(--card-pad);
+  border-radius: var(--r-control);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  max-width: min(420px, 100%);
+  color: var(--text-strong);
+  font-size: 14px;
+  min-width: 0;
+}
+.file-card .file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-card .file-size {
+  color: var(--text-faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.file-card .file-open {
+  color: var(--link);
+  font: 500 13px/18px var(--font);
+  margin-left: 6px;
+}
+.voice-message {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 340px;
+  max-width: 100%;
+}
+.voice-play {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--bg-4);
+  color: var(--text-strong);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.voice-wave {
+  flex: 1;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.voice-wave span {
+  flex: 1;
+  background: var(--text-faint);
+  border-radius: 1px;
+}
+.voice-wave span.played {
+  background: var(--text-strong);
+}
+.voice-time,
+.voice-speed {
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.voice-speed {
+  font-weight: 500;
+  min-width: 28px;
+}
+.ephemeral {
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+  margin-top: 4px;
+}
+/* A deferred reply: Discord's "<bot> is thinking…" with its dots. */
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.thinking .working-dots i { background: currentColor; }
+.thinking.failed { color: var(--danger-text); }
+

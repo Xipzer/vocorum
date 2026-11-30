@@ -1,0 +1,159 @@
+/* Links to hub channels and session IDs: the thread's name, opens in place */
+.channel-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  max-width: min(100%, 320px);
+  vertical-align: bottom;
+  padding: 0 4px;
+  border-radius: var(--r-inline);
+  background: rgb(var(--accent-rgb) / 0.1);
+  text-decoration: none;
+}
+.channel-chip svg {
+  flex: none;
+  align-self: center;
+}
+.channel-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .channel-chip:hover {
+    background: rgb(var(--accent-rgb) / 0.18);
+  }
+}
+.markdown a {
+  -webkit-touch-callout: none;
+}
+/* Discord's: a 1px rule across the lane with a "NEW" flag at its right end, 8px from each neighbour. */
+.new-divider {
+  position: relative;
+  height: 1px;
+  margin: 8px 16px;
+  background: var(--new-line, var(--danger));
+}
+.chat-history .new-divider + * {
+  margin-top: 8px;
+}
+/* Ends 30px from the pane edge on desktop: the 10px scrollbar gutter plus this. */
+@media (min-width: 768px) {
+  .chat-history .new-divider { margin-right: 20px; }
+}
+.new-divider span {
+  position: absolute;
+  right: 0;
+  top: -6px;
+  height: 13px;
+  padding: 0 4px 0 9px;
+  border-radius: 0 3px 3px 0;
+  background: var(--danger-fill);
+  clip-path: polygon(6px 0, 100% 0, 100% 100%, 6px 100%, 0 50%);
+  color: #fff;
+  font: 700 10px/13px var(--font);
+  text-transform: uppercase;
+}
+.new-divider i {
+  display: none;
+  font-style: normal;
+}
+/* Phones, as Discord's iPhone app: "NEW MESSAGES" centred in red, 8px caps, the rule on each side 12px clear of the words. */
+@media (max-width: 767px) {
+  .new-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: auto;
+    background: none;
+  }
+  .new-divider::before,
+  .new-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--new-line, var(--danger));
+  }
+  .new-divider span {
+    position: static;
+    height: auto;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    clip-path: none;
+    color: var(--danger);
+    font: 600 13px/16px var(--font);
+  }
+  .new-divider i {
+    display: inline;
+  }
+}
+.icon-button.menu {
+  position: relative;
+}
+.back-badge {
+  position: absolute;
+  left: 18px;
+  bottom: 2px;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: #fff;
+  font: 700 10px/16px var(--font);
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg-0);
+}
+.sub-parent {
+  display: none;
+}
+@media (max-width: 767px) {
+  .sub-parent {
+    display: inline;
+  }
+  .sub-parent + .sub-topic {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .desk-only {
+    display: none !important;
+  }
+  .chat-title {
+    font-size: 17px;
+    line-height: 22px;
+  }
+}
+@media (max-width: 767px) {
+  .chat.swiping {
+    position: relative;
+    z-index: 31;
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
+  }
+  /* The member list follows a swipe in from the right; the chat gives way beneath it. */
+  html[data-pull] .app > .members-panel {
+    transform: translateX(var(--pull));
+    box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
+  }
+  html[data-pull] .app > .chat {
+    transform: translateX(calc(var(--pull-open) * -30%));
+    filter: brightness(calc(1 - 0.45 * var(--pull-open)));
+  }
+  html[data-pull='settle'] .app > :is(.members-panel, .chat) {
+    transition: transform var(--move) var(--ease-out), filter var(--move) var(--ease-out);
+  }
+}
+.steps b {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Holding the mic must not turn into a scroll: the browser would cancel the press. */
+.icon-button.mic {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+

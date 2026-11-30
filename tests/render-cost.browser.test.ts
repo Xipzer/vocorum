@@ -77,7 +77,7 @@ afterAll(async () => {
 
 const scans = () => page.evaluate(() => (window as unknown as { emojiScans: { count: number } }).emojiScans.count)
 // How often the app drew a part, from its own stall log.
-const draws = (part: 'message' | 'sidebar' | 'workspace') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
+const draws = (part: 'message' | 'sidebar' | 'workspace' | 'overview-row') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
 const rowDraws = () => draws('message')
 
 test.skipIf(!ready)('a message or presence change elsewhere does not make the open chat read its text again; a rename still updates mentions', async () => {
@@ -204,4 +204,18 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
   await demo.thread.send('Here, a result')
   await page.locator('.messages .message', { hasText: 'Here, a result' }).waitFor()
   await expect.poll(async () => (await draws('workspace')) - before).toBeGreaterThan(0)
+}, 60_000)
+
+test.skipIf(!ready)('seen from the Overview, messages elsewhere and other people\'s presence draw no row of it or of the channel list', async () => {
+  await visit(page, `${origin}/#/overview`)
+  await page.locator('.ov-item').first().waitFor()
+  await page.waitForTimeout(600)
+  const before = { rows: await draws('overview-row'), list: await draws('sidebar') }
+  expect(before.rows).toBeGreaterThan(0)
+  // A channel already unread gets more messages, and a bot (not the viewer, not in a call) changes what it is doing.
+  for (let i = 0; i < 3; i++) await demo.website.send(`Still elsewhere ${i}`)
+  demo.bot.user!.setPresence({ activities: [{ name: 'Working in 3 threads', type: 4, state: 'Working in 3 threads' }], status: 'online' })
+  await page.waitForTimeout(800)
+  expect((await draws('overview-row')) - before.rows).toBe(0)
+  expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)

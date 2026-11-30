@@ -1,0 +1,89 @@
+/* Inbox: a change an agent asked for, decided here with a passkey. */
+/* Same card as the panel's thread rows. */
+.request-card {
+  margin-bottom: 8px;
+  padding: 12px 12px 12px 16px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  font: 400 14px/18px var(--font);
+}
+.request-summary {
+  color: var(--text);
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.request-reason {
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.request-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-faint);
+}
+.request-card .error {
+  margin-top: 8px;
+}
+.request-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.request-card:not(.pending) > :not(.request-actions) {
+  opacity: 0.7;
+}
+
+/* Threads panel cards: a 16px name over a 14px meta line, both in the body colour. The meta
+   line starts under the name, not under the status dot. */
+.side-panel .thread-row .link-title {
+  font: 600 16px/20px var(--font);
+  color: var(--text);
+}
+.side-panel .thread-row .result-where {
+  padding-left: 16px;
+  font: 400 14px/18px var(--font);
+  color: var(--text);
+}
+
+/* A confirming menu keeps its question on desktop: the title says what the one item does. */
+@media (min-width: 768px) {
+  .sheet.confirm .sheet-head {
+    display: flex;
+    max-width: 280px;
+  }
+  .sheet.confirm .sheet-sub {
+    white-space: normal;
+  }
+  /* Discord's delete confirmation: in as its modal card, out over ~120 ms shrinking to 0.9. */
+  .sheet.confirm {
+    animation: card-in var(--card-in) var(--pop-ease);
+  }
+}
+.sheet-layer[data-leaving] {
+  pointer-events: none;
+}
+.sheet-layer[data-leaving] .sheet.confirm,
+.overlay.delete-layer[data-leaving] > * {
+  animation: confirm-out var(--confirm-out) var(--pop-ease) forwards;
+}
+@keyframes confirm-out {
+  to {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+.thread-card-meta {
+  padding-left: 16px;
+}
+/* Touch screens always show the dismiss button, so the age sits just left of it. */
+@media (hover: none) {
+  .ov-age {
+    margin-right: 30px;
+  }
+}
+

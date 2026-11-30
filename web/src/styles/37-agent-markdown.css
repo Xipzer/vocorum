@@ -1,0 +1,339 @@
+/* "**Label** value" lines: a two-column grid, labels quiet, values aligned. */
+.kv dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 2px;
+  margin: 0;
+}
+.kv-row {
+  display: contents;
+}
+.kv dt {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.kv dd {
+  margin: 0;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.kv-title {
+  font-weight: 600;
+  color: var(--text-strong);
+  margin-bottom: 2px;
+}
+
+/* Grouped stats side by side. */
+.kv-table-wrap {
+  overflow-x: auto;
+  margin: -2px 0;
+}
+.kv-table {
+  border-collapse: collapse;
+  font-size: var(--body);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.kv-table th,
+.kv-table td {
+  padding: 5px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.kv-table th + th,
+.kv-table th + td,
+.kv-table td + td {
+  padding-left: 24px;
+}
+.kv-table thead th {
+  font-weight: 600;
+  color: var(--text-strong);
+  padding-top: 0;
+  padding-bottom: 7px;
+}
+.kv-table tbody th {
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.kv-table td {
+  color: var(--text-strong);
+}
+.kv-table tbody tr {
+  border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.kv-table tbody tr:last-child td,
+.kv-table tbody tr:last-child th {
+  padding-bottom: 0;
+}
+
+/* Two quiet lines across the available width. The chevron opens the full prompt. */
+.relay {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: start;
+  gap: 2px;
+  font: 400 12px/16px var(--font);
+}
+.relay-text {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.relay-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.relay.open .relay-text > div + div {
+  margin-top: 4px;
+}
+.relay strong {
+  font-weight: 500;
+}
+.relay-toggle {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.relay-toggle:hover {
+  background: var(--fill-control-hover);
+  color: var(--text-strong);
+}
+.relay-toggle svg {
+  transition: transform var(--t-fast);
+}
+
+/* Discord markdown parity: headings 24/20/16 bold with 16px above, mentions as tinted
+   chips, inline code with a hairline, live time chips, large emoji-only messages. */
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  font-weight: 700;
+  margin: 16px 0 8px;
+}
+.markdown > h1:first-child,
+.markdown > h2:first-child,
+.markdown > h3:first-child {
+  margin-top: 4px;
+}
+.markdown .mention {
+  padding: 0 2px;
+  border-radius: 3px;
+  color: var(--mention-text, var(--accent));
+  background: var(--mention-bg, rgb(var(--accent-rgb) / 0.14));
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.markdown .mention:hover {
+  background: rgb(var(--accent-rgb) / 0.9);
+  color: var(--accent-ink);
+}
+.markdown .role-mention {
+  color: rgb(var(--role));
+  background: rgb(var(--role) / 0.14);
+}
+.markdown .role-mention:hover {
+  background: rgb(var(--role) / 0.9);
+  color: #0b0b0e;
+}
+.markdown .muted-mention {
+  color: var(--text-muted);
+  background: rgb(255 255 255 / 0.06);
+}
+.markdown .channel-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: bottom;
+  text-decoration: none;
+}
+.markdown .channel-chip svg {
+  flex: none;
+}
+.markdown code {
+  border: 1px solid var(--code-line, var(--line-raised));
+  padding: 0 3px;
+}
+.markdown pre code {
+  border: 0;
+  padding: 0;
+}
+.timestamp-mention {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.06);
+  font-variant-numeric: tabular-nums;
+}
+.spoiler:not(.shown):hover {
+  background: var(--bg-5, #23232a);
+}
+/* Emoji images (Twemoji and custom): text size in names and labels, 22px in messages, as
+   Discord. Selected, they copy as the emoji. */
+img.emoji {
+  width: 1.25em;
+  height: 1.25em;
+  margin: 0 0.05em;
+  vertical-align: -0.25em;
+  object-fit: contain;
+}
+.markdown img.emoji {
+  width: 1.375em;
+  height: 1.375em;
+  vertical-align: bottom;
+}
+.markdown.jumbo img.emoji {
+  width: 48px;
+  height: 48px;
+}
+.reaction-emoji img.emoji {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.message-actions > button.quick img.emoji,
+.suggest-glyph img.emoji {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.emoji-cell {
+  display: grid;
+  place-items: center;
+}
+.emoji-cell img.emoji {
+  width: 40px;
+  height: 40px;
+  margin: 0;
+}
+.emoji-big img.emoji {
+  display: block;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+}
+.markdown.jumbo .paragraph {
+  font-size: 48px;
+  line-height: 56px;
+}
+img.emoji.jumbo {
+  width: 48px;
+  height: 48px;
+}
+
+/* Run footer: project, branch, time, context and model in one quiet line. */
+.meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0;
+  margin-top: 4px;
+  font: 400 12px/16px var(--font);
+}
+.meta-line > span + span::before {
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.6;
+  vertical-align: middle;
+}
+.meta-line .sem-num,
+.meta-line .sem-id {
+  font-size: inherit;
+  color: inherit;
+  font-family: inherit;
+}
+
+/* Code block: Discord wraps long lines in a hairline card; ours adds the language,
+   an icon copy button and a fold for long pastes. */
+.codeblock pre {
+  border: 1px solid var(--code-line, rgb(255 255 255 / 0.08));
+}
+.codeblock pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A right float 5px inside the card's corner: the code wraps around it, so it never covers a line,
+   and its space stays reserved while it is hidden so hovering doesn't reflow the block. */
+.codeblock-tools {
+  float: right;
+  margin: -3px -3px -3px 4px;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.codeblock:hover .codeblock-tools,
+.codeblock-tools:focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  .codeblock-tools {
+    opacity: 1;
+  }
+}
+.codeblock-lang {
+  font: 500 11px/16px var(--mono);
+  color: var(--text-faint);
+  padding: 0 4px;
+  text-transform: lowercase;
+}
+.codeblock .codeblock-copy {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line-raised);
+  border-radius: 6px;
+  background: var(--bg-4);
+  color: var(--text-muted);
+  opacity: 1;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.codeblock .codeblock-copy:hover {
+  background: var(--bg-5, #23232a);
+  color: var(--text-strong);
+}
+.codeblock.folded pre {
+  max-height: calc(24 * 20px + 16px);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+}
+.codeblock-fold {
+  display: block;
+  margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font: 500 12px/16px var(--font);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.codeblock-fold:hover {
+  color: var(--text-strong);
+  text-decoration: underline;
+}
+

@@ -1,0 +1,115 @@
+/* Members: avatar with a presence dot, name, what they're doing here. */
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.member.away {
+  opacity: 0.45;
+}
+.member-avatar {
+  position: relative;
+  flex: none;
+}
+.presence {
+  --ring: var(--backdrop, var(--bg-1));
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+/* Discord's status shapes: a moon for idle, a bar for Do Not Disturb, a ring for offline and invisible. */
+.presence.online,
+.status-icon.online,
+.system-light.green.online > i {
+  background: var(--ok);
+}
+.presence.idle,
+.status-icon.idle,
+.system-light.green.idle > i {
+  background: var(--warn);
+}
+.presence.dnd,
+.status-icon.dnd,
+.system-light.green.dnd > i {
+  background: var(--danger);
+}
+.status-icon.invisible,
+.system-light.green.invisible > i {
+  background: var(--text-faint);
+}
+.presence.idle::after,
+.presence.dnd::after,
+.presence.offline::after,
+.presence.invisible::after,
+.system-light.green:is(.idle, .dnd, .invisible) > i::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: var(--ring);
+  width: 40%;
+  height: 40%;
+  left: 30%;
+  top: 30%;
+}
+.presence.idle::after,
+.system-light.green.idle > i::after {
+  width: 60%;
+  height: 60%;
+  left: -10%;
+  top: -10%;
+}
+.presence.dnd::after,
+.system-light.green.dnd > i::after {
+  width: 60%;
+  height: 20%;
+  left: 20%;
+  top: 40%;
+  border-radius: 1px;
+}
+.status-icon {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 5px;
+  border-radius: 50%;
+}
+/* In menus the shapes are cut out, so they read on any row colour. */
+.status-icon.idle {
+  mask: radial-gradient(circle 3px at 2px 2px, transparent 3px, #000 3.5px);
+}
+.status-icon.dnd {
+  mask: linear-gradient(#000 0 0) 2px 4px / 6px 2px no-repeat, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+.status-icon.invisible {
+  mask: radial-gradient(circle 2px, transparent 2px, #000 2.5px);
+}
+.member-name {
+  display: flex;
+  column-gap: 6px;
+  min-width: 0;
+}
+.member-name b {
+  color: var(--text-strong);
+}
+.member-note {
+  flex-basis: 100%;
+  color: var(--text-muted);
+}
+.thread-row .result-where {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 768px) {
+  .chat-title {
+    cursor: default;
+  }
+}
+

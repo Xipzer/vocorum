@@ -1,0 +1,161 @@
+/* Sign-in and pairing: Discord's auth card (480 wide, 32 in, 8 corners) on desktop, the
+   bare form on phones. Labels above fields; an error rides in its field's label. */
+.login {
+  background: var(--bg-1);
+}
+.login-card {
+  max-width: 480px;
+  padding: 32px;
+  text-align: left;
+  background: var(--bg-2);
+  border: 1px solid var(--line-raised);
+  border-radius: 8px;
+}
+.login-head {
+  margin-bottom: 20px;
+  text-align: center;
+}
+.login-card .login-head h1 {
+  font: 700 24px/30px var(--font);
+}
+.login-card .login-head p {
+  margin: 8px 0 0;
+  font: 400 16px/20px var(--font);
+  color: var(--text-muted);
+}
+.login-card .button.wide {
+  height: 44px;
+  font: 500 16px/20px var(--font);
+}
+.login-label {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+}
+.login-label.bad {
+  color: var(--danger-text);
+}
+.login-label span {
+  font-weight: 500;
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.login .code-input {
+  height: 44px;
+  margin-bottom: 20px;
+  padding: 0 12px;
+  text-align: left;
+  font: 500 16px/20px var(--mono);
+}
+.login-error {
+  margin: 8px 0 0;
+  font: 400 14px/18px var(--font);
+  color: var(--danger-text);
+}
+.login-card .login-divider {
+  margin: 24px 0 16px;
+}
+.login-card .login-help {
+  display: block;
+  margin: 16px auto 0;
+  font: 400 14px/18px var(--font);
+  color: var(--text-faint);
+  text-align: center;
+}
+.login-help code {
+  font: 13px/18px var(--mono);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.login-card button.login-help {
+  color: var(--accent);
+}
+@media (max-width: 767px) {
+  .login-card {
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+}
+.login .code-input.link {
+  font: 400 13px/18px var(--mono);
+  letter-spacing: 0;
+}
+
+/* A new server's welcome: Discord's checklist (centred heading, 440 wide rows of icon,
+   title and note, a chevron or copy mark at the end). */
+.welcome {
+  width: 100%;
+  max-width: 440px;
+  padding: 0 16px;
+  text-align: center;
+}
+.welcome h1 {
+  margin: 0;
+  font: 800 32px/40px var(--font);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.welcome > p {
+  margin: 8px 0 24px;
+  font: 400 16px/20px var(--font);
+  color: var(--text-muted);
+  text-wrap: balance;
+}
+.welcome-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.welcome-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px 12px 12px;
+  border: 1px solid var(--line-card);
+  border-radius: 8px;
+  background: var(--bg-3);
+  color: var(--text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .welcome-step:hover {
+    background: var(--bg-4);
+    color: var(--text);
+  }
+}
+.welcome-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgb(var(--accent-rgb) / 0.12);
+  color: var(--accent);
+}
+.welcome-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.welcome-text b {
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.welcome-text span {
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.welcome-text code {
+  font: 13px/18px var(--mono);
+}
+

@@ -1,0 +1,249 @@
+/* Tokens: plans/design-audit.md section 5 (rich dark, cyber cyan accent, hyper pink option). */
+/* Inter at Discord's optical size. Inter's lowercase stands 0.546em tall and gg sans's 0.484em
+   (measured on Discord's own screens), so at the same font size Inter looks a step larger and
+   sets about 12% wider. Scaling the face to 88.6% matches the lowercase height, and string
+   widths land within 2% of Discord's at every size and weight in use. Done on the face, not
+   with font-size-adjust: the font shorthand resets that property on every rule that uses it.
+   It reaches every Inter run and nothing else: code, emoji and system fallback faces keep their
+   own size. Engines without size-adjust ignore the descriptor and draw Inter as before. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-latin-wght.woff2') format('woff2-variations');
+  size-adjust: 88.6%;
+}
+/* The same face at its own size, for glyphs used as icons (the channel "#"). */
+@font-face {
+  font-family: 'Inter Glyph';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('/fonts/inter-latin-wght.woff2') format('woff2-variations');
+}
+/* Emoji in form fields, where images can't go, on systems without an emoji font. Listed
+   after the system emoji fonts, so it is only fetched when none of them has the glyph. */
+@font-face {
+  font-family: 'Twemoji';
+  font-display: swap;
+  src: url('/fonts/twemoji-mozilla.woff2') format('woff2');
+  unicode-range: U+A9, U+AE, U+200D, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-21AA, U+231A-23FA, U+24C2, U+25AA-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297-3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
+}
+:root {
+  --bg-0: #000000;
+  --bg-1: #060608;
+  --bg-2: #0d0d10;
+  --bg-3: #121216;
+  --bg-4: #1a1a20;
+  /* State fills: white overlays, so they read the same on any surface (Discord's steps). */
+  --fill-hover: rgb(255 255 255 / 0.06);
+  --fill-selected: rgb(255 255 255 / 0.1);
+  --fill-press: rgb(255 255 255 / 0.13);
+  --fill-control-hover: rgb(255 255 255 / 0.1);
+  --fill-control-press: rgb(255 255 255 / 0.16);
+  --fill-menu-hover: rgb(255 255 255 / 0.065);
+  /* A hovered message row: Discord's band is 1.20:1 against its chat; 8% white gives 1.19:1 on ours. */
+  --fill-row-hover: rgb(255 255 255 / 0.08);
+  --disabled-opacity: 0.5;
+  --hover: var(--fill-hover);
+  --active: var(--fill-press);
+  /* Rules sit a small, even step above the surface they're on (Discord's ratio,
+     about +14 on the frame, +12 on raised pieces), so they separate without shouting. */
+  --line: #111115;
+  --line-strong: #17171c;
+  --line-card: #1d1d23;
+  --line-raised: #27272e;
+  --sel: var(--fill-selected);
+  --spine: #33333c;
+  --sheet: #0f0f13;
+  --group: #17171c;
+  --group-line: #24242b;
+  --danger-text: #ff8a96;
+  --text: #e3e3e9;
+  --text-strong: #ffffff;
+  --text-muted: #a3a3ae;
+  --text-faint: #8e8e9a;
+  /* Channel list rows at rest: 4.9:1 on --bg-1, the step Discord's channel names keep on its list. */
+  --text-quiet: #7c7c88;
+  --pink: #ff2e88;
+  --cyan: #00d2ff;
+  --accent: var(--cyan);
+  --vocorum-accent: var(--cyan);
+  --accent-rgb: 0 210 255;
+  --accent-ink: #0a0a0d;
+  --busy: var(--pink);
+  --busy-rgb: 255 46 136;
+  --link: #ff7ab8;
+  --ok: #3fb68b;
+  --success-button: #028546;
+  /* Discord's filled buttons carry a 1px inner ring: the fill plus 8% white. */
+  --button-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  --warn: #e5a50a;
+  --danger: #ff4d5e;
+  --emoji-font: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Twemoji;
+  --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, var(--emoji-font), sans-serif;
+  --font-glyph: 'Inter Glyph', var(--font);
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Code', 'JetBrains Mono', Menlo, Consolas, var(--emoji-font), monospace;
+  /* One radius scale: inline bits 4, controls and cards 8, floating surfaces 12
+     (so an 8px item sits concentric in a 12px menu with 4px padding), sheets 20. */
+  --r-inline: 4px;
+  --r-control: 8px;
+  --r-field: var(--r-control);
+  --r-card: var(--r-control);
+  --r-float: 12px;
+  --r-group: var(--r-float);
+  --r-sheet: 20px;
+  /* One control height: buttons, fields, selects, menu rows (44 on phones), and one side
+     padding for text buttons (16 on phones). */
+  --control: 32px;
+  --control-pad: 12px;
+  --dock-h: 58px;
+  /* One card padding: callouts, code, files, embeds. */
+  --card-pad: 10px 12px;
+  --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  --header: 48px;
+  --sidebar: 264px;
+  /* The least width the chat keeps beside a wide docked panel (an output at full size, the
+     split view): with less room than that the panel floats over the chat instead. */
+  --chat-min: 480px;
+  --measure: 720px;
+  --measure-wide: 860px;
+  --row: 32px;
+  --row-font: 15px;
+  --row-line: 20px;
+  --thread-font: 14px;
+  --body: 15px;
+  --body-line: 22px;
+  --hit: 32px;
+  --fast: 120ms;
+  --move: 220ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
+  --pop-ease: cubic-bezier(0, 0, 0.2, 1);
+  --backdrop-in: 100ms;
+  --backdrop-out: 100ms;
+  --card-in: 120ms;
+  --card-out: 50ms;
+  --confirm-out: 120ms;
+  --menu-in: 130ms;
+  --tip-in: 50ms;
+  --tip-out: 50ms;
+  /* The image viewer: the backdrop darkens in two frames, then the picture (growing from 0.95)
+     and its top bar fade in together; on close the backdrop lifts first. */
+  --lightbox-backdrop-in: 50ms;
+  --lightbox-in: 130ms;
+  --lightbox-backdrop-out: 80ms;
+  --lightbox-out: 130ms;
+  color-scheme: dark;
+  font-family: var(--font);
+  font-feature-settings: 'cv11', 'ss01';
+  font-size: 15px;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-accent='pink'] {
+  --accent: var(--pink);
+  --vocorum-accent: var(--pink);
+  --accent-rgb: 255 46 136;
+  --busy: var(--cyan);
+  --busy-rgb: 0 210 255;
+  --link: #6fdcff;
+}
+@media (max-width: 767px) {
+  :root {
+    --header: 52px;
+    --row: 38px;
+    --row-font: 16px;
+    --row-line: 22px;
+    --thread-font: 15px;
+    --body: 16px;
+    --body-line: 24px;
+    --hit: 44px;
+    --control: 44px;
+    --control-pad: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --move: 0ms;
+    --backdrop-in: 0ms;
+    --backdrop-out: 0ms;
+    --card-in: 0ms;
+    --card-out: 0ms;
+    --confirm-out: 0ms;
+    --menu-in: 0ms;
+    --tip-in: 0ms;
+    --tip-out: 0ms;
+    --lightbox-backdrop-in: 0ms;
+    --lightbox-in: 0ms;
+    --lightbox-backdrop-out: 0ms;
+    --lightbox-out: 0ms;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-1);
+  color: var(--text);
+  overflow: hidden;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+input,
+textarea,
+select {
+  font: inherit;
+  color: var(--text);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+/* Read by screen readers, not shown: a live region that stays mounted while its text changes. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  a:hover {
+    text-decoration: underline;
+  }
+}
+.muted {
+  color: var(--text-muted);
+}
+.error {
+  color: var(--danger-text);
+  font-size: 13px;
+  margin-top: 8px;
+}
+.splash {
+  color: var(--text-muted);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+

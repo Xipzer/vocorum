@@ -1,0 +1,110 @@
+/* Direct messages. The rail's Home button and a line under it; unread DMs as avatars. */
+.rail-home {
+  color: var(--text);
+}
+.rail-item.active .rail-home {
+  color: var(--accent-ink);
+}
+.rail-dm .avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 16px;
+}
+.rail-line {
+  flex: none;
+  width: 32px;
+  height: 1px;
+  background: var(--line-strong);
+}
+.side-title.static {
+  cursor: default;
+}
+/* Discord's DM rows: 42 tall, a 32 avatar with its status, the name at 16. */
+.dm-list .channel.dm-row {
+  height: 42px;
+  gap: 12px;
+  margin-bottom: 2px;
+}
+.dm-row .channel-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 500 16px/20px var(--font);
+}
+.dm-avatar {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+.dm-avatar .presence {
+  --ring: var(--bg-1);
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.dm-row .bot-tag {
+  flex: none;
+  margin-right: auto;
+}
+.dm-row .channel-name:last-child {
+  margin-right: auto;
+}
+.dm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+.dm-head .dm-new {
+  width: 24px;
+  height: 24px;
+}
+.dm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dm-empty .empty {
+  margin-top: 24px;
+}
+/* The start of a DM: the person, large, as Discord's (80 avatar, name at 32). */
+.dm-start .avatar {
+  width: 80px;
+  height: 80px;
+  font-size: 32px;
+  margin-bottom: 12px;
+}
+.channel-start.dm-start h2 {
+  font: 700 32px/40px var(--font);
+  margin: 0;
+}
+.dm-start-user {
+  display: block;
+  margin-bottom: 16px;
+  font: 500 20px/24px var(--font);
+  color: var(--text);
+}
+.dm-start p {
+  font-size: 16px;
+  line-height: 20px;
+}
+.dm-start b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.title-avatar {
+  display: grid;
+  flex: none;
+}
+.title-avatar .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+.snackbar.ok > svg {
+  color: var(--ok);
+}
+

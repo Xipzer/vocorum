@@ -21,7 +21,7 @@ const GROUP_MARK: Record<string, string> = { 'Smileys & Emotion': '😀', 'Peopl
 let cache: Groups | null = null
 const load = async () => (cache ??= (await import('./emoji-data.ts')).EMOJI_GROUPS)
 
-// A grid row's height (.emoji-grid in styles.css), on every layout.
+// A grid row's height (.emoji-grid in styles/32-emoji-picker.css), on every layout.
 const ROW = 48
 // Cells are drawn up to this many rows past the view.
 const EDGE = 12

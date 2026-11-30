@@ -1,0 +1,91 @@
+/* Desktop, as Discord: the rail sits on the base; the list and the chat form one
+   framed workspace (1px rule on top and left, 12px top-left corner) with a 1px
+   rule between them; one header row; composer and user panel float, both 12px. */
+@media (min-width: 768px) {
+  .sidebar {
+    border-right: 0;
+  }
+  .sidebar .rail {
+    border-right: 0;
+    padding-top: 8px;
+  }
+  .side-main {
+    border-top: 1px solid var(--frame-line, var(--line-strong));
+    border-left: 1px solid var(--frame-line, var(--line-strong));
+    border-top-left-radius: var(--r-control);
+  }
+  .sidebar:not(.with-rail) .side-main {
+    border-left: 0;
+    border-top-left-radius: 0;
+  }
+  .chat {
+    border-top: 1px solid var(--frame-line, var(--line-strong));
+  }
+  html[data-side-collapsed='true'] .chat {
+    border-left: 1px solid var(--frame-line, var(--line-strong));
+    border-top-left-radius: var(--r-control);
+  }
+  html[data-side-collapsed='true'] .side-main {
+    border: 0;
+  }
+  .side-panel {
+    border-top: 1px solid var(--line-strong);
+    border-left-color: var(--line-strong);
+  }
+  .side-head {
+    padding: 0 8px 8px;
+    gap: 8px;
+  }
+  .side-title {
+    margin: 0 -8px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .chat-header {
+    background: var(--bg-2);
+  }
+}
+
+/* Bots carry a small tag after their name, as in Discord, instead of tinting your own messages. */
+.bot-tag {
+  display: inline-block;
+  letter-spacing: 0.02em;
+}
+.icon-button.muted-bell {
+  color: var(--text-faint);
+}
+
+/* A narrow chat (a side panel open, a small window): the search bar becomes its icon
+   and the title keeps the room. */
+@media (min-width: 768px) {
+  .chat {
+    container: chat / inline-size;
+  }
+  .chat-title {
+    flex: 1 1 auto;
+    min-width: 80px;
+  }
+}
+@container chat (max-width: 760px) {
+  .search-field {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+  }
+  .search-field span,
+  .search-field kbd {
+    display: none;
+  }
+}
+@container chat (max-width: 600px) {
+  .crumb-parent,
+  .crumb-sep {
+    display: none;
+  }
+}
+
+.sheet.plain .sheet-head {
+  display: none;
+}
+

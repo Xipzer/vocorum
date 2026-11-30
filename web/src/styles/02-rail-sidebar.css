@@ -1,0 +1,330 @@
+/* Layout */
+.app {
+  display: flex;
+  height: 100%;
+  height: var(--app-height, 100dvh);
+}
+html[data-keyboard='open'] .footer {
+  padding-bottom: 8px;
+}
+.rail {
+  width: 72px;
+  flex: none;
+  background: var(--bg-0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 0 12px;
+  gap: 8px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+.rail-item {
+  position: relative;
+  width: 72px;
+  display: grid;
+  place-items: center;
+}
+.rail-guild {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--bg-3);
+  color: var(--text);
+  font: 600 18px/1 var(--font);
+}
+/* Three initials keep the size that fits the 40px tile. */
+.rail-guild[data-long] {
+  font-size: 15px;
+}
+.rail-item.active .rail-guild {
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--rail-active-ink, #000);
+}
+@media (hover: hover) {
+  .rail-item:hover .rail-guild {
+    border-radius: 12px;
+  }
+}
+/* The pip on the left edge: short for unread, tall for the open server */
+.rail-pip {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 0;
+  border-radius: 0 4px 4px 0;
+  background: var(--text-strong);
+  transform: translateY(-50%);
+}
+.rail-item.unread .rail-pip {
+  height: 8px;
+}
+.rail-item.active .rail-pip {
+  height: 40px;
+}
+.rail-badge {
+  position: absolute;
+  right: 12px;
+  bottom: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: #fff;
+  font: 700 12px/16px var(--font);
+  text-align: center;
+  box-shadow: 0 0 0 3px var(--bg-1);
+}
+
+/* Sidebar */
+.sidebar {
+  width: var(--sidebar);
+  flex: none;
+  background: var(--bg-1);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: row;
+  min-height: 0;
+}
+.sidebar.with-rail {
+  width: calc(var(--sidebar) + 72px);
+}
+.side-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top);
+  position: relative;
+}
+.side-head {
+  padding: 12px 12px 8px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+}
+.side-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 16px/22px var(--font);
+  color: var(--text-strong);
+  min-width: 0;
+}
+.side-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-title .offline {
+  margin-left: auto;
+  font: 500 12px/16px var(--font);
+  color: var(--warn);
+  white-space: nowrap;
+}
+.search {
+  height: var(--control);
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--text-muted);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font: 500 14px/20px var(--font);
+}
+.search input::placeholder {
+  color: var(--text-muted);
+}
+.channel-list {
+  --list-inset: 12px;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: clip;
+  padding: 4px 8px 12px var(--list-inset);
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.channel-list::-webkit-scrollbar {
+  display: none;
+}
+.category {
+  margin-top: 16px;
+}
+.category:first-child {
+  margin-top: 4px;
+}
+.category-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0 8px 4px;
+  font: 600 12px/16px var(--font);
+  color: var(--text-quiet);
+  text-align: left;
+}
+.category-name.collapsed svg {
+  transform: rotate(-90deg);
+}
+/* Where a dragged channel or category lands. */
+.drop-target,
+.category-name.drop-after {
+  position: relative;
+}
+.drop-before::before,
+.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.drop-before::before {
+  top: -1px;
+}
+.drop-after::after {
+  bottom: -1px;
+}
+.category.drop-before::before {
+  top: -9px;
+}
+.category.drop-after::after {
+  bottom: -9px;
+}
+.channel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--row);
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  color: var(--text-quiet);
+  font: 500 var(--row-font) / var(--row-line) var(--font);
+  text-align: left;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .channel:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+.channel.active {
+  background: var(--fill-selected);
+  color: var(--text-strong);
+}
+.channel:active:not(.active) {
+  background: var(--fill-press);
+}
+.channel.unread {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.channel[data-thread-activity='busy'] { --edge-colour: var(--busy); }
+.channel[data-thread-activity='waiting'] { --edge-colour: var(--accent); }
+.channel[data-thread-activity='failed'] { --edge-colour: var(--danger); }
+.channel-list .channel[data-thread-row].unread .channel-name {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.channel[data-thread-row].active:not(.unread) .channel-name { color: var(--selected-thread-text, var(--text-muted)); }
+.channel.unread::after,
+.channel[data-thread-activity]::after {
+  content: '';
+  position: absolute;
+  left: calc(0px - var(--list-inset, 12px) - var(--row-indent, 0px));
+  top: 50%;
+  width: 4px;
+  height: 8px;
+  margin-top: -4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--edge-colour, var(--text-strong));
+  pointer-events: none;
+}
+.channel .hash {
+  width: 14px;
+  text-align: center;
+  flex: none;
+}
+.channel-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+.channel .meta {
+  font: 500 12px/16px var(--font);
+  color: var(--text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+.tree {
+  position: relative;
+  --tree-inset: 15px;
+  --branch-inset: 18px;
+  --row-indent: calc(var(--tree-inset) + var(--branch-inset));
+  margin-left: var(--tree-inset);
+}
+.tree .trunk {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  background: var(--spine);
+  border-radius: 1px;
+}
+.tree .channel {
+  margin-left: var(--branch-inset);
+  width: calc(100% - var(--branch-inset));
+  font-weight: 400;
+  /* Threads sit under their channel: a step smaller, like Discord's. */
+  font-size: var(--thread-font);
+}
+.tree .channel.unread {
+  font-weight: 600;
+}
+.tree .channel::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 0;
+  height: 50%;
+  width: 10px;
+  border-left: 2px solid var(--spine);
+  border-bottom: 2px solid var(--spine);
+  border-bottom-left-radius: 6px;
+}
+.tree .channel.older {
+  color: var(--text-quiet);
+  font: 400 13px/18px var(--font);
+}
+.tree .channel.dim {
+  color: color-mix(in srgb, var(--text-quiet) 80%, transparent);
+}
+/* Muted, as Discord's: the name and icon greyed back. */
+.channel.muted:not(.active) {
+  color: color-mix(in srgb, var(--text-quiet) 55%, transparent);
+}
+@media (hover: hover) {
+  .channel.muted:not(.active):hover {
+    color: var(--text-quiet);
+  }
+}

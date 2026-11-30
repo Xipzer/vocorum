@@ -1,0 +1,129 @@
+/* Member rows are buttons: Discord's 40px rows on a 42px pitch, 8px in from the panel's edges. */
+button.member {
+  width: 100%;
+  min-height: 42px;
+  margin: 1px 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-control);
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.routine-meta {
+  font: 400 12px/16px var(--mono);
+  color: var(--text-faint);
+}
+.routine-meta:empty {
+  display: none;
+}
+.scheduled-list .reminder-when { flex-wrap: wrap; }
+.scheduled-list .reminder-where,
+.scheduled-list .reminder-text,
+.scheduled-list .routine-meta {
+  display: block;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.scheduled-list .reminder-text { white-space: pre-wrap; -webkit-line-clamp: unset; }
+.scheduled-list .routine-meta:empty { display: none; }
+
+/* An agent's permission prompt: a solid card with the ask in words, the exact command,
+   and Discord's buttons; amber while it waits, quiet once decided. */
+.approval {
+  max-width: 520px;
+  margin: 4px 0 2px;
+  padding: 12px 16px;
+  border: 1px solid var(--line-card);
+  border-radius: 8px;
+  background: var(--bg-3);
+}
+/* One full-height insert inside the card rule. Only the two outside
+   corners round; the inner face stays flat, including on short cards.
+   card-edges.css draws it; the cards only give it a box to sit in. */
+.approval,
+.request-card {
+  position: relative;
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.approval.open .approval-head > svg {
+  color: var(--warn);
+}
+.approval-head b {
+  font: 600 15px/20px var(--font);
+  color: var(--text-strong);
+}
+.approval-from {
+  font: 400 13px/18px var(--font);
+  color: var(--text-faint);
+}
+.approval-note {
+  margin: 4px 0 0;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.approval-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 4px 8px 12px;
+  border: 1px solid var(--line-card);
+  border-radius: 6px;
+  background: var(--bg-1);
+}
+.approval-code code {
+  flex: 1;
+  min-width: 0;
+  padding-top: 3px;
+  font: 13px/18px var(--mono);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-code .icon-button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.approval-actions .button {
+  height: 32px;
+  padding: 0 16px;
+}
+.approval-outcome {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font: 500 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.approval.ok .approval-outcome {
+  color: var(--ok);
+}
+.approval:not(.open) .approval-code code {
+  color: var(--text-muted);
+}
+.inline-requests {
+  max-width: 520px;
+  margin-top: 4px;
+}
+.inline-requests .request-card {
+  margin-bottom: 4px;
+  border-color: var(--line-card);
+  border-radius: 8px;
+}
+.inline-requests .request-actions {
+  justify-content: flex-start;
+}

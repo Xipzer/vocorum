@@ -1,0 +1,149 @@
+/* A wide panel never crushes the chat. From 1101px panels dock, but an output at full size or the
+   split view beside a 336px rail and channel list would leave a chat narrower than a phone.
+   --panel-room is what the window can give a docked panel while the chat keeps --chat-min; it
+   counts the rail and the channel list at their live widths (columns.ts), folded or dragged.
+   A panel with at least its --panel-min of room docks, at its preferred width or at the room
+   there is; with less it floats over the chat's right side as it does up to 1100px.
+   Media queries cannot read the columns' widths, so the switch is arithmetic: --panel-floats
+   is 0px docked and 1px floating, and scales the width, a negative margin that takes the panel
+   out of the row, and the float shadow (--shadow-float's numbers).
+   Another wide panel joins by adding its selector to the second rule and setting the two sizes. */
+@media (min-width: 1101px) {
+  .app {
+    --panel-room: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar)) - var(--chat-min));
+  }
+  .side-panel.split-panel {
+    --panel-min: 380px;
+    --panel-pref: clamp(380px, 38vw, 560px);
+  }
+  .side-panel.workspace.look {
+    --panel-min: 560px;
+    --panel-pref: clamp(560px, 42vw, 900px);
+  }
+  .side-panel.split-panel,
+  .side-panel.workspace.look,
+  .side-panel.workspace:has(.board-block) {
+    --panel-floats: clamp(0px, (var(--panel-min) - var(--panel-room)) * 9999, 1px);
+    --panel-w: clamp(var(--panel-min), var(--panel-room) + var(--panel-floats) * 9999, var(--panel-pref));
+    width: var(--panel-w);
+    margin-left: max(-1 * var(--panel-w), var(--panel-floats) * -9999);
+    z-index: 35;
+    box-shadow:
+      0 calc(var(--panel-floats) * 2) calc(var(--panel-floats) * 8) rgb(0 0 0 / 0.5),
+      0 calc(var(--panel-floats) * 28) calc(var(--panel-floats) * 64) calc(var(--panel-floats) * -16) rgb(0 0 0 / 0.8);
+  }
+}
+
+/* Wide screens (.wide-screen from 2400px, App.tsx): docked side columns grow with the screen and
+   chat prose keeps a reading measure instead of running the whole lane. The rule is for docked
+   columns only: popouts keep Discord's fixed widths, an output at full size keeps its own, and
+   the member list keeps its 264px (a roster of names gains nothing from width, and the chat
+   header runs on over exactly that column). The split view never narrows where the screen widens.
+   The exceptions are named inside :where(), so the rule weighs what it always did. */
+.app.wide-screen .side-panel:where(:not(.popout, .look, .split-panel, .members-panel)) { width: clamp(440px, 22vw, 860px); }
+.app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
+.app.wide-screen .message > .message-body { max-width: 960px; }
+.activity-pane .panel-body { overflow-y: auto; }
+.activity-pane .ov { padding: 0 16px 16px; }
+.activity-pane .panel-title { text-align: left; color: var(--text-strong); }
+.activity-pane .panel-title:hover { text-decoration: underline; }
+
+/* Overview on a wide page (Overview.tsx Grid, 1500px of page and up): cards for what needs the reader,
+   every machine's agents side by side, and a rail for extensions' footers and finished work from 2400px. */
+.ovg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 8px 24px 24px; }
+.ovg.with-rail { grid-template-columns: minmax(0, 1fr) clamp(420px, 22%, 640px); }
+.ovg-band + .ovg-band { margin-top: 24px; }
+.ovg-band > h3, .ovg-rail h3 { font: 600 14px/20px var(--font); color: var(--text); margin: 12px 0 8px; }
+/* One set of columns for every card on the page, so rows with three cards and rows with seven line up. */
+.ovg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
+.ovg-cards > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
+.ovg-cards > .ov-section { display: contents; }
+.ovg-cards > .ov-section > h3 { grid-column: 1 / -1; margin: 8px 0 0; font: 600 13px/18px var(--font); color: var(--text-muted); }
+.ovg-cards > .ov-section > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
+.ovg-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+.ovg-machine { padding: 8px 8px 10px; background: var(--bg-1); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
+.ovg-machine-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.ovg-machine-head b { color: var(--text-strong); font: 600 15px/20px var(--font); }
+.ovg-counts { margin-left: auto; }
+.ovg-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; width: 100%; padding: 6px 8px; border-radius: var(--r-control); text-align: left; }
+.ovg-row:hover { background: var(--hover); }
+.ovg-row .st { align-self: center; }
+.ovg-row-text { display: flex; flex-direction: column; min-width: 0; }
+.ovg-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font: 500 14px/20px var(--font); }
+.ovg-row.done .ovg-row-title, .ovg-row.idle .ovg-row-title { color: var(--text-muted); font-weight: 400; }
+.ovg-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font: 400 13px/18px var(--font); }
+.ovg-more { padding: 4px 8px 0 32px; color: var(--text-faint); font: 400 12px/16px var(--font); }
+.ovg-rail { min-width: 0; }
+.ovg-rail > :first-child { margin-top: 12px; }
+
+/* Mentions on a wide page (1500px and up): cards that share each row, so a mention's name and
+   age stay together instead of running the width of a 4K screen. */
+@container chat (min-width: 1500px) {
+  .mentions-page {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+    gap: 12px;
+    align-content: start;
+    padding-top: 16px;
+  }
+  .mentions-page > :not(.mention-row) {
+    grid-column: 1 / -1;
+  }
+  /* A card keeps to its own column (the list row's bleed would run it under its neighbour),
+     starts its text at the top however tall its row is, and shows a long mention's first lines. */
+  .mentions-page > .mention-row {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    width: auto;
+    margin: 0;
+    padding: 12px 16px;
+    text-align: left;
+    background: var(--bg-3);
+    border-radius: var(--r-card, 8px);
+    box-shadow: inset 0 0 0 1px var(--line-raised);
+  }
+  .mentions-page > .mention-row > .ov-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+  }
+}
+
+/* Voice on 2400px screens and up: the call fills the stage it has (to the height that leaves
+   room for the controls) instead of a 720px tile in the middle of it. */
+@media (min-width: 2400px) {
+  .voice-tiles {
+    max-width: min(100%, calc((100vh - 300px) * 16 / 9));
+  }
+  .voice-tiles.n1 .voice-tile {
+    max-width: none;
+  }
+  .voice-tile .avatar {
+    width: 128px;
+    height: 128px;
+    font-size: 48px;
+  }
+}
+
+/* Centred dialogs on 2400px screens and up: the switcher shows longer names, and the shortcut
+   list sits in two columns instead of one long 480px list. */
+@media (min-width: 2400px) {
+  .switcher {
+    width: min(960px, 100%);
+    max-height: min(70dvh, 800px);
+  }
+  .modal.shortcuts {
+    max-width: 1040px;
+  }
+  .shortcuts .modal-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+  .shortcuts .shortcut-row:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
+}
+

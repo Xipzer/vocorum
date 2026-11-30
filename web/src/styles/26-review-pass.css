@@ -1,0 +1,379 @@
+/* ===== Review pass. Last in the file on purpose:
+   these settle conflicts with earlier blocks. ===== */
+@media (min-width: 768px) {
+  /* One 48px header row (border included) across list, chat and side panel; one surface. */
+  .side-title,
+  .chat-header,
+  .panel-head {
+    height: var(--header);
+  }
+  .side-panel {
+    background: var(--bg-2);
+  }
+  .panel-title {
+    font: 600 16px/20px var(--font);
+  }
+  /* Pinned and Inbox carry Discord's larger popout title. */
+  .pins-panel .panel-title,
+  .inbox-panel .panel-title {
+    font: 700 20px/24px var(--font);
+  }
+  .chat-header {
+    padding-right: 8px;
+  }
+  /* The topic follows the title (24px), and truncates before the title does. */
+  .chat-titles {
+    gap: 24px;
+  }
+  .crumbs {
+    flex: 0 1 auto;
+  }
+  .chat-sub {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  /* Menus: Discord's single shape, the lightest surface, no title block. */
+  .sheet,
+  .menu-pop,
+  .system-pop {
+    background: var(--menu-bg, var(--bg-4));
+  }
+  .sheet .sheet-head {
+    display: none;
+  }
+  /* Output-only bar floats where the composer would. */
+  .output-bar {
+    margin: 0 8px 8px;
+    height: var(--dock-h);
+    padding: 0 16px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    background: var(--bg-3);
+  }
+  .output-panel {
+    border-bottom-color: var(--line-strong);
+  }
+}
+/* A narrow chat: the search bar becomes its icon, then the crumb goes. After the metrics block. */
+@container chat (max-width: 760px) {
+  .chat-header .search-field {
+    padding: 0;
+    justify-content: center;
+    background: transparent;
+    border-color: transparent;
+  }
+  .chat-header .search-field span,
+  .chat-header .search-field kbd {
+    display: none;
+  }
+}
+@container chat (max-width: 600px) {
+  .chat-header .crumb-parent,
+  .chat-header .crumb-sep {
+    display: none;
+  }
+}
+html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
+  border-left: 0;
+  border-top-left-radius: 0;
+}
+/* Phones: the header is the chat's surface with one rule, never a black band. */
+@media (max-width: 767px) {
+  .chat-header,
+  .panel-head {
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--line-strong);
+  }
+}
+/* Threads line up with channel names; Discord's 8px tick. */
+@media (min-width: 768px) {
+  .tree {
+    --branch-inset: 11px;
+  }
+  .tree .channel::before {
+    left: -11px;
+    width: 8px;
+  }
+  /* Discord's ticks are straight; only the last thread's turns the corner. */
+  .tree > div > .channel:not(:last-child)::before {
+    border-bottom-left-radius: 0;
+  }
+}
+/* Members in the side panel: 40px rows, with or without a note line, 8px insets. */
+.side-panel .member {
+  margin: 0 0 2px;
+  min-height: 40px;
+  height: auto;
+  padding: 3px 8px;
+}
+.panel-section {
+  font: 500 14px/18px var(--font);
+}
+/* Discord's Threads popout heads its lists in semibold body colour; its member list in a dim grey. */
+.threads-panel .panel-section {
+  font-weight: 600;
+  color: var(--text);
+}
+.members-panel .panel-section {
+  color: var(--members-head, var(--text-faint));
+}
+/* Desktop, as Discord: the member list is a 264px column with no head of its own; the chat
+   header runs on over it, so the toolbar and search keep the window's right edge. The header
+   is then wider than its chat, so it answers the narrow-header queries (`@container chat`)
+   itself: its own width, not the chat's, decides what leaves the toolbar. */
+@media (min-width: 1101px) {
+  .side-panel.members-panel {
+    width: 264px;
+  }
+  .members-panel > .panel-head {
+    display: none;
+  }
+  .app:has(> .chat > .chat-header) > .members-panel {
+    padding-top: var(--header);
+  }
+  .app:has(> .chat > .chat-header) > .members-panel::before {
+    top: var(--header);
+  }
+  .app:has(> .members-panel) > .chat > .chat-header {
+    margin-right: -264px;
+    container: chat / inline-size;
+  }
+}
+/* Threads panel rows are cards, as in Discord's Threads popout: 72px with a one-line name. */
+.side-panel .thread-row {
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  padding: 14px 16px;
+  margin-bottom: 8px;
+}
+@media (hover: hover) {
+  .side-panel .thread-row:hover {
+    background: var(--bg-4);
+  }
+  .message:not(.needs):hover {
+    background: var(--fill-row-hover);
+  }
+}
+.thread-card:hover {
+  background: var(--bg-4);
+}
+.message-actions > button.quick {
+  font-family: var(--emoji-font), sans-serif;
+}
+/* One rule colour on dark surfaces. */
+.day-divider {
+  color: var(--text-muted);
+}
+/* Discord's date label: 4px from its rules, at the secondary step (5.96:1 there, 5.99:1 here). */
+@media (min-width: 768px) {
+  .day-divider {
+    gap: 4px;
+    color: var(--text-faint);
+  }
+}
+.day-divider::before,
+.day-divider::after {
+  background: var(--line-strong);
+}
+/* Server name: the hover is an inset pill, not a square over the frame corner. */
+.side-title:hover {
+  background: none;
+}
+.side-title-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 8px;
+  margin-left: -8px;
+  border-radius: var(--r-control);
+}
+.side-title-pill > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .side-title:hover .side-title-pill {
+    background: var(--hover);
+  }
+}
+/* Radio choices in menus (bell levels), right-aligned like Discord's. */
+.sheet-item .sheet-radio {
+  margin-left: auto;
+  flex: none;
+  border-radius: 50%;
+}
+.sheet-item .sheet-radio.on {
+  border-color: var(--accent);
+}
+.sheet-item .sheet-sub-label {
+  display: block;
+  font: 400 12px/18px var(--font);
+  color: var(--text-faint);
+}
+.sheet-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The gear on a channel row: shown on hover or when selected, like Discord's. */
+.row-gear {
+  display: none;
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: var(--r-inline);
+  color: var(--text-muted);
+}
+.row-gear:hover,
+.channel.active .row-gear {
+  color: var(--text-strong);
+}
+@media (min-width: 768px) {
+  .channel.active .row-gear,
+  .channel:hover .row-gear {
+    display: inline-grid;
+  }
+  .channel .badge + .row-gear {
+    margin-left: 6px;
+  }
+}
+@media (min-width: 768px) {
+  .chat-titles {
+    align-items: center;
+  }
+}
+
+/* Borders on raised pieces step up from their own surface, not from the page. */
+.thread-card,
+.side-panel .thread-row,
+.search-field,
+.output-bar {
+  border-color: var(--line-card);
+}
+.search-field {
+  border-color: var(--search-line, var(--line-card));
+}
+.sheet,
+.menu-pop,
+.system-pop,
+.message-actions {
+  border-color: var(--line-raised);
+}
+.message-actions {
+  border-color: var(--toolbar-line, var(--line-raised));
+}
+.sheet-group + .sheet-group {
+  border-top-color: var(--line-raised);
+}
+.actions-rule {
+  background: var(--line-raised);
+}
+@media (min-width: 768px) {
+  /* The frame's left rule stops where the floating user panel begins: a 1px patch
+     over the rule below the panel (side-main clips its own children, so it lives on the nav). */
+  .sidebar.with-rail::after {
+    content: '';
+    position: absolute;
+    left: var(--rail-w, 72px);
+    bottom: 0;
+    width: 1px;
+    height: calc(8px + env(safe-area-inset-bottom));
+    background: var(--bg-1);
+    pointer-events: none;
+    z-index: 6;
+  }
+}
+
+/* Split view: a thread beside its channel, a full chat in the side panel's slot. */
+.side-panel.split-panel {
+  width: clamp(380px, 38vw, 560px);
+}
+.split-panel > .chat {
+  border: 0;
+  border-radius: 0;
+}
+.chat.split .chat-header {
+  padding-left: 16px;
+}
+.chat.split .chat-actions {
+  gap: 4px;
+}
+
+/* Column rules take no room: a side panel's left rule is drawn over its edge, so every
+   column's dock piece sits the same 8px in and the gaps between pieces are all 16px. */
+@media (min-width: 1101px) {
+  .side-panel {
+    position: relative;
+  }
+}
+.side-panel {
+  border-left: 0;
+}
+.side-panel::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Raised pieces are a fixed step above whatever they float on (--backdrop), so the user
+   panel over the list and the composer over the chat read with the same contrast. One
+   equal step, not one shared colour: the same colour looks recessed on the lighter chat. */
+.sidebar {
+  --backdrop: var(--bg-1);
+}
+.chat {
+  --backdrop: var(--bg-2);
+}
+.user-panel {
+  background: var(--panel-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
+  border-color: var(--panel-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
+}
+/* The composer's fill and rule, written once: the desktop dock, the phone box (composer.css)
+   and the output-only bar all read these. */
+.footer,
+.output-bar {
+  --composer-fill: var(--composer-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%));
+  --composer-rule: var(--composer-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 9%));
+}
+.output-bar {
+  background: var(--composer-fill);
+  border-color: var(--composer-rule);
+}
+.system-light {
+  --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%);
+  background: var(--ring);
+}
+@media (min-width: 768px) {
+  .footer {
+    background: var(--composer-fill);
+    border-color: var(--composer-rule);
+  }
+}
+
+/* Machine pictures: the Discord server icon by its category, the bot avatar in the status card. */
+.category-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-inline);
+  object-fit: cover;
+  flex: none;
+}
+.sys-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+

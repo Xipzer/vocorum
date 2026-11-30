@@ -8,7 +8,8 @@
 const SLOW_MS = 50
 const KEEP = 200
 
-type Total = { n: number; ms: number; max: number; slow: number }
+// `script` is the part of `ms` spent in the app's own code; the rest is the browser's (style, layout, paint, a wait).
+type Total = { n: number; ms: number; script: number; max: number; slow: number }
 type Slow = { at: number; type: string; ms: number; script: number; batch: number; page: string; nodes: number; hidden: boolean; parts?: Record<string, number> }
 
 const totals: Record<string, Total> = {}
@@ -45,9 +46,10 @@ if (port)
 
 /** Counts one timing under its type, and keeps it with its circumstances if someone could feel it. */
 export function timed(type: string, ms: number, script = ms, batch = 1, split?: Record<string, number>) {
-  const total = (totals[type] ??= { n: 0, ms: 0, max: 0, slow: 0 })
+  const total = (totals[type] ??= { n: 0, ms: 0, script: 0, max: 0, slow: 0 })
   total.n++
   total.ms += ms
+  total.script += script
   if (ms > total.max) total.max = ms
   dirty = true
   if (ms < SLOW_MS) return
@@ -110,7 +112,7 @@ export function eventApplied(type: string) {
 function save() {
   if (!dirty) return
   dirty = false
-  const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), max: Math.round(t.max), slow: t.slow }]))
+  const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), script: Math.round(t.script), max: Math.round(t.max), slow: t.slow }]))
   try {
     const parts = Object.fromEntries(Object.entries(renders).map(([id, r]) => [id, { n: r.n, ms: Math.round(r.ms), max: Math.round(r.max) }]))
     localStorage.setItem('perf', JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow }))

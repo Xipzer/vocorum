@@ -1,0 +1,293 @@
+/* Pipe tables from agents' markdown: the comparison table's look, first column plain. Words never
+   break inside (the message's overflow-wrap would squeeze columns to a letter); a table wider than
+   the message scrolls sideways in its block, and long text columns keep a readable width. */
+.md-table-wrap {
+  margin: 8px 0;
+  max-width: 100%;
+}
+.md-table th,
+.md-table td {
+  overflow-wrap: normal;
+  word-wrap: normal;
+}
+.md-table td.prose {
+  min-width: 160px;
+}
+.md-table tbody td:first-child,
+.md-table thead th:first-child {
+  color: var(--text-strong);
+}
+.md-table th + th,
+.md-table td + td {
+  padding-left: 24px;
+}
+.md-table tbody tr:first-child {
+  border-top: 1px solid rgb(255 255 255 / 0.12);
+}
+.look-title {
+  align-items: flex-start;
+  text-align: left;
+}
+
+/* ===== Discord block rhythm, measured from the desktop app.
+   Last in the file on purpose: these are the numbers, and they beat the earlier
+   "first child has no margin" rule, which made code blocks touch the name line.
+   Guarded by the browser test "spacing: every block kind sits where Discord puts it". */
+.message-body .markdown > .codeblock {
+  margin: 6px 0 0;
+}
+.codeblock pre {
+  border-radius: 4px;
+  padding: 7px;
+}
+.codeblock pre code {
+  font-size: 14px;
+  line-height: 18px;
+}
+.message-body .markdown > h1,
+.message-body .markdown > h2,
+.message-body .markdown > h3 {
+  margin: 16px 0 8px;
+}
+.message-body .markdown > h1:first-child,
+.message-body .markdown > h2:first-child,
+.message-body .markdown > h3:first-child {
+  margin-top: 8px;
+}
+.markdown h2 {
+  line-height: 27.5px;
+}
+.message-body .markdown > ul,
+.message-body .markdown > ol,
+.message-body .markdown > ul:first-child,
+.message-body .markdown > ol:first-child {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+.markdown li {
+  margin-bottom: 4px;
+}
+.markdown li > ul,
+.markdown li > ol {
+  margin-top: 4px;
+}
+.message-body .markdown > blockquote,
+.message-body .markdown > blockquote:first-child,
+.message-body .markdown > blockquote:last-child {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+.message-body .attachments,
+.message-body .embeds {
+  margin-top: 2px;
+}
+/* Containers: 16px inside a 1px rule, accent as a 4px band inside the left rule (text
+   stays at 17px either way), 14px text on 19.25px lines, 8px around separators, 2px
+   above, up to 600px wide. */
+.container,
+.container.accented {
+  margin: 2px 0 0;
+  padding: 16px;
+  border: 1px solid var(--card-surface-line, rgb(255 255 255 / 0.08));
+  max-width: min(100%, 600px);
+}
+.container > .separator {
+  margin: 0;
+}
+.container > .separator.large {
+  margin: 8px 0;
+}
+.container .markdown {
+  font-size: 14px;
+  line-height: 19.25px;
+}
+.message-body .container .markdown > h1:first-child,
+.message-body .container .markdown > h2:first-child,
+.message-body .container .markdown > h3:first-child {
+  margin-top: 0;
+}
+/* Discord's -# subtext is 13px; Kimaki's relays and run footers use the same voice. */
+.subtext,
+.relay,
+.meta-line {
+  font-size: 13px;
+  line-height: 18px;
+}
+.message-body .markdown > .subtext:only-child {
+  line-height: 22px;
+}
+/* On iPhone Discord sets subtext at 14pt on a 21pt step. */
+@media (max-width: 767px) {
+  .subtext,
+  .relay,
+  .meta-line,
+  .steps-list .subtext,
+  .steps-live .subtext {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+
+/* Cards in messages are solid (one raised step over the chat, --card-bg/--card-line from
+   media.css), and an accent is a straight 4px bar: the left corners are square so the bar
+   runs straight up and down instead of bending round the radius. */
+.container,
+.codeblock pre {
+  background: var(--card-bg, var(--bg-3));
+  border-color: var(--card-line, var(--line-raised));
+}
+.codeblock pre {
+  background: var(--code-bg, var(--card-bg, var(--bg-3)));
+  border-color: var(--code-line, var(--card-line, var(--line-raised)));
+}
+.container.accented {
+  box-shadow: none;
+}
+/* Quotes: Discord's bar is its own 4px element, as tall as the text, with rounded ends;
+   the quote itself has no box, so nothing curves into a bracket. */
+.markdown blockquote {
+  position: relative;
+  box-shadow: none;
+  border-radius: 0;
+}
+.markdown blockquote::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  border-radius: 4px;
+  background: var(--quote-bar, #45454d);
+}
+
+/* Markdown source (```md blocks, .md file previews): JetBrains' editor look. */
+.md-mark {
+  color: var(--text-faint);
+  font-weight: 400;
+  font-style: normal;
+}
+.md-h {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+.md-h1,
+.md-h2 {
+  color: #8ab4ff;
+}
+.md-strong {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.md-em {
+  font-style: italic;
+}
+.md-strike {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-faint);
+}
+.md-code {
+  color: #9fd49a;
+  background: rgb(255 255 255 / 0.05);
+  border-radius: 3px;
+}
+.md-link {
+  color: var(--link);
+}
+.md-url {
+  color: var(--text-faint);
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.15);
+}
+.md-bullet {
+  color: var(--accent);
+}
+.md-quote {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.md-bar {
+  color: var(--accent);
+  font-style: normal;
+}
+
+/* Run footer as Discord shows it: italic quiet subtext, separators as text (copies as typed). */
+.meta-line {
+  font-style: italic;
+}
+.meta-line > span + span::before {
+  content: none;
+}
+.meta-sep {
+  font-style: normal;
+  white-space: pre;
+}
+.meta-line > span { min-width: 0; max-width: 100%; }
+.model-badge {
+  display: inline-flex;
+  align-items: stretch;
+  vertical-align: middle;
+  max-width: 100%;
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-inline);
+  background: var(--bg-3);
+  color: var(--text);
+  font: 500 12px/16px var(--font);
+}
+.model-name { padding: 0 5px; min-width: 0; overflow-wrap: anywhere; }
+.model-effort {
+  align-self: stretch; align-content: center; padding: 0 5px;
+  min-width: 0; max-width: 50%; overflow-wrap: anywhere;
+  border-left: 1px solid var(--line-raised);
+  border-radius: 0 3px 3px 0;
+  background: rgb(var(--accent-rgb) / .09); color: var(--accent);
+}
+.model-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
+.model-receipt > :last-child { color: var(--text-muted); font: 400 12px/18px var(--font); }
+/* The concluded /model picker: one sentence, the model and effort named once. */
+.model-conclusion { gap: 4px 6px; color: var(--text); font: 400 14px/20px var(--font); }
+.model-conclusion > .model-conclusion-mark { flex: none; color: var(--ok); }
+.model-conclusion > .model-conclusion-tail { color: var(--text-muted); font: 400 14px/20px var(--font); }
+.model-conclusion .model-badge { font-size: 13px; line-height: 18px; }
+.model-conclusion .model-name, .model-conclusion .model-effort { white-space: nowrap; max-width: none; }
+
+/* Discord parity, from a side-by-side comparison: */
+.md-gap {
+  height: 22px;
+}
+.container .md-gap {
+  height: 19.25px;
+}
+/* Numbered lists: the number sits on the content edge, text after it. */
+.message-body .markdown > ol,
+.message-body .markdown > ol:first-child {
+  padding-left: 0;
+  list-style-position: inside;
+}
+.meta-line,
+.meta-line * {
+  font-variant-numeric: normal;
+}
+.message-body .text-file-body {
+  background: var(--card-bg, var(--bg-3));
+}
+/* Discord's tones, sampled from a screen capture: body #efeff1, while quoted text
+   (bold included), -# subtext, step lines and the run footer are #abacb2, our --text-muted. */
+.markdown blockquote,
+.markdown blockquote strong,
+.markdown blockquote em,
+.subtext,
+.subtext strong,
+.relay,
+.relay strong,
+.meta-line {
+  color: var(--text-muted);
+}
+/* Inside quiet lines, machine tokens keep the line's own font and tone (Discord has none). */
+.subtext :is(.sem-path, .sem-id, .sem-num, .sem-key),
+.relay :is(.sem-path, .sem-id, .sem-num, .sem-key),
+.meta-line :is(.sem-path, .sem-id, .sem-num, .sem-key) {
+  font: inherit;
+  color: inherit;
+}
+

@@ -1,0 +1,129 @@
+/* Phones keep their own spacing; the avatar and gutter are Discord's on iPhone (40pt at 16, text at 68). */
+@media (max-width: 767px) {
+  :root {
+    --gutter: 68px;
+    --row-pad: 3px;
+    --group-gap: 13px;
+  }
+  .message {
+    padding-left: var(--gutter);
+    padding-right: 16px;
+  }
+  .message-head .avatar.inline {
+    left: 16px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* Phone type and sizes, measured from Discord on iPhone (1pt = 1 CSS px): 14pt categories
+   44.8pt below the row above and 39pt above the next, a 14.7pt "#", 48pt server icons 12pt
+   apart, a 56pt user panel, a 57pt composer and a 13pt header subtitle. */
+@media (max-width: 767px) {
+  :root {
+    --dock-h: 56px;
+  }
+  .category {
+    margin-top: 17px;
+  }
+  .category-name {
+    padding: 0 8px 11px;
+    font: 600 14px/18px var(--font);
+  }
+  .category-name > svg {
+    width: 11px;
+    height: 11px;
+  }
+  .channel .hash {
+    font: 400 20px/22px var(--font-glyph);
+  }
+  .rail {
+    gap: 12px;
+  }
+  .rail-guild {
+    width: 48px;
+    height: 48px;
+  }
+  .chat-sub {
+    font-size: 13px;
+  }
+}
+
+/* System light on your avatar: Discord's status dot, telling the system's state. */
+.system-light {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  cursor: help;
+  outline-offset: 1px;
+}
+.system-light > i {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.system-light.amber > i {
+  background: var(--warn);
+}
+.system-light.red > i {
+  background: var(--danger);
+}
+.system-pop {
+  position: fixed;
+  left: 8px;
+  bottom: calc(var(--dock-h) + 16px + env(safe-area-inset-bottom));
+  width: min(320px, calc(100vw - 16px));
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: var(--sheet);
+  box-shadow: var(--shadow-float);
+  font: 400 13px/18px var(--font);
+  color: var(--text);
+  text-align: left;
+  cursor: default;
+  z-index: 60;
+}
+.system-pop b {
+  font: 600 14px/18px var(--font);
+  color: var(--text-strong);
+}
+.system-light:hover .system-pop,
+.system-light:focus-visible .system-pop {
+  display: flex;
+}
+.sys-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sys-row > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.sys-row > i.ok {
+  background: var(--ok);
+}
+.sys-row > i.warn {
+  background: var(--warn);
+}
+.sys-row > i.bad {
+  background: var(--danger);
+}
+.category-name.down {
+  opacity: 0.5;
+}
+

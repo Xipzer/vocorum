@@ -1,0 +1,108 @@
+/* Markdown */
+.markdown {
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+  max-width: var(--measure);
+}
+.paragraph {
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  color: var(--text-strong);
+  text-wrap: balance;
+}
+.markdown h1 {
+  font-size: 24px;
+  line-height: 30px;
+}
+.markdown h2 {
+  font-size: 20px;
+}
+.markdown h3 {
+  font-size: 16px;
+  line-height: 22px;
+}
+.subtext {
+  font: 400 12px/16px var(--font);
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+}
+.subtext em {
+  font-style: italic;
+}
+.subtext strong {
+  font-weight: 500;
+}
+.markdown ul,
+.markdown ol {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.markdown blockquote {
+  margin: 4px 0;
+  padding-left: 12px;
+}
+.markdown code {
+  background: var(--code-bg, var(--bg-3));
+  border-radius: var(--r-inline);
+  font-family: var(--mono);
+  /* 14px in 16px text: Discord's inline code, the same 8.4px character pitch as its code blocks. */
+  font-size: 87.5%;
+  font-variant-ligatures: none;
+}
+.codeblock {
+  position: relative;
+  margin: 6px 0 8px;
+  max-width: var(--measure-wide);
+}
+.codeblock pre {
+  margin: 0;
+  overflow-x: auto;
+}
+.codeblock pre code {
+  background: none;
+  padding: 0;
+}
+.codeblock-copy {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  font: 500 12px/16px var(--font);
+  padding: 2px 8px;
+  border-radius: var(--r-control);
+  background: var(--bg-4);
+  color: var(--text);
+  opacity: 0;
+  transition: opacity var(--fast);
+}
+.codeblock:hover .codeblock-copy,
+.codeblock-copy:focus {
+  opacity: 1;
+}
+@media (hover: none) {
+  .codeblock-copy {
+    opacity: 1;
+  }
+}
+.mention {
+  color: var(--accent);
+  font-weight: 500;
+  cursor: pointer;
+}
+.timestamp-mention {
+  color: var(--text-strong);
+}
+.spoiler {
+  background: var(--bg-4);
+  color: transparent;
+  border-radius: var(--r-inline);
+  cursor: pointer;
+}
+.spoiler.shown {
+  background: rgb(255 255 255 / 0.06);
+  color: inherit;
+}
+

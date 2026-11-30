@@ -4,12 +4,14 @@
 
 import { isMac } from './columns.ts'
 import { elapsedRun } from './run-clock.ts'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SessionSummary } from './api.ts'
 import { Icon } from './icons.tsx'
 import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
-import { snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { useStable } from './stable.ts'
+import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { drawn } from './perf.ts'
 import { plain } from './text.ts'
 
 function age(iso: string | number, now: number) {
@@ -30,7 +32,10 @@ function dismiss(session: SessionSummary) {
   localStorage.setItem('dismissed', JSON.stringify(dismissed))
 }
 
-function Row({ session, now, onOpen, names, onDismiss }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: () => void }) {
+// Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
+// its own session. So its props must keep their identity (see OverviewBody).
+const Row = memo(function Row({ session, now, onOpen, names, onDismiss }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary) => void }) {
+  drawn('overview-row')
   const [chose, setChose] = useState<string | null>(null)
   const machineName = useMachineName()
   const [busy, setBusy] = useState(false)
@@ -63,7 +68,7 @@ function Row({ session, now, onOpen, names, onDismiss }: { session: SessionSumma
         </span>
         <span className="ov-age num">{session.state !== 'busy' ? age(session.since, now) : runAge !== null ? age(0, runAge) : ''}</span>
       </button>
-      <button className="icon-button ov-dismiss" onClick={onDismiss} aria-label="Dismiss" title="Dismiss">
+      <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
         <Icon name="close" size={16} />
       </button>
       {line && <div className="ov-line">{line}</div>}
@@ -89,7 +94,7 @@ function Row({ session, now, onOpen, names, onDismiss }: { session: SessionSumma
       {failed && <div className="ov-line error">{failed}</div>}
     </div>
   )
-}
+})
 
 const SECTIONS: Array<{ state: SessionSummary['state']; title: string }> = [
   { state: 'waiting', title: 'Needs you' },
@@ -130,7 +135,7 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: n
           <h3>Needs you{needs.length > 0 && <> · <span className="num">{needs.length}</span></>}</h3>
           <div className="ovg-cards">
             {needs.length === 0 && <div className="ov-empty">Nothing from the agents needs you.</div>}
-            {needs.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={() => onDismiss(session)} />)}
+            {needs.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />)}
             {extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
           </div>
         </div>
@@ -177,7 +182,7 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: n
           {done.length > 0 && (
             <div className="ov-section">
               <h3>Done since you looked · <span className="num">{done.length}</span></h3>
-              {done.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={() => onDismiss(session)} />)}
+              {done.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />)}
             </div>
           )}
         </aside>
@@ -188,23 +193,31 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: n
 
 // What needs you across the hub, as rows: the Overview page, and on a wide screen the
 // Activity column beside every conversation.
-export function OverviewBody({ onOpen, footer = true, width = 0 }: { onOpen: (id: string) => void; footer?: boolean; width?: number }) {
+export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: { onOpen: (id: string) => void; footer?: boolean; width?: number }) {
+  drawn('overview')
   const sessions = useStore((d) => d.sessions)
   const machines = useStore((d) => d.machines)
   const machineName = useMachineName()
   const seen = useStore((d) => d.seen)
   const users = useStore((d) => d.state?.users)
-  const channels = useStore((d) => d.state?.channels)
-  const names = (text: string) =>
-    plain(
-      text,
-      (id) => {
-        const u = users?.find((x) => x.id === id)
-        return u ? (u.global_name ?? u.username) : null
-      },
-      (id) => channels?.find((c) => c.id === id)?.name ?? null,
-    )
+  // Mentions in a session's text as names. The same function until a name can have changed (the
+  // channel list itself is replaced by every message), so rows are not drawn again for nothing.
+  const named = useStore((d) => nameVersion(d.state))
+  const names = useCallback(
+    (text: string) =>
+      plain(
+        text,
+        (id) => {
+          const u = users?.find((x) => x.id === id)
+          return u ? (u.global_name ?? u.username) : null
+        },
+        (id) => (store.data.state && byId(store.data.state.channels, id)?.name) ?? null,
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [users, named],
+  )
   const [now, setNow] = useState(Date.now())
+  const { onOpen, onDismiss } = useStable({ onOpen: openLatest, onDismiss: (session: SessionSummary) => (dismiss(session), setNow(Date.now())) })
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(id)
@@ -219,7 +232,7 @@ export function OverviewBody({ onOpen, footer = true, width = 0 }: { onOpen: (id
   const running = groups[2]!.items.length
   // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  if (width >= 1500) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={(session) => (dismiss(session), setNow(Date.now()))} />
+  if (width >= 1500) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
   return (
     <div className="ov">
       {machines.length > 0 && (
@@ -244,7 +257,7 @@ export function OverviewBody({ onOpen, footer = true, width = 0 }: { onOpen: (id
                 {group.title} · <span className="num">{group.items.length}</span>
               </h3>
               {group.items.map((session) => (
-                <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={() => (dismiss(session), setNow(Date.now()))} />
+                <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
               ))}
             </div>
           )}

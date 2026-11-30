@@ -1,0 +1,97 @@
+/* Slash commands inline, like Discord: the command chip, then "name: value" fields. */
+.slash-line-wrap {
+  position: relative;
+}
+.slash-line-wrap > .palette {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+}
+.palette-head {
+  padding: 6px 8px;
+  font: 600 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.slash-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 4px 6px 8px;
+}
+.slash-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-inline);
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: var(--accent);
+  font: 600 15px/20px var(--font);
+}
+.slash-sub {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-inline);
+  color: var(--text-muted);
+  font: 500 14px/18px var(--font);
+}
+.slash-sub.on {
+  background: var(--fill-selected);
+  color: var(--text-strong);
+}
+.slash-arg {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--r-inline);
+  background: var(--fill-hover);
+  border: 1px solid transparent;
+}
+.slash-arg.focus {
+  border-color: rgb(var(--accent-rgb) / 0.6);
+}
+.slash-arg-name {
+  font: 600 14px/18px var(--font);
+  color: var(--text-muted);
+  margin-right: 6px;
+}
+.slash-arg input {
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text-strong);
+  font: 400 15px/20px var(--font);
+  min-width: 0;
+}
+.slash-arg input::placeholder {
+  color: var(--text-faint);
+}
+.slash-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  outline: none;
+  color: var(--text-strong);
+  font: 400 15px/20px var(--font);
+}
+.slash-file > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash-file > .muted {
+  color: var(--text-faint);
+}
+.slash-hint {
+  margin-left: auto;
+  font: 400 12px/16px var(--font);
+}
+.slash-error {
+  padding: 0 12px 8px;
+}
+

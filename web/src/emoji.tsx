@@ -1,7 +1,7 @@
 // Unicode emoji drawn as Twemoji images (CC-BY 4.0, web/public/emoji), as Discord does: the
 // same look on every system, even one with no emoji font. Each glyph is its own small file,
 // fetched only when it is first shown. Form fields can't hold images; they fall back to the
-// Twemoji font in styles.css.
+// Twemoji font in styles/01-tokens-base.css.
 
 import { useState, type ReactNode } from 'react'
 import { api, type CustomEmojiInfo } from './api.ts'

@@ -51,6 +51,6 @@ dialog.update-check[open] { display: grid; place-items: center; }
 }
 html[data-chrome='windows'] .titlebar-update { right: 146px; }
 .titlebar-update:hover { background: rgb(255 255 255 / 0.08); }
-/* Under a finger it changes at once, as the base sheet's touch reset asks (styles.css, `*:hover`). */
+/* Under a finger it changes at once, as the base sheet's touch reset asks (styles/11-phone-stack.css, `*:hover`). */
 @media (pointer: coarse) { :where(.titlebar-update):hover { transition: none; } }
 .titlebar-update svg { width: 16px; height: 16px; fill: currentColor; }

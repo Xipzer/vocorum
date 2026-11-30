@@ -1,0 +1,253 @@
+/* Modal: centred on desktop, a bottom sheet on phones */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.72);
+  display: grid;
+  place-items: center;
+  /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is
+     up is seen, and is the one Escape closes. */
+  z-index: 56;
+  padding: 16px;
+  animation: fade var(--backdrop-in) var(--pop-ease);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+/* Discord's modal: the card grows from 0.9 as it fades in; on close it shrinks and fades
+   quickly while the backdrop follows. data-leaving is set by leave() in text.ts. */
+.overlay[data-leaving] {
+  pointer-events: none;
+  animation: fade-out var(--backdrop-out) var(--pop-ease) forwards;
+}
+.overlay[data-leaving] > * {
+  animation: card-out var(--card-out) var(--pop-ease) forwards;
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+@keyframes card-out {
+  to {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+/* The quick switcher opens on one frame, as in Discord. */
+.switcher-overlay {
+  animation: none;
+}
+/* The card takes focus when nothing inside asked for it; it shows no ring for that. */
+.overlay > [role='dialog']:focus {
+  outline: none;
+}
+.modal {
+  animation: card-in var(--card-in) var(--pop-ease);
+  width: 100%;
+  max-width: 480px;
+  background: var(--float-bg, var(--sheet));
+  border-radius: var(--r-float);
+  box-shadow: inset 0 0 0 1px var(--float-line, var(--line-card)), var(--shadow-float);
+  overflow: hidden;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+}
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 16px 0 24px;
+}
+.modal-header h2 {
+  margin: 0;
+  font: 600 20px/24px var(--font);
+  color: var(--text-strong);
+}
+.modal-body {
+  padding: 16px 24px 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.field-label {
+  font: 500 16px/20px var(--font);
+  color: var(--text);
+}
+.field-description {
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.field input,
+.field textarea,
+.field select {
+  background: var(--bg-3);
+  border: 0;
+  border-radius: var(--r-field);
+  padding: 9px 12px;
+  outline: none;
+  font-size: 16px;
+  box-shadow: inset 0 0 0 1px transparent;
+  transition: box-shadow var(--fast);
+}
+.field input:focus,
+.field textarea:focus,
+.field select:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.field .select {
+  max-width: none;
+  margin: 0;
+}
+/* A bot modal's checkbox: the settings radio row with a 20px rounded square. */
+.modal-check .settings-dot {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-inline);
+  color: var(--accent-ink);
+}
+.settings-radio.modal-check.on .settings-dot {
+  background: var(--accent);
+  box-shadow: none;
+}
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 24px;
+}
+.grab {
+  display: none;
+}
+
+/* Create Thread and Forward (MessageDialogs.tsx). */
+.modal-sub {
+  margin: 4px 24px 0;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.message-quote {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--line-card);
+  border-radius: var(--r-inline);
+  background: var(--bg-3);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--text-muted);
+}
+.message-quote strong {
+  flex: none;
+  color: var(--text);
+  font-weight: 500;
+}
+.message-quote span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forward-dialog .modal-body {
+  gap: 8px;
+}
+.forward-search,
+.forward-note {
+  height: var(--control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-field);
+  background: var(--bg-3);
+  outline: none;
+  font-size: 14px;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.forward-search:focus,
+.forward-note:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.forward-note {
+  flex: 1;
+  min-width: 0;
+}
+.forward-list {
+  display: flex;
+  flex-direction: column;
+  height: 264px;
+  overflow-y: auto;
+  margin: 0 -8px;
+}
+.forward-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text);
+  font: 500 14px/18px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.forward-item > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.forward-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .forward-item:hover {
+    background: var(--fill-hover);
+  }
+}
+.forward-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.forward-sub {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font: 400 12px/16px var(--font);
+}
+.forward-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border: 1.5px solid var(--text-faint);
+  border-radius: var(--r-inline);
+  color: var(--accent-ink);
+}
+.forward-item.on .forward-check {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+

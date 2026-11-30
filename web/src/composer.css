@@ -182,7 +182,7 @@
 .command-receipt small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .command-receipt .icon-button { margin-left: auto; }
 
-/* The message box. Desktop draws it on the whole footer (styles.css), so the box itself steps
+/* The message box. Desktop draws it on the whole footer (styles/08-composer.css), so the box itself steps
    aside. Phones float Discord's iPhone box on the chat: 16pt from each side, 58pt tall for one
    line, 16pt corners, the composer fill and a 1px rule inside its edge, 10pt above the keyboard
    or the home bar. It grows upward; the typing line, receipts and notices sit above it, on the

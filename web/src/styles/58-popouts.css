@@ -1,0 +1,61 @@
+/* Threads, Pinned and Inbox float on desktop as Discord's popouts, hung from their trigger
+   (Panels.tsx places them): height follows the content, the chat keeps its width underneath. */
+@media (min-width: 768px) {
+  .side-panel.popout {
+    position: fixed;
+    right: auto;
+    z-index: 35;
+    width: min(var(--pop-w), calc(100vw - 16px));
+    max-height: min(730px, var(--pop-room, 100dvh));
+    border: 1px solid var(--popout-line, var(--line-raised));
+    border-radius: var(--r-control);
+    box-shadow: var(--shadow-float);
+    overflow: hidden;
+  }
+  .side-panel.popout::before,
+  .popout .panel-close {
+    display: none;
+  }
+  .threads-panel.popout {
+    --pop-w: 556px;
+  }
+  .pins-panel.popout {
+    --pop-w: 422px;
+  }
+  .inbox-panel.popout {
+    --pop-w: 562px;
+  }
+  .popout .panel-head {
+    padding: 0 16px;
+    gap: 8px;
+    border-bottom-color: var(--line-card);
+  }
+  .pins-panel.popout .panel-head,
+  .inbox-panel.popout .panel-head {
+    height: 56px;
+  }
+  .popout .panel-body {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 4px 16px 16px;
+  }
+  .threads-panel.popout .panel-title {
+    flex: none;
+  }
+  /* Discord's Threads header: title, a rule, the search field, Create at the right. */
+  .threads-panel.popout .panel-search {
+    flex: none;
+    width: 296px;
+    margin-left: 8px;
+    padding: 0 0 0 16px;
+    border-left: 1px solid var(--line-card);
+  }
+  .threads-panel.popout .thread-create {
+    margin-left: auto;
+    font: 600 14px/18px var(--font);
+  }
+  .popout .panel-section {
+    padding: 0;
+  }
+}
+

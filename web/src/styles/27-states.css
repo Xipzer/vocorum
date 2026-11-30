@@ -1,0 +1,283 @@
+/* ===== States. One spec per kind of control. ===== */
+:root {
+  --t-fast: 120ms var(--ease-out);
+  --t-move: 220ms var(--ease-out);
+}
+/* Icon button: 32px, 8px corners; hover fill, pressed/open stronger, open panel = bright glyph. */
+.icon-button {
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+@media (hover: hover) {
+  .icon-button:hover:not(:disabled) {
+    background: var(--fill-control-hover);
+    color: var(--text-strong);
+  }
+}
+.icon-button:active:not(:disabled),
+.icon-button[aria-expanded='true'] {
+  background: var(--fill-control-press);
+  color: var(--text-strong);
+}
+.icon-button[aria-pressed='true'] {
+  color: var(--text-strong);
+}
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.icon-button:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+/* Glyph sizes by role, matched to Discord's ink (about 14px in chrome): chrome 22,
+   menus and the hover toolbar 20, fields and rows 18. */
+.chat-actions .icon-button > svg,
+.composer .icon-button > svg,
+.user-panel > .icon-button > svg,
+.panel-head .icon-button > svg,
+.menu > svg {
+  width: 22px;
+  height: 22px;
+}
+/* Discord's header glyphs are 20px on desktop. */
+@media (min-width: 768px) {
+  .chat-actions .icon-button > svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+.message-actions > button > svg,
+.sheet-item > svg {
+  width: 20px;
+  height: 20px;
+}
+/* Rows: channels, threads, settings nav, members, results, your identity in the panel. */
+.channel,
+.category-name,
+.user-panel-me,
+.member,
+.result,
+.side-panel .thread-row,
+.thread-card,
+.crumb-parent,
+.sheet-item,
+.menu-item,
+.rail-guild,
+.rail-pip,
+.button,
+.search {
+  transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+@media (hover: hover) {
+  .channel:hover:not(.active),
+  .user-panel-me:hover,
+  .member:hover,
+  .result:hover {
+    background: var(--fill-hover);
+    color: var(--text);
+  }
+  .category-name:hover,
+  .category-name:hover svg {
+    color: var(--text);
+  }
+  .crumb-parent:hover {
+    background: none;
+    color: var(--text-strong);
+  }
+}
+.user-panel-me:active,
+.result:active {
+  background: var(--fill-press);
+}
+.channel:focus-visible,
+.category-name:focus-visible,
+.user-panel-me:focus-visible,
+.member:focus-visible,
+.result:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.category-name {
+  border-radius: var(--r-inline);
+}
+/* Cards: a lift on hover, more when pressed. */
+@media (hover: hover) {
+  .thread-card:hover,
+  .side-panel .thread-row:hover {
+    background: color-mix(in srgb, var(--bg-3), #fff 6%);
+  }
+}
+.thread-card:active,
+.side-panel .thread-row:active {
+  background: color-mix(in srgb, var(--bg-3), #fff 10%);
+}
+/* Menu items: hover and keyboard focus look the same; icons follow the label. */
+.sheet-item,
+.menu-item {
+  height: auto;
+  min-height: 34px;
+  border-radius: var(--r-inline);
+}
+@media (hover: hover) {
+  .sheet-item:hover,
+  .menu-item:hover {
+    background: var(--fill-menu-hover);
+    color: var(--text-strong);
+  }
+  .sheet-item:hover > svg,
+  .menu-item:hover > svg {
+    color: currentColor;
+  }
+  .sheet-item.red:hover,
+  .menu-item.red:hover {
+    color: #fff;
+  }
+}
+.sheet-item:focus-visible,
+.menu-item:focus-visible {
+  outline: none;
+  background: var(--fill-menu-hover);
+  color: var(--text-strong);
+}
+.sheet-item:focus-visible > svg {
+  color: currentColor;
+}
+.sheet-item:active,
+.menu-item:active {
+  background: var(--fill-press);
+}
+.menu-item .swatch {
+  margin: 0 4px;
+}
+.menu-pop .menu-item {
+  gap: 8px;
+}
+/* Fields: darker than their surface with a 1px rule; the rule brightens on hover and turns accent on focus. */
+.search {
+  background: var(--search-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #000 30%));
+  border: 1px solid var(--search-line, var(--line-raised));
+}
+@media (hover: hover) {
+  .search:hover {
+    border-color: color-mix(in srgb, var(--line-raised), #fff 12%);
+  }
+}
+.search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.side-panel {
+  --backdrop: var(--bg-2);
+}
+@media (min-width: 768px) {
+  .footer:focus-within {
+    border-color: var(--composer-focus-line, rgb(var(--accent-rgb) / 0.6));
+  }
+}
+/* Buttons: one height (32), 12px sides, one semibold weight; secondary is a white overlay
+   (not a field); primary darkens. */
+.button {
+  padding: 0 var(--control-pad);
+  font: 600 14px/20px var(--font);
+  background: var(--button-fill, var(--fill-control-hover));
+}
+@media (hover: hover) {
+  .button:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.14);
+  }
+  .button.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent), #000 12%);
+  }
+}
+.button:active:not(:disabled) {
+  background: rgb(255 255 255 / 0.18);
+}
+.button.primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--accent), #000 20%);
+}
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.button:disabled {
+  opacity: var(--disabled-opacity);
+}
+/* One radio: 20px. Off is a thin ring over a slightly sunk well; on is a filled accent
+   disc with an 8px dark centre. */
+.sheet-item .sheet-radio {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--radio-ring, #63636b);
+  background: rgb(0 0 0 / 0.15);
+}
+.sheet-item .sheet-radio.on {
+  background: var(--accent);
+  box-shadow: inset 0 0 0 6px var(--accent), inset 0 0 0 10px var(--accent-ink);
+}
+/* A checkbox row (Hide muted channels): a 20px rounded square, filled accent with a tick when on. */
+.sheet-item .sheet-check {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--r-inline);
+  box-shadow: inset 0 0 0 1px var(--radio-ring, #63636b);
+  background: rgb(0 0 0 / 0.15);
+  color: var(--accent-ink);
+}
+.sheet-item .sheet-check.on {
+  background: var(--accent);
+  box-shadow: none;
+}
+/* Server rail: a 20px pip and a lighter icon on hover; pressed nudges; focus ring on the icon. */
+@media (hover: hover) {
+  .rail-item:hover:not(.active) .rail-pip {
+    height: 20px;
+    opacity: 1;
+  }
+  .rail-item:hover:not(.active) .rail-guild {
+    background: color-mix(in srgb, var(--bg-3), #fff 8%);
+  }
+  .rail-item:hover .rail-guild img {
+    filter: brightness(1.08);
+  }
+}
+.rail-item:active .rail-guild {
+  transform: translateY(1px);
+}
+.rail-item:focus-visible {
+  outline: none;
+}
+.rail-item:focus-visible .rail-guild,
+.side-title:focus-visible .side-title-pill {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.side-title:focus-visible {
+  outline: none;
+}
+/* Hover toolbar: small buttons, corners nested in the bar. */
+.message-actions > button {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  margin: 0 1px;
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+@media (hover: hover) {
+  .message-actions > button:hover {
+    background: var(--fill-control-hover);
+    color: var(--text-strong);
+  }
+}
+.message-actions > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Phone sheets: a real tap response. */
+.sheet-layer.phone .sheet-item:active {
+  background: var(--fill-press);
+}

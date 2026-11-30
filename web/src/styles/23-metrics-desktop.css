@@ -1,0 +1,331 @@
+/* ===== Discord metrics (measured from the desktop app) =====
+   Our colours and fonts, Discord's geometry. Desktop unless stated. */
+:root {
+  --gutter: 72px; /* message content column: 16 + 40 avatar + 16 */
+  --row-pad: 2px; /* inside a message's hover band, above and below: a one-line row is 26px */
+  --group-gap: 17px; /* between one author's group and the next */
+}
+.app {
+  background: var(--bg-1);
+}
+@media (min-width: 768px) {
+  /* Rail and list are one colour; the frame line is the only rule between them. */
+  .sidebar,
+  .sidebar .rail {
+    background: var(--bg-1);
+  }
+  .side-main {
+    background: var(--bg-1);
+    border-right: 0;
+  }
+  .side-title {
+    font: 700 16px/20px var(--font);
+    border-bottom-color: var(--frame-line, var(--line-strong));
+  }
+  .chat-header {
+    border-bottom: 1px solid var(--line-strong);
+    padding-left: 16px;
+  }
+
+  /* Channel list: 32px rows on a 34px pitch, 8px side margins, 8px corners. */
+  .channel-list {
+    --list-inset: 8px;
+    padding: 4px var(--list-inset) 12px;
+  }
+  .channel {
+    height: 32px;
+    margin-bottom: 2px;
+    padding: 0 8px;
+    font: 500 16px/20px var(--font);
+  }
+  /* Row glyphs at Discord's ink in the 20px box: an 18px "#", a 17x14 speaker, 20px nav icons
+     (so every label starts 44px in). */
+  .channel .hash {
+    font: 400 25px/20px var(--font-glyph);
+  }
+  .channel[data-voice-channel] .hash > svg {
+    width: 18px;
+    height: 18px;
+  }
+  .overview-row > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .tree .channel {
+    font: 500 14px/18px var(--font);
+  }
+  /* Thread names start in the channel names' column. */
+  .tree .channel:not(.linked-row) {
+    padding-left: 10px;
+  }
+  .tree .channel.unread {
+    font-weight: 600;
+  }
+  .category-name {
+    padding: 0 8px 6px;
+    font: 500 14px/18px var(--font);
+  }
+
+  /* Header: 16px semibold title 8px after its icon, 32px tool buttons 8px apart, 20px glyphs,
+     244x32 search. Topic and tool glyphs sit at Discord's secondary step (5.96:1 there,
+     --text-faint is 5.99:1 here); hover and pressed still go to full strength. */
+  .chat-title {
+    gap: 8px;
+    font: 600 16px/20px var(--font);
+  }
+  .crumb-parent {
+    font: 600 16px/20px var(--font);
+  }
+  .chat-sub {
+    font: 400 14px/18px var(--font);
+    color: var(--text-faint);
+  }
+  .chat-actions {
+    gap: 8px;
+  }
+  .chat-actions .icon-button {
+    width: 32px;
+    height: 32px;
+    color: var(--text-faint);
+  }
+  .search-field {
+    width: 244px;
+    height: 32px;
+    margin-left: 8px;
+    background: var(--search-bg, var(--bg-1));
+    border: 1px solid var(--line-strong);
+    font: 400 14px/18px var(--font);
+  }
+}
+
+
+/* Messages: 40px avatar in a gutter, content at 72px, 16/22 body, 16 medium author. */
+.message {
+  padding: 2px 16px 2px var(--gutter);
+}
+/* Text ends 40px from the pane edge, as in Discord: the 10px scrollbar gutter plus this. */
+@media (min-width: 768px) {
+  .message:not(.system) { padding-right: 30px; }
+}
+.message-head .avatar.inline {
+  position: absolute;
+  left: 16px;
+  width: 40px;
+  height: 40px;
+  font-size: 16px;
+}
+.message:has(.reply-preview) .message-head .avatar.inline {
+  top: calc(var(--row-pad) + 24px);
+}
+.author {
+  font: 500 16px/22px var(--font);
+}
+.message-head {
+  line-height: 22px;
+  margin-bottom: 0;
+}
+/* The tag sits 4px after the name; the time 8px after whichever comes last. */
+@media (min-width: 768px) {
+  .message-head {
+    gap: 4px;
+  }
+  .message-head .message-time {
+    margin-left: 4px;
+  }
+}
+.message-time {
+  font: 400 12px/16px var(--font);
+}
+.markdown {
+  font-size: 16px;
+  line-height: 22px;
+}
+/* Chat font scaling (Accessibility): message text and its line keep Discord's 16/22 ratio. */
+.message .markdown {
+  font-size: var(--chat-font, 16px);
+  line-height: calc(var(--chat-font, 16px) * 1.375);
+}
+/* Chat prose and its nested text use the whole lane. Cards and media size themselves. */
+.message > .message-body,
+.message-body > .markdown,
+.message > .reply-preview,
+.message.system > .clip,
+.message > .steps-list,
+.message .steps-list .markdown,
+.message blockquote > .markdown,
+.message .forwarded-body > .markdown,
+.message .section-body > .markdown,
+.message .edit-box textarea {
+  max-width: none;
+}
+.message blockquote > .markdown { font-size: inherit; line-height: inherit; }
+/* A follow-up row shows its time in the avatar gutter while the pointer is on it, as in
+   Discord: 11px, ending at the avatar's right edge, on the row's first line. */
+.row-time {
+  display: none;
+}
+@media (min-width: 768px) and (hover: hover) {
+  .chat:not(.picking) .message.compact:not(.needs):hover > .row-time {
+    display: block;
+    position: absolute;
+    left: 0;
+    top: var(--row-pad);
+    width: 56px;
+    font: 400 11px/calc(var(--chat-font, 16px) * 1.375) var(--font);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+    color: var(--text-faint);
+  }
+}
+.row-time .silent-mark {
+  margin-left: 2px;
+  vertical-align: -3px;
+}
+/* Discord holds a quote and a code block to 90% of the text column (quote text 8px inside that). */
+@media (min-width: 768px) {
+  .message-body > .markdown > blockquote,
+  .message-body > .markdown > .codeblock {
+    max-width: 90%;
+  }
+  .message-body > .markdown > blockquote {
+    padding-right: 8px;
+  }
+}
+.message.system {
+  padding-left: var(--gutter);
+  font: 400 14px/20px var(--font);
+  gap: 0;
+}
+.message.system > svg {
+  position: absolute;
+  left: 28px;
+  width: 16px;
+  height: 16px;
+}
+.message.system.thread-created > svg {
+  top: 4px;
+  margin: 0;
+}
+.channel-start,
+.day-divider,
+.new-divider,
+.run-fold {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+.channel-start {
+  padding-left: 0;
+  padding-right: 0;
+}
+.day-divider {
+  font: 600 12px/16px var(--font);
+}
+
+/* Thread card: Discord's 4px corners, 14px semibold title and count. */
+.thread-card {
+  min-width: 0;
+  width: min(498px, 100%);
+  padding: 8px 12px;
+  border-radius: var(--r-inline);
+  background: var(--bg-3);
+}
+.thread-card-name {
+  font: 600 14px/20px var(--font);
+}
+.thread-card-count {
+  font: 600 14px/20px var(--font);
+}
+.thread-card-meta {
+  font: 400 14px/20px var(--font);
+}
+/* Desktop, as measured in Discord: system rows read at 16px with the names at full strength,
+   a 20px glyph centred on the avatar column, and the same gap as any new group. The thread
+   card is 56px (7px inside its 1px rule, two 20px lines), 4px under its line, 5px clear
+   below, with the count straight after the title. Phones keep the compact row and card. */
+@media (min-width: 768px) {
+  .message.system {
+    margin-top: var(--group-gap);
+    font: 400 16px/22px var(--font);
+  }
+  .message.system strong {
+    color: var(--text-strong);
+  }
+  .message.system > svg {
+    left: 26px;
+    width: 20px;
+    height: 20px;
+  }
+  .thread-card {
+    gap: 0;
+    margin-top: 4px;
+    padding: 7px 8px;
+  }
+  .message.thread-created .thread-card {
+    margin-bottom: 5px;
+  }
+  .thread-card-count {
+    margin-left: 0;
+    padding-left: 0;
+  }
+}
+
+/* Menus (desktop): 1px rule, 8px corners and padding, 4px item corners. Rows are 8px of
+   padding around their content: 34 for a label, 36 with a 20px icon or radio, 52 with a sublabel. */
+@media (min-width: 768px) {
+  .sheet {
+    /* As wide as its longest label (160 to 320), wherever it opens. */
+    width: max-content;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-control);
+    padding: 8px;
+  }
+  .sheet-item {
+    padding: 8px;
+    border-radius: var(--r-inline);
+    font: 500 14px/18px var(--font);
+  }
+  .sheet-group + .sheet-group {
+    margin: 8px 0 0;
+    padding-top: 8px;
+  }
+}
+
+/* Members: 40px rows on a 42px pitch, 32px avatars, 16px medium names. */
+.member {
+  height: 40px;
+  margin: 0 8px 2px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+}
+.member-name b {
+  font: 500 16px/20px var(--font);
+}
+.member-note {
+  font: 400 12px/14px var(--font);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.member-name {
+  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.member-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* The BOT tag: 16px tall, 4px corners, solid accent. */
+.bot-tag {
+  height: 16px;
+  padding: 0 5px;
+  border-radius: var(--r-inline);
+  background: var(--accent);
+  color: var(--on-accent, #001018);
+  font: 700 10px/16px var(--font);
+  vertical-align: 2px;
+}
+

@@ -1,0 +1,144 @@
+/* Messages */
+.message {
+  position: relative;
+}
+.message > * {
+  max-width: var(--measure-wide);
+}
+.message.needs {
+  background: var(--needs-bg, linear-gradient(90deg, rgb(var(--accent-rgb) / 0.09), transparent 85%));
+  box-shadow: inset 2px 0 0 var(--needs-bar, var(--accent));
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.message.highlight {
+  background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+}
+/* The message being replied to stays highlighted while the reply bar is up, hovered or not. */
+.message.replying,
+.message.replying:not(.needs):hover {
+  background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+}
+.message-body {
+  min-width: 0;
+}
+.message-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.author {
+  color: var(--text-strong);
+}
+.message-time {
+  color: var(--time-text, var(--text-faint));
+  font-variant-numeric: tabular-nums;
+}
+.silent-mark {
+  display: inline-flex;
+  color: var(--time-text, var(--text-faint));
+}
+.edited {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.message.system {
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+  margin-top: 8px;
+}
+.message.system strong {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.message.system .clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.reply-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  padding-left: 22px;
+  position: relative;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+.reply-preview strong {
+  color: var(--text);
+  font-weight: 500;
+}
+.reply-preview span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reply-spine {
+  position: absolute;
+  left: 9px;
+  top: 8px;
+  width: 10px;
+  height: 10px;
+  border-left: 1.5px solid var(--spine);
+  border-top: 1.5px solid var(--spine);
+  border-top-left-radius: 4px;
+}
+.message-actions {
+  position: absolute;
+  display: flex;
+  z-index: 3;
+}
+.message-actions > button {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+.message-actions > button:hover {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  padding: 2px 0;
+  text-align: left;
+  max-width: 100%;
+}
+.steps b {
+  font-weight: 500;
+  color: var(--text);
+}
+.steps .what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.steps svg {
+  transition: transform var(--fast) var(--ease-out);
+  flex: none;
+}
+.steps.open svg {
+  transform: rotate(90deg);
+}
+.steps-list {
+  padding: 2px 0 4px 20px;
+}
+.steps-list .subtext {
+  line-height: 18px;
+}
+.steps-live {
+  padding: 0 0 2px 20px;
+}
+.steps-live .subtext {
+  line-height: 18px;
+}
+

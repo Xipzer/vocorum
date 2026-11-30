@@ -1,0 +1,111 @@
+/* "More threads" popout from the sidebar's older row: Discord's popout shape. */
+.threads-popout {
+  position: fixed;
+  z-index: 60;
+  width: 280px;
+  padding: 8px;
+  background: var(--float-bg, var(--bg-4));
+  border: 1px solid var(--popout-line, var(--line-raised));
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+}
+.threads-popout-title {
+  padding: 4px 8px 8px;
+  font: 600 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.threads-popout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: 500 14px/18px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.threads-popout-row svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.threads-popout-row:hover {
+  background: var(--fill-menu-hover);
+  color: var(--text-strong);
+}
+.threads-popout-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.threads-popout-age {
+  flex: none;
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+}
+.threads-popout-all {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px;
+  border: 0;
+  border-top: 1px solid var(--line-raised);
+  border-radius: 0 0 4px 4px;
+  background: none;
+  color: var(--accent);
+  font: 600 13px/16px var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.threads-popout-all:hover {
+  text-decoration: underline;
+}
+
+/* An opened relay keeps the subtext voice: small, quiet, lists and code included. */
+.relay .markdown {
+  font: inherit;
+  color: inherit;
+  max-width: none;
+}
+.relay .markdown ul,
+.relay .markdown ol {
+  margin: 2px 0;
+  padding-left: 16px;
+}
+.relay .markdown li + li {
+  margin-top: 2px;
+}
+.relay .markdown code {
+  font-size: 11px;
+}
+.relay .markdown strong {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tool-name {
+  font: 500 12px/1 var(--mono);
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+.status-row.tool .status-text em {
+  color: var(--text-muted);
+}
+
+/* The relay's chevron leads, as a disclosure: › closed, ⌄ open. */
+.relay-toggle {
+  margin-left: -2px;
+}
+.relay-toggle svg {
+  transform: none;
+}
+.relay.open .relay-toggle svg {
+  transform: rotate(90deg);
+}
+

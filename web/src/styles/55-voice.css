@@ -1,0 +1,307 @@
+/* Voice: Discord's call screen. Tiles with a ring while someone speaks, a raised control
+   bar (red when the mic is off, a red leave), and a strip above the user panel. */
+.voice-view {
+  display: flex;
+  flex-direction: column;
+}
+.voice-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+.voice-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+  font: 400 16px/22px var(--font);
+  color: var(--text-muted);
+}
+.voice-empty b {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.voice-tiles {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  max-width: 960px;
+}
+.voice-tiles.n2,
+.voice-tiles.n3,
+.voice-tiles.n4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.voice-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-float);
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1px var(--line-card);
+  transition: box-shadow var(--t-fast);
+}
+.voice-tiles.n1 .voice-tile {
+  max-width: 720px;
+  margin: 0 auto;
+  width: 100%;
+}
+.voice-tile.speaking {
+  box-shadow: inset 0 0 0 2px var(--ok), 0 0 0 1px var(--ok);
+}
+.voice-tile .avatar {
+  width: 80px;
+  height: 80px;
+  font-size: 32px;
+}
+.voice-tile-name {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 4px 10px;
+  border-radius: var(--r-control);
+  background: rgb(0 0 0 / 0.55);
+  font: 600 14px/18px var(--font);
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-flag {
+  flex: none;
+  color: var(--danger);
+}
+.voice-error {
+  margin: 0 16px 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: rgb(255 77 94 / 0.1);
+  color: var(--danger-text);
+  font: 400 14px/18px var(--font);
+}
+.voice-dock-bar {
+  padding: 0 16px calc(16px + env(safe-area-inset-bottom));
+}
+.voice-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  border-radius: var(--r-sheet);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+}
+.voice-button {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 16px;
+  background: var(--fill-hover);
+  color: var(--text);
+  transition: background-color var(--t-fast), color var(--t-fast);
+}
+@media (hover: hover) {
+  .voice-button:hover {
+    background: var(--fill-control-hover);
+  }
+}
+.voice-button.off {
+  background: rgb(255 77 94 / 0.14);
+  color: var(--danger);
+}
+.voice-button.leave {
+  background: var(--danger-fill);
+  color: #fff;
+}
+.voice-join {
+  flex: 1;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--ok);
+  color: var(--on-ok, #04130d);
+  font: 600 16px/20px var(--font);
+}
+.voice-join:disabled {
+  opacity: var(--disabled-opacity);
+}
+@media (max-width: 767px) {
+  .voice-tile {
+    aspect-ratio: 1;
+  }
+  .voice-tiles.n1 .voice-tile {
+    aspect-ratio: 1;
+  }
+}
+
+/* Sidebar: who is in a voice channel, under its row. */
+.voice-people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 32px;
+}
+.voice-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  font: 500 14px/18px var(--font);
+  color: var(--text-quiet);
+  min-width: 0;
+}
+.voice-person .avatar {
+  width: 22px;
+  height: 22px;
+  font-size: 11px;
+  flex: none;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow var(--t-fast);
+}
+.voice-person.speaking .avatar {
+  box-shadow: 0 0 0 2px var(--ok);
+}
+.voice-person-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Connected: where, floating just above the user panel, with the same edges. */
+.voice-strip {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--dock-h) + 8px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 8px 10px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  box-shadow: inset 0 0 0 1px var(--line-card);
+}
+.voice-strip-where {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.voice-strip-status {
+  font: 600 14px/18px var(--font);
+  color: var(--ok);
+}
+.voice-strip-status.connecting {
+  color: var(--warn);
+}
+.voice-strip-channel {
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-strip .icon-button.off {
+  color: var(--danger);
+}
+.voice-strip .icon-button.leave {
+  color: var(--danger);
+}
+html[data-voice='on'] .sidebar .rail,
+html[data-voice='on'] .side-main {
+  padding-bottom: calc(var(--dock-h) + 80px + env(safe-area-inset-bottom));
+}
+
+/* A bot's activity in voice: "Thinking", "Searching the web", with three soft dots. */
+.voice-activity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font: 400 12px/16px var(--font);
+  color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voice-activity.tile {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 4px 10px;
+  border-radius: var(--r-control);
+  background: rgb(var(--accent-rgb) / 0.12);
+  font-size: 13px;
+}
+.voice-activity-dots {
+  display: inline-flex;
+  gap: 3px;
+  flex: none;
+}
+.voice-activity-dots b {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: voice-dot 1.2s infinite ease-in-out;
+}
+.voice-activity-dots b:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.voice-activity-dots b:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes voice-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-activity-dots b {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+.voice-person-name {
+  display: flex;
+  flex-direction: column;
+}
+.voice-person:has(.voice-activity) {
+  height: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+.voice-person-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+

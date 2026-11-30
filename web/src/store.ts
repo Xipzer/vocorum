@@ -1209,6 +1209,22 @@ function mergeById(base: Message[], incoming: Message[]) {
 
 export const store = new Store()
 
+// A number that changes only when a channel or thread is added, removed or renamed.
+const named = { channels: undefined as unknown, threads: undefined as unknown, text: '', version: 0 }
+export function nameVersion(state: HubState | null): number {
+  if (!state || (state.channels === named.channels && state.threads === named.threads)) return named.version
+  named.channels = state.channels
+  named.threads = state.threads
+  let text = ''
+  for (const c of state.channels) text += `${c.id}:${c.name ?? ''}\n`
+  for (const c of state.threads) text += `${c.id}=${c.name ?? ''}\n`
+  if (text !== named.text) {
+    named.text = text
+    named.version++
+  }
+  return named.version
+}
+
 // A channel or thread by id. A workspace has hundreds, and rows ask on every event: each list
 // is indexed once, when first asked (the lists are replaced, never changed in place).
 const indexes = new WeakMap<Channel[], Map<string, Channel>>()

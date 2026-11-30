@@ -1,0 +1,71 @@
+/* Session status dots */
+.st {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-block;
+}
+.st.waiting {
+  background: var(--accent);
+}
+.st.failed {
+  background: var(--danger);
+}
+.st.busy {
+  background: var(--busy);
+  position: relative;
+  isolation: isolate;
+}
+.st.done {
+  background: var(--text-muted);
+}
+.st.idle {
+  background: var(--spine);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st.busy::before {
+    animation: none;
+  }
+}
+.channel .st {
+  margin-left: 2px;
+}
+.overview-row {
+  margin-bottom: 4px;
+}
+.overview-row svg {
+  flex: none;
+}
+.channel .meta.need {
+  color: var(--accent);
+}
+.category-name.static {
+  cursor: default;
+  padding-left: 8px;
+}
+.chat-titles .rename {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-3);
+  border: 0;
+  border-radius: var(--r-field);
+  padding: 4px 8px;
+  font: 600 14px/20px var(--font);
+  color: var(--text-strong);
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.55);
+}
+@media (pointer: coarse) {
+  .message,
+  .channel {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .message .markdown {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+

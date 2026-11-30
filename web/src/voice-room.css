@@ -1,5 +1,5 @@
-/* The call and the channel's own chat under one header. This sheet loads before styles.css:
-   a rule that changes one of its declarations carries the room's class to outrank it. */
+/* The call and the channel's own chat under one header. This sheet loads after the base
+   (stylesheets.ts); its rules still carry the room's class from when it loaded before it. */
 .voice-room {
   flex: 1;
   min-height: 0;

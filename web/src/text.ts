@@ -8,7 +8,7 @@ export function plain(text: string, userName: (id: string) => string | null = ()
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
     .replace(/<#(\d+)>/g, (_, id: string) => `#${channelName(id) ?? 'channel'}`)
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
-    .replace(/<t:(-?\d+)(?::\w)?>/g, (_, s: string) => new Date(Number(s) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))
+    .replace(/<t:(-?\d+)(?::\w)?>/g, (_, s: string) => formatted(new Date(Number(s) * 1000), 'stamp'))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/\[([^\]\n]+)\]\(<?https?:\/\/[^\s)>]+>?\)/g, '$1')
     .replace(/^\s{0,3}(#{1,3}|-#|>{1,3}|[-*]|\d+\.)\s+/gm, '')
@@ -55,23 +55,27 @@ export function wallHue(name: string): string {
   return HUES[h % HUES.length]!
 }
 
-// Every message row shows a time, and toLocaleTimeString builds a new formatter on each call
-// (about a tenth of a millisecond). One is kept instead, and made again when the computer's
-// time zone or summer time changes, since a formatter keeps the zone it was made in.
+// Dates as text. toLocaleString and its kin build a new formatter on every call (20 to 50
+// microseconds each), and rows ask on every redraw: one formatter of each kind is kept instead,
+// and made again when the computer's time zone or summer time changes, since a formatter keeps
+// the zone it was made in.
+const KINDS = {
+  time: { hour: '2-digit', minute: '2-digit', hour12: false }, // 15:45
+  date: {}, // 24/11/2026, as the computer writes it
+  stamp: { dateStyle: 'medium', timeStyle: 'short' }, // 24 Nov 2026, 15:45
+} satisfies Record<string, Intl.DateTimeFormatOptions>
 let offset = NaN
-let times: Intl.DateTimeFormat, dates: Intl.DateTimeFormat
-function formatted(date: Date, part: 'time' | 'date'): string {
+let formats: Partial<Record<keyof typeof KINDS, Intl.DateTimeFormat>> = {}
+function formatted(date: Date, kind: keyof typeof KINDS): string {
   if (Number.isNaN(date.getTime())) return 'Invalid Date'
   const now = new Date().getTimezoneOffset()
   if (now !== offset) {
     offset = now
-    times = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
-    dates = new Intl.DateTimeFormat()
+    formats = {}
   }
-  return (part === 'time' ? times : dates).format(date)
+  return (formats[kind] ??= new Intl.DateTimeFormat(undefined, KINDS[kind])).format(date)
 }
 export const clock = (iso: string) => formatted(new Date(iso), 'time')
-// The date as the computer writes it: "24/11/2026".
 export const shortDate = (date: Date) => formatted(date, 'date')
 
 // Machine names as people say them: "desktop" reads "Desktop".

@@ -436,9 +436,6 @@ textarea.settings-input {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.settings-input:disabled {
-  opacity: 0.45;
-}
 .settings-select {
   flex: none;
   min-width: 200px;
@@ -477,7 +474,6 @@ select.settings-input {
   gap: 12px;
 }
 .settings-layer .button.danger-fill {
-  background: var(--danger);
   color: #fff;
   font-weight: 600;
 }
@@ -549,7 +545,6 @@ select.settings-input {
   }
 }
 .settings-radio.disabled {
-  opacity: 0.45;
   cursor: not-allowed;
 }
 .settings-radio input {
@@ -1244,7 +1239,6 @@ select.settings-input {
   opacity: 0.6;
 }
 .settings-tri .settings-tri-deny.on {
-  background: var(--danger);
   color: #fff;
 }
 .settings-tri .settings-tri-neutral.on {
@@ -1469,7 +1463,7 @@ select.settings-input {
 }
 
 /* Under a finger a control changes at once. This is the base sheet's touch reset (`*:hover` in
-   styles.css) for the controls here whose transition has the same weight as that reset: this
+   styles/11-phone-stack.css) for the controls here whose transition has the same weight as that reset: this
    sheet comes after the base, so the reset no longer follows them by itself. */
 @media (pointer: coarse) {
   :where(.settings-search, .settings-nav-item, .settings-close, .settings-input, .settings-switch, .settings-theme-tile, .settings-row-tools):hover {

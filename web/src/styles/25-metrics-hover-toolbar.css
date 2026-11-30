@@ -1,0 +1,48 @@
+/* Message hover toolbar: Discord's 34px bar, 1px rule, 8px corners; quick reactions, a rule, then actions. */
+.message-actions {
+  top: -25px;
+  right: 14px;
+  align-items: center;
+  height: 34px;
+  padding: 0 2px;
+  background: var(--bg-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
+}
+.message-actions > button.quick {
+  width: 28px;
+  margin: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.actions-rule {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+}
+
+/* The server name opens the server menu, as in Discord. */
+.side-title {
+  width: 100%;
+  text-align: left;
+}
+@media (min-width: 768px) {
+  .side-title {
+    width: calc(100% + 16px);
+  }
+}
+@media (hover: hover) {
+  .side-title:hover {
+    background: var(--hover);
+  }
+}
+.side-title svg {
+  flex: none;
+  color: var(--text-strong);
+}
+.side-title .admin-mark {
+  color: var(--text-muted);
+}
+
+

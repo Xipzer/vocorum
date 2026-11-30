@@ -1,0 +1,61 @@
+/* Offline: a pill at the top of the window, over the header, never moving the layout. */
+.chat-history { scrollbar-gutter: stable; scrollbar-color: transparent transparent; }
+.chat-history[data-scrolling] { scrollbar-color: var(--scrollbar-active, #44444c) transparent; }
+.chat-history[data-prepending] { overflow-anchor: none; }
+.history-edge { display: flex; justify-content: center; }
+.history-edge button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); color: var(--text-muted); font: 500 13px/18px var(--font); }
+.history-edge svg { transform: rotate(90deg); }
+/* Discord's loading skeleton above the oldest message (f-09): an avatar circle, a name bar,
+   text bars and now and then an attachment block, in a flat grey that breathes gently. */
+.history-skeleton { padding-bottom: 16px; }
+.skeleton-message { position: relative; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 2px 16px 2px var(--gutter); max-width: none; }
+.skeleton-message > i { display: block; background: var(--skeleton, rgb(255 255 255 / 0.06)); }
+.skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; }
+.skeleton-bar { height: 14px; max-width: 480px; border-radius: 7px; }
+.skeleton-bar.name { height: 16px; border-radius: 8px; margin-top: 2px; }
+.skeleton-block { width: min(384px, 70%); height: 200px; border-radius: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-message > i { animation: skeleton-breathe 1.6s ease-in-out infinite; }
+  @keyframes skeleton-breathe { 50% { opacity: 0.55; } }
+}
+/* Discord's gap after a wake: the messages between two loaded stretches, loaded on request. */
+.gap-bar { display: flex; justify-content: center; margin: 8px 16px; }
+.gap-bar button { flex: 1; min-height: var(--control); border-radius: 8px; background: var(--bg-3); color: var(--text-muted); font: 600 14px/18px var(--font); }
+.gap-bar button:hover:not(:disabled) { color: var(--text); }
+@media (prefers-reduced-motion: no-preference) {
+  .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
+  @keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }
+}
+@media (forced-colors: active) { .chat-history { scrollbar-color: auto; } }
+
+.offline-notice {
+  position: fixed;
+  top: calc(var(--chrome, 0px) + env(safe-area-inset-top) + var(--header) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--danger-fill);
+  color: #fff;
+  font: 600 13px/18px var(--font);
+  white-space: nowrap;
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+
+.offline-notice.share-again {
+  height: auto;
+  min-height: 32px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 7px 14px;
+  white-space: normal;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+

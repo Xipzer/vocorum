@@ -1,0 +1,35 @@
+/* Compact message display (Discord's Accessibility > Chat message display): no avatars, the
+   time in the gutter and the name inline before the text on one line. Follow-up rows show
+   their time in the same place on hover. */
+:root[data-messages='compact'] {
+  --gutter: 64px;
+}
+:root[data-messages='compact'] .message:not(.compact):not(.system):not(.needs),
+:root[data-messages='compact'] .message:not(.compact):not(.system):not(.needs):has(.reply-preview) {
+  min-height: 0;
+}
+:root[data-messages='compact'] .message-head {
+  position: relative;
+  float: left;
+  margin-right: 4px;
+}
+:root[data-messages='compact'] .message-head .author {
+  line-height: calc(var(--chat-font, 16px) * 1.375);
+}
+:root[data-messages='compact'] .message-head .author-avatar {
+  display: none;
+}
+:root[data-messages='compact'] .message-head .message-time {
+  position: absolute;
+  left: calc(-1 * var(--gutter));
+  top: 0;
+  width: 56px;
+  margin: 0;
+  font: 400 11px/calc(var(--chat-font, 16px) * 1.375) var(--font);
+  text-align: right;
+  white-space: nowrap;
+}
+:root[data-messages='compact'] .message-body > :not(.message-head, .markdown, .edited-tail),
+:root[data-messages='compact'] .message-body > .markdown > :not(.paragraph) {
+  clear: left;
+}

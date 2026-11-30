@@ -1,0 +1,56 @@
+/* Loading: the V draws itself once, then flips left and right around its upright
+   axis, on a loop. Transform and stroke offset only, no layout. Reduced motion
+   shows the finished mark, still. */
+.splash {
+  height: 100%;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--bg-1);
+}
+.splash .mark {
+  width: 56px;
+  height: 56px;
+}
+.loading-mark {
+  display: inline-grid;
+  place-items: center;
+}
+.loading-mark .mark {
+  width: 100%;
+  height: 100%;
+}
+.loading-inline {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.mark {
+  animation: mark-flip 1.8s cubic-bezier(0.65, 0, 0.35, 1) 0.6s infinite;
+}
+.mark-v {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 52;
+  stroke-dashoffset: 52;
+  animation: mark-draw 0.6s var(--ease-out) forwards;
+}
+@keyframes mark-draw {
+  to { stroke-dashoffset: 0; }
+}
+/* Flip one way, rest, flip back, rest. The far side is a touch dimmer, like a card turning. */
+@keyframes mark-flip {
+  0% { transform: perspective(160px) rotateY(0deg); opacity: 1; }
+  35% { transform: perspective(160px) rotateY(180deg); opacity: 0.85; }
+  50% { transform: perspective(160px) rotateY(180deg); opacity: 0.85; }
+  85% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
+  100% { transform: perspective(160px) rotateY(360deg); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mark { animation: none; }
+  .mark-v { stroke-dashoffset: 0; animation: none; }
+}
+

@@ -1,0 +1,72 @@
+/* Header crumbs, like Discord's: "# channel  ›  thread". The channel is a link back. */
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.crumb-parent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 600 14px/20px var(--font);
+  color: var(--text-muted);
+  text-decoration: none;
+  border-radius: var(--r-inline);
+  padding: 2px 4px;
+  margin-left: -4px;
+  white-space: nowrap;
+}
+.crumb-parent:hover {
+  color: var(--text-strong);
+  background: var(--hover);
+}
+.crumb-parent svg,
+.chat-title .title-icon,
+.crumb-sep {
+  flex: none;
+  color: var(--text-faint);
+}
+.chat-header .phone-only-button {
+  display: none;
+}
+@media (max-width: 767px) {
+  .chat-header .phone-only-button {
+    display: inline-grid;
+  }
+  .chat-title .title-icon {
+    display: none;
+  }
+}
+/* The desktop search: field-shaped, the same filled surface as every field. */
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 200px;
+  height: 28px;
+  margin-left: 4px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  color: var(--search-text, var(--text-faint));
+  font: 400 13px/16px var(--font);
+  transition: width var(--move) var(--ease-out), background var(--fast);
+}
+.search-field:hover {
+  background: var(--bg-4);
+}
+.search-field span {
+  flex: 1;
+  text-align: left;
+}
+.search-field kbd {
+  font: 500 11px/14px var(--font);
+  color: var(--text-faint);
+}
+

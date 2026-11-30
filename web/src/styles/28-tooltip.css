@@ -1,0 +1,68 @@
+/* Tooltip (replaces native titles on chrome controls). */
+.tip {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  padding: 6px 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--float-line, var(--line-raised));
+  background: var(--float-bg, var(--bg-4));
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  font: 500 14px/18px var(--font);
+  color: var(--tip-text, var(--text-strong));
+  white-space: nowrap;
+  transform: translate(-50%, calc(-100% - 8px));
+  animation: tip-in var(--tip-in) var(--pop-ease);
+}
+.tip.out {
+  animation: tip-out var(--tip-out) var(--pop-ease) forwards;
+}
+@keyframes tip-in {
+  from {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+@keyframes tip-out {
+  to {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+.tip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  margin-left: calc(var(--arrow, 0px) - 4px);
+  background: var(--float-bg, var(--bg-4));
+  border-right: 1px solid var(--line-raised);
+  border-bottom: 1px solid var(--line-raised);
+  transform: rotate(45deg);
+}
+.tip.below {
+  transform: translate(-50%, 8px);
+}
+.tip.below::after {
+  top: -5px;
+  bottom: auto;
+  transform: rotate(225deg);
+}
+.tip kbd {
+  margin-left: 8px;
+  font: inherit;
+  color: var(--text-muted);
+}
+/* Reduced motion: no transitions or animations anywhere, including hard-coded ones. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+

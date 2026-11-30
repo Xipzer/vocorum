@@ -1,0 +1,112 @@
+/* Overview */
+.overview .messages {
+  background: var(--bg-2);
+}
+.ov {
+  padding: 8px 24px 24px;
+  min-width: 0;
+}
+.ov-machines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+  margin: 8px 0 8px;
+}
+.ov-machines span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ov-machines b {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+  display: inline-block;
+}
+.dot.off {
+  background: var(--text-faint);
+}
+.ov-section h3 {
+  font: 500 14px/18px var(--font);
+  color: var(--text);
+  margin: 24px 0 6px;
+}
+.ov-item {
+  padding: 8px 12px 10px;
+  border-radius: var(--r-control);
+  margin: 0 -12px;
+}
+@media (hover: hover) {
+  .ov-item:hover {
+    background: var(--hover);
+  }
+}
+.ov-main {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: baseline;
+  width: 100%;
+  text-align: left;
+}
+.ov-main .st {
+  transform: translateY(-1px);
+}
+.ov-title {
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-where {
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+  margin-left: 8px;
+}
+.ov-age {
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+}
+.ov-line {
+  margin: 2px 0 0 28px;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.ov-choices {
+  margin: 8px 0 0 28px;
+}
+.ov-open {
+  margin: 6px 0 0 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 500 13px/18px var(--font);
+  color: var(--accent);
+}
+.ov-empty {
+  margin: 24px 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+@media (max-width: 767px) {
+  .ov {
+    padding: 8px 16px 24px;
+  }
+  .ov-title {
+    white-space: normal;
+  }
+  .ov-where {
+    display: block;
+    margin: 0;
+  }
+}
+

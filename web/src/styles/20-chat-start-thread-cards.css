@@ -1,0 +1,105 @@
+/* The top of a channel or session: what it is, in words, like Discord's welcome. */
+.channel-start {
+  padding: 24px 24px 8px;
+  font: inherit;
+  color: inherit;
+}
+.channel-start .start-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bg-3);
+  color: var(--text-strong);
+  margin-bottom: 12px;
+}
+.channel-start h2 {
+  margin: 0 0 4px;
+  font: 700 24px/30px var(--font);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.channel-start p {
+  margin: 0;
+  font: 400 14px/20px var(--font);
+  color: var(--text-muted);
+}
+
+/* Day dividers: the date centred on a hairline, in conversations and feeds alike. */
+.day-divider {
+  justify-content: center;
+  margin: 20px 24px 4px;
+}
+.day-divider::before {
+  content: '';
+  flex: 1;
+  height: 1px;
+}
+
+/* A thread card: under a starter message or a "started a thread" notice. */
+.message.system.thread-created {
+  align-items: flex-start;
+}
+.message.thread-created .clip {
+  display: block;
+  white-space: normal;
+}
+.message.thread-created .message-time {
+  margin-left: 6px;
+}
+.thread-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: fit-content;
+  max-width: min(520px, 100%);
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+a.thread-card:hover,
+a.crumb-parent:hover {
+  text-decoration: none;
+}
+.thread-card-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-strong);
+}
+.thread-card-name > :not(.thread-card-count):not(i) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.thread-card-name {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.thread-card-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--thread-count, var(--accent));
+}
+.thread-card-meta {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-muted);
+}
+.thread-card-last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.thread-card-meta .muted {
+  flex: none;
+  color: var(--text-faint);
+}
+

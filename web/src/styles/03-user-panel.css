@@ -1,0 +1,171 @@
+/* ===== Dock =====
+   The user panel and the desktop composer float as one pair: the same height
+   (--dock-h, border included), corner, surface and rule, 8px from every edge,
+   and the same inner inset: control boxes sit 9px in (1px border + 4px padding +
+   4px), their 22px glyphs and the avatar 14px in, on both sides of both. Tested. */
+.user-panel {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  height: var(--dock-h);
+  padding: 4px;
+  border-radius: var(--r-control);
+  background: var(--bg-3);
+  border: 1px solid var(--line-card);
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  z-index: 7;
+  text-align: left;
+}
+.sidebar .rail,
+.side-main {
+  padding-bottom: calc(var(--dock-h) + 16px + env(safe-area-inset-bottom));
+}
+.user-panel-me {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  border-radius: var(--r-inline);
+  text-align: left;
+}
+.user-panel > .icon-button {
+  align-self: center;
+  min-width: 32px;
+  height: 32px;
+  margin: 0 4px;
+  padding: 0 5px;
+  border-radius: var(--r-control);
+}
+.user-panel-me:hover {
+  background: var(--hover);
+}
+.user-panel-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font: 500 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.user-panel-name small {
+  font: 400 12px/16px var(--font);
+  color: var(--panel-sub, var(--text-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar {
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  background: var(--bg-4);
+  color: var(--text-strong);
+  font-weight: 600;
+  overflow: hidden;
+  object-fit: cover;
+}
+.avatar.panel {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+.avatar.inline {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+.menu-pop {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: calc(100% + 9px);
+  background: var(--sheet);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  box-shadow: var(--shadow-float);
+  padding: 8px;
+  z-index: 40;
+  /* Discord's server dropdown grows out of its trigger over ~130 ms. */
+  transform-origin: bottom center;
+  animation: menu-in var(--menu-in) var(--pop-ease);
+}
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    scale: 0.1;
+  }
+}
+.menu-pop .menu-label {
+  font: 600 12px/16px var(--font);
+  color: var(--text-faint);
+  padding: 8px 8px 4px;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  font: 500 14px/18px var(--font);
+  color: var(--text);
+  text-align: left;
+}
+.menu-item:hover {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.menu-item.on {
+  color: var(--text-strong);
+}
+.menu-item.on::after {
+  content: '';
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.menu-item.red {
+  color: var(--danger-text);
+}
+.menu-rule {
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line-raised);
+}
+.status-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.status-item-text small {
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.status-item[aria-checked='true'] {
+  color: var(--text-strong);
+  background: var(--fill-menu-hover, var(--active));
+}
+.status-custom {
+  display: flex;
+  align-items: center;
+}
+.status-custom > .icon-button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+}
+
