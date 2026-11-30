@@ -599,6 +599,13 @@
   font: 600 16px/22px var(--font);
   color: var(--text-strong);
 }
+/* A card as wide as its one picture wraps its text to it. */
+.embed-card.hugs-image .embed-heading,
+.embed-card.hugs-image .embed-description,
+.embed-card.hugs-image .embed-footer,
+.embed-card.hugs-image .embed-author {
+  overflow-wrap: anywhere;
+}
 .embed-heading a {
   color: var(--link);
 }

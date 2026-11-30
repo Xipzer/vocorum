@@ -43,6 +43,9 @@ export type LiteMessage = {
   components: any[]
   attachments: Array<{ filename?: string }>
   timestamp: string
+  // Sent to queue or fork (agent-queues.ts), and how it left the queue once its bot said so.
+  delivery?: string
+  outcome?: string
 }
 
 const TOOL_LINE = /^-# (.*(┣|◼︎|◼|■)|\*?_?thinking\b)/
@@ -156,7 +159,9 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
 
 // The rules, newest information first. `messages` is oldest first.
 export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
-  const human = (m: LiteMessage) => m.authorId === ownerId && (m.type === 0 || m.type === 19)
+  // A message he sent to fork is answered in another thread, and a queued one waits its turn: neither
+  // starts a turn here until its bot says it was delivered (a fork never does).
+  const human = (m: LiteMessage) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery === 'queue' && m.outcome === 'delivered'))
   const lastOwner = messages.findLastIndex(human)
   const turn = messages.slice(lastOwner + 1).filter((m) => m.bot && (m.type === 0 || m.type === 19))
   const last = turn.at(-1)
@@ -407,6 +412,7 @@ export class Sessions {
       components: safeJson(r.components),
       attachments: safeJson(r.attachments),
       timestamp: r.timestamp.toISOString(),
+      ...deliveryOf(r.extra),
     }))
     const parent = thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
     const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
@@ -486,6 +492,16 @@ export function machineName(category: string, botMachines: string[] = [], aliase
   const kimaki = /^kimaki\s+(.+)$/i.exec(name)
   if (!kimaki) return aliases[name.toLowerCase()] ?? null
   return aliases[kimaki[1]!.trim().toLowerCase()] ?? kimaki[1]!.trim()
+}
+
+function deliveryOf(extra: string | null): Pick<LiteMessage, 'delivery' | 'outcome'> {
+  if (!extra?.includes('"delivery"')) return {}
+  try {
+    const parsed = JSON.parse(extra) as { delivery?: unknown; delivery_outcome?: unknown }
+    return { ...(typeof parsed.delivery === 'string' && { delivery: parsed.delivery }), ...(typeof parsed.delivery_outcome === 'string' && { outcome: parsed.delivery_outcome }) }
+  } catch {
+    return {}
+  }
 }
 
 function safeJson(value: string) {

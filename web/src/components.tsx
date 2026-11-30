@@ -214,6 +214,7 @@ export function galleryItem(item: { media?: { url?: string; proxy_url?: string; 
   const url = a?.url || item.media?.url || ''
   return {
     url,
+    alt: item.description,
     name: item.description || a?.filename || decodeURIComponent(url.split('?')[0]!.split('/').pop() || 'Image'),
     size: a?.size,
     width: a?.width ?? item.media?.width,

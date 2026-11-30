@@ -55,6 +55,8 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
 
 ## What the app gets
 
+- A message sent to fork does not make its thread busy (it is answered in the new thread), nor does a queued one
+  until its bot reports it delivered.
 - The summary: `queued` (how many) and `sleep`, only while the list is vouched for: the machine's bot
   is connected and has reported since it connected.
 - `GET /client/threads/{id}/queue` and `THREAD_QUEUE` on every change: `{channel_id, machine, items,

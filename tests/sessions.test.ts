@@ -12,6 +12,20 @@ const buttons = (...labels: string[]) => [{ type: 1, components: labels.map((lab
 const FOOTER = '-# *project ⋅ main ⋅ 2m 30s ⋅ 31% ⋅ model*'
 
 describe('deriveState', () => {
+  test('a message sent to fork never makes this thread busy; a queued one only once its bot delivered it', () => {
+    const done = bot(`Done. ${FOOTER}`, {}, 12)
+    const sent = (delivery: string, outcome?: string) => ({ ...owner('do this next', 2), delivery, ...(outcome && { outcome }) })
+    expect(deriveState([done, owner('do this', 2)], OWNER, { now: NOW }).state).toBe('busy')
+    expect(deriveState([done, sent('fork')], OWNER, { now: NOW }).state).not.toBe('busy')
+    expect(deriveState([done, sent('fork', 'delivered')], OWNER, { now: NOW }).state).not.toBe('busy')
+    expect(deriveState([done, sent('queue')], OWNER, { now: NOW }).state).not.toBe('busy')
+    expect(deriveState([done, sent('queue', 'removed')], OWNER, { now: NOW }).state).not.toBe('busy')
+    expect(deriveState([done, sent('queue', 'delivered')], OWNER, { now: NOW }).state).toBe('busy')
+    // Queued while the agent asks something: the question still stands.
+    const ask = bot(`<@${OWNER}> **Question:** which branch?`, {}, 3)
+    expect(deriveState([owner('start', 20), ask, sent('queue')], OWNER, { now: NOW }).state).toBe('waiting')
+  })
+
   test('an alert card that mentions the owner, with nothing to answer, is a notice, not waiting', () => {
     const card = (extra: any[] = []) => [{ type: 17, accent_color: 0xe5484d, components: [{ type: 10, content: `<@${OWNER}> The service has been unreachable since 20:56Z.` }, ...extra] }]
     expect(deriveState([bot('', { components: card(), flags: 32768 } as Partial<LiteMessage>)], OWNER, { now: NOW }).state).not.toBe('waiting')

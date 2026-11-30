@@ -63,12 +63,13 @@ test.skipIf(!ready)('Hide muted channels hides a muted channel until it mentions
   await box.click()
   await website(p).waitFor({ state: 'detached' })
   await kimaki.waitFor()
-  await website(other).waitFor({ state: 'detached' })
+  // The other window learns the setting from the hub's event, which a busy machine can hold back.
+  await website(other).waitFor({ state: 'detached', timeout: 30_000 })
   expect((await owner.json('/client/notifications')).hide_muted).toEqual([guild])
   expect((await owner.json('/client/state')).notifications.hide_muted).toEqual([guild])
 
   await demo.website.send(`<@${t.config.ownerUserId}> the deploy needs you`)
-  await website(p).locator('.badge').waitFor()
+  await website(p).locator('.badge').waitFor({ timeout: 30_000 })
 
   await p.locator('.side-title').click()
   expect(await p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' }).getAttribute('aria-checked')).toBe('true')

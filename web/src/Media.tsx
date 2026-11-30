@@ -15,6 +15,7 @@ import { isPhone } from './viewport.ts'
 
 const IS_VOICE = 1 << 13
 const IS_SPOILER = 1 << 3
+const SUPPRESS_EMBEDS = 1 << 2
 
 export function bytes(n: number) {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(2)} KB` : `${(n / 1048576).toFixed(2)} MB`
@@ -48,7 +49,8 @@ export const isSpoiler = (a: Attachment) => a.filename.startsWith('SPOILER_') ||
 
 // --- lightbox
 
-export type Viewable = { url: string; name: string; size?: number; width?: number | null; height?: number | null; video?: boolean }
+/** `alt`: the description the sender gave the picture (Discord's alt text). */
+export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean }
 
 export function Lightbox({ items, start, onClose: closed }: { items: Viewable[]; start: number; onClose: () => void }) {
   const [index, setIndex] = useState(start)
@@ -185,7 +187,7 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
             ref={picture}
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
             src={item.url}
-            alt={item.name}
+            alt={item.alt || item.name}
             onClick={(e) => {
               e.stopPropagation()
               magnify(e.clientX, e.clientY)
@@ -242,7 +244,7 @@ function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: b
   return (
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style}>
       <button className="media-open" onClick={() => (shown ? onOpen() : setShown(true))} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'}>
-        {item.video ? <video src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <img src={previewUrl(item.url, item.width, typeof style?.width === 'number' ? style.width : 400)} alt={item.name} loading="lazy" decoding="async" style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+        {item.video ? <video src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <img src={previewUrl(item.url, item.width, typeof style?.width === 'number' ? style.width : 400)} alt={item.alt || item.name} loading="lazy" decoding="async" style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -465,16 +467,13 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx }: { at
     )
   const voice = ((flags ?? 0) & IS_VOICE) !== 0
   const kinds = attachments.map(kindOf)
-  const images = attachments.filter((_, i) => kinds[i] === 'image')
-  const videos = attachments.filter((_, i) => kinds[i] === 'video')
-  const viewable = (a: Attachment, video = false): Viewable => ({ url: a.url, name: a.filename, size: a.size, width: a.width, height: a.height, video })
-  const gallery = [...images.map((a) => viewable(a)), ...videos.map((a) => viewable(a, true))]
+  // Pictures and videos share Discord's mosaic in upload order; a lone video keeps its player.
+  const media = attachments.filter((_, i) => kinds[i] === 'image' || kinds[i] === 'video')
+  const gallery = media.map((a): Viewable => ({ url: a.url, name: a.filename, alt: a.description, size: a.size, width: a.width, height: a.height, video: kindOf(a) === 'video' }))
+  const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
     <div className="attachments">
-      {images.length > 0 && <Mosaic items={images.map((a) => viewable(a))} spoilers={images.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} />}
-      {videos.map((a, i) => (
-        <VideoAttachment key={a.id} a={a} onOpen={() => setView({ items: gallery, index: images.length + i })} />
-      ))}
+      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
         if (kind === 'audio') return voice && Voice ? <div key={a.id}>{Voice(a)}</div> : <AudioAttachment key={a.id} a={a} />
@@ -614,8 +613,12 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   const authorIcon = pic(e.author?.proxy_icon_url) ?? pic(e.author?.icon_url)
   const footerIcon = pic(e.footer?.proxy_icon_url) ?? pic(e.footer?.icon_url)
   const when = e.timestamp ? stamp(e.timestamp) : ''
+  // One picture of known size sets the card's width, as on Discord (a 400 wide picture in a
+  // 432 card): the text wraps to it.
+  const one = !video && images.length === 1 ? images[0]! : null
+  const hug = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
   return (
-    <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}`} style={{ '--embed-color': hex(e.color) } as CSSProperties}>
+    <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}${hug ? ' hugs-image' : ''}`} style={{ '--embed-color': hex(e.color), ...(hug && { width: `min(100%, ${hug + 32}px)` }) } as CSSProperties}>
       {e.provider?.name && <div className="embed-provider">{web(e.provider.url) ? <a href={web(e.provider.url)} target="_blank" rel="noreferrer noopener">{e.provider.name}</a> : e.provider.name}</div>}
       {author && (
         <div className="embed-author">
@@ -721,7 +724,8 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
 
 // --- forwards, stickers, polls
 
-export function Forwarded({ snapshot, source, onSource, ctx }: { snapshot: Snapshot; source: string | null; onSource?: () => void; ctx: MarkdownContext }) {
+/** `components`: the forwarded message's components, drawn by the caller; `attachments`: the files they leave unplaced. */
+export function Forwarded({ snapshot, source, onSource, ctx, components, attachments = snapshot.attachments ?? [] }: { snapshot: Snapshot; source: string | null; onSource?: () => void; ctx: MarkdownContext; components?: ReactNode; attachments?: Attachment[] }) {
   return (
     <div className="forwarded">
       <div className="forwarded-label">
@@ -730,9 +734,10 @@ export function Forwarded({ snapshot, source, onSource, ctx }: { snapshot: Snaps
       </div>
       <div className="forwarded-body">
         <Markdown text={snapshot.content} ctx={ctx} />
-        <Embeds embeds={snapshot.embeds ?? []} ctx={ctx} />
-        <Attachments attachments={snapshot.attachments ?? []} flags={snapshot.flags} ctx={ctx} />
+        <Embeds embeds={(snapshot.flags ?? 0) & SUPPRESS_EMBEDS ? [] : snapshot.embeds ?? []} ctx={ctx} />
+        <Attachments attachments={attachments} flags={snapshot.flags} ctx={ctx} />
         {snapshot.sticker_items?.length ? <Stickers items={snapshot.sticker_items} /> : null}
+        {components}
         <div className="forwarded-source">
           {source && (onSource ? <button className="link-button" onClick={onSource}>{source}</button> : <span>{source}</span>)}
           {source && <span className="embed-dot"> • </span>}

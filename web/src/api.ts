@@ -22,7 +22,7 @@ export type Embed = {
   thumbnail?: EmbedMedia
   video?: EmbedMedia
 }
-export type Snapshot = { content: string; timestamp: string; edited_timestamp?: string | null; attachments?: Attachment[]; embeds?: Embed[]; flags?: number; type?: number; sticker_items?: StickerItem[] }
+export type Snapshot = { content: string; timestamp: string; edited_timestamp?: string | null; attachments?: Attachment[]; embeds?: Embed[]; components?: Component[]; flags?: number; type?: number; sticker_items?: StickerItem[] }
 export type StickerItem = { id: string; name: string; format_type: number }
 export type Poll = {
   question: { text?: string }

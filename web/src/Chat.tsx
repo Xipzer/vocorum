@@ -45,6 +45,9 @@ import { isPhone } from './viewport.ts'
 const editors = new Map<string, () => void>()
 
 const IS_COMPONENTS_V2 = 1 << 15
+const SUPPRESS_EMBEDS = 1 << 2
+// A forward is a copy: its buttons and menus show, but answer nothing.
+const NO_INTERACT: Interact = async () => false
 const IS_VOICE = 1 << 13
 const LOADING = 1 << 7
 // Discord gives up on a deferred reply when its interaction token expires.
@@ -324,7 +327,8 @@ const MessageItem = memo(function MessageItem({
   const forwardChannel = forward && message.message_reference?.channel_id ? ctx.channelName(message.message_reference.channel_id) : null
   const forwardSource = forwardChannel ? `#${forwardChannel}` : null
   const replyId = replyTarget(message)
-  const embeds = message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
+  // Link previews turned off (SUPPRESS_EMBEDS): none show, as on Discord.
+  const embeds = (message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
   const used = message.interaction_metadata ?? message.interaction
   const usedName = message.interaction_metadata?.name ?? message.interaction?.name
   const receipt = message.author.bot && usedName === 'model' && !message.components?.length ? modelReceipt(message.content, switched && switchedLine(switched.content)) : null
@@ -336,9 +340,10 @@ const MessageItem = memo(function MessageItem({
   const allRequests = useStore((d) => (requestIds.length ? d.requests : NO_REQUESTS))
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
-  // A file is shown once: where a component places it, or else in the attachments.
+  // A file is shown once: where a component places it, or else in the attachments. A
+  // Components V2 message shows files only through its components, as on Discord.
   const components = message.components?.length && !ask ? message.components : null
-  const attachments = components ? unshown(message.attachments, components) : message.attachments
+  const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
@@ -544,7 +549,7 @@ const MessageItem = memo(function MessageItem({
             (edited)
           </span>
         )}
-        {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} />}
+        {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} />
         {recording && <VoiceMessage key={recording.url} url={recording.url} duration={recording.duration_secs ?? message.voice_note?.duration_secs} waveform={recording.waveform} />}
         <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} />

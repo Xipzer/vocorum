@@ -328,6 +328,8 @@ export class AgentQueues {
     const guildId = channel?.guildId ?? undefined
     const [author, member] = await Promise.all([prisma.user.findUnique({ where: { id: saved.authorId } }), guildId ? prisma.guildMember.findUnique({ where: { guildId_userId: { guildId, userId: saved.authorId } }, include: { user: true } }) : null])
     if (author) this.hub.events.send('MESSAGE_UPDATE', { ...messageToAPI(saved, author, guildId, member ?? undefined), guild_id: guildId }, { channelId: thread })
+    // A queued message delivered now starts a turn in the thread's state (sessions.ts deriveState).
+    void this.hub.sessions.recompute(thread)
   }
 
   // --- actions: a click to the machine's bot alone
