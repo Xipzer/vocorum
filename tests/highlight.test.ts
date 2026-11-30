@@ -148,55 +148,52 @@ test('words joined by slashes stay prose; only real paths get the path style', a
   expect(render('edited why/when/how.md and web/src/styles.css')).toBe(`edited ${path('why/when/how.md')} and ${path('web/src/styles.css')}`)
 })
 
-// A file a message carries as an attachment is shown once, by the attachment's preview.
-test('a File component or gallery entry for an attached file is left to the attachment', async () => {
-  const { unattached } = await import('../web/src/components.tsx')
+// A file a message carries as an attachment is shown once: where its gallery entry or File component puts it.
+test('a File component or gallery entry for an attached file shows it in place, and the attachment list leaves it out', async () => {
+  const { galleryItem, unshown } = await import('../web/src/components.tsx')
   const url = 'https://hub.test/attachments/11/report.md?ex=1&hm=2'
   const report = { id: '11', filename: 'report.md', size: 9, url, proxy_url: url }
-  const photo = { id: '12', filename: 'photo.png', size: 9, url: 'https://hub.test/attachments/12/photo.png', proxy_url: 'https://hub.test/attachments/12/photo.png', content_type: 'image/png' }
+  const photo = { id: '12', filename: 'photo.png', size: 9, url: 'https://hub.test/attachments/12/photo.png', proxy_url: 'https://hub.test/attachments/12/photo.png', content_type: 'image/png', width: 1500, height: 432 }
   const file = (u: string) => ({ type: 13, file: { url: u } })
-  const elsewhere = file('https://cdn.test/attachments/1/99/report.md')
-  expect(unattached([file(url)], [report] as never)).toEqual([])
-  expect(unattached([file('attachment://report.md'), elsewhere], [report] as never)).toEqual([elsewhere])
-  // Inside a container too, and a gallery keeps only what is not attached.
-  const text = { type: 10, content: 'Notes' }
-  expect(unattached([{ type: 17, components: [text, file(url), { type: 12, items: [{ media: { url: photo.url } }, { media: { url: 'https://cdn.test/other.png' } }] }] }], [report, photo] as never)).toEqual([
-    { type: 17, components: [text, { type: 12, items: [{ media: { url: 'https://cdn.test/other.png' } }] }] },
-  ])
+  expect(unshown([report] as never, [file(url)])).toEqual([])
+  expect(unshown([report] as never, [file('attachment://report.md'), file('https://cdn.test/attachments/1/99/other.md')])).toEqual([])
+  // Inside a container too; a picture no component names stays an attachment.
+  const loose = { ...photo, id: '13', filename: 'loose.png', url: 'https://hub.test/attachments/13/loose.png', proxy_url: '' }
+  expect(unshown([report, photo, loose] as never, [{ type: 17, components: [{ type: 10, content: 'Notes' }, file(url), { type: 12, items: [{ media: { url: photo.url } }] }] }]).map((a) => a.id)).toEqual(['13'])
+  // The gallery entry takes the attachment's size and name; alt text and spoiler stay the entry's.
+  expect(galleryItem({ media: { url: 'attachment://photo.png' } }, [photo] as never)).toMatchObject({ url: photo.url, name: 'photo.png', width: 1500, height: 432, video: false, spoiler: false, missing: undefined })
+  expect(galleryItem({ media: { url: photo.url }, description: 'Builds per day', spoiler: true }, [photo] as never)).toMatchObject({ name: 'Builds per day', spoiler: true })
+  expect(galleryItem({ media: { url: 'https://cdn.test/other.mp4', width: 640, height: 360 } }, [photo] as never)).toMatchObject({ url: 'https://cdn.test/other.mp4', width: 640, height: 360, video: true })
 })
 
 test('a mirrored file is shown once before it is copied, once copied, and when it could not be copied', async () => {
-  const { unattached } = await import('../web/src/components.tsx')
+  const { galleryItem, unshown } = await import('../web/src/components.tsx')
   const { pointAtCopies, withComponentFiles } = await import('../src/mirror-files.ts')
   const cdn = 'https://cdn.discordapp.com/attachments/21/31/notes.md?ex=1&is=2&hm=3'
   const components = () => [{ type: 17, components: [{ type: 13, file: { url: cdn, attachment_id: '31' }, name: 'notes.md', size: 9 }] }]
-  const empty = [{ type: 17, components: [] }]
   const [waiting] = withComponentFiles({ components: components() })
   expect(waiting).toMatchObject({ id: '31', filename: 'notes.md' })
-  expect(unattached(components(), [waiting] as never)).toEqual(empty)
+  expect(unshown([waiting] as never, components())).toEqual([])
   const copied = { ...waiting!, url: 'https://hub.test/attachments/31/notes.md?ex=1&hm=2', proxy_url: 'https://hub.test/attachments/31/notes.md?ex=1&hm=2' }
-  expect(unattached(pointAtCopies(components(), [copied]), [copied] as never)).toEqual(empty)
-  // Gone from Discord before the copy: the attachment says so, and the dead link is not offered beside it.
+  expect(unshown([copied] as never, pointAtCopies(components(), [copied]))).toEqual([])
+  // Gone from Discord before the copy: the component shows its note in place, never the dead link.
   const gone = { ...waiting!, url: '', proxy_url: '', missing: true }
-  expect(unattached(pointAtCopies(components(), [gone]), [gone] as never)).toEqual(empty)
-  expect(unattached([{ type: 12, items: [{ media: { url: 'https://cdn.discordapp.com/attachments/21/32/a.png' } }] }], [{ id: '32', filename: 'a.png', size: 9, url: '', proxy_url: '', missing: true }] as never)).toEqual([])
+  expect(unshown([gone] as never, pointAtCopies(components(), [gone]))).toEqual([])
+  const lost = { id: '32', filename: 'a.png', size: 9, url: '', proxy_url: '', missing: true }
+  expect(galleryItem({ media: { url: 'https://cdn.discordapp.com/attachments/21/32/a.png' } }, [lost] as never).missing).toBe(lost)
 })
 
-test('an attachment that a component kept on the message still shows is not listed again', async () => {
-  const { unattached, unshown } = await import('../web/src/components.tsx')
+test('an attachment that a component shows is not listed again', async () => {
+  const { unshown } = await import('../web/src/components.tsx')
   const at = (id: string, name: string, more = {}) => ({ id, filename: name, size: 9, url: `https://hub.test/attachments/${id}/${name}`, proxy_url: `https://hub.test/attachments/${id}/${name}`, ...more })
   const [logo, chart, secret, clip, notes] = [at('41', 'logo.png'), at('42', 'chart.png'), at('43', 'secret.png'), at('44', 'clip.mp4', { content_type: 'video/mp4' }), at('45', 'notes.md')]
   const thumbnail = { type: 9, components: [{ type: 10, content: 'Release' }], accessory: { type: 11, media: { url: logo.url } } }
   const gallery = { type: 12, items: [{ media: { url: chart.url }, description: 'Builds per day' }, { media: { url: secret.url }, spoiler: true }, { media: { url: clip.url } }] }
-  const file = { type: 13, file: { url: notes.url } }
   const all = [logo, chart, secret, clip, notes]
-  const kept = unattached([{ type: 17, components: [thumbnail, gallery, file] }], all as never)
-  // The thumbnail stays in its section and the gallery keeps what only it can show; the file is the attachment's.
-  expect(kept).toEqual([{ type: 17, components: [thumbnail, gallery] }])
-  expect(unshown(all as never, kept).map((a) => a.id)).toEqual(['45'])
-  // By the attachment's id in the address too, and a file that is gone keeps its note.
+  expect(unshown(all as never, [{ type: 17, components: [thumbnail, gallery] }]).map((a) => a.id)).toEqual(['45'])
+  // By the attachment's id in the address too, a file that is gone included.
   const gone = { ...at('46', 'old.png'), url: '', proxy_url: '', missing: true }
   const elsewhere = [{ type: 11, media: { url: 'https://cdn.test/attachments/7/41/logo.png' } }, { type: 11, media: { url: 'https://cdn.test/attachments/7/46/old.png' } }]
-  expect(unshown([logo, gone, notes] as never, elsewhere).map((a) => a.id)).toEqual(['46', '45'])
+  expect(unshown([logo, gone, notes] as never, elsewhere).map((a) => a.id)).toEqual(['45'])
   expect(unshown(all as never, [])).toBe(all)
 })

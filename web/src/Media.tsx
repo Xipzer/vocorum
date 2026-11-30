@@ -34,7 +34,7 @@ const web = (url: unknown): string | undefined => (typeof url === 'string' && /^
 // Picture sources may also be inline images.
 const pic = (url: unknown): string | undefined => web(url) ?? (typeof url === 'string' && /^data:image\/(png|jpe?g|gif|webp);/i.test(url) ? url : undefined)
 const ext = (name: string) => /\.([a-z0-9]+)$/i.exec(name.split('?')[0]!)?.[1]?.toLowerCase() ?? ''
-const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'file' => {
+export const kindOf = (a: Attachment): 'image' | 'video' | 'audio' | 'text' | 'file' => {
   const type = a.content_type ?? ''
   const e = ext(a.filename)
   if (type.startsWith('image/') || /^(png|jpe?g|gif|webp|avif|bmp)$/.test(e)) return 'image'
@@ -264,8 +264,8 @@ function rowsFor(n: number): number[] {
   return out
 }
 
-export function Mosaic({ items, spoilers, onOpen }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number) => void }) {
-  if (items.length === 1) return <MediaCell item={items[0]!} spoiler={spoilers[0]} onOpen={() => onOpen(0)} fit={{ maxW: 550, maxH: 350 }} />
+export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 } }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number) => void; single?: { maxW: number; maxH: number } }) {
+  if (items.length === 1) return <MediaCell item={items[0]!} spoiler={spoilers[0]} onOpen={() => onOpen(0)} fit={single} />
   const cell = (i: number) => <MediaCell key={`${i}-${items[i]!.url}`} item={items[i]!} spoiler={spoilers[i]} onOpen={() => onOpen(i)} />
   if (items.length === 3)
     return (
@@ -491,6 +491,28 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx }: { at
         <MissingFile key={a.id} a={a} />
       ))}
       {view && <Lightbox items={view.items} start={view.index} onClose={() => setView(null)} />}
+    </div>
+  )
+}
+
+// A Components V2 media gallery where the message places it. One picture shows up to 600
+// wide, as Discord shows a one-item gallery; several share Discord's mosaic. `missing`: the
+// attachment Discord deleted before the hub copied it.
+export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment }
+
+export function Gallery({ items }: { items: GalleryItem[] }) {
+  const [view, setView] = useState<number | null>(null)
+  const live = items.filter((i) => !i.missing)
+  const lone = live.length === 1 && live[0]!.video ? live[0]! : null
+  return (
+    <div className="gallery">
+      {lone ? (
+        <VideoAttachment a={{ id: lone.url, filename: lone.name, size: lone.size ?? 0, url: lone.url, proxy_url: lone.url, width: lone.width, height: lone.height, spoiler: lone.spoiler }} onOpen={() => setView(0)} />
+      ) : (
+        live.length > 0 && <Mosaic items={live} spoilers={live.map((i) => Boolean(i.spoiler))} onOpen={setView} single={{ maxW: 600, maxH: 350 }} />
+      )}
+      {items.map((i, n) => i.missing && <MissingFile key={n} a={i.missing} />)}
+      {view !== null && <Lightbox items={live} start={view} onClose={() => setView(null)} />}
     </div>
   )
 }

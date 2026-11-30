@@ -48,7 +48,7 @@
 .activity-pane .panel-title { text-align: left; color: var(--text-strong); }
 .activity-pane .panel-title:hover { text-decoration: underline; }
 
-/* Overview on a wide page (Overview.tsx Grid, 1500px of page and up): cards for what needs the reader,
+/* Overview on a wide page (Overview.tsx Grid, 2000px of page and up): cards for what needs the reader,
    every machine's agents side by side, and a rail for extensions' footers and finished work from 2400px. */
 .ovg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 8px 24px 24px; }
 .ovg.with-rail { grid-template-columns: minmax(0, 1fr) clamp(420px, 22%, 640px); }

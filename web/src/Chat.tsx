@@ -8,7 +8,7 @@ import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { profileSheet } from './Profile.tsx'
 import { EmojiPicker } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
-import { Components, unattached, unshown, type Interact } from './components.tsx'
+import { Components, unshown, type Interact } from './components.tsx'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
@@ -336,8 +336,8 @@ const MessageItem = memo(function MessageItem({
   const allRequests = useStore((d) => (requestIds.length ? d.requests : NO_REQUESTS))
   const linked = requestIds.length ? allRequests.filter((r) => requestIds.includes(r.id)) : NO_REQUESTS
   const privateReply = message.private_reply
-  // A file is shown once: by its attachment, or by the component that places it.
-  const components = message.components?.length && !ask ? unattached(message.components, message.attachments) : null
+  // A file is shown once: where a component places it, or else in the attachments.
+  const components = message.components?.length && !ask ? message.components : null
   const attachments = components ? unshown(message.attachments, components) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
@@ -557,7 +557,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} />}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">

@@ -97,6 +97,23 @@
   color: var(--text-muted);
   font-size: 14px;
 }
+/* On a desktop, each section of the list sits in the grid's machine box (59-wide.css .ovg-machine);
+   its rows are unchanged, only kept inside the box. */
+@media (min-width: 768px) {
+  .overview .ov > .ov-section {
+    margin-top: 12px;
+    padding: 8px 8px 10px;
+    background: var(--bg-1);
+    border-radius: var(--r-card, 8px);
+    box-shadow: inset 0 0 0 1px var(--line-raised);
+  }
+  .overview .ov > .ov-section > h3 {
+    margin: 4px 12px 6px;
+  }
+  .overview .ov > .ov-section > .ov-item {
+    margin: 0;
+  }
+}
 @media (max-width: 767px) {
   .ov {
     padding: 8px 16px 24px;

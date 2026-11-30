@@ -9,7 +9,7 @@ import { Markdown, inline, keyValueBlock, type MarkdownContext } from './markdow
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet } from './Sheet.tsx'
-import { Lightbox } from './Media.tsx'
+import { Attachments, Gallery, kindOf, type GalleryItem } from './Media.tsx'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }) => Promise<void | false>
 
@@ -123,19 +123,6 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   )
 }
 
-function Media({ url, description, spoiler }: { url: string; description?: string; spoiler?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const [revealed, reveal] = useState(!spoiler)
-  const path = url.split('?')[0]!.toLowerCase()
-  if (/\.(mp4|webm|mov)$/.test(path)) return <video className="media" src={url} controls preload="metadata" />
-  if (/\.(mp3|ogg|wav|m4a|opus)$/.test(path)) return <audio src={url} controls preload="metadata" />
-  return (
-    <><button type="button" onClick={() => revealed ? setOpen(true) : reveal(true)} aria-label={revealed ? `Preview ${description || 'image'}` : 'Show spoiler'} className={!revealed ? 'spoiler-media' : ''}>
-      <img className="media" src={url} alt={description ?? ''} loading="lazy" />
-    </button>{open && safeUrl(url) && <Lightbox items={[{ url, name: description || 'Image' }]} start={0} onClose={() => setOpen(false)} />}</>
-  )
-}
-
 export function FileCard({ url, name, size }: { url: string; name: string; size?: number }) {
   return (
     <a className="file-card" href={safeUrl(url)} target="_blank" rel="noreferrer noopener" download={name}>
@@ -216,26 +203,29 @@ function same(url: unknown, a: Attachment) {
   try { const u = new URL(url,'https://hub.invalid'); return /^(https?:)$/.test(u.protocol) && u.pathname.split('/').at(-2) === a.id && u.pathname.includes('/attachments/') } catch { return false }
 }
 
-// A message may carry a file both as an attachment and in a gallery entry or File
-// component. Keep the attachment's preview, or its note that the file is gone; leave
-// unrelated items alone.
-export function unattached(components: Component[], files: Attachment[]): Component[] {
-  if (!files.length) return components
-  const images = files.filter(a => a.content_type?.startsWith('image/') || /\.(?:png|jpe?g|gif|webp|avif)$/i.test(a.filename))
-  return components.flatMap(c => {
-    if (c.type === 12) {
-      const items = (c['items'] ?? []).filter((i: { media?: { url?: string; proxy_url?: string }; spoiler?: boolean; description?: string }) => i.spoiler || !images.some(a => (!i.description || i.description === a.description || i.description === a.filename) && (same(i.media?.url,a) || same(i.media?.proxy_url,a))))
-      return items.length ? [{ ...c, items }] : []
-    }
-    if (c.type === 13) return files.some(a => same(c['file']?.url, a)) ? [] : [c]
-    return [Array.isArray(c['components']) ? { ...c, components: unattached(c['components'], files) } : c]
-  })
+// The attachment a gallery entry, File or thumbnail points at: by URL, attachment:// name or id.
+function fileOf(media: { url?: unknown; proxy_url?: unknown } | undefined, files: Attachment[]) {
+  return files.find((a) => same(media?.url, a) || same(media?.proxy_url, a))
 }
 
-// The other side: the attachments that no component left on the message still shows. A
-// thumbnail stays where its section puts it, and a gallery keeps a picture with alt text or
-// a spoiler; listing the file again under them would show it twice. A file that is gone
-// keeps its note.
+// A gallery entry with what its attachment knows: the hub's copy, the size, whether it is gone.
+export function galleryItem(item: { media?: { url?: string; proxy_url?: string; width?: number; height?: number }; description?: string; spoiler?: boolean }, files: Attachment[]): GalleryItem {
+  const a = fileOf(item.media, files)
+  const url = a?.url || item.media?.url || ''
+  return {
+    url,
+    name: item.description || a?.filename || decodeURIComponent(url.split('?')[0]!.split('/').pop() || 'Image'),
+    size: a?.size,
+    width: a?.width ?? item.media?.width,
+    height: a?.height ?? item.media?.height,
+    video: a ? kindOf(a) === 'video' : /\.(mp4|webm|mov|m4v)$/i.test(url.split('?')[0]!),
+    spoiler: Boolean(item.spoiler),
+    missing: a && (a.missing || !a.url) ? a : undefined,
+  }
+}
+
+// The attachments no component places. A gallery, File or thumbnail shows its file where the
+// message puts it, as on Discord; listing it again under them would show it twice.
 export function unshown(attachments: Attachment[], components: Component[]): Attachment[] {
   const shown: unknown[] = []
   const walk = (value: unknown) => {
@@ -246,21 +236,22 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
     }
   }
   walk(components)
-  return shown.length ? attachments.filter(a => a.missing || !a.url || !shown.some(url => same(url, a))) : attachments
+  return shown.length ? attachments.filter(a => !shown.some(url => same(url, a))) : attachments
 }
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
-export function Components({ components, ctx, interact, disabled = false, channelId }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string }) {
+/** `files`: the message's attachments, which galleries and File components show in place. */
+export function Components({ components, ctx, interact, disabled = false, channelId, files = [] }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string; files?: Attachment[] }) {
   return (
     <>
       {components.map((c, index) => (
-        <ComponentView key={c['id'] ?? index} c={c} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
+        <ComponentView key={c['id'] ?? index} c={c} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
       ))}
     </>
   )
 }
 
-function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component; ctx: MarkdownContext; interact: Interact; disabled: boolean; channelId?: string }) {
+function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Component; ctx: MarkdownContext; interact: Interact; disabled: boolean; channelId?: string; files: Attachment[] }) {
   switch (c.type) {
     case 1:
       return (
@@ -269,7 +260,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component
             child.type === 2 ? (
               <Button key={child['custom_id'] ?? index} c={child} interact={interact} disabled={disabled} first={index === 0} />
             ) : (
-              <ComponentView key={child['custom_id'] ?? index} c={child} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
+              <ComponentView key={child['custom_id'] ?? index} c={child} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
             ),
           )}
         </div>
@@ -289,11 +280,11 @@ function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component
       return (
         <div className="section">
           <div className="section-body">
-            <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
+            <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
           </div>
           {c['accessory'] && (
             <div>
-              <ComponentView c={c['accessory']} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />
+              <ComponentView c={c['accessory']} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />
             </div>
           )}
         </div>
@@ -303,15 +294,11 @@ function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component
     case 11:
       return <img className="thumbnail" src={c['media']?.url} alt={c['description'] ?? ''} loading="lazy" />
     case 12:
-      return (
-        <div className={`gallery gallery-${Math.min((c['items'] ?? []).length, 4)}`}>
-          {(c['items'] ?? []).map((item: { media: { url: string }; description?: string; spoiler?: boolean }, index: number) => (
-            <Media key={index} url={item.media.url} description={item.description} spoiler={item.spoiler} />
-          ))}
-        </div>
-      )
+      return <Gallery items={(c['items'] ?? []).map((item: Parameters<typeof galleryItem>[0]) => galleryItem(item, files))} />
     case 13: {
       const url: string = c['file']?.url ?? ''
+      const a = fileOf(c['file'], files)
+      if (a) return <Attachments attachments={[a]} ctx={ctx} />
       return <FileCard url={url} name={c['name'] ?? decodeURIComponent(url.split('?')[0]!.split('/').pop() ?? 'file')} size={c['size']} />
     }
     case 14:
@@ -321,7 +308,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId }: { c: Component
       const table = comparison(c['components'] ?? [])
       return (
         <div className={`container${bar ? ' accented' : ''}${c['spoiler'] ? ' spoiler-container' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-          {table ? <Comparison table={table} ctx={ctx} /> : <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} />}
+          {table ? <Comparison table={table} ctx={ctx} /> : <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
         </div>
       )
     }

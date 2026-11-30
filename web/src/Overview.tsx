@@ -103,7 +103,7 @@ const SECTIONS: Array<{ state: SessionSummary['state']; title: string }> = [
   { state: 'done', title: 'Done since you looked' },
 ]
 
-// Wide (1500px of page and up): what needs the reader as a band of cards, then every machine's agents
+// Wide (2000px of page and up, so a 1920 screen keeps the list): what needs the reader as a band of cards, then every machine's agents
 // side by side, with extensions' footers and what finished in a rail from 2400px.
 function useWidth() {
   const ref = useRef<HTMLElement>(null)
@@ -232,7 +232,7 @@ export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: {
   const running = groups[2]!.items.length
   // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  if (width >= 1500) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
+  if (width >= 2000) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
   return (
     <div className="ov">
       {machines.length > 0 && (
