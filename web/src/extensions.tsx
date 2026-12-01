@@ -1,10 +1,15 @@
 // Built-in client extensions an edition compiles into the app. Each may add a
-// page (#/x/<id>), a row under Overview in the sidebar, a section, a note per
+// page (#/x/<id>), an entry on the rail, a row in the sidebar, a section, a note per
 // row and a footer to the Overview, and a section and a count to the Inbox. Hub events reach them through
 // store.onEvent. Public Vocorum ships none.
 
 import type { ReactNode } from 'react'
 import type { Channel, HubState, SessionSummary } from './api.ts'
+
+// An entry on the server rail, under Overview, Mentions and Scheduled. `image` is a round face
+// (a data URL); `presence` a dot on it; `count` a red badge, hidden while `working`; `status`
+// follows the label in its tooltip and accessible name.
+export type RailEntry = { label: string; image: string; presence?: 'down' | 'call' | null; count?: number; working?: boolean; status?: string }
 
 export type ClientExtension = {
   id: string
@@ -22,6 +27,14 @@ export type ClientExtension = {
   InboxSection?: (props: { onOpen: (id: string) => void }) => ReactNode
   // A hook: items in InboxSection, added to the bell's count; the Overview is not empty while any.
   useInboxCount?: () => number
+  // The hub owner's rail entry: clicking it opens #/x/<id>, and while it is picked `Column` takes
+  // the channel list's place, as the direct messages do. `owns` keeps it picked for a channel
+  // opened from that column. Nothing of it is drawn or called for anyone else.
+  rail?: {
+    useEntry: () => RailEntry | null
+    Column?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode
+    owns?: (id: string) => boolean
+  }
 }
 
 export const extensions: ClientExtension[] = []

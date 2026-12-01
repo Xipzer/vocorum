@@ -12,7 +12,7 @@ import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } fr
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { ActivityPane, Overview } from './Overview.tsx'
-import { extensions } from './extensions.tsx'
+import { extensions, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
 import { can, P } from './perms.ts'
 import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, SearchPanel, ServicesPanel, ThreadsPanel } from './Panels.tsx'
@@ -783,14 +783,19 @@ function initials(name: string) {
 }
 
 // Servers down the left, like Discord: initials, a white pip for unread, red for mentions.
-function GuildRail({ guilds, current, onGuild }: { guilds: Guild[]; current: string; onGuild: (id: string) => void }) {
+function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpen }: { guilds: Guild[]; current: string; route: string | null; scheduled: boolean; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void }) {
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
   const mentions = useStore((d) => d.mentions)
   const all = [...state.channels, ...state.threads]
+  // A rail entry above the line is open: no server shows as the open one.
+  const away = route === 'overview' || route === 'inbox' || scheduled || Boolean(railPick)
+  const open = away ? null : current
   return (
     <div className="rail" role="navigation" aria-label="Servers">
-      {state.private_channels && <DmRail current={current} onGuild={onGuild} />}
+      {state.private_channels && <DmRail current={open} onGuild={onGuild} />}
+      <GlobalRail route={route} scheduled={scheduled} railPick={railPick} onOpen={onOpen} />
+      <i className="rail-line" aria-hidden />
       {[...guilds.filter((g) => g.id !== state.admin_guild_id), ...guilds.filter((g) => g.id === state.admin_guild_id)].map((g) => {
         const admin = g.id === state.admin_guild_id
         const mine = all.filter((c) => (c.guild_id ?? state.guild.id) === g.id)
@@ -799,7 +804,7 @@ function GuildRail({ guilds, current, onGuild }: { guilds: Guild[]; current: str
         return (
           <Fragment key={g.id}>
           {admin && <i className="rail-line" aria-hidden />}
-          <button className={`rail-item${g.id === current ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === current}>
+          <button className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
             <i className="rail-pip" />
             <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
             {count > 0 && <span className="rail-badge num">{count > 99 ? '99+' : count}</span>}
@@ -812,8 +817,8 @@ function GuildRail({ guilds, current, onGuild }: { guilds: Guild[]; current: str
 }
 
 // Discord's Home button and, under it, a direct message with unread messages as its
-// person's avatar with the count; a line parts them from the servers.
-function DmRail({ current, onGuild }: { current: string; onGuild: (id: string) => void }) {
+// person's avatar with the count; a line parts them from the global entries.
+function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: string) => void }) {
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
   const mentions = useStore((d) => d.mentions)
@@ -843,6 +848,53 @@ function DmRail({ current, onGuild }: { current: string; onGuild: (id: string) =
       })}
       <i className="rail-line" aria-hidden />
     </>
+  )
+}
+
+// Overview, Mentions and Scheduled cover every server, so they sit on the rail under the
+// direct messages, as icons like a server's, and not in one server's channel list, between
+// two lines. An edition's own entry (the hub owner's only) comes last, above the second.
+function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | null; scheduled: boolean; railPick: string | null; onOpen: (id: string) => void }) {
+  const waiting = useStore((d) => Object.values(d.sessions).filter((s) => s.state === 'waiting').length)
+  const mentions = useStore((d) => Object.values(d.mentions).reduce((a, b) => a + b, 0))
+  const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
+  const owner = useStore((d) => d.state?.hub_owner === true)
+  return (
+    <>
+      <RailEntryButton label="Overview" tell={waiting ? `${waiting} need you` : ''} active={route === 'overview' && !scheduled} count={waiting} onClick={() => onOpen('overview')}>
+        <Icon name="eye" size={22} />
+      </RailEntryButton>
+      <RailEntryButton label="Mentions" tell={mentions ? `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : ''} active={route === 'inbox' && !scheduled} count={mentions} onClick={() => onOpen('inbox')}>
+        <Icon name="at" size={22} />
+      </RailEntryButton>
+      <RailEntryButton label="Scheduled" tell={planned ? `${planned} planned` : ''} active={scheduled} count={planned} quiet onClick={() => sessionActions.scheduled?.()}>
+        <Icon name="clock" size={22} />
+      </RailEntryButton>
+      {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id && !scheduled} onClick={() => onOpen(`x:${e.id}`)} />)}
+    </>
+  )
+}
+
+function ExtensionRail({ useEntry, active, onClick }: { useEntry: () => RailEntry | null; active: boolean; onClick: () => void }) {
+  const entry = useEntry()
+  if (!entry) return null
+  const count = entry.working ? 0 : (entry.count ?? 0)
+  const tell = [entry.status ?? (entry.presence === 'down' ? 'down' : entry.presence === 'call' ? 'in a call' : ''), entry.working ? 'working' : '', count ? `${count} need you` : ''].filter(Boolean).join(', ')
+  return (
+    <RailEntryButton label={entry.label} tell={tell} active={active} count={count} presence={entry.presence} face onClick={onClick}>
+      <img src={entry.image} alt="" />
+    </RailEntryButton>
+  )
+}
+
+function RailEntryButton({ label, tell, active, count, quiet, presence, face, onClick, children }: { label: string; tell: string; active: boolean; count: number; quiet?: boolean; presence?: RailEntry['presence']; face?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button className={`rail-item rail-global${active ? ' active' : ''}`} onClick={onClick} title={tell ? `${label}: ${tell}` : label} aria-label={tell ? `${label}, ${tell}` : label} aria-current={active}>
+      <i className="rail-pip" />
+      <span className={`rail-guild ${face ? 'has-icon rail-face' : 'rail-home'}`}>{children}</span>
+      {presence && <i className={`rail-presence ${presence}`} aria-hidden />}
+      {count > 0 && <span className={`rail-badge num${quiet ? ' quiet' : ''}`}>{count > 99 ? '99+' : count}</span>}
+    </button>
   )
 }
 
@@ -1024,7 +1076,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
 // hub state must be the same object.
 type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
-  if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild) return false
+  if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.scheduled !== b.scheduled || a.railPick !== b.railPick) return false
   if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen // the direct messages are ordered by their last message
   if (a.seen !== b.seen && !sameSeen(a, b)) return false
   if (a.state === b.state) return true
@@ -1059,7 +1111,7 @@ function Sidebar(props: Omit<SidebarProps, 'seen'>) {
   return <SidebarMemo {...props} seen={seen} />
 }
 
-function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads }: { state: HubState; seen: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void }) {
+function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, scheduled = false, railPick = null }: { state: HubState; seen: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; scheduled?: boolean; railPick?: string | null }) {
   // One open handler for the life of the sidebar, so memoised rows keep their props equal.
   const latestOpen = useRef(openLatest)
   latestOpen.current = openLatest
@@ -1072,16 +1124,12 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const favourites = useStore((d) => d.favourites)
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
-  const scheduledCount = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
-  // This server's mentions only; the inbox bell in the user panel counts every server.
-  const totalMentions = Object.entries(mentionCounts).reduce((a, [id, n]) => (store.guildOf(id) === guild ? a + n : a), 0)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [query, setQuery] = useState('')
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
   const filtering = mask !== ALL_MARKS
   // A session changes with every message of its agent, and each row reads its own. The list is
-  // drawn again for the count that need you, and for a change of state only while a filter sorts by it.
-  const waiting = useStore((d) => Object.values(d.sessions).filter((s) => s.state === 'waiting').length)
+  // drawn again for a change of state only while a filter sorts by it.
   const states = useStore((d) => (filtering ? Object.fromEntries(Object.entries(d.sessions).map(([id, s]) => [id, s.state])) : NO_STATES), sameValues)
   const search = useRef<HTMLInputElement>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('collapsed') ?? '{}'))
@@ -1114,6 +1162,8 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const q = query.trim().toLowerCase()
   const hit = (c: Channel) => !q || title(c).toLowerCase().includes(q)
   const guilds = store.guilds()
+  // A rail entry's own column in the channel list's place, while it is picked.
+  const column = railPick ? extensions.find((e) => e.id === railPick) : undefined
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild
   const guildName = guilds.find((g) => g.id === guild)?.name ?? state.guild.name
   const categories = state.channels.filter((c) => c.type === 4 && inGuild(c)).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
@@ -1240,10 +1290,12 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
 
   return (
     <nav className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`}>
-      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} onGuild={onGuild} />}
+      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} scheduled={scheduled} railPick={railPick} onGuild={onGuild} onOpen={onOpen} />}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}
       <div className="side-main">
-      {guild === DM_GUILD ? (
+      {column?.rail?.Column ? (
+        <column.rail.Column current={current} onOpen={onOpen} />
+      ) : guild === DM_GUILD ? (
         <DmList state={state} current={current} onOpen={onOpen} />
       ) : (
       <>
@@ -1301,28 +1353,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
       </div>
       <div className="channel-list" ref={listRef} {...holdHandlers}>
         <ListPills list={listRef} edge="top" />
-        {!q && (
-          <button className={`channel overview-row${current === 'overview' ? ' active' : ''}`} onClick={() => onOpen('overview')}>
-            <Icon name="eye" size={18} />
-            <span className="channel-name">Overview</span>
-            {waiting > 0 && <span className="meta need num">{waiting} need you</span>}
-          </button>
-        )}
         {!q && extensions.map((e) => e.SidebarRow && <e.SidebarRow key={e.id} active={current === `x:${e.id}`} onOpen={() => onOpen(`x:${e.id}`)} />)}
-        {!q && (
-          <button className={`channel overview-row${current === 'inbox' ? ' active' : ''}`} onClick={() => onOpen('inbox')}>
-            <Icon name="at" size={18} />
-            <span className="channel-name">Mentions</span>
-            {totalMentions > 0 && <span className="badge num">{totalMentions}</span>}
-          </button>
-        )}
-        {!q && scheduledCount > 0 && (
-          <button className="channel overview-row" onClick={() => sessionActions.scheduled?.()}>
-            <Icon name="clock" size={18} />
-            <span className="channel-name">Scheduled</span>
-            <span className="meta num">{scheduledCount}</span>
-          </button>
-        )}
         {filtering && !state.threads.some(t=>inGuild(t)&&hit(t)&&passes(t)) && <div className="mark-empty" role="status">No matching threads. <button onClick={()=>changeMask(ALL_MARKS)}>Show all statuses</button></div>}
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
         {favouriteRows.length > 0 && (
@@ -1599,6 +1630,11 @@ function Main() {
     localStorage.setItem('guild', openGuild)
     localStorage.setItem('lastByGuild', JSON.stringify({ ...JSON.parse(localStorage.getItem('lastByGuild') ?? '{}'), [openGuild]: current }))
   }, [current, openGuild])
+  // The hub owner's rail entry that is picked: from opening its page until a channel it does not own.
+  const owner = state?.hub_owner === true
+  const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
+  const [railPick, setRailPick] = useState<string | null>(null)
+  if (railFor(current) !== railPick) setRailPick(railFor(current))
   const openDrawer = useCallback(() => setDrawer(true), [])
   const membersSwipe = useRef<((open: boolean) => void) | null>(null)
   usePhoneSwipes(!drawer && !linkSheet && !modal, openDrawer, membersSwipe)
@@ -1748,7 +1784,7 @@ function Main() {
         setSwitcher((s) => (s === 'shortcuts' ? null : 'shortcuts'))
       } else if (mod && e.altKey && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         // Ctrl+Alt+arrows: the previous or next server on the rail.
-        const items = [...document.querySelectorAll<HTMLElement>('.rail .rail-item')]
+        const items = [...document.querySelectorAll<HTMLElement>('.rail .rail-item:not(.rail-global)')]
         const at = items.findIndex((r) => r.classList.contains('active'))
         const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]
         if (next) {
@@ -1979,14 +2015,14 @@ function Main() {
       <Tooltips />
       <WhenHost />
       <Profiler id="sidebar" onRender={rendered}>
-        <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} />
+        <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} scheduled={panel?.kind === 'scheduled' && !panel.channelId} railPick={railPick} />
       </Profiler>
       {overview ? (
         <Overview onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search' })} />
       ) : page?.Page ? (
         <page.Page key={`x${page.id}`} onMenu={showChannels} onOpen={open} />
       ) : inbox ? (
-        <Inbox guildId={activeGuild} onMenu={showChannels} onJump={jump} onSearch={() => setPanel({ kind: 'search' })} />
+        <Inbox onMenu={showChannels} onJump={jump} onSearch={() => setPanel({ kind: 'search' })} />
       ) : channel && channel.type === 2 ? (
         <VoiceView
           key={`v${channel.id}`}

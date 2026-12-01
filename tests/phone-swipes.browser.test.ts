@@ -108,14 +108,21 @@ async function fling(page: Page, from: [number, number], to: [number, number], {
       const down = type === 'touchend' ? [] : [touch]
       target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
     }
-    // The clock is read, not trusted to a timer: a late timer must not stretch the gap.
-    const wait = (until: number) => new Promise<void>((done) => { const tick = () => (Date.now() >= until ? done() : setTimeout(tick, 1)); tick() })
-    send('touchstart', from[0], from[1])
-    for (let i = 1; i <= steps; i++) {
-      await wait(Date.now() + ms / steps)
-      send('touchmove', from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps)
+    // The page's clock steps exactly ms / steps between moves while the gesture is sent, so a
+    // loaded machine cannot stretch a fling into a slow swipe; the real clock comes back after.
+    const real = Date.now
+    let now = real()
+    Date.now = () => now
+    try {
+      send('touchstart', from[0], from[1])
+      for (let i = 1; i <= steps; i++) {
+        now += ms / steps
+        send('touchmove', from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps)
+      }
+      send('touchend', to[0], to[1])
+    } finally {
+      Date.now = real
     }
-    send('touchend', to[0], to[1])
   }, [from, to, steps, ms] as const)
 }
 const box = (page: Page, sel: string) => page.locator(sel).boundingBox()

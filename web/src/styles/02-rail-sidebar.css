@@ -167,6 +167,10 @@ html[data-keyboard='open'] .footer {
 .category:first-child {
   margin-top: 4px;
 }
+/* The list's first group starts where its first row would: no gap under the search. */
+.list-pill-dock.top + .category {
+  margin-top: 0;
+}
 .category-name {
   display: flex;
   align-items: center;
@@ -327,4 +331,30 @@ html[data-keyboard='open'] .footer {
   .channel.muted:not(.active):hover {
     color: var(--text-quiet);
   }
+}
+
+/* Overview, Mentions, Scheduled and an edition's own entry: rail icons above the line. A
+   count that is not asking for you (Scheduled) is grey, not red. An entry's face is round, with
+   a presence dot on its top-right corner: red when it is down, the accent while in a call. */
+.rail-badge.quiet {
+  background: var(--bg-4);
+  color: var(--text);
+}
+.rail-guild.rail-face {
+  border-radius: 50%;
+}
+.rail-presence {
+  position: absolute;
+  right: 14px;
+  top: -2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--bg-1);
+}
+.rail-presence.down {
+  background: var(--danger-fill, var(--danger));
+}
+.rail-presence.call {
+  background: var(--accent);
 }

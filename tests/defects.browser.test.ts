@@ -104,7 +104,7 @@ test.skipIf(!ready)('a sidebar thread tooltip opens beside the row, not over the
   // The app's tooltip, not the browser's: a native one sits wherever the pointer was.
   expect(await row.getAttribute('title')).toBeNull()
   expect(await tip.textContent()).toContain(LONG)
-  const [r, b, overview] = await Promise.all([row.boundingBox(), tip.boundingBox(), page.locator('.sidebar .overview-row').first().boundingBox()])
+  const [r, b, overview] = await Promise.all([row.boundingBox(), tip.boundingBox(), page.locator('.sidebar .channel-list .channel[data-nav]').first().boundingBox()])
   expect(b!.x).toBeGreaterThanOrEqual(r!.x + r!.width - 1)
   expect(Math.abs(b!.y + b!.height / 2 - (r!.y + r!.height / 2))).toBeLessThan(2)
   expect(b!.y > overview!.y + overview!.height || b!.y + b!.height < overview!.y).toBe(true)

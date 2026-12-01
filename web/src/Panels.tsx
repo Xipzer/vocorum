@@ -16,7 +16,7 @@ import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessions, useMachineName, useStore } from './store.ts'
+import { authorName, DM_GUILD, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessions, useMachineName, useStore } from './store.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { peopleIn } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -339,7 +339,7 @@ function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boo
     const u = users?.find((x) => x.id === id)
     return u ? (u.global_name ?? u.username) : null
   }
-  const server = showServer ? guilds.find((g) => g.id === store.guildOf(m.channel.id))?.name : null
+  const server = showServer && !isDm(m.channel) ? guilds.find((g) => g.id === store.guildOf(m.channel.id))?.name : null
   return (
     <button className={`ov-item mention-row${unread ? ' unread' : ''}`} onClick={() => onJump(m.channel.id, m.message.id)}>
       <span className="ov-main">
@@ -362,10 +362,17 @@ export function ChatMentions({ channelId, onClose, onJump }: { channelId: string
   </Panel>
 }
 
-// A server's Mentions page: mentions in this server's channels only.
-export function Inbox({ guildId, onMenu, onJump, onSearch }: { guildId: string; onMenu: () => void; onJump: Jump; onSearch: () => void }) {
-  const { list, error, unread } = useMentions(guildId)
-  const guildName = store.guilds().find((g) => g.id === guildId)?.name
+// The Mentions page: mentions across every server, each marked with its server, and a
+// chooser in the header that narrows the list to one.
+export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump: Jump; onSearch: () => void }) {
+  const { list: every, error, unread } = useMentions()
+  const [only, setOnly] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const guilds = store.guilds()
+  const dms = useStore((d) => Boolean(d.state?.private_channels))
+  const places = [...guilds.map((g) => ({ id: g.id, name: g.name })), ...(dms ? [{ id: DM_GUILD, name: 'Direct messages' }] : [])]
+  const picked = places.find((g) => g.id === only)
+  const list = picked ? every?.filter((m) => (isDm(m.channel) ? DM_GUILD : store.guildOf(m.channel.id)) === picked.id) : every
   const count = list?.filter(unread).length ?? 0
   return (
     <section className="chat overview">
@@ -379,7 +386,27 @@ export function Inbox({ guildId, onMenu, onJump, onSearch }: { guildId: string; 
             <Icon name="at" size={20} className="title-icon" />
             Mentions
           </span>
-          <span className="chat-sub">{guildName ? `${guildName} · last 14 days` : 'Last 14 days'}</span>
+          <span className="chat-sub">
+            {places.length > 1 ? (
+              <button
+                className="mention-scope"
+                aria-haspopup="menu"
+                aria-label={`Server: ${picked?.name ?? 'All servers'}`}
+                onClick={(e) => setSheet({
+                  at: below(e.currentTarget, 'start'),
+                  plain: true,
+                  title: 'Show mentions from',
+                  groups: [[{ label: 'All servers', radio: true, checked: !picked, run: () => setOnly(null) }], places.map((g) => ({ label: g.name, radio: true, checked: picked?.id === g.id, run: () => setOnly(g.id) }))],
+                })}
+              >
+                {picked?.name ?? 'All servers'}
+                <Icon name="down" size={14} />
+              </button>
+            ) : (
+              picked?.name ?? guilds[0]?.name
+            )}
+            {' · last 14 days'}
+          </span>
         </div>
         <span className="chat-actions">
           {count > 0 && (
@@ -395,10 +422,11 @@ export function Inbox({ guildId, onMenu, onJump, onSearch }: { guildId: string; 
       <div className="messages">
         <div className="ov mentions-page">
           {error && <div className="error">{error}</div>}
-          {list?.length === 0 && <Empty icon="at" title="No mentions">Mentions in this server from the last 14 days show here.</Empty>}
-          {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} />)}
+          {list?.length === 0 && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
+          {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer={!picked} />)}
         </div>
       </div>
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
   )
 }

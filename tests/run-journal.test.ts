@@ -111,17 +111,18 @@ test('only a bound root start supplies elapsed time; an active snapshot, typing,
     ev(R, 3, 'session.tool.input.started', { assistantMessageID: 'answer', id: 'action', name: 'read' }),
     ev(R, 4, 'session.tool.called', { assistantMessageID: 'answer', id: 'action', input: { text: 'private-fixture-input' } }),
   )
-  expect(await startedAt(A)).toBeNull()
-  expect((await overview(A)).runStartedAt).toBeNull()
+  await expect.poll(() => startedAt(A)).toBeNull()
+  await expect.poll(async () => (await overview(A)).runStartedAt).toBeNull()
   record(A, ev(R, 5, 'session.execution.started'), ev(R, 6, 'session.reasoning.ended', { text: 'private-fixture-input' }), ev(R, 7, 'session.inbox.delivered', { inboxID: 'request_one' }))
-  expect(await startedAt(A)).toBe(t0 + 5000)
-  expect((await overview(A)).runStartedAt).toBe(t0 + 5000)
-  // The same start replayed late after a real interrupt does not restart the clock.
+  await expect.poll(() => startedAt(A)).toBe(t0 + 5000)
+  await expect.poll(async () => (await overview(A)).runStartedAt).toBe(t0 + 5000)
+  // The same start replayed late after a real interrupt does not restart the clock. Each read waits:
+  // a read the file watcher began before an append may answer first, and the next one is right.
   record(A, ev(R, 9, 'session.execution.interrupted', { reason: 'user' }), ev(R, 5, 'session.execution.started'))
-  expect(await startedAt(A)).toBeNull()
-  expect((await overview(A)).runStartedAt).toBeNull()
+  await expect.poll(() => startedAt(A)).toBeNull()
+  await expect.poll(async () => (await overview(A)).runStartedAt).toBeNull()
   record(A, ev(R, 10, 'session.execution.started'))
-  expect(await startedAt(A)).toBe(t0 + 10000)
+  await expect.poll(() => startedAt(A)).toBe(t0 + 10000)
 })
 
 test('hub restart recovers the original clock; unknown, rotated and rebound journals cannot borrow another start', async () => {

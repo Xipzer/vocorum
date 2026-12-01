@@ -87,3 +87,27 @@
   }
 }
 
+
+/* The Mentions page's server chooser, in its subtitle where the server's name was. */
+.chat-sub .mention-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .chat-sub .mention-scope:hover {
+    color: var(--text-strong);
+    text-decoration: underline;
+  }
+}
+.chat-sub .mention-scope:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

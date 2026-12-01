@@ -235,7 +235,7 @@ test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click
   await demo.website.send(`<@${ownerUserId}> the deploy needs your login`)
   const badge = page.locator('.sidebar .channel', { hasText: 'website' }).locator('.badge')
   await expect.poll(() => badge.textContent()).toBe('1')
-  await page.locator('.sidebar .channel', { hasText: 'Mentions' }).click()
+  await page.getByRole('navigation', { name: 'Servers' }).locator('.rail-global[aria-label^="Mentions"]').click()
   const row = page.locator('.mention-row', { hasText: 'the deploy needs your login' })
   await row.waitFor()
   await expect(row.getAttribute('class')).resolves.toContain('unread')
@@ -376,8 +376,8 @@ test.skipIf(!ready)('servers: the rail lists every guild; switching shows its ch
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const rail = page.getByRole('navigation', { name: 'Servers' })
   await rail.waitFor()
-  // Home (direct messages) and the two servers.
-  await expect(rail.locator('.rail-item').count()).resolves.toBe(3)
+  // Home (direct messages) and the two servers; Overview, Mentions and Scheduled besides.
+  await expect(rail.locator('.rail-item:not(.rail-global)').count()).resolves.toBe(3)
   await expect(page.locator('.side-title').textContent()).resolves.toContain(hub.options.config.guildName)
   await rail.getByRole('button', { name: /Friends/ }).click()
   await expect.poll(() => page.locator('.side-title').textContent()).toContain('Friends')
@@ -2259,7 +2259,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
     { id: 'k1', prompt: 'Run the weekly test suite and summarise failures', schedule: '0 9 * * 1 (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' },
   ] }] } }))
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
-  await p.locator('.channel.overview-row', { hasText: 'Scheduled' }).click()
+  await p.locator('.rail-global[aria-label^="Scheduled"]').click()
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
   await row.waitFor()
