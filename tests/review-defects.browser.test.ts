@@ -305,7 +305,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     await p.locator('.composer textarea').fill('half a thought')
     await expect.poll(() => p.evaluate((key) => localStorage.getItem(key), `draft:${demo.kimaki.id}`)).toBe('half a thought')
     await expect.poll(() => p.evaluate(() => ['seen', 'recent-channels', 'guild'].filter((key) => localStorage.getItem(key) === null))).toEqual([])
-    // An unsent voice note as the recorder keeps one, recent emoji, an open board, a draft from an older build,
+    // An unsent voice note as the recorder keeps one, a file left in a draft, recent emoji, an open board, a draft from an older build,
     // a text size, and a call's speaker (the device's) and mute (the person's).
     await p.evaluate(
       () =>
@@ -316,12 +316,13 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
           localStorage.setItem('voice:output', 'desk-speakers')
           localStorage.setItem('voice:mute', '1')
           sessionStorage.setItem('draft:1', 'an older draft')
-          const open = indexedDB.open('vocorum-voice-drafts', 1)
-          open.onupgradeneeded = () => open.result.createObjectStore('drafts', { keyPath: 'key' })
+          const open = indexedDB.open('vocorum-voice-drafts', 2)
+          open.onupgradeneeded = () => ['drafts', 'files'].forEach((name) => open.result.objectStoreNames.contains(name) || open.result.createObjectStore(name, { keyPath: 'key' }))
           open.onerror = () => reject(open.error)
           open.onsuccess = () => {
             const tx = open.result.transaction('drafts', 'readwrite')
             tx.objectStore('drafts').put({ key: 'note', blob: new Blob(['x']), name: 'voice-message.webm' })
+            open.result.transaction('files', 'readwrite').objectStore('files').put({ key: 'draft:1', files: [{ key: 'f', name: 'shot.png', description: '', spoiler: false, file: { name: 'shot.png', type: 'image/png', lastModified: 0 }, blob: new Blob(['x']) }] })
             tx.oncomplete = () => (open.result.close(), resolve())
           }
         }),

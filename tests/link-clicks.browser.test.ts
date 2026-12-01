@@ -3,6 +3,7 @@
 // apps/desktop/src-tauri/src/lib.rs); a link to a channel here opens it in place. The page is told
 // it is the Windows app, and records what it asks the app to run.
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -15,7 +16,10 @@ const shell = path.resolve(import.meta.dirname, '../apps/desktop/src-tauri')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
 const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
-const WEB = 'https://example.com/release-notes'
+// The web link's site is served here: a window that address opens must not need the internet. A
+// route on the context does not reach a window opened by Ctrl-click, which went out to the real site.
+const site = http.createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('notes'))
+let WEB = ''
 let t: Awaited<ReturnType<typeof startTestHub>>
 let browser: Browser
 let owner: TestDevice
@@ -45,6 +49,8 @@ const bridge = `(() => {
 
 beforeAll(async () => {
   if (!executablePath || !fs.existsSync(path.join(webDir, 'index.html'))) return
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
+  WEB = `http://127.0.0.1:${(site.address() as { port: number }).port}/release-notes`
   t = await startTestHub({ extensions: [] })
   await t.hub.stop()
   t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] })
@@ -58,6 +64,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close()
   await t?.cleanup()
+  site.close()
 })
 
 // The plugin's own click script called a command this window may not use, and swallowed the click.
@@ -75,7 +82,6 @@ check('a click on a web link asks for a new window with its address; a channel l
   const k = owner.cookie!.indexOf('=')
   await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   await context.addInitScript(bridge)
-  await context.route('https://example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'notes' }))
   const p = await context.newPage()
   p.setDefaultTimeout(10_000)
   await p.goto(`${owner.origin}/#/c/${channelId}`)

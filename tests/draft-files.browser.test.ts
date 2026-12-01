@@ -1,0 +1,135 @@
+// The message box keeps each thread's draft as Discord does: the text and the files, pasted,
+// dropped or picked, with their previews, alt text and spoiler marks. Leaving a thread and
+// coming back finds them as they were, an upload carries on in a thread not shown, a reload
+// brings every draft back, and sending clears only that thread's draft.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Page } from 'playwright-core'
+import { test, expect } from 'vitest'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+
+const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
+const icon = fs.readFileSync(path.resolve(import.meta.dirname, '../web/public/icon-192.png')).toString('base64')
+
+// A screenshot pasted from the clipboard, as the browser hands it to the page.
+const paste = (p: Page, name: string) =>
+  p.locator('.composer textarea').evaluate((el, [b64, name]) => {
+    const bytes = Uint8Array.from(atob(b64!), (c) => c.charCodeAt(0))
+    const data = new DataTransfer()
+    data.items.add(new File([bytes], name!, { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, [icon, name])
+
+// What the box shows: its text, and each file's name, preview, alt text and state.
+const draft = (p: Page) =>
+  p.evaluate(async () => {
+    const tiles = [...document.querySelectorAll<HTMLElement>('.composer-box .upload-tile')]
+    const files = []
+    for (const tile of tiles) {
+      const img = tile.querySelector('img')
+      if (img && !img.complete) await new Promise((done) => img.addEventListener('load', done, { once: true }))
+      files.push({
+        name: tile.getAttribute('aria-label'),
+        preview: img ? (img.src.startsWith('blob:') && img.naturalWidth > 0 ? 'shown' : 'broken') : 'none',
+        alt: img?.alt ?? null,
+        busy: tile.classList.contains('busy'),
+        failed: tile.classList.contains('failed'),
+      })
+    }
+    return { text: document.querySelector<HTMLTextAreaElement>('.composer textarea')?.value, files }
+  })
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each thread keeps its text and files across switching threads and a reload, and sending clears only its own', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  try {
+    const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+    const thread = async (name: string) => {
+      const starter = (await owner.json(`/client/channels/${general.id}/messages`, { method: 'POST', json: { content: `about ${name}` } })).id
+      return (await owner.json(`/client/channels/${general.id}/messages/${starter}/threads`, { method: 'POST', json: { name } })).id as string
+    }
+    const a = await thread('Alpha'), b = await thread('Beta')
+
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${a}`)
+    const go = async (id: string, name: string) => {
+      await p.evaluate((id) => { location.hash = `#/c/${id}` }, id)
+      await p.getByPlaceholder(`Message ${name}`).waitFor()
+    }
+    const box = p.locator('.composer textarea')
+    const tiles = p.locator('.composer-box .upload-tile')
+    await p.getByPlaceholder('Message Alpha').waitFor()
+
+    // Thread A: some text, a pasted screenshot with alt text, and a picked file marked as a spoiler.
+    await box.fill('the dialog from earlier')
+    await paste(p, 'screenshot.png')
+    await p.locator('.composer input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('steps to reproduce\n') })
+    await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(2)
+    await tiles.nth(0).getByRole('button', { name: 'Modify attachment' }).click()
+    await p.getByPlaceholder('Add a description').fill('the error dialog')
+    await p.getByRole('button', { name: 'Save', exact: true }).click()
+    await tiles.nth(1).getByRole('button', { name: 'Spoiler attachment' }).click()
+    await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(2)
+    const inA = { text: 'the dialog from earlier', files: [
+      { name: 'screenshot.png', preview: 'shown', alt: 'the error dialog', busy: false, failed: false },
+      { name: 'SPOILER_notes.txt', preview: 'none', alt: null, busy: false, failed: false },
+    ] }
+    expect(await draft(p)).toEqual(inA)
+
+    // Thread B: its own text and a file whose upload is still going when he leaves.
+    await go(b, 'Beta')
+    expect(await draft(p)).toEqual({ text: '', files: [] })
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await p.route('**/client/uploads', async (route) => { await held; await route.continue() })
+    await box.fill('another one')
+    await paste(p, 'second.png')
+    await expect.poll(() => p.locator('.composer-box .upload-tile.busy').count()).toBe(1)
+
+    await go(a, 'Alpha')
+    expect(await draft(p)).toEqual(inA)
+    await go(b, 'Beta')
+    // Still uploading: the tile says so again; then it finishes here.
+    expect(await draft(p)).toEqual({ text: 'another one', files: [{ name: 'second.png', preview: 'shown', alt: 'second.png', busy: true, failed: false }] })
+    release()
+    await expect.poll(() => p.locator('.composer-box .upload-tile.busy').count()).toBe(0)
+    await p.unroute('**/client/uploads')
+    const inB = { text: 'another one', files: [{ name: 'second.png', preview: 'shown', alt: 'second.png', busy: false, failed: false }] }
+    expect(await draft(p)).toEqual(inB)
+
+    // A reload brings both drafts back, files and all, without uploading them again.
+    const uploads: string[] = []
+    p.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/client/uploads')) uploads.push(r.url()) })
+    await p.reload()
+    await p.getByPlaceholder('Message Beta').waitFor()
+    await expect.poll(() => tiles.count()).toBe(1)
+    expect(await draft(p)).toEqual(inB)
+    await go(a, 'Alpha')
+    await expect.poll(() => tiles.count()).toBe(2)
+    expect(await draft(p)).toEqual(inA)
+    expect(uploads).toEqual([])
+
+    // Sending A clears A's draft, here and after a reload; B's stays as it was.
+    await box.press('Enter')
+    await expect.poll(() => tiles.count()).toBe(0)
+    expect(await draft(p)).toEqual({ text: '', files: [] })
+    const { messages: sent } = (await owner.json(`/client/channels/${a}/messages?limit=5`)) as { messages: Array<{ content: string; attachments: Array<{ filename: string; description?: string }> }> }
+    const mine = sent.find((m) => m.content === 'the dialog from earlier')!
+    expect(mine.attachments.map((x) => [x.filename, x.description])).toEqual([['screenshot.png', 'the error dialog'], ['SPOILER_notes.txt', undefined]])
+    await go(b, 'Beta')
+    expect(await draft(p)).toEqual(inB)
+    await p.reload()
+    await p.getByPlaceholder('Message Beta').waitFor()
+    await expect.poll(() => tiles.count()).toBe(1)
+    expect(await draft(p)).toEqual(inB)
+    await go(a, 'Alpha')
+    await p.waitForTimeout(300)
+    expect(await draft(p)).toEqual({ text: '', files: [] })
+  } finally { await browser.close(); await t.cleanup() }
+}, 90_000)

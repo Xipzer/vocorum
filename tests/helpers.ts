@@ -105,3 +105,77 @@ export async function visit(page: { goto(url: string): Promise<unknown>; evaluat
     if (location.hash === '#/overview') location.hash = hash
   }, hash)
 }
+
+// Browser tests never reach the internet. Chromium starts with no way out: names other than this
+// computer's do not resolve and everything else goes to a proxy nobody answers. A page asking for
+// an outside address fails at once, instead of loading it or hanging while the network is down.
+// Each such address is noted and fails the test that asked, unless the test declared it with
+// expectOutside. A test that needs an outside page stubs it with its own route (a route answers
+// before the browser looks for the address), or serves it on 127.0.0.1 when a window opened from
+// a click must load it: a route does not reach the first load of a window opened by Ctrl-click.
+const NO_NAMES = 'MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
+// Names a test maps to this computer itself (hub.home.arpa) stay reachable, past the proxy.
+const mappedHere = new Set<string>()
+
+function offlineArgs(args: string[]): string[] {
+  const rules = args.filter((a) => a.startsWith('--host-resolver-rules=')).map((a) => a.slice('--host-resolver-rules='.length))
+  for (const m of rules.join(',').matchAll(/MAP\s+(\S+)\s+127\.0\.0\.1/g)) mappedHere.add(m[1]!)
+  const bypass = mappedHere.size ? [`--proxy-bypass-list=${[...mappedHere].join(';')}`] : []
+  return [...args.filter((a) => !a.startsWith('--host-resolver-rules=')), `--host-resolver-rules=${[...rules, NO_NAMES].join(', ')}`, '--proxy-server=http://127.0.0.1:9', ...bypass]
+}
+const CUT_OFF = /ERR_NAME_NOT_RESOLVED|ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED/
+const outside: string[] = []
+let expected: Array<string | RegExp> = []
+
+export function isOutside(url: string): boolean {
+  const u = URL.parse(url)
+  return !!u && /^(https?|wss?):$/.test(u.protocol) && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && !mappedHere.has(u.hostname)
+}
+
+// Outside addresses this test means to ask for and see fail: a URL prefix or a pattern.
+export function expectOutside(...urls: Array<string | RegExp>) {
+  expected.push(...urls)
+}
+
+function noteOutside(url: string) {
+  if (!isOutside(url)) return
+  outside.push(url)
+  console.error(`A browser test asked for an outside address, which was blocked: ${url}`)
+}
+
+type Watchable = { on(event: 'requestfailed', fn: (r: { url(): string; failure(): { errorText: string } | null }) => void): unknown; on(event: 'page', fn: (p: { on(event: 'websocket', fn: (ws: { url(): string }) => void): unknown }) => void): unknown }
+
+// Patches playwright-core's chromium.launch, and the contexts its browsers make, for this test file.
+export async function keepBrowsersOffline() {
+  const { chromium } = await import('playwright-core')
+  const type = Object.getPrototypeOf(chromium) as { launch: typeof chromium.launch; offline?: true }
+  if (type.offline) return
+  type.offline = true
+  const launch = type.launch
+  type.launch = async function (this: typeof chromium, options = {}) {
+    const browser = await launch.call(this, { ...options, args: offlineArgs(options.args ?? []) })
+    const proto = Object.getPrototypeOf(browser) as { newContext: typeof browser.newContext; offline?: true }
+    if (!proto.offline) {
+      proto.offline = true
+      const newContext = proto.newContext
+      proto.newContext = async function (this: typeof browser, contextOptions) {
+        const context = await newContext.call(this, contextOptions)
+        const watched = context as unknown as Watchable
+        watched.on('requestfailed', (r) => {
+          if (CUT_OFF.test(r.failure()?.errorText ?? '')) noteOutside(r.url())
+        })
+        watched.on('page', (p) => p.on('websocket', (ws) => noteOutside(ws.url())))
+        return context
+      }
+    }
+    return browser
+  }
+}
+
+// The outside addresses asked for since the last call that the test did not declare; clears both.
+export function takeOutside(): string[] {
+  const unexpected = outside.filter((url) => !expected.some((e) => (typeof e === 'string' ? url.startsWith(e) : e.test(url))))
+  outside.length = 0
+  expected = []
+  return unexpected
+}

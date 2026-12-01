@@ -981,8 +981,9 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
 
 // Above the message box: who is working or typing, else what is scheduled here. The line lies
 // over room the chat keeps for it at its end (.status-room), so it never changes the chat's height.
-// While an agent works in a thread that can queue, the same line also offers how the next
-// message reaches it, at its right end (SendWay.tsx).
+// In a thread whose agent takes it, the same line also offers how the next message reaches it, at
+// its right end (SendWay.tsx); there, on a desktop, the line is inside the message box's panel,
+// which always has it, and the chat keeps no room.
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const working = useWorking(channelId)
   // When the newest message came, for how long the agent has been at it since.
@@ -1411,6 +1412,8 @@ export function Chat({
   const note = channel.note ? (channel.machine ? channel.note.replace(channel.machine, agentName(state.machine_bots, channel.machine)) : channel.note) : null
   // The message box is shown: the chat keeps room at its end for the line above it.
   const composing = !(output || note) && sendOk && !channel.thread_metadata?.archived
+  // The line above the message box offers how a message reaches this thread's agent.
+  const choice = useStripShown(channel.id)
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
@@ -1760,7 +1763,7 @@ export function Chat({
           )}
         </div>
       ) : (
-        <div className="footer" onChange={(event) => {
+        <div className="footer" data-choice={choice || undefined} onChange={(event) => {
           if (event.target instanceof HTMLTextAreaElement && !heldAt && follow.state === 'end' && document.hasFocus()) setCaughtUp(true)
         }}>
           {toast ? (

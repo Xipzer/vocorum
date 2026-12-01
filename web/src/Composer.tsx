@@ -10,11 +10,12 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { store, useStore } from './store.ts'
-import { loadVoice, saveVoice, type VoiceDraft } from './voiceDraft.ts'
+import { loadFiles, loadVoice, saveFiles, saveVoice, type VoiceDraft } from './voiceDraft.ts'
+import { createDraftFiles, readDraft, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
-import { api, type Attachment, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
+import { api, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
@@ -23,16 +24,13 @@ import { SEND_AGAIN, useDeliveryOffered, useSendChoice, useWay, wayInfo, WayGlyp
 import { followFork, forkTyped } from './queue.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 
-// A pending file. The server keeps the name it was uploaded under, so a rename or a
-// spoiler toggle uploads the kept File again under the new name.
-type Upload = { key: string; file: File; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string }
+type Upload = DraftFile
 
 // Discord's "@silent " prefix: sent without push notifications, and left out of the text.
 const SILENT_PREFIX = /^@silent\s+/
 export const SUPPRESS_NOTIFICATIONS = 1 << 12
 const quiet = (text: string) => (SILENT_PREFIX.test(text) ? { body: text.replace(SILENT_PREFIX, ''), flags: SUPPRESS_NOTIFICATIONS } : { body: text, flags: 0 })
 
-const uploadName = (u: Pick<Upload, 'name' | 'spoiler'>) => (u.spoiler ? `SPOILER_${u.name}` : u.name)
 const reply = (id: string, ping: boolean) => ({ message_reference: { message_id: id }, allowed_mentions: { replied_user: ping } })
 const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? '').toUpperCase()
 
@@ -536,24 +534,25 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
 
 const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'}`
 
-// A typed draft survives closing the window, a relaunch and an app update: it lives in
-// localStorage per chat and is removed once it is sent or emptied. A draft from before
-// this change (kept only for the session) is carried over once.
-function readDraft(key: string): string {
-  try {
-    const kept = localStorage.getItem(key)
-    if (kept !== null) return kept
-    const old = sessionStorage.getItem(key)
-    if (old) { localStorage.setItem(key, old); sessionStorage.removeItem(key) }
-    return old ?? ''
-  } catch { return '' }
-}
-function writeDraft(key: string, text: string) {
-  try {
-    if (text) localStorage.setItem(key, text)
-    else localStorage.removeItem(key)
-  } catch { /* storage full or unavailable: the draft stays in the field */ }
-}
+// Every chat's files, for the page's life and across reloads: shared by every message box
+// (two panes on one chat show the same files); an upload carries on whichever chat is on screen.
+const draftFiles = createDraftFiles({
+  upload: (file, filename) => api.upload(file, filename),
+  fetchBack: async (a, bytes): Promise<Fetched> => {
+    try {
+      const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
+      if (r.status === 404) return null
+      if (!r.ok) return undefined
+      return bytes ? await r.blob() : new Blob()
+    } catch {
+      return undefined
+    }
+  },
+  keep: { load: loadFiles, save: saveFiles },
+  // A file on its way up would be lost by a restart for an update or a move to a new build.
+  hold: () => hold('upload'),
+  onLost: (_draft, name) => store.notice(`${name} could not be restored to your draft.`),
+})
 
 export function Composer({
   channelId,
@@ -580,10 +579,8 @@ export function Composer({
 }) {
   const draftKey = `draft:${channelId}`
   const [text, setText] = useState(() => readDraft(draftKey))
-  const [uploads, setUploads] = useState<Upload[]>([])
-  // A file on its way up would be lost by a restart for an update or a move to a new build.
-  const uploading = uploads.some((u) => !u.attachment && !u.error)
-  useEffect(() => (uploading ? hold('upload') : undefined), [uploading])
+  const uploads = useDraftFiles(draftFiles, draftKey)
+  useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Command | null>(null)
   const [pick, setPick] = useState(0)
   // While the thread's agent works (and the thread takes it), how the next message reaches it.
@@ -682,22 +679,10 @@ export function Composer({
   const emojiButton = useRef<HTMLButtonElement>(null)
 
   const [editing, setEditing] = useState<string | null>(null)
-  const pending = useRef(new Map<string, Promise<Attachment | null>>())
   const sending = useRef(false)
-  const live = useRef(uploads)
-  live.current = uploads
-  const drop = (list: Upload[]) => {
-    for (const u of list) {
-      if (u.preview) URL.revokeObjectURL(u.preview)
-      pending.current.delete(u.key)
-    }
-  }
-  useEffect(() => () => drop(live.current), [])
 
   useEffect(() => {
     setText(readDraft(draftKey))
-    drop(live.current)
-    setUploads([])
     setEditing(null)
     setCommand(null)
   }, [draftKey])
@@ -850,47 +835,9 @@ export function Composer({
     setPick(0)
   }
 
-  const patchUpload = (key: string, patch: Partial<Upload>) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...patch } : u)))
-
-  // Uploads under `filename`; a later call for the same tile supersedes this one.
-  // The latest job per tile stays in `pending`, settled or not, for send() to await.
-  const startUpload = (key: string, file: File, filename: string) => {
-    patchUpload(key, { attachment: undefined, error: undefined })
-    const job: Promise<Attachment | null> = api.upload(file, filename).then(
-      (attachment) => {
-        if (pending.current.get(key) !== job) return null
-        patchUpload(key, { attachment })
-        return attachment
-      },
-      (e: unknown) => {
-        if (pending.current.get(key) !== job) return null
-        patchUpload(key, { error: e instanceof Error ? e.message : 'Upload failed' })
-        return null
-      },
-    )
-    pending.current.set(key, job)
-  }
-
-  const addFiles = (files: FileList | File[]) => {
-    const added = [...files].map((file): Upload => {
-      const spoiler = file.name.startsWith('SPOILER_')
-      const visual = /^(image|video)\//.test(file.type)
-      return { key: `${file.name}-${Math.random()}`, file, name: spoiler ? file.name.slice(8) || 'file' : file.name, description: '', spoiler, ...(visual && { preview: URL.createObjectURL(file) }) }
-    })
-    setUploads((list) => [...list, ...added])
-    for (const u of added) startUpload(u.key, u.file, uploadName(u))
-  }
-
-  const changeUpload = (u: Upload, patch: Pick<Partial<Upload>, 'name' | 'description' | 'spoiler'>) => {
-    const next = { ...u, ...patch }
-    patchUpload(u.key, patch)
-    if (uploadName(next) !== uploadName(u) || u.error) startUpload(u.key, u.file, uploadName(next))
-  }
-
-  const removeUpload = (u: Upload) => {
-    drop([u])
-    setUploads((list) => list.filter((x) => x.key !== u.key))
-  }
+  const addFiles = (files: FileList | File[]) => draftFiles.add(draftKey, files)
+  const changeUpload = (u: Upload, patch: Pick<Partial<Upload>, 'name' | 'description' | 'spoiler'>) => draftFiles.change(draftKey, u.key, patch)
+  const removeUpload = (u: Upload) => draftFiles.remove(draftKey, [u.key])
 
   // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
@@ -970,7 +917,7 @@ export function Composer({
       const ids: string[] = []
       const descriptions: Record<string, string> = {}
       for (const u of files) {
-        const attachment = await pending.current.get(u.key)
+        const attachment = await draftFiles.settled(u.key)
         if (!attachment) return
         ids.push(attachment.id)
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
@@ -991,8 +938,7 @@ export function Composer({
         if (delivery === 'fork') followFork(channelId, posted.id)
         store.confirmSent(posted, local)
         if (!local) clear()
-        drop(files)
-        setUploads((list) => list.filter((x) => !files.some((u) => u.key === x.key)))
+        draftFiles.remove(draftKey, files.map((u) => u.key))
       } catch (e) {
         if (local) {
           store.dropLocal(channelId, local)
@@ -1116,7 +1062,7 @@ export function Composer({
                 onSpoiler={() => changeUpload(u, { spoiler: !u.spoiler })}
                 onEdit={() => setEditing(u.key)}
                 onRemove={() => removeUpload(u)}
-                onRetry={() => startUpload(u.key, u.file, uploadName(u))}
+                onRetry={() => draftFiles.retry(draftKey, u.key)}
               />
             ))}
           </ul>

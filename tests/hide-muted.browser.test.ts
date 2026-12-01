@@ -56,6 +56,9 @@ test.skipIf(!ready)('Hide muted channels hides a muted channel until it mentions
   const website = (page: Page) => page.locator('.sidebar .channel', { has: page.locator('.channel-name', { hasText: /^website$/ }) })
   const kimaki = p.locator('.sidebar .channel', { has: p.locator('.channel-name', { hasText: /^kimaki$/ }) })
   await website(p).waitFor()
+  // The other window is live before the change: a message sent now reaches it by the hub's events.
+  await demo.thread.send('Both windows listening')
+  await other.locator('.message', { hasText: 'Both windows listening' }).waitFor({ timeout: 30_000 })
 
   await p.locator('.side-title').click()
   const box = p.getByRole('menuitemcheckbox', { name: 'Hide muted channels' })

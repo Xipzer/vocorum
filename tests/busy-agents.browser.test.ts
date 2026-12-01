@@ -485,7 +485,7 @@ async function go(page: Page, key: Key, query = '') {
   await ((await bot.channels.fetch(ids[key])) as ThreadChannel).sendTyping()
   await working(page).waitFor()
 }
-// The working line as main has it: the dots and "<agent> is working", above the box (in the dock on a desktop).
+// The working line as main has it: the dots and "<agent> is working", above the box (inside its panel on a desktop where the choice shows).
 const working = (page: Page) => page.locator('.footer .footer-line', { has: page.locator('.working-dots') })
 // The run clocks, sampled again at the held moment: a clock then reads what it read last time.
 function resample() {
@@ -546,7 +546,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       if (after) {
         expect(await page.locator('.send-strip').count()).toBe(0)
         expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message /)
-        // Its sides and bottom stay; on a desktop the working line is inside the dock, as on main.
+        // Its sides and bottom stay; the working line lies over the chat's kept room, as on main.
         legacyBox = await box(page.locator(phone ? '.composer-box' : '.footer'))
         legacyLine = await box(working(page))
         expect([legacyBox.x, legacyBox.right, legacyBox.bottom]).toEqual([idleBox.x, idleBox.right, idleBox.bottom])
@@ -576,13 +576,15 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       expect(await line.getByRole('radiogroup').getAttribute('aria-label')).toBe('How your next message reaches the agent')
       expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Interrupt', 'true'], ['Queue', 'false'], ['Fork', 'false']])
       // The choice is on the app's own working line, at its right end: the line says who is
-      // working and for how long, and nothing is taller than in a thread that cannot queue.
+      // working and for how long, and the line is no taller than in a thread that cannot queue.
+      // On a desktop the line is inside the message box's panel here, and lies over the chat's
+      // kept room there: the panel is the line's height taller, with the same sides and bottom.
       expect(await line.evaluate((el) => el.querySelector('.working-dots') !== null)).toBe(true)
       expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · \d+s$/)
       expect(await line.locator('[role=timer], .busy-dot').count()).toBe(0)
       expect(await fits(page)).toBe(true)
       const [offer, track, busyBox] = [await box(line), await box(line.locator('.segmented')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
-      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
+      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y - (phone ? 0 : legacyLine.height), legacyBox.right, legacyBox.bottom] })
       expect(Math.abs(track.y + track.height / 2 - (offer.y + offer.height / 2 + (phone ? -1 : 1)))).toBeLessThanOrEqual(1.5)
       expect(Math.abs(track.right - (offer.right - (phone ? 0 : 7)))).toBeLessThanOrEqual(1)
 
@@ -1114,6 +1116,8 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place 
         expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Interrupt', 'true', null], ['Queue', 'false', null], ['Fork', 'false', null]])
         expect(await boxOf()).toEqual(idleBox)
         expect(await lineOf()).toEqual(idleLine)
+        // On a desktop the line is inside the message box's panel, as before the agent started.
+        if (!phone) expect(idleLine!.y).toBeGreaterThanOrEqual(idleBox!.y)
       }
       // The run ends again, for the next view.
       await th.send(`Done: the 1024 icon was soft, now redrawn.\n${FOOTER}`)
