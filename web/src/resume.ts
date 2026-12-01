@@ -64,6 +64,10 @@ export function errorText(content: string): { error: string; more: string } {
   return { error: first.replace(/^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s*/u, '').trim(), more: rest.join('\n').trim() }
 }
 
+/** What a Resume row shows under its controls: Kimaki's own "-# " lines explain the controls for
+ *  Discord, which the row already does, so only other lines stay. */
+export const rowMore = (more: string) => more.split('\n').filter((l) => !/^\s*-#\s/.test(l)).join('\n').trim()
+
 // Kimaki's retry lines: "-# retrying in 4s (attempt 2): ECONNREFUSED …", or "⬦ … - retrying in 4s (attempt #2)".
 const RETRY = /^(-#\s+)?(retrying in \S+ \(attempt #?\d+\)|⬦ .* - retrying in \S+ \(attempt #?\d+\))/
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u

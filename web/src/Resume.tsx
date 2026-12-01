@@ -6,10 +6,11 @@ import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
-import { errorText, explain, resumeCause, retryReason } from './resume.ts'
+import { errorText, explain, resumeCause, retryReason, rowMore } from './resume.ts'
 
 export function ResumeRow({ content, controls, ctx, interact }: { content: string; controls: Component[]; ctx: MarkdownContext; interact: Interact }) {
-  const { error, more } = errorText(content)
+  const { error } = errorText(content)
+  const more = rowMore(errorText(content).more)
   const cause = resumeCause(controls)
   const label = controls.find((c) => c.type === 2)?.['label']
   const [open, setOpen] = useState(false)

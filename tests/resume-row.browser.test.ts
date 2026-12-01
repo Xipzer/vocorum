@@ -48,7 +48,7 @@ const SCENES: Record<string, Post[]> = {
   blocked: [
     'Reading the scanner logs for the report.',
     '-# ┣ read _logs/scanner.txt_',
-    { content: '-# ✗ The provider blocked this response under its usage policy (cyber).', components: [row({ type: 3, custom_id: 'run-resume:b1:blocked', placeholder: 'Resume on another model', options: MODELS })] },
+    { content: '-# ✗ The provider blocked this response under its usage policy (cyber).\n-# The provider blocked this reply, so the same model would be blocked again. Pick another model to resume on.', components: [row({ type: 3, custom_id: 'run-resume:b1:blocked', placeholder: 'Resume on another model', options: MODELS })] },
   ],
   models: [
     'Reading the scanner logs for the report.',
@@ -58,7 +58,7 @@ const SCENES: Record<string, Post[]> = {
   login: [
     'Writing the changelog entry.',
     '-# ┣ edit _CHANGELOG.md_',
-    { content: '-# ✗ Token refresh failed: 400 invalid_grant. The refresh token is expired or revoked.', components: [row(button('run-resume:c3:login', 'How to log in', 2))] },
+    { content: '-# ✗ Token refresh failed: 400 invalid_grant. The refresh token is expired or revoked.\n-# The login expired. Log in again, then resume.', components: [row(button('run-resume:c3:login', 'How to log in', 2))] },
   ],
   request: [
     'Looking at the screenshot of the settings page.',
@@ -165,6 +165,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           expect(await resume.locator('.resume-why').innerText()).toBe(EXPLAIN[scene])
           expect(await resume.locator('.resume-error-text').innerText()).not.toMatch(/^✗/)
           expect(await failure.locator('.action-row').count()).toBe(0)
+          // Kimaki's own line explaining the controls on Discord is not repeated under the row's.
+          expect(await failure.innerText()).not.toMatch(/same model would be blocked again|The login expired/)
         } else expect(await resume.count()).toBe(0)
         // The retries next to a failure fold into one line, opened on a click.
         if (scene === 'network' || scene === 'spent') {

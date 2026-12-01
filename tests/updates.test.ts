@@ -75,8 +75,8 @@ test('tests, docs, plans and ledgers are left out of what is new, and alone are 
 })
 
 test('the subjects left out are the ones about tests, docs, CI, deploys, plans and ledgers', () => {
-  const hidden = ['Tests: videos in the mosaic', 'Test: a fresh hub', 'App tests: the link check runs after the memory checks', 'Panels test: the emoji file', 'Hide-muted test: the second window', 'Test demo bot: reports', 'Docs: the update steps', 'README: install on Windows', 'CI: cache pnpm', 'Deploy: drop removes a release only when it is not the live one', 'Plans: the next week', 'Hub ledger: the live hub is 62e3cc4a85', 'Apps ledger: 0.2.24 on every device']
-  const shown = ['Messages: a link preview with one large picture is as wide as the picture', 'Ledger: Open message only for the messages the hub lists as this thread\'s', 'Testing ground: a new channel kind', 'Updates: the dates sit in each version\'s header', 'See all in the channel list opens the channel\'s threads as a centred dialog', 'Desktop app: a left click on a link opens it in the browser again', 'Fix: tests run faster: nothing else']
+  const hidden = ['Apps 0.2.29: release notes', 'Tests: videos in the mosaic', 'Test: a fresh hub', 'App tests: the link check runs after the memory checks', 'Panels test: the emoji file', 'Hide-muted test: the second window', 'Test demo bot: reports', 'Docs: the update steps', 'README: install on Windows', 'CI: cache pnpm', 'Deploy: drop removes a release only when it is not the live one', 'Plans: the next week', 'Hub ledger: the live hub is 62e3cc4a85', 'Apps ledger: 0.2.24 on every device']
+  const shown = ['Release notes: written in plain words', 'Messages: a link preview with one large picture is as wide as the picture', 'Ledger: Open message only for the messages the hub lists as this thread\'s', 'Testing ground: a new channel kind', 'Updates: the dates sit in each version\'s header', 'See all in the channel list opens the channel\'s threads as a centred dialog', 'Desktop app: a left click on a link opens it in the browser again', 'Fix: tests run faster: nothing else']
   expect(hidden.filter((t) => !backstage(t))).toEqual([])
   expect(shown.filter(backstage)).toEqual([])
 })
@@ -167,7 +167,10 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
     const owner = await pairedDevice(t.hub, 'owner-laptop')
     const seen = await owner.json('/client/hub/update')
     expect(seen).toMatchObject({ mode: 'notify', run: null })
-    expect((await owner.fetch('/client/hub/update', { method: 'POST', json: {} })).status).toBe(409)
+    const refused = await owner.fetch('/client/hub/update', { method: 'POST', json: {} })
+    expect(refused.status).toBe(409)
+    // It says what the hub knows now, so the page can show that instead of an offer it had.
+    expect(await refused.json()).toMatchObject({ error: expect.stringMatching(/no update to install/), summary: { mode: 'notify' } })
     expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: { mode: 'weekly' } })).status).toBe(400)
     expect((await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto' } })).mode).toBe('auto')
     expect(JSON.parse(fs.readFileSync(t.paths.config, 'utf8')).updates).toBe('auto')
@@ -182,6 +185,37 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
       expect((await sam.fetch(route, { method, ...(method !== 'GET' && { json: { mode: 'auto' } }) })).status).toBe(403)
     }
   } finally {
+    await t.cleanup()
+  }
+})
+
+test('an offer that is gone (installed by other means) is withdrawn from the devices, and Update now looks again before refusing', async () => {
+  const t = await startTestHub()
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  let runs = 'a'.repeat(40)
+  const newer = 'b'.repeat(40)
+  updateSources.push({ runs: () => true, commit: async () => runs, look: async () => ({ current: release(runs, 'Old'), source: 'test', target: runs === newer ? null : newer, available: runs === newer ? [] : [release(newer, 'Resume row: one red row')], blocked: null }), install: async () => {} })
+  try {
+    const owner = await pairedDevice(t.hub, 'owner-laptop')
+    const frames: Array<{ t: string; d: { checked?: { target?: string | null } } }> = []
+    const { default: WebSocket } = await import('ws')
+    const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': 'owner@example.com' } })
+    ws.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+    await waitFor(() => frames.some((f) => f.t === 'HELLO'))
+    expect((await owner.json('/client/hub/update/check', { method: 'POST', json: {} })).checked.target).toBe(newer)
+    await waitFor(() => frames.some((f) => f.t === 'HUB_UPDATE' && f.d.checked?.target === newer))
+    // The hub is switched to it by other means; the next look finds nothing newer and the
+    // devices are told the offer is gone (they showed it until now).
+    runs = newer
+    await t.hub.updates.check()
+    await waitFor(() => frames.some((f) => f.t === 'HUB_UPDATE' && f.d.checked?.target === null))
+    // A page that still shows the offer presses Update now: refused, with what is true now.
+    const refused = await owner.fetch('/client/hub/update', { method: 'POST', json: {} })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toMatchObject({ summary: { checked: { target: null, available: [], current: { commit: newer } } } })
+    ws.close()
+  } finally {
+    updateSources.pop()
     await t.cleanup()
   }
 })

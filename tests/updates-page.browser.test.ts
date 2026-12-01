@@ -57,7 +57,8 @@ const run = (status: 'running' | 'done' | 'failed', step: string, error: string 
 const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
 
 // The Updates page with the hub saying `update`; `app` plays the desktop app's side.
-async function open(update: object, { app, phone }: { app?: { version: string; ready: string | null }; phone?: boolean } = {}) {
+// `update` is what GET answers (a function: asked on each request); `install` what POST answers.
+async function open(update: object | (() => object), { app, phone, install }: { app?: { version: string; ready: string | null }; phone?: boolean; install?: { status: number; json: object } } = {}) {
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }) })
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
@@ -70,7 +71,10 @@ async function open(update: object, { app, phone }: { app?: { version: string; r
     } }`)
     await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, platform: 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
   }
-  await page.route('**/client/hub/update', (r) => r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...update } }))
+  await page.route('**/client/hub/update', (r) =>
+    r.request().method() === 'POST' && install ? r.fulfill(install) : r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...(typeof update === 'function' ? update() : update) } }))
+  // Every events socket the page opens, so a test can drop one.
+  await page.addInitScript(`window.sockets = []; window.WebSocket = class extends WebSocket { constructor(...a) { super(...a); window.sockets.push(this) } }`)
   await visit(page, `${origin}/`)
   await page.locator('.user-panel-me').click()
   await page.getByRole('button', { name: 'User settings' }).first().click()
@@ -132,6 +136,28 @@ test.skipIf(!ready)('This app, in the desktop app: its version, the update that 
   await expect.poll(() => status(page, 'This app').innerText()).toBe('No update waiting\nVersion 0.2.24. The app checks your hub every hour.')
   await row(page, 'This app').getByRole('button', { name: 'Check now' }).click()
   await expect.poll(() => status(page, 'This app').innerText()).toBe('Up to date\nVersion 0.2.24.')
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('an offer the hub no longer has goes: on a refused Update now, and when the page reconnects', async () => {
+  // Update now on a version the hub already runs: the refusal carries the hub's answer, and the page shows it.
+  const upToDate = { mode: 'notify', checked: checked([]), run: null }
+  let page = await open({ checked: checked() }, { install: { status: 409, json: { error: 'There is no update to install: this hub already runs the newest version', summary: upToDate } } })
+  await row(page, 'Your hub').getByRole('button', { name: 'Update now' }).click()
+  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Checked 4 min ago.')
+  expect(await buttons(page)).toEqual(['Check now'])
+  expect(await page.locator('.changelog').count()).toBe(0)
+  expect(await group(page, 'Your hub').getByRole('alert').count()).toBe(0)
+  await page.context().close()
+
+  // The hub restarted on the new version and could tell nobody: the reconnect asks again.
+  let answer: object = { checked: checked() }
+  page = await open(() => answer)
+  await expect.poll(() => buttons(page)).toEqual(['Update now'])
+  answer = { checked: checked([]) }
+  await page.evaluate(() => (window as unknown as { sockets: WebSocket[] }).sockets.at(-1)!.close())
+  await expect.poll(() => buttons(page)).toEqual(['Check now'])
+  expect(await page.locator('.changelog').count()).toBe(0)
   await page.context().close()
 }, 60_000)
 

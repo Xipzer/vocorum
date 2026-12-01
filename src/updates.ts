@@ -201,6 +201,13 @@ export const modeOf = (config: { updates?: string | null } | null): UpdateMode =
 
 const HOUR = 3_600_000
 
+// A refused install, with what the hub knows now, so the page shows that instead of what it had.
+export class UpdateRefused extends HttpError {
+  constructor(message: string, readonly summary: unknown) {
+    super(409, message)
+  }
+}
+
 // Inside the running hub: checks on a timer, tells the owner's devices, and starts an update
 // when the owner asks or (in auto mode) when no agent is working.
 export class Updates {
@@ -252,8 +259,10 @@ export class Updates {
       const before = load(this.paths).checked
       try {
         const checked = await check(this.paths, this.repo)
-        const had = before?.supported ? before.target : null
-        if (checked.supported && checked.target && checked.target !== had) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
+        // Whatever the owner's devices show changes with it: a new version, none any more (it
+        // was installed, here or by hand), or another version running.
+        const shown = (c: Checked | undefined) => JSON.stringify(c?.supported ? [c.target, c.current?.commit, c.available.length, c.blocked] : [c?.supported ?? null])
+        if (shown(checked) !== shown(before)) this.hub.events.send('HUB_UPDATE', this.summary(), { hubOwner: true })
         this.installWhenQuiet()
         return checked
       } finally {
@@ -301,8 +310,11 @@ export class Updates {
       return this.summary()
     }
     if (pathname === '/client/hub/update' && method === 'POST') {
-      const checked = load(this.paths).checked
-      if (!checked?.supported || !checked.target) throw new HttpError(409, 'There is no update to install')
+      // What was offered may be gone (installed, or the hub switched by other means since): look
+      // again before saying so, and the devices get the new answer.
+      let checked = load(this.paths).checked
+      if (!checked?.supported || !checked.target) checked = await this.check().catch(() => checked)
+      if (!checked?.supported || !checked.target) throw new UpdateRefused('There is no update to install: this hub already runs the newest version', this.summary())
       if (checked.blocked) throw new HttpError(409, checked.blocked)
       await this.begin()
       return { started: true }

@@ -4,12 +4,12 @@
 // while it restarts the app reconnects on its own, then reloads to pick up the new build.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, type HubUpdate } from './api.ts'
+import { api, ApiError, type HubUpdate } from './api.ts'
 import { Icon } from './icons.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { ago, Group, Item, message, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
-import { useStore } from './store.ts'
+import { store, useStore } from './store.ts'
 
 let current: HubUpdate | null = null
 const listeners = new Set<() => void>()
@@ -22,8 +22,21 @@ const subscribe = (f: () => void) => {
   return () => void listeners.delete(f)
 }
 const refresh = () => api.hubUpdate().then(set, () => {})
-// Sent by the hub when it finds a new version (store.ts passes it on).
+// Sent by the hub whenever what it offers changes (store.ts passes it on).
 if (typeof window !== 'undefined') window.addEventListener('vocorum-hub-update', (e) => set((e as CustomEvent<HubUpdate>).detail))
+// A hub that restarted, from its own update or not, could tell nobody while it was down: ask
+// again after every reconnect, and when the app comes back to the front. Only pages that
+// asked before (the owner's) ask again.
+if (typeof window !== 'undefined') {
+  store.onEvent((type) => void (type === 'RESYNC' && current && refresh()))
+  document.addEventListener('visibilitychange', () => void (document.visibilityState === 'visible' && current && refresh()))
+}
+// A refused install carries the hub's answer now: the page shows that, not what it had.
+const refused = (e: unknown) => {
+  const summary = e instanceof ApiError && e.status === 409 ? (e.body as { summary?: HubUpdate } | undefined)?.summary : undefined
+  if (summary) set(summary)
+  return summary
+}
 
 function useHubUpdate() {
   const owner = useStore((d) => d.state?.hub_owner === true)
@@ -111,7 +124,12 @@ export function HubUpdateGroup() {
     setBusy(what)
     setError(null)
     click.current = { at: Date.now(), run: update.run?.started_at ?? 0 }
-    void run().then(() => what === 'check' && setBusy(null), (e) => (setBusy(null), setError(message(e))))
+    void run().then(() => what === 'check' && setBusy(null), (e) => {
+      setBusy(null)
+      // Still offered after the refusal: say why. Gone: the page now says so itself.
+      const now = refused(e)
+      if (!now || pending(now).length) setError(message(e))
+    })
   }
   const checked = update.checked
   if (checked && !checked.supported)

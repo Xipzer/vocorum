@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, explain, isFailure, isRetryOnly, resumeCause, resumeControl, resumeParts, retryReason } from '../web/src/resume.ts'
+import { errorText, rowMore, explain, isFailure, isRetryOnly, resumeCause, resumeControl, resumeParts, retryReason } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -41,6 +41,9 @@ test('the explanation follows the cause; login before blocked before request bef
 test('the error line loses its subtext mark and cross; lines under it stay', () => {
   expect(errorText('-# ✗ ECONNREFUSED: Unable to connect.')).toEqual({ error: 'ECONNREFUSED: Unable to connect.', more: '' })
   expect(errorText('✗ Session aborted\n-# Resumed by Sam')).toEqual({ error: 'Session aborted', more: '-# Resumed by Sam' })
+  // Kimaki's line explaining the controls on Discord: the row says it already.
+  expect(rowMore(errorText('-# ✗ Blocked (cyber)\n-# The provider blocked this reply, so the same model would be blocked again. Pick another model to resume on.').more)).toBe('')
+  expect(rowMore('Details follow\n-# The login expired. Log in again, then resume.')).toBe('Details follow')
 })
 
 test('retry lines in both forms, and the failure they lead to', () => {

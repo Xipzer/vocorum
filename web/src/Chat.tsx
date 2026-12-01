@@ -44,6 +44,7 @@ import { isToolOnly, stepLines, stepText, thoughtStep } from './steps.ts'
 import { isFailure, isRetryOnly, resumeParts } from './resume.ts'
 import { ResumeRow, Retries } from './Resume.tsx'
 import { isPhone } from './viewport.ts'
+import { usePane } from './message-box.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -1159,6 +1160,8 @@ export function Chat({
   const output = useStore((d) => d.output[channel.id] ?? Boolean(channel.thread_metadata?.locked))
   const [panel, removePins] = usePanel(channel.id, output)
   const selection = useMessageSelection(channel.id, (ids) => { store.removeMessages(channel.id, ids); removePins(ids) })
+  // A thread opened beside its channel is the pane last used, as Discord focuses the thread it opens.
+  usePane(selection.pane, Boolean(split && !split.headless))
   const manageMessages = can(P.MANAGE_MESSAGES, channel)
   const selectable = (m: Message) => m.channel_id === channel.id && !m.private_reply && (m.author.id === state.me.id || manageMessages)
   // Read up to here when the thread was opened: the "New messages" line goes after it.

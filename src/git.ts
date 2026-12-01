@@ -37,9 +37,11 @@ export async function history(repo: string, ...range: string[]): Promise<Release
 
 // Commits that change nothing a person using the hub sees, named by the area before the
 // subject's colon: "Tests:", "Panels test:", "Docs:", "README:", "CI:", "Deploy:", "Plans:",
-// "Hub ledger:". A bare "Ledger:" is the app's request ledger, which people do see.
+// "Hub ledger:". A bare "Ledger:" is the app's request ledger, which people do see. The notes
+// file written for a build ("Apps 0.2.29: release notes") is bookkeeping too.
 const BACKSTAGE = /^(?:tests?|docs|readme|ci|deploy|plans?|tests?\s.*|.*\s(?:tests?|ledger))$/i
 export function backstage(title: string) {
+  if (/^[\w .-]+ v?\d+\.\d+\.\d+: release notes$/i.test(title)) return true
   const colon = title.indexOf(': ')
   return colon > 0 && colon <= 40 && BACKSTAGE.test(title.slice(0, colon))
 }

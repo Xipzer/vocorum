@@ -42,6 +42,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 initColumns()
 import { Icon, type IconName } from './icons.tsx'
 import { layerOpen, useLayer } from './layers.ts'
+import { editable, focusBox, messageBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
@@ -1736,7 +1737,7 @@ function Main() {
   useEffect(() => {
     // From the URL, not React state: the route updates a task after the hash changes.
     const routeNow = () => /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null
-    const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))
+    const typing = (e: KeyboardEvent) => editable(e.target)
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey
       if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -1781,8 +1782,9 @@ function Main() {
           emoji.click()
         }
       } else if (!mod && !e.altKey && e.key.length === 1 && e.key !== ' ' && !typing(e) && !(e.target as HTMLElement).closest?.('.message') && !layerOpen()) {
-        // Typing anywhere goes to the message box, as in Discord.
-        document.querySelector<HTMLTextAreaElement>('.chat .composer textarea')?.focus()
+        // Typing anywhere goes to the message box, as in Discord (a paste too: message-box.ts).
+        const box = messageBox()
+        if (box) focusBox(box)
       } else if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         const stops = new Set<string>()
         const rows = [...document.querySelectorAll<HTMLElement>('.sidebar [data-nav]')].filter((r) => (!e.shiftKey || r.classList.contains('unread') || r.dataset['nav'] === routeNow()) && !stops.has(r.dataset['nav']!) && stops.add(r.dataset['nav']!))

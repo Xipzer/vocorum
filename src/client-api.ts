@@ -24,6 +24,7 @@ import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { MESSAGE_MAX } from './limits.ts'
+import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 
@@ -258,7 +259,13 @@ export class ClientApi {
     if (scheduled !== undefined) return send(200, scheduled)
     const requested = await this.hub.requests.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (requested !== undefined) return send(200, requested)
-    const updating = await this.hub.updates.handleClient(req, pathname, v.userId)
+    let updating: unknown
+    try {
+      updating = await this.hub.updates.handleClient(req, pathname, v.userId)
+    } catch (error) {
+      if (error instanceof UpdateRefused) return send(409, { error: error.message, summary: error.summary })
+      throw error
+    }
     if (updating !== undefined) return send(200, updating)
     const managed = await this.hub.members.handle(req, pathname, v)
     if (managed !== undefined) return send(200, managed)
