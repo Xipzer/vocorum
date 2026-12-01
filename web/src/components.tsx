@@ -31,7 +31,7 @@ export function safeUrl(url: unknown): string | undefined {
 
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
-function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
+export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
   const [busy, setBusy] = useState(false)
   const style = BUTTON_STYLES[c['style']] ?? 'secondary'
   if (style === 'link')
@@ -62,7 +62,7 @@ function Button({ c, interact, disabled, first }: { c: Component; interact: Inte
 
 export type Option = { label: string; value: string; description?: string; default?: boolean; emoji?: { name?: string } }
 
-function Select({ c, interact, disabled }: { c: Component; interact: Interact; disabled: boolean }) {
+export function Select({ c, interact, disabled }: { c: Component; interact: Interact; disabled: boolean }) {
   const options: Option[] = c['options'] ?? []
   const [picked, setPicked] = useState<string[]>(options.filter((o) => o.default).map((o) => o.value))
   const [busy, setBusy] = useState(false)

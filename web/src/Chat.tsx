@@ -41,6 +41,8 @@ import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type 
 import { can, isHubOwner, P } from './perms.ts'
 import { drawn, rendered, timed } from './perf.ts'
 import { isToolOnly, stepLines, stepText, thoughtStep } from './steps.ts'
+import { isFailure, isRetryOnly, resumeParts } from './resume.ts'
+import { ResumeRow, Retries } from './Resume.tsx'
 import { isPhone } from './viewport.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
@@ -375,7 +377,9 @@ const MessageItem = memo(function MessageItem({
   const privateReply = message.private_reply
   // A file is shown once: where a component places it, or else in the attachments. A
   // Components V2 message shows files only through its components, as on Discord.
-  const components = message.components?.length && !ask ? message.components : null
+  // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
+  const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
+  const components = message.components?.length && !ask ? (resume ? (resume.rest.length ? resume.rest : null) : message.components) : null
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
@@ -383,7 +387,7 @@ const MessageItem = memo(function MessageItem({
   const recording = spoken ? recordingOf(message) : undefined
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
-  const failed = message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content)
+  const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
   const interact: Interact = async (body) => {
     if (body.type === 'select' && document.activeElement instanceof HTMLElement && document.activeElement.matches('.select-trigger')) answeredFrom.current = document.activeElement
     try {
@@ -575,7 +579,7 @@ const MessageItem = memo(function MessageItem({
             <div className="subtext">Esc to cancel, Enter to save</div>
           </div>
         ) : (
-          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />)
+          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />)
         )}
         {editing === null && !receipt && message.edited_timestamp && (!message.author.bot || used) && (
           <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}>
@@ -804,7 +808,7 @@ const when = (iso: string) => {
   return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${label}`
 }
 
-type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[] } | { kind: 'day'; id: string; label: string; count?: number }
+type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[] } | { kind: 'retries'; id: string; messages: Message[] } | { kind: 'day'; id: string; label: string; count?: number }
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -812,7 +816,9 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
   const out: Item[] = []
   let prev: Message | undefined
   let before: Message | undefined
-  for (const message of list) {
+  let skip = 0
+  for (const [at, message] of list.entries()) {
+    if (at < skip) continue
     if (!prev || new Date(prev.timestamp).toDateString() !== new Date(message.timestamp).toDateString()) {
       out.push({ kind: 'day', id: `day-${message.id}`, label: dayLabel(message.timestamp) })
       prev = undefined
@@ -826,6 +832,18 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
       else out.push({ kind: 'steps', id: message.id, messages: [message] })
       prev = message
       continue
+    }
+    // Two or more retry lines right before the failure they led to fold into one line.
+    if (isRetryOnly(message)) {
+      let end = at
+      while (end < list.length && isRetryOnly(list[end]!) && list[end]!.author.id === message.author.id) end++
+      const next = list[end]
+      if (end - at >= 2 && next && next.author.id === message.author.id && isFailure(next)) {
+        out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end) })
+        prev = before = list[end - 1]
+        skip = end
+        continue
+      }
     }
     // Kimaki's "Switched model to …" line right after a /model receipt says the same thing again.
     if (last?.kind === 'message' && !last.switched && message.author.bot && message.author.id === last.message.author.id && (last.message.interaction_metadata ?? last.message.interaction)?.name === 'model' && !last.message.components?.length && isModelReceipt(last.message.content) && switchedLine(message.content)) {
@@ -1668,6 +1686,7 @@ export function Chat({
           {gapBars.get(-1)?.map(gapBar)}
           {rows.map((item, at) => {
             const render = () => {
+              if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} />
               if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} />
               if (item.kind === 'day')
                 return (

@@ -95,5 +95,6 @@ import './update-check.css'
 import './card-edges.css'
 import './send-way.css'
 import './board-requests.css'
+import './resume.css'
 // 4. Themes.
 import './theme-og.css'

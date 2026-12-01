@@ -1,0 +1,71 @@
+/* A failed run with Kimaki's Resume controls: the error, what the controls do, the controls. */
+.resume-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 1px 0 4px;
+}
+.resume-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--danger-text);
+  font: 400 14px/20px var(--font);
+}
+.resume-error > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.resume-error-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.resume-error-text.open {
+  display: block;
+}
+.resume-more {
+  flex: none;
+  font-size: 12px;
+  line-height: 20px;
+}
+.resume-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding-left: 22px;
+}
+.resume-why {
+  color: var(--text-muted);
+  font: 400 13px/18px var(--font);
+}
+.resume-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.resume-controls .button {
+  padding: 0 14px;
+}
+.resume-controls .select {
+  width: 240px;
+  margin: 0;
+}
+.resume-row .markdown {
+  color: var(--text-muted);
+  padding-left: 22px;
+}
+@media (max-width: 767px) {
+  .resume-error-text {
+    -webkit-line-clamp: 2;
+  }
+  .resume-controls,
+  .resume-controls .select {
+    width: 100%;
+  }
+}
