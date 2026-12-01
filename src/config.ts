@@ -45,6 +45,9 @@ export type HubConfig = {
   // Hub updates (updates.ts). Absent: check every six hours and tell the owner. 'auto': also
   // install when no agent is working. 'off': never contact the place this hub was cloned from.
   updates?: 'off' | 'auto' | null
+  // Signed UI bundles for the desktop app (ui-bundles.ts): a folder the signer writes and the hub
+  // only reads. Absent: none are offered.
+  uiBundles?: string | null
   // The owner's private Admin server (vocorum admin setup): only the owner and the admin bot.
   adminGuildId?: string | null
   adminBotReady?: boolean

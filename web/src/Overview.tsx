@@ -282,12 +282,15 @@ export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: {
 }
 
 // Wide screens (2400px and up): the Overview as a column beside the open conversation.
-export function ActivityPane({ onOpen }: { onOpen: (id: string) => void }) {
+export function ActivityPane({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
   return (
     <aside className="side-panel activity-pane" role="complementary" aria-label="Activity">
       <header className="panel-head">
         <Icon name="eye" size={20} className="panel-icon" />
         <button className="panel-title link-title" onClick={() => onOpen('overview')} title="Open the Overview">Activity</button>
+        <button className="icon-button panel-close" onClick={onClose} aria-label="Close Activity" title="Close">
+          <Icon name="close" size={18} />
+        </button>
       </header>
       <div className="panel-body">
         <OverviewBody onOpen={onOpen} />

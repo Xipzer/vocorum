@@ -44,13 +44,15 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
 }
 
 // The retries right before a failure, folded into one line: "Retried 10 times  ECONNREFUSED: …".
-export function Retries({ messages, ctx, render, picked }: { messages: Message[]; ctx: MarkdownContext; render: (m: Message, compact: boolean) => React.ReactNode; picked: Set<string> | null }) {
+// `head`: the retries start their author's group and carry its head.
+export function Retries({ messages, ctx, render, picked, head }: { messages: Message[]; ctx: MarkdownContext; render: (m: Message, compact: boolean) => React.ReactNode; picked: Set<string> | null; head?: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   const lines = messages.flatMap((m) => m.content.split('\n').filter((l) => l.trim()))
   const reason = retryReason(lines.at(-1)!)
   return (
-    <div className="message compact">
+    <div className={head ? 'message' : 'message compact'}>
+      {head}
       <button className={`steps retries${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={() => setOpen(!open)} aria-expanded={open || holdsPick}>
         <Icon name="chevron" size={14} />
         <b>Retried {lines.length} times</b>

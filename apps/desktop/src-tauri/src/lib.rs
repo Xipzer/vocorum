@@ -1,6 +1,7 @@
 // Vocorum's app: the web UI built into a small native shell. See README.md.
 
 mod approval;
+mod bundles;
 mod events;
 mod hub;
 mod protocol;
@@ -42,6 +43,7 @@ pub struct State {
   #[cfg(desktop)]
   resume: Mutex<Option<updates::Resume>>,
   show_update_check: std::sync::atomic::AtomicBool,
+  bundles: bundles::Bundles,
 }
 
 impl State {
@@ -353,6 +355,24 @@ fn forget_keys(state: &State, config: &HubConfig) {
   }
 }
 
+// UI over the air (bundles.rs): the page asks whether a new interface is ready, moves to it
+// when that costs the person nothing, and says when it has drawn.
+#[tauri::command]
+fn ui_pending(state: tauri::State<'_, State>) -> Option<u64> {
+  state.bundles.ready()
+}
+
+#[tauri::command]
+fn ui_apply(app: AppHandle) -> Result<u64, String> {
+  bundles::apply(&app)
+}
+
+#[tauri::command]
+async fn ui_loaded(app: AppHandle) -> Result<(), String> {
+  bundles::loaded(&app).await;
+  Ok(())
+}
+
 #[tauri::command]
 async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<Value, String> {
   let hub = state.hub().ok_or("Not signed in")?;
@@ -598,7 +618,7 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -608,6 +628,7 @@ pub fn run() {
       let state = State { dir: dir.clone(), hub: RwLock::new(None), events: Default::default(), pending_link: Mutex::new(None),
         last_alert: Mutex::new(None),
         show_update_check: Default::default(),
+        bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
         #[cfg(desktop)]
         update: Mutex::new(None),
         #[cfg(desktop)]
@@ -670,6 +691,7 @@ pub fn run() {
       {
         tray(&handle)?;
         updates::start(handle.clone());
+        bundles::start(handle.clone());
       }
       // After an update the app comes back as it was (see updates::Resume): the update
       // restarts it with the arguments of its first start, which may no longer hold.

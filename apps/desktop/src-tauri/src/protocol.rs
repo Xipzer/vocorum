@@ -15,6 +15,10 @@ use crate::State;
 // Tauri's IPC endpoints. Images from Discord's CDN stay, as in the browser.
 pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://images-ext-1.discordapp.net https://images-ext-2.discordapp.net https://i.ytimg.com; media-src 'self' blob: https://cdn.discordapp.com https://media.discordapp.net; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
+// Vocorum Live only (VOCORUM_LIVE_URL at build time): the page's files come from a dev server
+// on this PC, so a UI edit shows within seconds. No other build has this path to outside code.
+pub(crate) const LIVE_URL: Option<&str> = option_env!("VOCORUM_LIVE_URL");
+
 // Request headers the hub may see; everything else (cookies included) is dropped.
 const FORWARD: [&str; 6] = ["content-type", "range", "if-none-match", "if-modified-since", "accept", "accept-language"];
 // Response headers the page may see; Set-Cookie never reaches it.
@@ -61,13 +65,97 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
   if path == "/app/info" {
     return responder.respond(info(app));
   }
+  if let Some(base) = LIVE_URL.filter(|_| path != "/sw.js" && path != "/manifest.webmanifest") {
+    tauri::async_runtime::spawn(async move { responder.respond(live(base, request).await) });
+    return;
+  }
   responder.respond(asset(app, &path));
+}
+
+// Live shows what it runs (tree, branch, commit, "+" for uncommitted edits) in the title bar, from
+// the dev server's /__live.json, checked again every few seconds.
+const LIVE_BADGE: &str = r#"<script>(() => {
+  let text = 'Live'
+  const paint = () => {
+    const bar = document.querySelector('.titlebar'); if (!bar) return
+    let badge = bar.querySelector('.live-badge')
+    if (!badge) {
+      badge = document.createElement('span'); badge.className = 'live-badge'
+      badge.style.cssText = 'margin-left:auto;margin-right:8px;padding:1px 8px;border-radius:4px;font:600 11px/18px system-ui,sans-serif;color:#1a1200;background:#ffb020;white-space:nowrap;pointer-events:none'
+      bar.insertBefore(badge, bar.querySelector('.titlebar-controls'))
+    }
+    if (badge.textContent !== text) badge.textContent = text
+  }
+  const load = () => fetch('/__live.json', { cache: 'no-store' }).then((r) => r.json()).then((i) => {
+    text = `Live · ${i.tree.split('/').pop()} · ${i.branch} · ${i.commit.slice(0, 8)}${i.dirty ? '+' : ''}`; paint()
+  }).catch(() => {})
+  new MutationObserver(paint).observe(document.documentElement, { childList: true, subtree: true })
+  load(); setInterval(load, 5000)
+})()</script>"#;
+
+// The dev server's page needs its inline hot-reload preamble and its socket on this PC.
+fn live_csp() -> String {
+  CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+    .replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:* ws://localhost:*")
+}
+
+async fn live(base: &str, request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+  static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+  let client = CLIENT.get_or_init(|| reqwest::Client::builder().no_proxy().build().expect("http client"));
+  let path_and_query = request.uri().path_and_query().map(|p| p.as_str()).unwrap_or("/");
+  let response = match client.get(format!("{base}{path_and_query}")).send().await {
+    Ok(response) => response,
+    Err(error) => {
+      // A page load gets a plain page that tries again every five seconds (no script, so no
+      // loop of errors); a module or file request just fails.
+      let path = request.uri().path();
+      if path == "/" || path.ends_with(".html") {
+        let page = format!("<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=5><title>Vocorum Live</title><body style=\"font:15px system-ui,sans-serif;background:#1e1f22;color:#dbdee1;display:grid;place-items:center;height:100vh;margin:0\"><div style=\"text-align:center;max-width:32em\"><h2 style=\"color:#ffb020\">Live server not reachable</h2><p>Connect your IDE to the computer that runs the Live server, so it forwards port 5199 to this one. This window tries again every five seconds.</p><p style=\"color:#80848e;font-size:12px\">{base}: {error}</p></div>");
+        return reply(StatusCode::SERVICE_UNAVAILABLE, "text/html", page.into_bytes());
+      }
+      return reply(StatusCode::BAD_GATEWAY, "text/plain", format!("Vocorum Live: the dev server at {base} is not answering ({error}).").into_bytes());
+    }
+  };
+  let status = StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+  let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+  let mut body = response.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+  if content_type.starts_with("text/html") {
+    if let Some(at) = String::from_utf8_lossy(&body).find("</head>") {
+      body.splice(at..at, LIVE_BADGE.bytes());
+    }
+  }
+  let mut builder = Response::builder()
+    .status(status)
+    .header(header::CONTENT_TYPE, content_type.as_str())
+    .header(header::CACHE_CONTROL, "no-store")
+    .header("x-content-type-options", "nosniff");
+  if content_type.starts_with("text/html") {
+    builder = builder.header("content-security-policy", live_csp());
+  }
+  builder.body(Cow::Owned(body)).unwrap()
 }
 
 fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
   // The PWA's service worker and manifest mean nothing inside the app.
   if path == "/sw.js" || path == "/manifest.webmanifest" {
     return reply(StatusCode::NOT_FOUND, "text/plain", &b""[..]);
+  }
+  match app.state::<State>().bundles.file(path) {
+    Some(Some(bytes)) => {
+      let html = path == "/" || path.ends_with(".html");
+      let mut response = Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime(if path == "/" { "index.html" } else { path }))
+        .header("x-content-type-options", "nosniff")
+        .header("referrer-policy", "no-referrer")
+        .header(header::CACHE_CONTROL, if html { "no-cache" } else { "no-store" });
+      if html {
+        response = response.header("content-security-policy", CSP);
+      }
+      return response.body(Cow::Owned(bytes)).unwrap();
+    }
+    Some(None) => return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]),
+    None => {}
   }
   let Some(asset) = app.asset_resolver().get(path.to_string()) else {
     return reply(StatusCode::NOT_FOUND, "text/plain", &b"Not found"[..]);
@@ -83,6 +171,30 @@ fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
     response = response.header("content-security-policy", asset.csp_header.as_deref().unwrap_or(CSP));
   }
   response.body(Cow::Owned(asset.bytes)).unwrap()
+}
+
+// Content types for a bundle's files (the built-in ones come with theirs).
+fn mime(path: &str) -> &'static str {
+  match path.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref() {
+    Some("html") => "text/html",
+    Some("js" | "mjs") => "text/javascript",
+    Some("css") => "text/css",
+    Some("json" | "map") => "application/json",
+    Some("webmanifest") => "application/manifest+json",
+    Some("svg") => "image/svg+xml",
+    Some("png") => "image/png",
+    Some("jpg" | "jpeg") => "image/jpeg",
+    Some("gif") => "image/gif",
+    Some("webp") => "image/webp",
+    Some("ico") => "image/x-icon",
+    Some("woff2") => "font/woff2",
+    Some("woff") => "font/woff",
+    Some("wasm") => "application/wasm",
+    Some("mp3") => "audio/mpeg",
+    Some("ogg") => "audio/ogg",
+    Some("txt") => "text/plain",
+    _ => "application/octet-stream",
+  }
 }
 
 fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
@@ -102,6 +214,7 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
     "update": update,
+    "ui": { "running": state.bundles.running(), "ready": state.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
   });
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }

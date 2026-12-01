@@ -71,7 +71,7 @@ check('the bot defers, the thinking message shows, and the edit lands in the sam
   await expect.poll(() => thinking.locator('.used-command').innerText()).toBe('/report')
   const id = await thinking.getAttribute('id')
   // The thinking message is the status; the composer's command receipt goes.
-  expect(await p.locator('.command-receipt').count()).toBe(0)
+  await expect.poll(() => p.locator('.command-receipt').count()).toBe(0)
   await interaction.editReply('Weekly report ready')
   const row = p.locator(`#${id}`)
   await row.getByText('Weekly report ready', { exact: true }).waitFor()

@@ -249,6 +249,9 @@ export class ClientApi {
     const handled = await this.hub.settings.handle(req, res, pathname, v)
     if (handled === null) return
     if (handled !== undefined) return send(200, handled)
+    const ui = await this.hub.uiBundles.handle(req, res, pathname, v)
+    if (ui === null) return
+    if (ui !== undefined) return send(200, ui)
     const icon = await this.hub.machineIcons.handle(req, res, pathname, v)
     if (icon === null) return
     if (icon !== undefined) return send(200, icon)

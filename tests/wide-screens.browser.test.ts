@@ -1,4 +1,4 @@
-// Wide screens in the built PWA: the Activity column beside a conversation from 2400px, a
+// Wide screens in the built PWA: the Activity column beside a conversation from 2400px once opened, a
 // session's Workspace beside it from 3200px when chosen in Settings, until closed, and the Overview as a grid with a
 // rail once the page itself is 2400px wide. Narrower windows keep the plain layout. Needs `pnpm build:web` and a Playwright Chromium.
 
@@ -58,12 +58,14 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation, and the Overview is a grid', async () => {
+test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation once opened from its button, and the Overview is a grid', async () => {
   const p = await open(2560, 1440)
   try {
     await visit(p, `${origin}/#/c/${ask.id}`)
     await p.locator('.composer textarea').waitFor()
     const pane = p.getByRole('complementary', { name: 'Activity' })
+    expect(await pane.count()).toBe(0)
+    await p.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
     await pane.locator('.ov-item', { hasText: 'Pick the release train' }).waitFor()
     // Below 3200px the Workspace stays closed until asked for.
     expect(await p.getByRole('complementary', { name: 'Workspace' }).count()).toBe(0)
@@ -73,7 +75,7 @@ test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], 'wide-activity-2560.png') })
 
     // The column's title opens the Overview, which then has no Activity column of its own.
-    await pane.getByRole('button', { name: 'Activity' }).click()
+    await pane.getByRole('button', { name: 'Activity', exact: true }).click()
     await p.waitForURL(/#\/overview$/)
     // The page beside the sidebar is under 2400px here: cards and machines, no rail yet.
     await p.locator('.ovg').waitFor()
@@ -93,9 +95,12 @@ test.skipIf(!ready)('from 3200px, chosen in Settings, a session opens its Worksp
   try {
     await visit(p, `${origin}/#/c/${ask.id}`)
     const workspace = p.getByRole('complementary', { name: 'Workspace' })
-    // Not by default: the Activity column alone.
-    await p.getByRole('complementary', { name: 'Activity' }).waitFor()
+    // Not by default: no column at all, until the Activity column is opened from its button.
+    await p.locator('.composer textarea').waitFor()
     await p.waitForTimeout(300)
+    expect(await p.getByRole('complementary', { name: 'Activity' }).count()).toBe(0)
+    await p.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
+    await p.getByRole('complementary', { name: 'Activity' }).waitFor()
     expect(await workspace.count()).toBe(0)
     await p.evaluate(() => localStorage.setItem('wideWorkspace', 'on'))
     await p.reload()

@@ -182,7 +182,8 @@ function StepRows({ lines, ctx }: { lines: string[]; ctx: MarkdownContext }) {
   return <>{rows}</>
 }
 
-function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string }) {
+// `head`: the steps start their author's group, so they carry its head, as the first post does on Discord.
+function Steps({ messages, ctx, render, picked, tailOf = '', head }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   const all = stepLines(messages)
@@ -190,7 +191,8 @@ function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Messa
   const lines = live && all.length > 1 ? all.slice(0, -1) : all
   if (live && all.length === 1)
     return (
-      <div className="message compact">
+      <div className={head ? 'message' : 'message compact'}>
+        {head}
         <div className="steps-live"><StepRows lines={all} ctx={ctx} /></div>
       </div>
     )
@@ -200,7 +202,8 @@ function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Messa
   const latest = stepText(lines.at(-1)!)
   const summary = thought ? thought.headline || (thought.live ? 'Thinking' : thought.seconds === null ? 'Thought' : `Thought for ${thought.seconds}s`) : latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
   return (
-    <div className="message compact">
+    <div className={head ? 'message' : 'message compact'}>
+      {head}
       <button className={`steps${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={() => setOpen(!open)} aria-expanded={open || holdsPick}>
         <Icon name="chevron" size={14} />
         <b>
@@ -276,6 +279,38 @@ function systemLine(message: Message, name: string, place: 'thread' | 'group', g
 
 // Quick reactions on the hover toolbar, as in Discord.
 const QUICK = ['👍', '✅', '👀']
+
+// A group's first line: picture, name, BOT tag and time. The name or picture opens the
+// author's profile beside it, as in Discord.
+function MessageHead({ message, botName, onSheet, channelId, edited }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string }) {
+  const users = useStore((d) => d.state!.users)
+  const icons = useStore((d) => d.state!.machine_icons)
+  const bots = useStore((d) => d.state!.machine_bots)
+  const profile = users.find((u) => u.id === message.author.id)
+  const name = authorName(bots, message.author, message.author.bot ? botName : null)
+  const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
+  const author = profile && { user: profile, machine: message.author.bot ? botName : null }
+  const openProfile = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
+    if (!author || ('altKey' in e && e.altKey) || ('key' in e && e.key !== 'Enter' && e.key !== ' ')) return
+    e.preventDefault()
+    e.stopPropagation()
+    onSheet(profileSheet(author, beside(e.currentTarget.firstElementChild?.matches('.avatar') ? e.currentTarget.firstElementChild : e.currentTarget, 'right'), channelId))
+  }
+  return (
+    <div className="message-head">
+      <span className="author-avatar" onClick={author ? openProfile : undefined}>
+        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
+      </span>
+      <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={profile?.color != null ? { color: `#${profile.color.toString(16).padStart(6, '0')}` } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
+        <E>{name}</E>
+      </span>
+      {message.author.bot && <span className="bot-tag">BOT</span>}
+      <span className="message-time" title={edited}>{clock(message.timestamp)}</span>
+      {silent && <SilentMark />}
+      {deliveryOf(message) && <QueueTag message={message} />}
+    </div>
+  )
+}
 
 // One message row. Memoised, and it reads only the hub data it shows: the workspace
 // state object is replaced by every message anywhere, and redrawing every row for that
@@ -355,7 +390,6 @@ const MessageItem = memo(function MessageItem({
   const bookmarks = useStore((d) => d.bookmarks !== null)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch((e: Error) => onError(e.message))
-  const profile = users.find((u) => u.id === message.author.id)
   const name = authorName(bots, message.author, message.author.bot ? botName : null)
   const v2 = ((message.flags ?? 0) & IS_COMPONENTS_V2) !== 0
   // type 1 references are forwards; the original rides along as a snapshot.
@@ -438,14 +472,6 @@ const MessageItem = memo(function MessageItem({
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
   const press = usePress(openMenu)
-  // The author's name or picture opens their profile beside it, as in Discord.
-  const author = profile && { user: profile, machine: message.author.bot ? botName : null }
-  const openProfile = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
-    if (!author || ('altKey' in e && e.altKey) || ('key' in e && e.key !== 'Enter' && e.key !== ' ')) return
-    e.preventDefault()
-    e.stopPropagation()
-    onSheet(profileSheet(author, beside(e.currentTarget.firstElementChild?.matches('.avatar') ? e.currentTarget.firstElementChild : e.currentTarget, 'right'), channelId))
-  }
   // A focused message takes Discord's keys: arrows move, R reply, E edit, P pin,
   // + react, Delete delete, Esc back to the message box.
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -548,20 +574,7 @@ const MessageItem = memo(function MessageItem({
       )}
       {compact && <span className="row-time" title={stamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
-        {!compact && (
-          <div className="message-head">
-            <span className="author-avatar" onClick={author ? openProfile : undefined}>
-              <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
-            </span>
-            <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={profile?.color != null ? { color: `#${profile.color.toString(16).padStart(6, '0')}` } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
-              <E>{name}</E>
-            </span>
-            {message.author.bot && <span className="bot-tag">BOT</span>}
-            <span className="message-time" title={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined}>{clock(message.timestamp)}</span>
-            {silent && <SilentMark />}
-            {deliveryOf(message) && <QueueTag message={message} />}
-          </div>
-        )}
+        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><Icon name="mic" size={16} />Voice note</div>}
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <div className="edit-box">
@@ -809,7 +822,10 @@ const when = (iso: string) => {
   return label === 'Today' || label === 'Yesterday' ? label.toLowerCase() : `on ${label}`
 }
 
-type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[] } | { kind: 'retries'; id: string; messages: Message[] } | { kind: 'day'; id: string; label: string; count?: number }
+type Item = { kind: 'message'; message: Message; compact: boolean; switched?: Message } | { kind: 'steps'; id: string; messages: Message[]; head: boolean } | { kind: 'retries'; id: string; messages: Message[]; head: boolean } | { kind: 'day'; id: string; label: string; count?: number }
+
+// Whether `message` joins the group `prev` is in, so it shows no head of its own.
+const follows = (prev: Message | undefined, message: Message) => Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
 
 // `gaps`: no group runs across one. A gap lies between the rows on either side of the message
 // it was recorded after, whether or not that message is a row here.
@@ -829,8 +845,8 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
     if (cut) prev = undefined
     const last = cut ? undefined : out.at(-1)
     if (!message.private_reply && !message.interaction_metadata && isToolOnly(message)) {
-      if (last?.kind === 'steps') last.messages.push(message)
-      else out.push({ kind: 'steps', id: message.id, messages: [message] })
+      if (last?.kind === 'steps' && last.messages[0]!.author.id === message.author.id) last.messages.push(message)
+      else out.push({ kind: 'steps', id: message.id, messages: [message], head: !follows(prev, message) })
       prev = message
       continue
     }
@@ -840,7 +856,7 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
       while (end < list.length && isRetryOnly(list[end]!) && list[end]!.author.id === message.author.id) end++
       const next = list[end]
       if (end - at >= 2 && next && next.author.id === message.author.id && isFailure(next)) {
-        out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end) })
+        out.push({ kind: 'retries', id: message.id, messages: list.slice(at, end), head: !follows(prev, message) })
         prev = before = list[end - 1]
         skip = end
         continue
@@ -854,8 +870,7 @@ function items(list: Message[], gaps?: Gap[]): Item[] {
     }
     // A message sent to wait, or to a fork, keeps its own head while it has something to say after
     // its time; one delivered with nothing to say groups as any other.
-    const compact = Boolean(prev && !prev.private_reply && !message.private_reply && !keepsHead(message) && prev.author.id === message.author.id && !message.message_reference && !message.interaction_metadata && !message.interaction && (prev.type === 0 || prev.type === 19 || prev.type === 20) && new Date(message.timestamp).getTime() - new Date(prev.timestamp).getTime() < 7 * 60_000)
-    out.push({ kind: 'message', message, compact })
+    out.push({ kind: 'message', message, compact: follows(prev, message) })
     prev = message
   }
   return out
@@ -1046,6 +1061,7 @@ export function Chat({
   onWorkspace,
   split,
   open,
+  activity,
 }: {
   channel: Channel
   state: HubState
@@ -1066,6 +1082,8 @@ export function Chat({
   split?: { onClose: () => void; headless?: boolean }
   /** The side panel open for this chat, so its toolbar button shows as on. */
   open?: string | null
+  /** The Activity column's button, where the screen has room for the column. */
+  activity?: { open: boolean; toggle: () => void }
 }) {
   const entry = useStore((d) => d.messages[channel.id])
   // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
@@ -1573,6 +1591,11 @@ export function Chat({
                 <Icon name="members" />
               </button>
             )}
+            {activity && (
+              <button className="icon-button desk-only" onClick={activity.toggle} aria-pressed={activity.open} aria-label="Activity" title="Activity: what every session is doing">
+                <Icon name="eye" />
+              </button>
+            )}
             <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
               <Icon name="more" />
             </button>
@@ -1689,8 +1712,9 @@ export function Chat({
           {gapBars.get(-1)?.map(gapBar)}
           {rows.map((item, at) => {
             const render = () => {
-              if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} />
-              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} />
+              const head = (item.kind === 'retries' || item.kind === 'steps') && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} /> : undefined
+              if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
+              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={head} />
               if (item.kind === 'day')
                 return (
                   <div key={item.id} className="day-divider">

@@ -25,7 +25,7 @@ const workspace = (p: Page) => p.getByRole('complementary', { name: 'Workspace' 
 test.skipIf(!behaviour)('a session opens without a Workspace column until chosen in Settings, and closing the column turns it off', async () => {
   const p = await f.page(WIDE)
   await f.go(p, `#/c/${work.id}`)
-  await p.getByRole('complementary', { name: 'Activity' }).waitFor()
+  await p.locator('.app > .chat .composer textarea').waitFor()
   await p.waitForTimeout(500)
   expect(await workspace(p).count()).toBe(0)
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -43,7 +43,7 @@ test.skipIf(!behaviour)('a session opens without a Workspace column until chosen
 test.skipIf(!stills)('stills: a session thread opens on a 3440px screen', async () => {
   const p = await f.page(WIDE)
   await f.go(p, `#/c/${f.demo.website.id}`)
-  await p.getByRole('complementary', { name: 'Activity' }).waitFor()
+  await p.locator('.app > .chat .composer textarea').waitFor()
   const anchor = p.locator('.app > .chat .chat-header')
   await still(p, '07-channel', anchor)
   await f.go(p, `#/c/${work.id}`)

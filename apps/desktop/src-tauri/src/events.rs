@@ -176,6 +176,9 @@ impl Events {
       inner.connected = true;
       send_focus(&inner);
     }
+    if kind == "UI_BUNDLE" {
+      crate::bundles::check_now(app.clone());
+    }
     if kind == "NOTIFY" {
       if inner.notify {
         notify(app, frame.get("d").cloned().unwrap_or(Value::Null));

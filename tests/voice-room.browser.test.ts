@@ -101,12 +101,14 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('desktop: the chat sits beside the call under one header, reads before joining, takes a typed message and remembers being closed', async () => {
+test.skipIf(!ready)('desktop: the chat opens beside the call from its button under one header, reads before joining, takes a typed message and remembers being closed', async () => {
   const p = await device({ viewport: { width: 1280, height: 800 } })
   try {
     await go(p, `#/c/${room.id}`)
     const view = p.locator('.voice-view'), chat = view.locator('.voice-chat')
-    // A room with messages opens with them, and nobody has joined by opening it.
+    // A room with messages opens with its chat shut; the header's button opens it, and nobody
+    // has joined by opening it.
+    await view.locator('.chat-header').getByRole('button', { name: 'Show chat' }).click()
     await chat.locator('.message', { hasText: 'keep the call timer across reconnects' }).waitFor()
     await view.getByRole('button', { name: 'Join voice' }).waitFor()
     expect(await p.locator('.voice-strip').count()).toBe(0)

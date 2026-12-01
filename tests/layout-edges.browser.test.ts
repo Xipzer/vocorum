@@ -102,8 +102,9 @@ test.skipIf(!ready)('from 2400px popouts and an output at full size keep their o
 
 test.skipIf(!ready)('from 2400px a popout floats: the Activity column, an open Workspace and the chat stay where they are', async () => {
   for (const width of [2560, 3440]) {
-    // From 3200px the Workspace column beside a session, chosen in Settings.
-    const p = await open(width, 1440, { wideWorkspace: 'on' })
+    // The Activity column opened from its button, and from 3200px the Workspace column beside a
+    // session, chosen in Settings.
+    const p = await open(width, 1440, { wideWorkspace: 'on', activityColumn: 'on' })
     try {
       await thread(p, demo.thread.id)
       const columns = async () => ({

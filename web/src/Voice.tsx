@@ -167,11 +167,10 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
       .find((room) => room !== null) ?? null
   const pane = own?.chat ? () => own.chat : chat
   // Beside the call, the choice is remembered on this device (apart for an extension's chat);
-  // until one is made, a room with messages shows them, and an extension's chat shows.
+  // until one is made, the chat stays shut and its button opens it.
   const chatKey = own?.chat ? `${CHAT_KEY}:own` : CHAT_KEY
   const [, chose] = useState(0)
-  const choice = localStorage.getItem(chatKey)
-  const docked = choice ? choice === '1' : Boolean(own?.chat || channel.last_message_id)
+  const docked = localStorage.getItem(chatKey) === '1'
   const chatOpen = Boolean(pane) && (over ? sheet : docked)
   const showChat = (open: boolean) => {
     if (over) return setSheet(open)

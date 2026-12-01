@@ -163,6 +163,7 @@ test.skipIf(!behaviour)('the Overview keeps its list up to a 2000px page, each s
   const huge = await sized(3840, 2160)
   try {
     await visit(huge, `${origin}/#/c/${ids['Tidy the README']}`)
+    await huge.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
     const item = huge.locator('.activity-pane .ov-section').first()
     await item.waitFor()
     expect(await item.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none')
@@ -260,6 +261,7 @@ test.skipIf(!ready || !stage || Boolean(process.env['OH_PAIRS']))('stills: the O
     await snap(huge, 'o5-overview-3840', undefined, 0.5)
     await snap(huge, 'o5b-overview-3840-crop', { x: 330, y: 0, width: 1900, height: 760 }, 1)
     await visit(huge, `${origin}/#/c/${ids['Tidy the README']}`)
+    await huge.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
     await huge.locator('.activity-pane .ov-item').first().waitFor()
     await huge.mouse.move(5, 5)
     await snap(huge, 'o7-activity-3840', await box(huge.locator('.activity-pane'), 0), 0.75)

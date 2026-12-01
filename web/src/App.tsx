@@ -51,6 +51,7 @@ import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
 import { saveWideWorkspace, useWideWorkspace } from './wide-workspace.ts'
+import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
 import { drawn, rendered } from './perf.ts'
 
 export function applyAccent(accent: string | null) {
@@ -1601,6 +1602,8 @@ function ForSession({ id, children }: { id: string; children: ReactNode }) {
   return useStore((d) => Boolean(d.sessions[id])) ? children : null
 }
 
+const SCHEDULED_KEY = 'scheduledPanel'
+
 function Main() {
   drawn('app')
   const state = useStore((d) => d.state)
@@ -1638,13 +1641,22 @@ function Main() {
   const openDrawer = useCallback(() => setDrawer(true), [])
   const membersSwipe = useRef<((open: boolean) => void) | null>(null)
   usePhoneSwipes(!drawer && !linkSheet && !modal, openDrawer, membersSwipe)
-  // Wide screens: an Activity column beside every conversation from 2400px, and from 3200px a
-  // session's Workspace beside it as well, until closed.
+  // Wide screens: from 2400px an Activity column can stand beside every conversation, opened with
+  // its header button and remembered on this device; width alone opens nothing.
   const wide = useMediaQuery('(min-width: 2400px)')
   const wider = useMediaQuery('(min-width: 3200px)')
+  const activityOn = useActivityColumn()
   // The Workspace column beside every session thread from 3200px: only when chosen in Settings.
   const autoBoard = useWideWorkspace()
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
+  // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
+  // cover the screen at start).
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
+  const scheduledOpen = panel?.kind === 'scheduled' && !panel.channelId
+  useEffect(() => {
+    if (isPhone()) return
+    if (scheduledOpen) localStorage.setItem(SCHEDULED_KEY, 'on')
+    else localStorage.removeItem(SCHEDULED_KEY)
+  }, [scheduledOpen])
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
   const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' ? panel : null
@@ -1951,6 +1963,15 @@ function Main() {
   const overview = current === 'overview'
   const inbox = current === 'inbox'
   const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
+  // The Activity column gives its place to a docked panel (beside a Workspace from 3200px), and
+  // returns when that closes. Its button opens it over such a panel, and closes it.
+  const besideActivity = !docked || (wider && docked.kind === 'workspace')
+  const activityShown = wide && activityOn && !overview && !page && besideActivity
+  const toggleActivity = () => {
+    if (activityShown) return saveActivityColumn(false)
+    saveActivityColumn(true)
+    if (!besideActivity) setPanel(null)
+  }
   const jump = (channelId: string, messageId: string) => {
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     setCurrent(channelId)
@@ -2072,6 +2093,7 @@ function Main() {
           onMembers={() => togglePanel({ kind: 'members', channelId: channel.id })}
           onServices={() => setPanel((p) => (p?.kind === 'services' && p.threadId === channel.id ? null : { kind: 'services', threadId: channel.id }))}
           onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; if (open) holdBoardShut(channel.id); setBoardLocation(state.me.id, channel.id, !open) }}
+          activity={wide ? { open: activityShown, toggle: toggleActivity } : undefined}
         />
       ) : (
         <section className="chat no-channel">
@@ -2142,7 +2164,7 @@ function Main() {
       {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => saveWideWorkspace(false)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
-      {wide && !overview && !page && (!docked || (wider && docked.kind === 'workspace')) && <ActivityPane onOpen={open} />}
+      {activityShown && <ActivityPane onOpen={open} onClose={() => saveActivityColumn(false)} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
       {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}

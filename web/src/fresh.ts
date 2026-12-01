@@ -4,9 +4,13 @@
 // when that costs the person nothing: at once if they are not looking (the page is hidden) or have
 // only just come back to it, otherwise the next time the page is hidden or has sat untouched for
 // five minutes. Never during a call, a recording or an upload. Typed drafts survive a reload.
+//
+// The desktop app moves the same way to a signed interface update its shell has checked and
+// stored (UI over the air): it asks the shell whether one is ready, tells it to switch, reloads,
+// and once the page has drawn, says so, which keeps that interface; otherwise the shell goes back.
 
 import { busy } from './busy.ts'
-import { native } from './native.ts'
+import { invoke, native } from './native.ts'
 
 const ENTRY = /<script[^>]+type="module"[^>]+src="(\/assets\/[^"]+)"/
 const UNTOUCHED = 5 * 60_000
@@ -27,8 +31,9 @@ export function mayReload(now: { hidden: boolean; busy: boolean; sinceTouch: num
 /** `onReconnect` calls back each time the connection to the hub has come back. */
 export function keepFresh(onReconnect: (check: () => void) => void) {
   const loaded = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src') ?? null
-  // The desktop app carries its own interface and has its own updater; the dev server has no build.
-  if (native || !loaded) return
+  // The dev server has no build.
+  if (!loaded) return
+  if (native) drawn()
   let waiting: string | null = null
   let touched = performance.now()
   let shown = performance.now()
@@ -38,9 +43,15 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
     // Once per build: a page that still loads the old one after reloading (a cache in between) must not loop.
     if (sessionStorage.getItem(TRIED) === waiting) return
     sessionStorage.setItem(TRIED, waiting)
-    location.reload()
+    if (native) void invoke('ui_apply').then(() => location.reload(), () => (waiting = null))
+    else location.reload()
   }
   const check = async () => {
+    if (native) {
+      const ready = await invoke<number | null>('ui_pending').catch(() => null)
+      waiting = ready ? `ui:${ready}` : null
+      return move()
+    }
     try {
       const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })
       const served = response.ok ? entryOf(await response.text()) : null
@@ -55,6 +66,13 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
     if (document.visibilityState === 'visible') shown = performance.now()
     move()
   })
-  window.setInterval(move, 60_000)
+  window.setInterval(native ? () => void check() : move, 60_000)
   onReconnect(() => void check())
+}
+
+// Tells the desktop shell this page's own code ran and drew, once the app has put something on screen.
+function drawn() {
+  const root = document.getElementById('root')
+  const wait = () => (root && root.childElementCount > 0 ? requestAnimationFrame(() => void invoke('ui_loaded').catch(() => {})) : requestAnimationFrame(wait))
+  requestAnimationFrame(wait)
 }

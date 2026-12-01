@@ -31,6 +31,7 @@ import { Members } from './members.ts'
 import { MachineIconStore } from './machine-icons.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
+import { UiBundles } from './ui-bundles.ts'
 import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
 import { Requests } from './requests.ts'
@@ -129,6 +130,7 @@ export class Hub {
   readonly mirror: Mirror
   readonly community: Community
   readonly updates: Updates
+  readonly uiBundles: UiBundles
   readonly api: ClientApi
   private readonly adminToken: string
   // Registered token key -> machine.
@@ -262,6 +264,7 @@ export class Hub {
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
+    this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
     this.extensions = []
@@ -384,6 +387,7 @@ export class Hub {
       if (event === 'MESSAGE_CREATE') void this.noteForward(data as Parameters<Hub['noteForward']>[0]).catch((error) => console.error('[forwards]', error))
     })
     this.updates.start()
+    this.uiBundles.start()
     await timed('private listener', () => this.privateListener?.start())
     await timed('schedules', () => this.schedules.start())
     // One that fails to start is left out; the hub runs without it.
@@ -407,6 +411,7 @@ export class Hub {
       }
     }
     this.schedules.stop()
+    this.uiBundles.stop()
     await this.files.stop()
     await this.privateListener?.stop()
     this.search.stop()
