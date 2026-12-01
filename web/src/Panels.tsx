@@ -8,7 +8,7 @@ import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, call, type Bookmark, type Channel, type HubRequest, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionSummary } from './api.ts'
+import { api, call, type Bookmark, type Channel, type HubRequest, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { useLayer } from './layers.ts'
@@ -20,7 +20,7 @@ import { authorName, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessi
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { peopleIn } from './scope.ts'
 import { can, P } from './perms.ts'
-import { clock, displayName, plain, summary } from './text.ts'
+import { clock, displayName, plain, sessionLine, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
@@ -28,6 +28,7 @@ import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { useMediaQuery } from './viewport.ts'
+import { queuedOf, sleepOf } from './busy-contract.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -740,54 +741,137 @@ export function RequestCard({ request }: { request: HubRequest }) {
   )
 }
 
+// The relation, in a word or two, beside each linked session.
 const KIND_TEXT: Record<LinkKind, string> = {
-  liaison: 'Liaison: you name each other',
-  parent: 'Started this session',
-  spawned: 'Started from here',
-  mentions: 'Named in this session',
-  mentioned: 'Names this session',
+  liaison: 'liaison',
+  parent: 'started this session',
+  spawned: 'started from here',
+  mentions: 'named here',
+  mentioned: 'names this session',
 }
 
-// Sessions this one works with: liaisons first, then parent and children, then one-way mentions.
+type LinkGroup = 'you' | 'each' | 'active' | 'quiet'
+const LINK_GROUPS: Array<{ id: LinkGroup; title: string }> = [
+  { id: 'you', title: 'Needs you' },
+  { id: 'each', title: 'Waiting on each other' },
+  { id: 'active', title: 'Working' },
+  { id: 'quiet', title: 'Quiet' },
+]
+const msOf = (iso?: string) => (iso ? Date.parse(iso) : 0)
+// "12m ago", or "just now".
+const before = (iso: string) => (since(iso) === 'just now' ? 'just now' : `${since(iso)} ago`)
+const bare = (text: string) => text.replace(/^(question|error):\s*/i, '')
+const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 1420070400000n) : 0)
+
+// What a person wants from a linked session: whether it, or the two of them, wait on someone,
+// since when and on what, and the last thing that passed between them, with a way to open it.
+// Who waits on whom comes from the sessions' states and the threads' own messages today; an
+// agent's request ledger, once it publishes one, adds what each side asked of the other.
+function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string) {
+  if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${session.ask?.text ? `: ${bare(session.ask.text)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
+  if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `Failed ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
+  const wait = link.waits?.[0]
+  if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${since(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${since(wait.since)}: ${wait.text}`, ledger: true }
+  if (session?.state === 'busy') {
+    const run = elapsedRun(session)
+    return { group: 'active' as const, tone: 'busy', text: [`Working${run !== null ? ` for ${since(new Date(Date.now() - run).toISOString())}` : ''}`, session.lastStep].filter(Boolean).join(': ') }
+  }
+  const out = msOf(link.out), back = msOf(link.in)
+  // This session wrote to it last, and it has not posted anything since.
+  if (out > back && sentAt(other?.last_message_id) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${before(link.out!)}, and it has not posted since` }
+  // It wrote here last, and nothing has been posted here since.
+  if (back > out && mine?.state !== 'busy' && sentAt(own?.last_message_id) <= back) return { group: 'each' as const, tone: 'each', text: `Not answered here: it wrote to this session ${before(link.in!)}, and nothing has been posted here since` }
+  return { group: 'quiet' as const, tone: '', text: '' }
+}
+
+// Sessions this one works with, grouped by who waits on whom: the ones waiting on you first,
+// then the pairs waiting on each other, then those at work, then quiet ones.
 export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: string; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
   const links = useStore((d) => d.linked[channelId])
   const machineName = useMachineName()
   const threads = useStore((d) => d.state?.threads)
   const channels = useStore((d) => d.state?.channels)
+  const users = useStore((d) => d.state?.users)
+  const me = useStore((d) => d.state?.me.id)
+  const mine = useStore((d) => d.sessions[channelId])
   const sessions = useLinkedSessions(channelId)
   const [error, setError] = useState<string | null>(null)
+  // The last exchange and who answered move with every message in these threads: read again then.
+  const activity = useStore((d) => [channelId, ...(d.linked[channelId] ?? []).map((l) => l.id)].map((id) => d.state?.threads.find((t) => t.id === id)?.last_message_id ?? '').join())
   useEffect(() => {
     store.loadLinks(channelId).catch((e: Error) => setError(e.message))
-  }, [channelId])
+  }, [channelId, activity])
+  const own = threads?.find((t) => t.id === channelId)
+  const names = (text: string) =>
+    sessionLine(
+      text,
+      channelId,
+      (id) => {
+        const user = users?.find((u) => u.id === id)
+        return user ? displayName(user) : null
+      },
+      (id) => (threads?.find((t) => t.id === id) ?? channels?.find((c) => c.id === id))?.name ?? null,
+    )
+  const items = (links ?? []).map((link) => {
+    const thread = threads?.find((t) => t.id === link.id)
+    const name = thread ? plain(thread.name ?? '') : 'A thread not on this hub'
+    const session = sessions[link.id]
+    return { link, thread, name, session, status: linkStatus(link, session, mine, thread, own, name) }
+  })
+  const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? msOf(a.session?.since) - msOf(b.session?.since) : msOf(b.link.last) - msOf(a.link.last))
   return (
     <Panel title="Linked sessions" icon="link" count={links?.length} onClose={onClose}>
-      <div className="panel-body">
+      <div className="panel-body links-body">
         {error && <div className="error panel-pad">{error}</div>}
         {links?.length === 0 && <Empty icon="link" title="No linked sessions">Sessions that name this one show here.</Empty>}
-        {links?.map((link) => {
-          const thread = threads?.find((t) => t.id === link.id)
-          const project = thread?.parent_id ? channels?.find((c) => c.id === thread.parent_id)?.name : null
-          const session = sessions[link.id]
+        {LINK_GROUPS.map(({ id, title }) => {
+          const group = items.filter((i) => i.status.group === id).sort(order)
+          if (!group.length) return null
           return (
-            <div key={link.id} className="result link-item">
-              <button className="link-open" onClick={() => onOpen(link.id)}>
-                <span className="result-where">{[project && `#${project}`, session?.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
-                <span className="link-title">
-                  <i className={`st ${session?.state ?? 'idle'}`} />
-                  <b>{thread ? plain(thread.name ?? '') : 'A thread not on this hub'}</b>
-                </span>
-                <span className="link-kind">
-                  {KIND_TEXT[link.kind]} · <span className="num">{link.count}</span> {link.count === 1 ? 'reference' : 'references'} · {when(link.last)}
-                </span>
-              </button>
-              {link.messageId ? (
-                <button className="link-button link-jump" onClick={() => onJump(link.messageChannelId, link.messageId)}>
-                  Show the latest reference
-                </button>
-              ) : (
-                <span className="link-kind link-jump">Linked in Kimaki</span>
-              )}
-            </div>
+            <Fragment key={id}>
+              <div className="panel-section">
+                {title} <span className="num">{group.length}</span>
+              </div>
+              {group.map(({ link, thread, name, session, status }) => {
+                const project = thread?.parent_id ? channels?.find((c) => c.id === thread.parent_id)?.name : null
+                const x = link.exchange
+                const who = x && (x.authorId === me ? 'You' : x.channelId === channelId ? 'This session' : 'It')
+                // A question or an error is itself the last message: said once, in the status.
+                const said = x && !(status.group === 'you' && x.channelId === link.id && x.at === session?.since)
+                const jump = status.jump ?? (x && { channelId: x.channelId, messageId: x.messageId, label: said ? 'Open at this message' : 'Open at the error' })
+                return (
+                  <div key={link.id} className="result link-item" data-tone={status.tone || undefined}>
+                    <button className="link-open" onClick={() => onOpen(link.id)}>
+                      <span className="link-title">
+                        <i className={`st ${session?.state ?? 'idle'}`} />
+                        <b>{name}</b>
+                      </span>
+                      <span className="link-where">{[project && `#${project}`, session?.machine && machineName(session.machine), KIND_TEXT[link.kind], queuedOf(session) ? `${queuedOf(session)} queued` : null, (sleepOf(session)?.until ?? 0) > Date.now() ? `asleep until ${clock(new Date(sleepOf(session)!.until).toISOString())}` : null].filter(Boolean).join(' · ')}</span>
+                      {status.text && (
+                        <span className="link-status">
+                          {names(status.text)}
+                          {'ledger' in status && <span className="link-source"> · from its request ledger</span>}
+                        </span>
+                      )}
+                      {x ? (
+                        said && (
+                          <span className="link-last">
+                            <span className="link-who">{who} wrote, {before(x.at)}:</span> <span className="link-said">{names(bare(x.text))}</span>
+                          </span>
+                        )
+                      ) : (
+                        <span className="link-last">Linked in Kimaki; no message between them on this hub.</span>
+                      )}
+                    </button>
+                    {jump && (
+                      <button className="link-button link-jump" onClick={() => onJump(jump.channelId, jump.messageId)}>
+                        {jump.label}
+                      </button>
+                    )}
+                  </div>
+                )
+              })}
+            </Fragment>
           )
         })}
       </div>

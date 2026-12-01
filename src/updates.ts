@@ -17,7 +17,7 @@ import { pnpmPath } from '../bin/pnpm.mjs'
 import { HttpError } from './auth.ts'
 import { initHub, loadConfig, type HubPaths } from './config.ts'
 import { updateSources } from './extensions.ts'
-import { CommandError, git, history, run, type Release } from './git.ts'
+import { backstage, CommandError, git, history, run, type Release } from './git.ts'
 import { readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 
@@ -124,10 +124,13 @@ const gitCheckout: UpdateSource = {
 
 const source = (repo: string): UpdateSource => updateSources.find((s) => s.runs(repo)) ?? gitCheckout
 
-// Looks for a newer version and remembers the answer for the app.
+// Looks for a newer version and remembers the answer for the app. Tests, docs, plans and
+// ledgers are not listed, and on their own are neither news nor a reason to restart: they
+// come with the next change people see.
 export async function check(paths: HubPaths, repo: string): Promise<Checked> {
   const found = await source(repo).look(repo)
-  const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found }
+  const shown = typeof found === 'string' ? [] : found.available.filter((r) => !backstage(r.title))
+  const checked: Checked = typeof found === 'string' ? { supported: false, reason: found } : { supported: true, checked_at: Date.now(), ...found, available: shown, target: shown.length ? found.target : null }
   save(paths, { checked })
   return checked
 }
@@ -176,8 +179,8 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     for (const d of older) fs.rmSync(path.join(path.dirname(kept), d), { recursive: true, force: true })
     await source(repo).install(paths, repo, { ...checked, target: checked.target }, step)
     state.status = 'done'
-    // What the app shows next: the newest of what was just installed, and nothing waiting.
-    save(paths, { checked: { ...checked, current: checked.available[0]!, target: null, available: [] } })
+    // What the app shows next: what was just installed, named by its newest listed change, and nothing waiting.
+    save(paths, { checked: { ...checked, current: { ...checked.available[0]!, commit: checked.target }, target: null, available: [] } })
     log(`Updated. A backup from before is in ${kept}`)
   } catch (error) {
     const details = path.join(paths.root, 'update.log')

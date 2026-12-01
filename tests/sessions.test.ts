@@ -12,6 +12,22 @@ const buttons = (...labels: string[]) => [{ type: 1, components: labels.map((lab
 const FOOTER = '-# *project ⋅ main ⋅ 2m 30s ⋅ 31% ⋅ model*'
 
 describe('deriveState', () => {
+  test('a failed run with Resume stays failed: its controls ask nothing; once pressed and removed the turn reads as before', () => {
+    const resume = (custom_id: string) => [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id }] }]
+    const failure = bot('✗ ECONNREFUSED 127.0.0.1:443', { components: resume('run-resume:1:network') }, 2)
+    const state = deriveState([owner('do it', 10), failure], OWNER, { now: NOW })
+    expect(state).toMatchObject({ state: 'failed', error: '✗ ECONNREFUSED 127.0.0.1:443' })
+    // A model menu of the same kind, too.
+    const menu = bot('✗ blocked by the provider', { components: [{ type: 1, components: [{ type: 3, custom_id: 'run-resume:2:blocked', options: [] }] }] }, 2)
+    expect(deriveState([owner('do it', 10), menu], OWNER, { now: NOW }).state).toBe('failed')
+    // Any other button still asks.
+    const other = bot('Pick one', { components: buttons('Yes', 'No') }, 2)
+    expect(deriveState([owner('do it', 10), other], OWNER, { now: NOW }).state).toBe('waiting')
+    // Disabled after the press: nothing to resume, nothing asked.
+    const spent = bot('✗ ECONNREFUSED', { components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: 'run-resume:1:network', disabled: true }] }] }, 2)
+    expect(deriveState([owner('do it', 10), spent], OWNER, { now: NOW }).state).not.toBe('waiting')
+  })
+
   test('a message sent to fork never makes this thread busy; a queued one only once its bot delivered it', () => {
     const done = bot(`Done. ${FOOTER}`, {}, 12)
     const sent = (delivery: string, outcome?: string) => ({ ...owner('do this next', 2), delivery, ...(outcome && { outcome }) })

@@ -102,7 +102,8 @@ test.skipIf(!ready)('from 2400px popouts and an output at full size keep their o
 
 test.skipIf(!ready)('from 2400px a popout floats: the Activity column, an open Workspace and the chat stay where they are', async () => {
   for (const width of [2560, 3440]) {
-    const p = await open(width, 1440)
+    // From 3200px the Workspace column beside a session, chosen in Settings.
+    const p = await open(width, 1440, { wideWorkspace: 'on' })
     try {
       await thread(p, demo.thread.id)
       const columns = async () => ({
@@ -148,7 +149,7 @@ test.skipIf(!ready)('with the member list open, Workspace, Linked sessions and S
       await header.getByRole('button', { name: 'More', exact: true }).click()
       await p.getByRole('menuitem', { name: 'Copy link' }).waitFor()
       const listed = async (name: RegExp) => (await p.getByRole('menuitem', { name }).count()) > 0
-      const under = { workspace: await listed(/^Workspace$/), links: await listed(/^Linked sessions/), services: await listed(/^Services/) }
+      const under = { workspace: await listed(/^Workspace( · needs you)?$/), links: await listed(/^Linked sessions/), services: await listed(/^Services/) }
       for (const key of ['workspace', 'links', 'services'] as const) expect(shown[key] !== under[key], `${key} at ${width}px with a ${side}px list: toolbar ${shown[key]}, More ${under[key]}`).toBe(true)
       // The header runs on over the member list, so it has the room: they stay on the toolbar.
       if (width > 1100 && side === 264) expect(shown).toEqual({ workspace: true, links: true, services: true })

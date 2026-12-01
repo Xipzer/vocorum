@@ -1,7 +1,9 @@
-// While a thread's agent works, the app's working line above the message box also offers how
-// the next message reaches it: interrupt (as always, and the default), queue behind the current
-// work, or ask in a fork (a new thread that answers while the run goes on). The same line shows
-// what waits in the agent's queue, and when the agent sleeps.
+// In a thread whose agent takes it, the line above the message box offers how the next message
+// reaches the agent. While it works (on the app's working line): interrupt (as always, and the
+// default), queue behind the current work, or ask in a fork (a new thread that answers while the
+// run goes on). While it does not, on the same line in the same place: send (the default), or
+// fork; queue is shown but has nothing to wait behind. The line also shows what waits in the
+// agent's queue, and when the agent sleeps.
 // Offered only where the hub offers it and the thread's bot takes it (busy-contract.ts):
 // elsewhere there is nothing of this and the message box is as it always was.
 
@@ -42,14 +44,21 @@ export function useWay(channelId: string): [Way, (way: Way) => void] {
   const way = useSyncExternalStore(onWays, () => chosenWays.get(channelId) ?? 'interrupt')
   return [way, (next) => setWayFor(channelId, next)]
 }
-type WayInfo = { way: Way; label: string; short: string; icon: IconName; tip: string; hint?: string; placeholder?: string }
-const ALL_WAYS: WayInfo[] = [
+type WayInfo = { way: Way; label: string; short: string; icon: IconName; tip: string; hint?: string; placeholder?: string; off?: true }
+const BUSY_WAYS: WayInfo[] = [
   { way: 'interrupt', label: 'Interrupt', short: 'Interrupt', icon: 'bolt', tip: 'The agent stops and reads your message now' },
   { way: 'queue', label: 'Queue', short: 'Queue', icon: 'queue', tip: 'Sent when this run ends. For one message only, press (Alt+Enter)', hint: 'Sent when this run ends', placeholder: 'Queue for after the current work' },
   { way: 'fork', label: 'Fork', short: 'Fork', icon: 'branch', tip: 'Ask in a fork: a new thread answers while this run keeps going', hint: 'This run keeps going', placeholder: 'Ask in a fork: this run keeps going' },
 ]
-export const WAYS = FORK ? ALL_WAYS : ALL_WAYS.filter((w) => w.way !== 'fork')
-export const wayInfo = (way: Way) => WAYS.find((w) => w.way === way) ?? WAYS[0]!
+// With no run going: a plain send, and queue there but with nothing to wait behind.
+const IDLE_WAYS: WayInfo[] = [
+  { way: 'interrupt', label: 'Send', short: 'Send', icon: 'send', tip: "Send to this thread's agent" },
+  { way: 'queue', label: 'Queue', short: 'Queue', icon: 'queue', tip: 'Nothing to queue behind: the agent is not working', off: true },
+  { way: 'fork', label: 'Fork', short: 'Fork', icon: 'branch', tip: 'Ask in a fork: a new thread takes it up', hint: 'Opens in a new thread', placeholder: 'Ask in a fork: a new thread takes it up' },
+]
+const without = (ways: WayInfo[]) => (FORK ? ways : ways.filter((w) => w.way !== 'fork'))
+export const waysFor = (busy: boolean) => without(busy ? BUSY_WAYS : IDLE_WAYS)
+export const wayInfo = (way: Way, busy = true) => waysFor(busy).find((w) => w.way === way) ?? waysFor(busy)[0]!
 
 // What of the strip a session calls for, by this device's clock (a sleep is over once its time has passed).
 export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = Date.now()) {
@@ -58,10 +67,12 @@ export function stripOf(state: HubState | null | undefined, session: SessionSumm
   const asleep = sleepOf(session)
   const sleep = !busy && asleep && asleep.until > now ? asleep : null
   const queued = queuedOf(session)
-  return busy || sleep || queued > 0 ? { busy, sleep, queued } : null
+  return { busy, sleep, queued }
 }
 /** The thread's agent is working and a send can be something other than an interrupt. */
 export const useSendChoice = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])?.busy))
+/** The thread offers the choice, whether or not its agent works. */
+export const useDeliveryOffered = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])))
 /** Something to show on the line above the message box: the choice, the count or the sleep. */
 export const useStripShown = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])))
 
@@ -81,22 +92,25 @@ export function WayGlyph({ way }: { way: Delivery }) {
 }
 
 // A radio group drawn as segments: one Tab stop, arrows move the choice, as a native radio group.
-function Segmented({ value, onChange, label }: { value: Way; onChange: (way: Way) => void; label: string }) {
+function Segmented({ value, onChange, label, busy }: { value: Way; onChange: (way: Way) => void; label: string; busy: boolean }) {
+  const ways = waysFor(busy)
   const buttons = useRef<Array<HTMLButtonElement | null>>([])
+  // The arrows move over the ways that can be chosen, as over a radio group's enabled radios.
   const step = (e: React.KeyboardEvent, i: number) => {
     const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? WAYS.length - 1 : by ? (i + by + WAYS.length) % WAYS.length : -1
+    let to = e.key === 'Home' ? 0 : e.key === 'End' ? ways.length - 1 : by ? (i + by + ways.length) % ways.length : -1
     if (to < 0) return
     e.preventDefault()
-    onChange(WAYS[to]!.way)
+    while (ways[to]!.off) to = (to + (by || (e.key === 'End' ? -1 : 1)) + ways.length) % ways.length
+    onChange(ways[to]!.way)
     buttons.current[to]?.focus()
   }
   return (
     <div className="segmented" role="radiogroup" aria-label={label}>
-      {WAYS.map((w, i) => (
-        <button key={w.way} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={w.way === value} aria-label={w.label} title={w.tip} tabIndex={w.way === value ? 0 : -1} className="segment" data-way={w.way}
+      {ways.map((w, i) => (
+        <button key={w.way} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={w.way === value} aria-disabled={w.off} aria-label={w.label} title={w.tip} tabIndex={w.way === value ? 0 : -1} className="segment" data-way={w.way}
           // A click keeps the caret in the message box.
-          onMouseDown={(e) => e.preventDefault()} onClick={() => onChange(w.way)} onKeyDown={(e) => step(e, i)}>
+          onMouseDown={(e) => e.preventDefault()} onClick={() => w.off || onChange(w.way)} onKeyDown={(e) => step(e, i)}>
           <Icon name={w.icon} size={14} />
           <span className="segment-label">{w.label}</span>
         </button>
@@ -147,8 +161,8 @@ export function SendStrip({ channelId, left, onJump }: { channelId: string; left
     card: (finish) => <QueueList channelId={channelId} width={isPhone ? undefined : Math.min(560, anchor().rect.width) - 2} onJump={onJump && ((id) => finish(() => onJump(id)))} />,
   })
   if (!strip) return null
-  const info = wayInfo(way)
-  const hint = strip.busy ? info.hint : strip.sleep ? 'Your next message wakes it' : undefined
+  const info = wayInfo(way, strip.busy)
+  const hint = info.hint ?? (strip.sleep ? 'Your next message wakes it' : undefined)
   return (
     <>
       <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
@@ -169,7 +183,7 @@ export function SendStrip({ channelId, left, onJump }: { channelId: string; left
             <Icon name="down" size={14} />
           </button>
         )}
-        {strip.busy && <Segmented value={way} onChange={onWay} label="How your next message reaches the agent" />}
+        <Segmented value={way} onChange={onWay} busy={strip.busy} label="How your next message reaches the agent" />
         {!strip.busy && strip.sleep && <span className="visually-hidden">{name} is asleep</span>}
       </div>
       {list && <Sheet spec={list} onClose={() => setList(null)} />}

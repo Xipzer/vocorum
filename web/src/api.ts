@@ -158,7 +158,11 @@ export type SearchResult = { message: Message; channel: FoundChannel; snippet: s
 export type Mention = { message: Message; channel: FoundChannel; read: boolean }
 export type Bookmark = { message: Message; channel: FoundChannel; saved_at: string }
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
-export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string }
+// The last message between two sessions, one line of it (thread links as <#id>).
+export type LinkExchange = { messageId: string; channelId: string; authorId: string; at: string; text: string }
+// From a session's request ledger, once agents publish one: an ask of one side waiting on the other.
+export type LinkWait = { side: 'here' | 'there'; text: string; since: string }
+export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
 export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; timer: string | null; runs: string | null }
 // A server's own emoji, stored on the hub (imported from Discord).
@@ -191,7 +195,7 @@ export type HubRelease = { commit: string; date: string; title: string; notes: s
 export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
-  run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number } | null
+  run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
 }
 
 export class ApiError extends Error {

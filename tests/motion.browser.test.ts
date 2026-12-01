@@ -609,8 +609,8 @@ test.skipIf(!ready)('the list shrinking before the scroll event of a placed mess
       await settle()
       return { after, afterNext: left(), shrank }
     }, channel.id)
-    // The typing line did take room from the list (else this measured nothing).
-    expect(result.shrank).toBeGreaterThan(0)
+    // The typing line keeps its place above the message box: the list no longer shrinks for it.
+    expect(result.shrank).toBe(0)
     expect(result.after).toBeLessThanOrEqual(1)
     expect(result.afterNext).toBeLessThanOrEqual(1)
   } finally {

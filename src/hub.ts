@@ -16,7 +16,7 @@ import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
 import { ClientApi } from './client-api.ts'
 import { ClientEvents, type Audience } from './events.ts'
-import { Sessions } from './sessions.ts'
+import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
 import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
@@ -199,6 +199,9 @@ export class Hub {
         interactionAudience: async ({ channelId, messageId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
           if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)
+          // Resume after a failed run: to the machine whose thread it is, when the hub knows it.
+          const runs = customId?.startsWith(RESUME) ? this.sessions.summaryOf(channelId)?.machine : null
+          if (runs) return this.queues.tokensOf(runs.toLowerCase(), this.activeBotTokens)
           const machine = await this.boards.writerOf(messageId)
           return machine === null ? null : new Set([...this.activeBotTokens].flatMap(([key, m]) => (m === machine ? [key] : [])))
         },

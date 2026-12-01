@@ -267,9 +267,9 @@ test.skipIf(!ready)('linked sessions: liaisons and a spawned child show under th
   await expect.poll(() => linked.allTextContents(), { timeout: 15_000 }).toEqual(['Spawned helperchild', 'Liaison partnerliaison'])
   await page.getByRole('button', { name: 'Linked sessions: 2' }).click()
   const item = page.locator('.link-item', { hasText: 'Liaison partner' })
-  await item.getByText('Liaison: you name each other').waitFor()
+  await expect.poll(() => item.locator('.link-where').textContent()).toContain('liaison')
   await page.screenshot({ path: path.join(shots, 'linked-sessions.png') })
-  await item.getByRole('button', { name: 'Show the latest reference' }).click()
+  await item.getByRole('button', { name: 'Open at this message' }).click()
   await page.locator('.message.highlight', { hasText: 'Replying to' }).waitFor()
   await page.locator('.chat-title', { hasText: 'Liaison partner' }).waitFor()
   await unfold()
@@ -365,8 +365,8 @@ test.skipIf(!ready)("linked sessions: links Kimaki records itself (session_links
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.getByRole('button', { name: /Linked sessions: \d+/ }).click()
   const item = page.locator('.link-item', { hasText: 'Linked in Kimaki only' })
-  await item.getByText('Liaison: you name each other').waitFor()
-  await item.getByText('Linked in Kimaki', { exact: true }).waitFor()
+  await expect.poll(() => item.locator('.link-where').textContent()).toContain('liaison')
+  await item.getByText('Linked in Kimaki; no message between them on this hub.', { exact: true }).waitFor()
 })
 
 test.skipIf(!ready)('servers: the rail lists every guild; switching shows its channels; mentions badge the server', async () => {

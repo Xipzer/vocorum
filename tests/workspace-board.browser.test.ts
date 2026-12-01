@@ -46,6 +46,8 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
     await waitFor(async () => (await data()).seen_version === 1)
     await p.goBack(); await reg.waitFor({state:'detached'}); await p.goForward(); await reg.getByText('First brief.').waitFor()
     await m.edit({content:'Board updated',attachments:[],files:[file(2,'Ready to review.')]})
+    // A newer version waits until asked for: the board on screen does not change by itself.
+    await reg.getByRole('button',{name:'v2 is ready · Show'}).click()
     await reg.getByText('Ready to review.').waitFor(); await reg.getByText('Since v1: 1 line added, 1 removed.').waitFor()
     expect(await reg.locator('[data-changed]').count()).toBe(1); expect(await reg.getByRole('cell',{name:'400',exact:true}).count()).toBe(1)
     await waitFor(async () => (await data()).seen_version === 2)
@@ -64,7 +66,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
     const mobile=await browser.newContext({ viewport:{width:390,height:844}, isMobile:true, hasTouch:true, serviceWorkers:'block', extraHTTPHeaders:{ 'tailscale-user-login': LOGIN } }); await paired(mobile,phone.cookie!)
     const mp=await mobile.newPage(); mp.setDefaultTimeout(7000); await mp.goto(pathTo); await mp.locator('.composer textarea').waitFor()
     expect(await mp.getByRole('region',{name:'Agent board'}).count()).toBe(0); expect((await phone.json<BoardPage>(route)).seen_version).toBeNull()
-    await mp.locator('.chat-title').first().click(); await mp.getByText('Workspace',{exact:true}).filter({visible:true}).click()
+    await mp.locator('.chat-title').first().click(); await mp.getByText(/^Workspace( · needs you)?$/).filter({visible:true}).click()
     const mr=mp.getByRole('region',{name:'Agent board'}); await mr.getByText('Published while away.').waitFor()
     expect(await mr.locator('[data-changed]').count()).toBe(0); expect(await mp.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
     if(process.env['HUB_SCREENSHOTS']) await mp.screenshot({path:path.join(process.env['HUB_SCREENSHOTS'],'board-phone.png')})
@@ -145,7 +147,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('e
     const reconnectRead = p.waitForResponse(r => connects > n && new URL(r.url()).pathname === route && r.ok())
     resume!(); const caughtUp = await (await reconnectRead).json() as BoardPage
     expect(caughtUp.board?.message_id).toBe(replacement.id); expect(caughtUp.board?.versions.at(-1)?.v).toBe(2)
-    expect(updates.length).toBe(delivered); await board.getByText('Updated during disconnect.').waitFor()
+    expect(updates.length).toBe(delivered); await board.getByRole('button', { name: 'v2 is ready · Show' }).click(); await board.getByText('Updated during disconnect.').waitFor()
     await waitFor(async () => (await state()).seen_version === 2)
     expect(seenReplies.length).toBeGreaterThan(0); expect([...new Set(seenReplies)]).toEqual([204])
     expect(await draft.inputValue()).toBe('Unsent note.'); expect(sends).toBe(0)
@@ -259,7 +261,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
     await visit(mp, `${origin}/#/c/${id}`); await mp.locator(`#m-${plain.id}`).waitFor()
     await mp.waitForTimeout(800)
     expect(await mp.getByRole('region', { name: 'Agent board' }).count()).toBe(0); expect(await mp.locator(`#m-${carrier.id}`).count()).toBe(0)
-    await mp.locator('.chat-title').first().click(); await mp.getByText('Workspace', { exact: true }).filter({ visible: true }).click()
+    await mp.locator('.chat-title').first().click(); await mp.getByText(/^Workspace( · needs you)?$/).filter({ visible: true }).click()
     await mp.locator('.board-block[data-kind="diff"]').waitFor()
     expect(Math.round(await widthOf(mp))).toBe(393)
     expect(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
@@ -344,7 +346,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     expect(demo.boardClicks).toEqual([{ customId: 'board:ask:ship', message: carrier.id, user: t.config.ownerUserId }])
     expect(await reg.getByRole('button', { name: 'Ship', exact: true }).count()).toBe(0)
     // Danger asks twice.
-    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(2) }] }); await reg.getByText('v2').waitFor()
+    await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(2) }] }); await reg.getByRole('button', { name: 'v2 is ready · Show' }).click(); await reg.locator('.look-versions .num').getByText('v2').waitFor()
     await reg.getByRole('button', { name: 'Drop it' }).click()
     await reg.getByRole('button', { name: 'Confirm: Drop it' }).waitFor(); expect(demo.boardClicks).toHaveLength(1)
     await reg.getByRole('button', { name: 'Confirm: Drop it' }).click(); await reg.getByText(/chose Drop it/).waitFor()
@@ -358,11 +360,11 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
     const held = new Promise<void>(r => { release = r })
     await q.route(`**/client/threads/${id}/panels`, async r => { if (r.request().method() === 'GET') await held; await r.fallback() })
     await carrier.edit({ attachments: [], files: [{ name: 'board.panel.md', attachment: board(4) }] })
-    await p.getByRole('region', { name: 'Agent board' }).getByText('v4').waitFor()
+    await reg.getByRole('button', { name: 'v4 is ready · Show' }).click(); await reg.locator('.look-versions .num').getByText('v4').waitFor()
     await qreg.getByRole('button', { name: 'Ship', exact: true }).click()
     await qreg.getByText('The board changed. Showing the latest version.').waitFor()
     release()
-    await qreg.getByText('v4').waitFor()
+    await qreg.locator('.look-versions .num').getByText('v4').waitFor()
     expect(demo.boardClicks).toHaveLength(2)
 
     // A snapshot read before a live update and arriving after it does not put the older block back.
@@ -378,13 +380,14 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
       await got
       expect((await put(id, 'now', { v: 5, block: { kind: 'step', id: 'now', label: 'Live update after v5' } })).status).toBe(200)
       await hub.events.flush(); await p.waitForTimeout(300)
-      let_go(); await reg.locator('.look-versions .num').getByText('v5').waitFor()
+      let_go(); await reg.getByRole('button', { name: 'v5 is ready · Show' }).click(); await reg.locator('.look-versions .num').getByText('v5').waitFor()
       await reg.getByText('Live update after v5').waitFor(); await p.waitForTimeout(1000)
       expect(await reg.locator('.bb-step-label').textContent()).toBe('Live update after v5')
       await p.unroute(`**/client/threads/${id}/panels`)
     }
 
-    // Auto-open: in the thread with the board closed and the composer focused.
+    // Auto-open, chosen in Settings (the default only marks the Workspace button): in the thread with the board closed and the composer focused.
+    await p.evaluate(() => localStorage.setItem('boardAsks', 'open'))
     await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click()
     await reg.waitFor({ state: 'detached' })
     await p.locator('.composer textarea').focus()

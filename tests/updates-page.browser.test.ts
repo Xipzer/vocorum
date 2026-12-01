@@ -1,0 +1,180 @@
+// Settings > Updates in the built UI, against a real hub whose update answers are played in
+// front of it: each state of "Your hub", "This app" only in the desktop app, and a change log
+// whose rows line up whatever their length, at the settings dialog's size and on a phone.
+// Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { startTestHub, visit } from './helpers.ts'
+import { initHub } from '../src/config.ts'
+import { Hub } from '../src/hub.ts'
+
+const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
+const ready = fs.existsSync(path.join(webDir, 'index.html')) && executablePath
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let hub: Hub
+let browser: Browser
+let origin: string
+
+// Open access on this computer: every page is the hub's owner.
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub({ tailscaleLogin: null })
+  await t.hub.stop()
+  t.config = initHub(t.paths, { localAccess: 'open' })
+  hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
+  await hub.start()
+  browser = await chromium.launch({ executablePath })
+  origin = `http://localhost:${hub.port}`
+}, 120_000)
+
+afterAll(async () => {
+  if (!ready) return
+  await browser?.close()
+  await hub?.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+const NOW = Date.parse('2026-11-30T16:20:00Z')
+const release = (n: number, date: string, title: string, notes: string[] = []) => ({ commit: String(n).repeat(40).slice(0, 40), date, title, notes })
+const CURRENT = release(9, '2026-11-29T10:00:00Z', 'Sessions: queued messages wait their turn')
+// One word, one line, three lines, a very long unbroken word, and curated notes.
+const MIXED = [
+  release(1, '2026-11-30T12:00:00Z', 'Voice'),
+  release(2, '2026-11-30T11:00:00Z', 'Messages: a message with link previews turned off shows none'),
+  release(3, '2026-11-30T10:00:00Z', `Sessions: ${'a message sent to fork, or queued and not yet delivered, does not make its thread busy, '.repeat(3)}`),
+  release(4, '2026-11-29T18:00:00Z', `Links: https://example.invalid/${'very'.repeat(40)}`),
+  release(5, '2026-11-28T10:00:00Z', 'Tray', ['Right click opens the menu.', 'The icon follows the system theme.']),
+]
+const checked = (available: unknown[] = MIXED, extra = {}) => ({ supported: true, current: CURRENT, checked_at: NOW - 4 * 60_000, available, blocked: null, ...extra })
+const run = (status: 'running' | 'done' | 'failed', step: string, error: string | null = null) => ({ from: 'a'.repeat(40), to: 'b'.repeat(40), started_at: NOW - 90_000, finished_at: status === 'running' ? null : NOW - 60_000, status, step, error })
+const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }
+
+// The Updates page with the hub saying `update`; `app` plays the desktop app's side.
+async function open(update: object, { app, phone }: { app?: { version: string; ready: string | null }; phone?: boolean } = {}) {
+  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }) })
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  await page.clock.setFixedTime(NOW)
+  if (app) {
+    await page.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
+      window.calls.push(cmd)
+      if (cmd === 'check_app_update') return ${JSON.stringify(app.ready ? { version: app.ready, notes: '- Links open in your browser again.' } : null)}
+      return cmd === 'auto_update' ? false : null
+    } }`)
+    await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, platform: 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
+  }
+  await page.route('**/client/hub/update', (r) => r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...update } }))
+  await visit(page, `${origin}/`)
+  await page.locator('.user-panel-me').click()
+  await page.getByRole('button', { name: 'User settings' }).first().click()
+  await page.getByRole('button', { name: 'Updates', exact: true }).first().click()
+  await page.getByRole('heading', { name: 'Your hub' }).waitFor()
+  return page
+}
+
+const group = (page: Page, name: string) => page.locator('.settings-group', { has: page.getByRole('heading', { name, exact: true }) })
+const row = (page: Page, name: string) => group(page, name).locator('.settings-item').first()
+const status = (page: Page, name = 'Your hub') => row(page, name).locator('.settings-item-text')
+const buttons = (page: Page, name = 'Your hub') => row(page, name).getByRole('button').allInnerTexts()
+
+test.skipIf(!ready)('Your hub: up to date, an update with its changes, updating with its step, failed, and updated by hand', async () => {
+  let page = await open({ checked: checked([]) })
+  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Checked 4 min ago.')
+  expect(await buttons(page)).toEqual(['Check now'])
+  // In a browser the app's section is not there.
+  expect(await group(page, 'This app').count()).toBe(0)
+  await page.context().close()
+
+  page = await open({ checked: checked() })
+  await expect.poll(() => status(page).innerText()).toBe('Update available\nVersion 9999999, from 29 Nov 2026. 5 changes since.')
+  expect(await buttons(page)).toEqual(['Update now'])
+  expect(await page.locator('.changelog-date').allInnerTexts()).toEqual(['30 NOVEMBER 2026', '29 NOVEMBER 2026', '28 NOVEMBER 2026'])
+  expect(await page.locator('.changelog-lines > li').count()).toBe(6)
+  await page.context().close()
+
+  page = await open({ checked: checked(), run: run('running', 'build') })
+  await expect.poll(() => status(page).innerText()).toBe('Updating…\nInstalling and building. This app reconnects by itself when the hub is back.')
+  // While it runs nothing is offered, and the bar says how far the steps have got.
+  expect(await buttons(page)).toEqual([])
+  expect(await page.getByRole('progressbar', { name: 'Installing and building' }).getAttribute('aria-valuenow')).toBe('3')
+  await page.context().close()
+
+  page = await open({ checked: checked(), run: run('failed', 'restart', 'pnpm build failed') })
+  await expect.poll(() => buttons(page)).toEqual(['Try again'])
+  expect(await group(page, 'Your hub').getByRole('alert').innerText()).toBe("The last update didn't install, so the hub went back to the version it had. pnpm build failed")
+  await page.context().close()
+
+  page = await open({ checked: checked([]), run: run('done', 'restart') })
+  await expect.poll(() => status(page).innerText()).toBe('Up to date\nVersion 9999999, from 29 Nov 2026. Updated 1 min ago.')
+  await page.context().close()
+
+  page = await open({ checked: { supported: false, reason: 'This checkout has commits of its own, so it is updated by hand with git.' } })
+  await expect.poll(() => status(page).innerText()).toBe('Updated by hand\nThis checkout has commits of its own, so it is updated by hand with git.')
+  expect(await buttons(page)).toEqual([])
+  await page.context().close()
+}, 120_000)
+
+test.skipIf(!ready)('This app, in the desktop app: its version, the update that waits with its notes, one button', async () => {
+  let page = await open({ checked: checked([]) }, { app: { version: '0.2.20', ready: '0.2.24' } })
+  await expect.poll(() => status(page, 'This app').innerText()).toBe('Update available\nVersion 0.2.20. 0.2.24 is ready to install.')
+  expect(await buttons(page, 'This app')).toEqual(['Restart to update'])
+  await expect.poll(() => group(page, 'This app').locator('.changelog').innerText()).toBe('VERSION 0.2.24\nLinks open in your browser again.')
+  await page.context().close()
+
+  page = await open({ checked: checked([]) }, { app: { version: '0.2.24', ready: null } })
+  await expect.poll(() => status(page, 'This app').innerText()).toBe('No update waiting\nVersion 0.2.24. The app checks your hub every hour.')
+  await row(page, 'This app').getByRole('button', { name: 'Check now' }).click()
+  await expect.poll(() => status(page, 'This app').innerText()).toBe('Up to date\nVersion 0.2.24.')
+  await page.context().close()
+}, 60_000)
+
+// Every row starts at one left edge, every control ends at one right edge, unclipped and on
+// one line, and the gaps between rows (and between days) are all the same.
+async function layout(page: Page) {
+  return page.evaluate(() => {
+    const box = (el: Element) => el.getBoundingClientRect()
+    const lefts = (sel: string) => [...document.querySelectorAll(sel)].map((el) => Math.round(box(el).left))
+    const days = [...document.querySelectorAll('.changelog-day')]
+    const logs = [...document.querySelectorAll('.changelog')]
+    const gaps = (items: Element[]) => items.slice(1).map((el, i) => box(el).top - box(items[i]!).bottom)
+    const controls = [...document.querySelectorAll('.settings-item-control')]
+    // Not clipped, and its text (if any) on one line.
+    const oneLine = (el: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+      return el.scrollWidth <= el.clientWidth && tops.size <= 1
+    }
+    return {
+      items: lefts('.settings-group .settings-item'),
+      dates: lefts('.changelog-date'),
+      lines: lefts('.changelog-lines > li'),
+      rights: controls.map((el) => Math.round(box(el).right)),
+      unclipped: [...controls.flatMap((el) => [...el.children]), ...document.querySelectorAll('.changelog-date')].map(oneLine),
+      lineGaps: days.flatMap((d) => gaps([...d.querySelectorAll('.changelog-lines > li')])),
+      dayGaps: logs.flatMap((log) => gaps([...log.querySelectorAll('.changelog-day')])),
+      headGaps: days.map((d) => box(d.querySelector('.changelog-lines')!).top - box(d.querySelector('.changelog-date')!).bottom),
+    }
+  })
+}
+const same = (values: number[]) => values.every((v) => Math.abs(v - values[0]!) <= 1)
+
+for (const [name, phone] of [['the dialog', false], ['a phone', true]] as const)
+  test.skipIf(!ready)(`short and long changes line up on ${name}`, async () => {
+    const page = await open({ checked: checked() }, { phone, app: phone ? undefined : { version: '0.2.20', ready: '0.2.24' } })
+    await page.locator('.changelog-lines > li').nth(phone ? 5 : 6).waitFor()
+    const l = await layout(page)
+    expect(l.lines).toHaveLength(phone ? 6 : 7)
+    expect([l.items.length, l.rights.length, l.unclipped.length, l.dayGaps.length]).toEqual(phone ? [2, 2, 5, 2] : [4, 4, 8, 2])
+    for (const edges of [l.items, l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
+    expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
+    for (const gaps of [l.lineGaps, l.dayGaps, l.headGaps]) expect(same(gaps), JSON.stringify(gaps)).toBe(true)
+    await page.context().close()
+  }, 60_000)

@@ -316,3 +316,30 @@ test('in a server where several machines post through the hub, a thread is the m
     await peerBot.destroy()
   }
 })
+
+test("a press on a failed run's Resume goes to the bot of that thread's machine alone", async () => {
+  const thread = await session('resume-press')
+  const peerBot = await connect(peer)
+  const got: string[] = [], peerGot: string[] = []
+  const onBot = (i: Interaction) => {
+    if (!i.isButton() || i.channelId !== thread.id) return
+    got.push(i.customId)
+    void fetch(`${t.hub.localUrl}/api/v10/interactions/${i.id}/${(i as ButtonInteraction).token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 6 }) })
+  }
+  const onPeer = (i: Interaction) => void (i.isButton() && i.channelId === thread.id && peerGot.push(i.customId))
+  bot!.on('interactionCreate', onBot)
+  peerBot.on('interactionCreate', onPeer)
+  try {
+    const failure = await thread.send({ content: '✗ ECONNREFUSED', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: 'run-resume:1:network' }] }] as never })
+    await waitFor(() => summary(thread.id)?.state === 'failed')
+    const press = await owner.fetch('/client/interactions', { method: 'POST', json: { type: 'button', channelId: thread.id, messageId: failure.id, customId: 'run-resume:1:network' } })
+    expect(press.status).toBe(200)
+    expect(((await press.json()) as { acknowledged: boolean }).acknowledged).toBe(true)
+    expect(got).toEqual(['run-resume:1:network'])
+    expect(peerGot).toEqual([])
+  } finally {
+    bot!.off('interactionCreate', onBot)
+    peerBot.off('interactionCreate', onPeer)
+    await peerBot.destroy()
+  }
+})

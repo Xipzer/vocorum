@@ -1,5 +1,5 @@
 // Wide screens in the built PWA: the Activity column beside a conversation from 2400px, a
-// session's Workspace beside it from 3200px until closed, and the Overview as a grid with a
+// session's Workspace beside it from 3200px when chosen in Settings, until closed, and the Overview as a grid with a
 // rail once the page itself is 2400px wide. Narrower windows keep the plain layout. Needs `pnpm build:web` and a Playwright Chromium.
 
 import fs from 'node:fs'
@@ -88,11 +88,17 @@ test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation
   }
 }, 60_000)
 
-test.skipIf(!ready)('from 3200px a session opens its Workspace beside the Activity column until it is closed, and the Overview gains its rail', async () => {
+test.skipIf(!ready)('from 3200px, chosen in Settings, a session opens its Workspace beside the Activity column until it is closed, and the Overview gains its rail', async () => {
   const p = await open(3440, 1440)
   try {
     await visit(p, `${origin}/#/c/${ask.id}`)
     const workspace = p.getByRole('complementary', { name: 'Workspace' })
+    // Not by default: the Activity column alone.
+    await p.getByRole('complementary', { name: 'Activity' }).waitFor()
+    await p.waitForTimeout(300)
+    expect(await workspace.count()).toBe(0)
+    await p.evaluate(() => localStorage.setItem('wideWorkspace', 'on'))
+    await p.reload()
     await workspace.waitFor()
     await p.getByRole('complementary', { name: 'Activity' }).waitFor()
     // A channel with no session gets the Activity column alone.

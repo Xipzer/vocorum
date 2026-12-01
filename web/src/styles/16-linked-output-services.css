@@ -348,3 +348,34 @@
   color: var(--danger-text);
 }
 
+
+/* The drawer's cards: where and what the link is, who waits on whom, and the last message. */
+.link-where {
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+  padding-left: 16px;
+}
+.link-status {
+  padding-left: 16px;
+  font: 500 13px/18px var(--font);
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.link-item[data-tone='waiting'] .link-status { color: var(--accent); }
+.link-item[data-tone='failed'] .link-status { color: var(--danger-text); }
+.link-source { color: var(--text-faint); font-weight: 400; }
+.link-last {
+  padding-left: 16px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.link-who { color: var(--text-faint); }
+.links-body .link-jump { margin-left: 24px; }

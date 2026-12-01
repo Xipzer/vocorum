@@ -18,6 +18,14 @@ export function plain(text: string, userName: (id: string) => string | null = ()
     .trim()
 }
 
+// A line between two linked sessions: the session it is read from is "this session", and a channel
+// the viewer cannot see is "another session", as the hub says for session IDs it cannot place.
+export function sessionLine(text: string, here: string, userName: (id: string) => string | null, channelName: (id: string) => string | null): string {
+  return plain(text, userName, (id) => (id === here ? '\u0000' : (channelName(id) ?? '\u0001')))
+    .replace(/#\u0000/g, 'this session')
+    .replace(/#\u0001/g, 'another session')
+}
+
 const IS_VOICE = 1 << 13
 
 // The text a message carries inside its components (Discord's text displays, at any depth).

@@ -55,7 +55,24 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
   const { versions, thread_id: thread } = board, latest = versions[versions.length - 1]!
   const [baseline] = useState(() => seen ?? latest.v)
   const [chosen, pick] = useState<number | null>(null), [notice, setNotice] = useState('')
-  const selected = versions.find(v => v.v === chosen) ?? latest, i = versions.indexOf(selected), historical = selected.v !== latest.v
+  // The version on screen stays while he reads: a newer one waits behind "vN is ready" in the
+  // byline until he asks for it, so the board never changes or widens under him by itself.
+  const [shown, setShown] = useState(latest.v)
+  const newest = useRef(latest.v)
+  newest.current = latest.v
+  const kept = versions.find(v => v.v === shown)
+  const selected = versions.find(v => v.v === chosen) ?? kept ?? latest, i = versions.indexOf(selected)
+  // An earlier version he stepped back to is read only; the one kept on screen is not.
+  const historical = chosen !== null && selected.v !== latest.v
+  const behind = !historical && selected.v !== latest.v
+  const showLatest = () => { pick(null); setShown(newest.current); setNotice('') }
+  // A refused choice ("Showing the latest version") shows the newest version once it has arrived.
+  const follow = useRef(false)
+  useEffect(() => {
+    if (!follow.current || chosen !== null || shown === latest.v) return
+    follow.current = false
+    setShown(latest.v)
+  }, [latest.v, shown, chosen])
   const sections = useMemo(() => boardSections(selected.markdown), [selected.markdown])
   // Typed blocks, decided in document order with the hub's rules (count and unique ids).
   const typed = useMemo(() => {
@@ -104,6 +121,8 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
       } catch (e) {
         if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
           window.dispatchEvent(new CustomEvent(BOARD_UPDATED, { detail: thread }))
+          follow.current = true
+          setShown(newest.current)
           throw new Error(REFUSED[e.reason as ChoiceRefusal] ?? REFUSED.stale)
         }
         throw new Error('Not sent. Try again.')
@@ -118,11 +137,12 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
       <div className="look-versions" role="group" aria-label="Board versions">
         <button className="icon-button" aria-label="Older board version" disabled={i === 0} onClick={() => { pick(versions[i - 1]!.v); setNotice('') }}><Icon name="chevron" size={16} className="flip"/></button>
         <span className="num">v{selected.v}</span>
-        <button className="icon-button" aria-label="Newer board version" disabled={i === versions.length - 1} onClick={() => { pick(i === versions.length - 2 ? null : versions[i + 1]!.v); setNotice('') }}><Icon name="chevron" size={16}/></button>
+        <button className="icon-button" aria-label="Newer board version" disabled={i === versions.length - 1} onClick={() => { if (i === versions.length - 2) showLatest(); else { pick(versions[i + 1]!.v); setNotice('') } }}><Icon name="chevron" size={16}/></button>
       </div>
     </div>
-    <div className="ws-meta board-byline">{[board.machine, Number.isFinite(Date.parse(selected.updated_at)) ? new Date(selected.updated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, historical ? 'Earlier version · Read only' : !writable ? 'Read only' : null].filter(Boolean).join(' · ')}</div>
-    {!historical && baseline !== latest.v && <div className="board-changes" role="status">{change ? `Since v${baseline}: ${change.added} ${change.added === 1 ? 'line' : 'lines'} added, ${change.removed} removed.` : `Your last viewed version (v${baseline}) is no longer in history.`}</div>}
+    <div className="ws-meta board-byline">{[board.machine, Number.isFinite(Date.parse(selected.updated_at)) ? new Date(selected.updated_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : null, historical ? 'Earlier version · Read only' : !writable ? 'Read only' : null].filter(Boolean).join(' · ')}
+      {behind && <> · <button className="link-button board-newer" onClick={showLatest}>v{latest.v} is ready · Show</button></>}</div>
+    {!historical && !behind && baseline !== latest.v && <div className="board-changes" role="status">{change ? `Since v${baseline}: ${change.added} ${change.added === 1 ? 'line' : 'lines'} added, ${change.removed} removed.` : `Your last viewed version (v${baseline}) is no longer in history.`}</div>}
     {sections.map((section, si) => <section key={si} className="board-section" aria-label={section.heading || 'Brief'}>
       {section.heading && <h3 className="ws-label">{section.heading}</h3>}
       {section.blocks.map((text, bi) => {

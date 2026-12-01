@@ -32,6 +32,7 @@ import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
 import { WorkspacePanel } from './Workspace.tsx'
 import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
+import { boardAsks, clearAsked, markAsked } from './board-asks.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { isPhone, useMediaQuery } from './viewport.ts'
@@ -48,6 +49,7 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
+import { saveWideWorkspace, useWideWorkspace } from './wide-workspace.ts'
 import { drawn, rendered } from './perf.ts'
 
 export function applyAccent(accent: string | null) {
@@ -908,6 +910,22 @@ function OlderThreads({ threads, title = 'More threads', onOpen, onSeeAll, child
   )
 }
 
+// "N older", folded: marked as its threads' own rows would be when it hides one that waits on
+// him or failed (the status mark), is unread (bright) or mentions him (the count).
+function OlderRow({ threads, unread, mentions, onClick }: { threads: Channel[]; unread: (t: Channel) => boolean; mentions: number; onClick: () => void }) {
+  const states = useStore((d) => Object.fromEntries(threads.map((t) => [t.id, d.sessions[t.id]?.state])), sameValues)
+  const all = Object.values(states)
+  const needs = all.includes('waiting') ? 'waiting' : all.includes('failed') ? 'failed' : undefined
+  const fresh = threads.filter(unread).length
+  const tell = [needs && `${all.filter((x) => x === needs).length} ${STATE_LABEL[needs]}`, fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
+  return (
+    <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older${tell ? `: ${tell}` : ''}`}>
+      <span className="channel-name">{`${threads.length} older`}</span>
+      {mentions > 0 && <span className="badge num">{mentions}</span>}
+    </button>
+  )
+}
+
 // Discord's "NEW MENTIONS" (top, red) and "NEW UNREADS" (bottom) pills: shown while a
 // mentioned or unread row is scrolled out of the channel list; a click brings it into view.
 // Memoised: its layout effect measures the list, and running that on every sidebar redraw
@@ -1110,7 +1128,28 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     ...categories.map((category) => ({ category, channels: text.filter((c) => c.parent_id === category.id) })),
   ]
   const [clock, tick] = useState(0)
-  const threadList = useMemo(() => indexThreads(state.threads, Date.now()), [state.threads, clock])
+  const listedNow = useMemo(() => indexThreads(state.threads, Date.now()), [state.threads, clock])
+  // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they are:
+  // a new thread does not push the rows down and an expired one does not pull them up under the
+  // pointer. Names, marks and counts still change in place; the rest lands when the pointer leaves.
+  const [holding, setHolding] = useState(false)
+  const hold = useRef<{ ids: Set<string>; visible: Set<string> } | null>(null)
+  if (!holding) hold.current = null
+  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: listedNow.visible }
+  const threadList = useMemo(() => {
+    const kept = hold.current
+    if (!kept) return listedNow
+    const byParent = new Map<string, Channel[]>()
+    for (const [parent, list] of listedNow.byParent) byParent.set(parent, list.filter((t) => kept.ids.has(t.id) || t.id === current))
+    return { byParent, visible: kept.visible, nextExpiry: listedNow.nextExpiry }
+  }, [listedNow, holding, current])
+  const holdHandlers = {
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
+    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !e.currentTarget.querySelector(':focus-visible') && setHolding(false),
+    // Keyboard focus walking the rows holds them too; a row focused by its click does not.
+    onFocus: (e: React.FocusEvent) => (e.target as Element).matches(':focus-visible') && setHolding(true),
+    onBlur: (e: React.FocusEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover') && setHolding(false),
+  }
   // The list redraws when a thread's time in it ends, and when a mute does.
   const settings = state.notifications?.settings
   const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), threadList.nextExpiry), [settings, threadList.nextExpiry, clock])
@@ -1259,7 +1298,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
           )}
         </label><ThreadFilter key={guild} mask={mask} change={changeMask}/></div>
       </div>
-      <div className="channel-list" ref={listRef}>
+      <div className="channel-list" ref={listRef} {...holdHandlers}>
         <ListPills list={listRef} edge="top" />
         {!q && (
           <button className={`channel overview-row${current === 'overview' ? ' active' : ''}`} onClick={() => onOpen('overview')}>
@@ -1321,9 +1360,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                         "Hide older" under them (no preview: they are all in view). */}
                     {!hidden && older.length > 0 && !showOlder[channel.id] && (
                       <OlderThreads threads={older} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
-                        <button className="channel older" onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })}>
-                          <span className="channel-name">{`${older.length} older`}</span>
-                        </button>
+                        <OlderRow threads={older} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}
                     {!hidden && older.length > 0 && showOlder[channel.id] && (
@@ -1568,7 +1605,8 @@ function Main() {
   // session's Workspace beside it as well, until closed.
   const wide = useMediaQuery('(min-width: 2400px)')
   const wider = useMediaQuery('(min-width: 3200px)')
-  const [autoBoard, setAutoBoard] = useState(() => localStorage.getItem('wide:workspace') !== 'off')
+  // The Workspace column beside every session thread from 3200px: only when chosen in Settings.
+  const autoBoard = useWideWorkspace()
   const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(null)
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
@@ -1593,12 +1631,20 @@ function Main() {
     if (!account) return
     const open = (e: Event) => {
       const { thread, v } = (e as CustomEvent<{ thread: string; v: number }>).detail
-      if (panelRef.current || boardForLocation(account) === thread || !shouldAutoOpen(thread, v, currentRef.current)) return
+      if (boardForLocation(account) === thread) return
+      // By default the request marks the thread's Workspace button, and nothing opens by itself.
+      if (boardAsks() === 'mark') return markAsked(thread)
+      if (panelRef.current || !shouldAutoOpen(thread, v, currentRef.current)) return
       autoOpenBoard(thread)
     }
     window.addEventListener(BOARD_AUTO_OPEN, open)
     return () => window.removeEventListener(BOARD_AUTO_OPEN, open)
   }, [account])
+  // An open Workspace has been seen: its button's mark for the agent's request goes.
+  const workspaceOpen = panel?.kind === 'workspace' ? panel.channelId : null
+  useEffect(() => {
+    if (workspaceOpen) clearAsked(workspaceOpen)
+  }, [workspaceOpen])
   // Channel panels follow the open channel, and close on pages that aren't channels.
   useEffect(() => {
     setPanel((p) => {
@@ -2055,7 +2101,7 @@ function Main() {
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
-      {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => (localStorage.setItem('wide:workspace', 'off'), setAutoBoard(false))} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
+      {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => saveWideWorkspace(false)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {wide && !overview && !page && (!docked || (wider && docked.kind === 'workspace')) && <ActivityPane onOpen={open} />}

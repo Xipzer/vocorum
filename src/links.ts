@@ -10,9 +10,13 @@ import path from 'node:path'
 import { createClient } from '@libsql/client'
 import { THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
+import { plainText } from './sessions.ts'
 
 export type LinkKind = 'liaison' | 'spawned' | 'parent' | 'mentions' | 'mentioned'
-export type Link = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string }
+// The last message between two sessions, as one line: where it was written, by whom, and when.
+export type Exchange = { messageId: string; channelId: string; authorId: string; at: string; text: string }
+// `out` and `in`: when this session last named the other, and the other last named it.
+export type Link = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: Exchange }
 export type Ref = { thread?: string; session?: string; parent?: boolean }
 
 const SESSION = /\bses_[A-Za-z0-9]{24,28}\b/g
@@ -232,10 +236,29 @@ export class Links {
       const all = [...to, ...from].sort((a, b) => (Number(Boolean(b.messageId)) - Number(Boolean(a.messageId))) || (a.at < b.at ? 1 : -1))
       const last = [...to, ...from].reduce((max, r) => (r.at > max ? r.at : max), '')
       const kind: LinkKind = to.length && from.length ? 'liaison' : to.some((r) => r.parent) ? 'parent' : from.some((r) => r.parent) ? 'spawned' : to.length ? 'mentions' : 'mentioned'
-      links.push({ id, kind, count: all.length, last, messageId: all[0]!.messageId, messageChannelId: all[0]!.from })
+      const newest = (rows: Row[]) => rows.reduce<string | undefined>((max, r) => (!max || r.at > max ? r.at : max), undefined)
+      links.push({ id, kind, count: all.length, last, messageId: all[0]!.messageId, messageChannelId: all[0]!.from, out: newest(to), in: newest(from) })
     }
+    await this.exchanges(links)
     const rank: Record<LinkKind, number> = { liaison: 0, parent: 1, spawned: 2, mentions: 3, mentioned: 4 }
     return links.sort((a, b) => rank[a.kind] - rank[b.kind] || (a.last < b.last ? 1 : -1))
+  }
+
+  // The last message between each pair, read in one query: one line of it, with thread links
+  // and session IDs turned into channel mentions the app names.
+  private async exchanges(links: Link[]) {
+    const ids = links.map((l) => l.messageId).filter(Boolean)
+    if (!ids.length) return
+    const found = new Map((await this.prisma.message.findMany({ where: { id: { in: ids } }, select: { id: true, channelId: true, authorId: true, content: true, timestamp: true } })).map((m) => [m.id, m]))
+    for (const link of links) {
+      const m = found.get(link.messageId)
+      if (!m) continue
+      const named = m.content
+        .replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/\d+\/(\d{17,20})(?:\/\d+)?/g, '<#$1>')
+        .replace(SESSION, (id) => (this.sessionThread.get(id) ? `<#${this.sessionThread.get(id)}>` : 'another session'))
+      const line = plainText(named.split('\n').find((l) => l.trim() && !/^-# /.test(l.trim())) ?? named)
+      link.exchange = { messageId: m.id, channelId: m.channelId, authorId: m.authorId, at: m.timestamp.toISOString(), text: line.length > 160 ? `${line.slice(0, 159)}…` : line }
+    }
   }
 
   // Every thread's link count, for the sidebar.

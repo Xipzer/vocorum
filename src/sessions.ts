@@ -91,12 +91,25 @@ function interactive(c: any) {
   return (c.type === 2 && c.style !== 5) || (c.type >= 3 && c.type <= 8 && c.type !== 4)
 }
 
+// A failed run's own controls (Resume, a model to resume on): they offer a way out of a
+// failure and ask nothing, so they keep the thread failed. custom_id run-resume:<attempt>:<cause>[:<model>].
+export const RESUME = 'run-resume:'
+const resumes = (c: any) => typeof c.custom_id === 'string' && c.custom_id.startsWith(RESUME)
+
 export function hasOpenComponents(components: any[]): boolean {
   let open = false
   walk(components, (c) => {
-    if (interactive(c) && !c.disabled) open = true
+    if (interactive(c) && !c.disabled && !resumes(c)) open = true
   })
   return open
+}
+
+function canResume(components: any[]): boolean {
+  let found = false
+  walk(components, (c) => {
+    if (interactive(c) && !c.disabled && resumes(c)) found = true
+  })
+  return found
 }
 
 function containerText(components: any[]): string {
@@ -187,7 +200,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
     return { state: 'waiting', since: asking.timestamp, ask: { text: clip(body, 160), messageId: asking.id, ...(choices && !openOnly && { choices }), ...(openOnly && { openOnly }) } }
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
-  if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
+  if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
     return { state: 'failed', since: last.timestamp, error: clip(plainText(text(last)), 160) }
   }
   const step = [...turn].reverse().find(isToolOnly)

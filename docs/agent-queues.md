@@ -70,3 +70,11 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   begun and nothing was done, or `"gone"` when it was not in the list. The app gets `{custom_id,
   result}`: `done`, `started`, `gone`, or `unanswered` after 3 seconds (the interaction then expires).
   Refusals carry `reason`: `not-current`, `gone`, `waiting`.
+
+## Resume after a failed run
+
+A bot's failure line may carry its own controls: buttons or a select whose `custom_id` starts with
+`run-resume:` (`run-resume:<attempt>:<cause>[:<model>]`). They do not count as asking him anything, so the
+thread stays `failed` with the line as its error, and a press goes to the bot of the machine whose
+thread it is (when the hub knows it), as queue actions do. The bot acknowledges within 3 s and then
+removes or disables the controls; a removed or disabled control resumes nothing.

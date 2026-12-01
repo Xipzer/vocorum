@@ -20,7 +20,9 @@ import { recordingOf } from './recording.ts'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
+import { useAsked } from './board-asks.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { extensions } from './extensions.tsx'
 import { customName, E, Emoji, emojify } from './emoji.tsx'
 import { clock, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd } from './follow.ts'
@@ -38,7 +40,7 @@ import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, isHubOwner, P } from './perms.ts'
 import { drawn, rendered, timed } from './perf.ts'
-import { isToolOnly, stepLines, stepText } from './steps.ts'
+import { isToolOnly, stepLines, stepText, thoughtStep } from './steps.ts'
 import { isPhone } from './viewport.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
@@ -148,6 +150,35 @@ function HistorySkeleton() {
 // The newest run of steps at the bottom of a chat whose agent is still working keeps its
 // latest step outside the fold, so the owner sees what is happening now. It folds in when
 // the agent writes text (a checkpoint) or stops working.
+// Step lines in order: tool lines as Kimaki wrote them, each thought as its own row with
+// a bulb, its time and its headline.
+function StepRows({ lines, ctx }: { lines: string[]; ctx: MarkdownContext }) {
+  const rows: ReactNode[] = []
+  let run: string[] = []
+  const flush = () => {
+    if (run.length) rows.push(<Markdown key={rows.length} text={run.join('\n')} ctx={ctx} />)
+    run = []
+  }
+  for (const line of lines) {
+    const thought = thoughtStep(line)
+    if (!thought) {
+      run.push(line)
+      continue
+    }
+    flush()
+    const time = thought.seconds === null ? '' : `${thought.seconds}s`
+    rows.push(
+      <div key={rows.length} className={`subtext step-line step-thought${thought.live ? ' live' : ''}`}>
+        <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
+        {time && <><span className="step-tool">{time}</span>{' '}</>}
+        <em>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
+      </div>,
+    )
+  }
+  flush()
+  return <>{rows}</>
+}
+
 function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string }) {
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
@@ -157,12 +188,14 @@ function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Messa
   if (live && all.length === 1)
     return (
       <div className="message compact">
-        <div className="steps-live"><Markdown text={all[0]!} ctx={ctx} /></div>
+        <div className="steps-live"><StepRows lines={all} ctx={ctx} /></div>
       </div>
     )
   // The newest step says what the agent is doing: "Add the session.links route…".
+  // A thought says it with its headline: "Check the cache first".
+  const thought = thoughtStep(lines.at(-1)!)
   const latest = stepText(lines.at(-1)!)
-  const summary = latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
+  const summary = thought ? thought.headline || (thought.live ? 'Thinking' : thought.seconds === null ? 'Thought' : `Thought for ${thought.seconds}s`) : latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
   return (
     <div className="message compact">
       <button className={`steps${open || holdsPick ? ' open' : ''}`} disabled={holdsPick} onClick={() => setOpen(!open)} aria-expanded={open || holdsPick}>
@@ -174,10 +207,10 @@ function Steps({ messages, ctx, render, picked, tailOf = '' }: { messages: Messa
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="steps-list">
-          <Markdown text={lines.join('\n')} ctx={ctx} />
+          <StepRows lines={lines} ctx={ctx} />
         </div>
       ))}
-      {live && <div className="steps-live"><Markdown text={all.at(-1)!} ctx={ctx} /></div>}
+      {live && <div className="steps-live"><StepRows lines={all.slice(-1)} ctx={ctx} /></div>}
     </div>
   )
 }
@@ -927,25 +960,17 @@ function Thinking({ name, since }: { name: string; since: string }) {
     : <div className="thinking" role="status"><WorkingDots /><em>{name} is thinking…</em></div>
 }
 
-// Under the newest message while an agent works: moving dots and the time since its last
-// message, so a long tool or a long think still reads as alive. Gone once it stops.
-function WorkingTail({ channelId, since }: { channelId: string; since: string | undefined }) {
-  const bot = useWorking(channelId).some((w) => w.bot)
+// How long since the agent's last message while it works, so a long tool or a long think still
+// reads as alive. It sits on the line above the message box, which keeps its place: nothing
+// joins or leaves the end of the chat while the agent runs.
+function WorkingFor({ since }: { since: string | undefined }) {
   const [, tick] = useState(0)
   useEffect(() => {
-    if (!bot) return
     const id = window.setInterval(() => tick((n) => n + 1), 1000)
     return () => window.clearInterval(id)
-  }, [bot])
-  if (!bot) return null
+  }, [])
   const s = since ? Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000)) : 0
-  const took = s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
-  return (
-    <div className="message compact working-tail" role="status">
-      <WorkingDots />
-      <span className="num">working · {took}</span>
-    </div>
-  )
+  return <span className="working-for"> · {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}</span>
 }
 
 // The header's second line: who is working, else what the caller shows there.
@@ -954,17 +979,20 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
   return working.length > 0 ? <span className="chat-sub">{working[0]!.name} is working</span> : <>{children}</>
 }
 
-// Above the message box: who is working or typing, else what is scheduled here.
+// Above the message box: who is working or typing, else what is scheduled here. The line lies
+// over room the chat keeps for it at its end (.status-room), so it never changes the chat's height.
 // While an agent works in a thread that can queue, the same line also offers how the next
 // message reaches it, at its right end (SendWay.tsx).
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const working = useWorking(channelId)
+  // When the newest message came, for how long the agent has been at it since.
+  const since = useStore((d) => d.messages[channelId]?.list.findLast((m) => !m.board_carrier)?.timestamp)
   const strip = useStripShown(channelId)
   const said = working.length > 0 && (
     <>
       {working.some((w) => w.bot) ? <WorkingDots /> : <span className="busy-dot" />}
       <span className="num">
-        <strong>{working.map((w) => w.name).join(', ')}</strong> {working.some((w) => w.bot) ? 'is working' : 'is typing'}
+        <strong>{working.map((w) => w.name).join(', ')}</strong> {working.some((w) => w.bot) ? <>is working<WorkingFor since={since} /></> : 'is typing'}
       </span>
     </>
   )
@@ -1020,7 +1048,9 @@ export function Chat({
   open?: string | null
 }) {
   const entry = useStore((d) => d.messages[channel.id])
-  const waiting = workspaceWaiting(entry?.list, state.me.id)
+  // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
+  const asked = useAsked(channel.id)
+  const waiting = workspaceWaiting(entry?.list, state.me.id) || asked
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
   const [replyPing, setReplyPing] = useState(true)
@@ -1083,7 +1113,7 @@ export function Chat({
         schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && folded() ? [...(onWorkspace ? [{ label: 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
+          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => setRenaming(title) }] : []),
@@ -1101,7 +1131,12 @@ export function Chat({
     })
   }
   // Mentions waiting in other channels, on the back button like Discord's.
-  const elsewhere = useStore((d) => Object.entries(d.mentions).reduce((sum, [id, n]) => (id === channel.id ? sum : sum + n), 0))
+  // With the channel list folded (or behind the back button on a phone) the bell is out of sight
+  // too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
+  // him or failed, requests and due reminders.
+  const mentionsElsewhere = useStore((d) => Object.entries(d.mentions).reduce((sum, [id, n]) => (id === channel.id ? sum : sum + n), 0))
+  const needsElsewhere = useStore((d) => Object.values(d.sessions).filter((s) => s.id !== channel.id && (s.state === 'waiting' || s.state === 'failed')).length + d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
+  const elsewhere = mentionsElsewhere + needsElsewhere + extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
   const output = useStore((d) => d.output[channel.id] ?? Boolean(channel.thread_metadata?.locked))
   const [panel, removePins] = usePanel(channel.id, output)
   const selection = useMessageSelection(channel.id, (ids) => { store.removeMessages(channel.id, ids); removePins(ids) })
@@ -1374,6 +1409,8 @@ export function Chat({
   const title = dm ? dmName(channel, state.me.id) : plain(channel.name ?? '', ctx.userName, ctx.channelName)
   // Why this channel takes no messages, with the machine named as everywhere else.
   const note = channel.note ? (channel.machine ? channel.note.replace(channel.machine, agentName(state.machine_bots, channel.machine)) : channel.note) : null
+  // The message box is shown: the chat keeps room at its end for the line above it.
+  const composing = !(output || note) && sendOk && !channel.thread_metadata?.archived
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
@@ -1406,7 +1443,7 @@ export function Chat({
         {!split && <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
           <Icon name="back" size={22} className="phone-only" />
           <Icon name="sidebar" size={20} className="desk-only-icon" />
-          {elsewhere > 0 && <span className="back-badge num">{elsewhere > 99 ? '99+' : elsewhere}</span>}
+          {elsewhere > 0 && <span className="back-badge num" aria-label={`${elsewhere} waiting for you elsewhere`}>{elsewhere > 99 ? '99+' : elsewhere}</span>}
         </button>}
         <div className="chat-titles">
           {renaming !== null ? (
@@ -1438,7 +1475,7 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className="chat-title" onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`}>
+              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -1480,7 +1517,7 @@ export function Chat({
               <Icon name="search" />
             </button>
             {onWorkspace && !dm && (
-              <button className={`icon-button desk-only fold${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label="Workspace" title="Workspace: what this thread made and what it waits on">
+              <button className={`icon-button desk-only fold${waiting ? ' with-dot' : ''}`} onClick={onWorkspace} aria-pressed={open === 'workspace'} aria-label={asked ? 'Workspace: the agent asks you to look' : 'Workspace'} title={asked ? 'Workspace: the agent asks you to look at its board' : 'Workspace: what this thread made and what it waits on'}>
                 <Icon name="sidebar" />
               </button>
             )}
@@ -1512,7 +1549,7 @@ export function Chat({
                 <Icon name="members" />
               </button>
             )}
-            <button className="icon-button desk-only" onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
+            <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
               <Icon name="more" />
             </button>
             <SearchField onSearch={onSearch} />
@@ -1652,8 +1689,8 @@ export function Chat({
               ...(bars ?? []),
             ]
           })}
-          {!output && <WorkingTail channelId={channel.id} since={list.at(-1)?.timestamp} />}
         </div>
+        {composing && <div className="status-room" aria-hidden="true" />}
       </div>
       <div className="jump-dock bottom">
         {away && (
@@ -1743,7 +1780,7 @@ export function Chat({
               </div>
             )
           )}
-          <FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} />
+          <div className="status-line"><FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} /></div>
           <span className="visually-hidden" role="status">{said}</span>
           {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
           <Profiler id="composer" onRender={rendered}>

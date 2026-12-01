@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { api, type HubUpdate } from './api.ts'
 import { Icon } from './icons.tsx'
-import { Group, Item, message, Switch } from './SettingsKit.tsx'
+import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
+import { ago, Group, Item, message, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
 
@@ -34,9 +35,12 @@ function useHubUpdate() {
 }
 
 const pending = (u: HubUpdate | null) => (u?.checked?.supported && !u.checked.blocked ? u.checked.available : [])
-// A hub many versions behind lists the newest; the rest are counted.
-const SHOWN = 10
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+// What the updater says it is doing (src/updates.ts), in its order.
+const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
+const ORDER = ['backup', 'download', 'build', 'restart']
+// A long wait lists the newest changes; the rest open on request.
+const SHOWN = 8
 
 export function HubUpdateBadge() {
   const update = useHubUpdate()
@@ -45,6 +49,32 @@ export function HubUpdateBadge() {
     <button className="icon-button hub-update-badge" onClick={() => sessionActions.settings?.('updates')} aria-label="Update available" title="Update available">
       <Icon name="download" />
     </button>
+  )
+}
+
+// A change log: a heading per day or version, its lines under it.
+export function ChangeList({ days, label = "What's new" }: { days: ChangeDay[]; label?: string }) {
+  const [all, setAll] = useState(false)
+  const total = days.reduce((n, d) => n + d.lines.length, 0)
+  const shown = all ? days : firstLines(days, SHOWN)
+  return (
+    <section className="changelog" aria-label={label}>
+      {shown.map((d) => (
+        <div key={d.key} className="changelog-day">
+          <h4 className="changelog-date">{d.label}</h4>
+          <ul className="changelog-lines">
+            {d.lines.map((l) => (
+              <li key={l.id}>{l.text}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {total > SHOWN && (
+        <button className="link-button changelog-more" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${total} changes`}
+        </button>
+      )}
+    </section>
   )
 }
 
@@ -91,46 +121,40 @@ export function HubUpdateGroup() {
       </Group>
     )
   const releases = pending(update)
-  const failed = update.run?.status === 'failed' ? update.run.error : null
+  const waiting = checked?.supported ? checked.available.length : 0
+  const run = update.run
+  const failed = run?.status === 'failed' && !running ? run.error : null
+  const updated = run?.status === 'done' && run.finished_at && Date.now() - run.finished_at < 86_400_000 ? run.finished_at : null
+  const version = checked?.supported ? `Version ${checked.current.commit.slice(0, 7)}, from ${day(checked.current.date)}.` : ''
+  const step = running ? (run?.status === 'running' ? run.step : 'backup') : null
+  const label = running ? 'Updating…' : waiting ? 'Update available' : checked ? 'Up to date' : 'Not checked yet'
+  const note = running
+    ? `${STEPS[step!] ?? 'Updating'}. This app reconnects by itself when the hub is back.`
+    : waiting
+      ? `${version} ${waiting === 1 ? '1 change' : `${waiting} changes`} since.${checked?.supported && checked.blocked ? ` ${checked.blocked}` : ''}`
+      : checked?.supported
+        ? `${version} ${updated ? `Updated ${ago(updated)}.` : `Checked ${ago(checked.checked_at)}.`}`
+        : 'The hub checks by itself.'
   return (
     <Group title="Your hub">
-      <Item
-        label={running ? 'Updating…' : releases.length ? (releases.length === 1 ? 'A new version is ready' : `${releases.length} new versions are ready`) : checked ? 'Up to date' : 'Not checked yet'}
-        note={running ? 'The hub backs itself up, installs the new version and restarts. This app reconnects by itself.' : checked?.supported ? `You have: ${checked.current.title} (${day(checked.current.date)}).${checked.blocked ? ` ${checked.blocked}` : ''}` : 'The hub checks by itself.'}
-      >
-        <div className="settings-actions">
-          {releases.length > 0 && (
-            <button className="button medium primary" disabled={running} onClick={() => act('install', () => api.hubUpdateInstall())}>
-              Update now
-            </button>
-          )}
-          <button className="button medium" disabled={busy !== null || running} onClick={() => act('check', () => api.hubUpdateCheck().then(set))}>
+      <Item label={label} note={note}>
+        {!running && (releases.length > 0 ? (
+          <button className="button medium primary" onClick={() => act('install', () => api.hubUpdateInstall())}>
+            {failed ? 'Try again' : 'Update now'}
+          </button>
+        ) : (
+          <button className="button medium" disabled={busy !== null} onClick={() => act('check', () => api.hubUpdateCheck().then(set))}>
             {busy === 'check' ? 'Checking…' : 'Check now'}
           </button>
-        </div>
+        ))}
       </Item>
-      {(error || failed) && <p className="settings-feedback bad" role="alert">{error ?? `The last update did not install, and the hub went back to the version it had. ${failed}`}</p>}
-      {releases.length > 0 && (
-        <div className="settings-list">
-          {releases.slice(0, SHOWN).map((r) => (
-            <section key={r.commit} className="settings-list-row">
-              <div className="settings-item-text">
-                <h4 className="settings-label hub-update-title">
-                  {r.title} <span className="settings-tag">{day(r.date)}</span>
-                </h4>
-                {r.notes.length > 0 && (
-                  <ul className="settings-item-note hub-update-notes">
-                    {r.notes.map((note, i) => (
-                      <li key={i}>{note}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </section>
-          ))}
-          {releases.length > SHOWN && <p className="settings-item-note">And {releases.length - SHOWN} earlier.</p>}
+      {running && (
+        <div className="update-progress" role="progressbar" aria-label={STEPS[step!] ?? 'Updating'} aria-valuemin={0} aria-valuemax={ORDER.length} aria-valuenow={Math.max(0, ORDER.indexOf(step!)) + 1}>
+          <i style={{ width: `${((Math.max(0, ORDER.indexOf(step!)) + 1) / ORDER.length) * 100}%` }} />
         </div>
       )}
+      {(error || failed) && <p className="settings-feedback bad" role="alert">{error ?? `The last update didn't install, so the hub went back to the version it had. ${failed}`}</p>}
+      {releases.length > 0 && <ChangeList days={changeDays(releases)} />}
       <Item label="Update automatically" note="The hub installs new versions by itself when no agent is working. Off: it tells you, and you choose when.">
         <Switch label="Update the hub automatically" checked={update.mode === 'auto'} disabled={update.mode === 'off'} onChange={(on) => void api.hubUpdateMode(on ? 'auto' : 'notify').then(set, (e) => setError(message(e)))} />
       </Item>

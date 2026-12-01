@@ -117,8 +117,8 @@ test.skipIf(!ready)('touch: a square button over the composer\'s right edge take
   expect(look.fill).toBe(look.boxFill)
   expect(box.x + box.width).toBe(composer.x + composer.width)
   expect(box.x + box.width).toBe(pill.x + pill.width)
-  // 8px above the footer, so it never sits over the composer or the typing line inside it.
-  expect(footer.y - (box.y + box.height)).toBe(8)
+  // 8px above the typing line's 24px over the footer, so it never sits over the composer or that line.
+  expect(footer.y - (box.y + box.height)).toBe(32)
 
   await button.tap()
   await atBottom(page)

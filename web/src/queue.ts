@@ -76,6 +76,24 @@ export function queueMark(message: Message, queue: ThreadQueue | undefined): Que
   return { kind: 'unknown' }
 }
 
+// Fork sends waiting for their thread, to open it when it is made (the move to the fork): only
+// while he is still in the thread he sent from and has not typed there since, and for at most
+// FORK_FOLLOW_MS. Otherwise the app says the fork started, with Open.
+export const FORK_FOLLOW_MS = 60_000
+const forks = new Map<string, { channelId: string; at: number }>()
+export function followFork(channelId: string, messageId: string) {
+  forks.set(messageId, { channelId, at: Date.now() })
+}
+export function forkTyped(channelId: string) {
+  for (const [id, f] of forks) if (f.channelId === channelId) forks.delete(id)
+}
+/** The fork of this message has its thread: whether to open it now. Asked once. */
+export function forkToOpen(channelId: string, messageId: string, here: string | null) {
+  const f = forks.get(messageId)
+  forks.delete(messageId)
+  return Boolean(f && f.channelId === channelId && here === channelId && Date.now() - f.at <= FORK_FOLLOW_MS)
+}
+
 /** A message that says where it stands after its time keeps its own head (does not group). */
 export const keepsHead = (message: Message) => Boolean(deliveryOf(message) && (outcomeOf(message) !== 'delivered' || forkThreadOf(message)))
 

@@ -120,7 +120,7 @@ function useWidth() {
 
 const RANK: Record<string, number> = { busy: 0, waiting: 1, failed: 2, done: 3, idle: 4 }
 
-function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: number; groups: Array<{ state: SessionSummary['state']; title: string; items: SessionSummary[] }>; list: SessionSummary[]; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (s: SessionSummary) => void }) {
+function Grid({ width, groups, list, now, onOpen, names, onDismiss, hold }: { hold: React.HTMLAttributes<HTMLElement>; width: number; groups: Array<{ state: SessionSummary['state']; title: string; items: SessionSummary[] }>; list: SessionSummary[]; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (s: SessionSummary) => void }) {
   const machines = useStore((d) => d.machines)
   const machineName = useMachineName()
   const needs = [...groups[0]!.items, ...groups[1]!.items]
@@ -129,7 +129,7 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss }: { width: n
   const footers = extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)
   const named = [...new Set([...machines.map((m) => m.name), ...list.map((s) => s.machine).filter((m): m is string => Boolean(m))])]
   return (
-    <div className={`ovg${rail ? ' with-rail' : ''}`}>
+    <div className={`ovg${rail ? ' with-rail' : ''}`} {...hold}>
       <div>
         <div className="ovg-band">
           <h3>Needs you{needs.length > 0 && <> · <span className="num">{needs.length}</span></>}</h3>
@@ -223,18 +223,30 @@ export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: {
     return () => window.clearInterval(id)
   }, [])
   const list = Object.values(sessions)
-  const groups = SECTIONS.map((section) => ({
+  const sorted = SECTIONS.map((section) => ({
     ...section,
     items: list
       .filter((s) => s.state === section.state && dismissed[s.id] !== s.since && (section.state !== 'done' || snowflakeGt(s.lastMessageId, seen[s.id])))
       .sort((a, b) => (section.state === 'waiting' ? a.since.localeCompare(b.since) : b.since.localeCompare(a.since))),
   }))
+  // While the pointer rests on the list it stays as it was: a session that changes state or
+  // arrives does not move or grow the row he is about to click. What changed lands when the
+  // pointer leaves; meanwhile the sidebar's "need you" count and the bell already say it.
+  const [holding, setHolding] = useState(false)
+  const kept = useRef<SessionSummary[][] | null>(null)
+  if (!holding) kept.current = null
+  else kept.current ??= sorted.map((g) => g.items)
+  const groups = kept.current ? sorted.map((g, i) => ({ ...g, items: kept.current![i]!.filter((s) => dismissed[s.id] !== s.since) })) : sorted
+  const hold = {
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
+    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(false),
+  }
   const running = groups[2]!.items.length
   // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  if (width >= 2000) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
+  if (width >= 2000) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} hold={hold} />
   return (
-    <div className="ov">
+    <div className="ov" {...hold}>
       {machines.length > 0 && (
         <div className="ov-machines">
           {machines.map((m) => {

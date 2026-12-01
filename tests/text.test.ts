@@ -38,3 +38,14 @@ test('a page moves to a newer build only when that costs the person nothing', as
   expect(mayReload({ hidden: false, busy: false, sinceTouch: 400, sinceShown: 1_000 })).toBe(false)
   expect(mayReload({ hidden: false, busy: false, sinceTouch: 2 * minute, sinceShown: 4_000 })).toBe(false)
 })
+
+test("a linked session's line names this session, the threads he can see, and calls the rest another session", async () => {
+  const { sessionLine } = await import('../web/src/text.ts')
+  const user = (id: string) => (id === '7' ? 'alice' : null)
+  const channel = (id: string) => (id === '200000000000000002' ? 'Release notes page' : null)
+  const line = (text: string) => sessionLine(text, '100000000000000001', user, channel)
+  expect(line('Reporting to <#100000000000000001>: ready.')).toBe('Reporting to this session: ready.')
+  expect(line('Thanks <#200000000000000002>, <@7>.')).toBe('Thanks #Release notes page, @alice.')
+  expect(line('Asked <#300000000000000003> for the build.')).toBe('Asked another session for the build.')
+  expect(line('Asked <#300000000000000003>.')).not.toMatch(/<#|#channel|\u0001/)
+})

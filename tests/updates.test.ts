@@ -9,6 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { updateSources } from '../src/extensions.ts'
+import { backstage } from '../src/git.ts'
 import { check, staleBuild } from '../src/updates.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
 
@@ -56,6 +57,28 @@ test('a hub learns what is new from where it was cloned, with each release\'s no
   // Checking changed nothing in the checkout.
   expect(git(hubRepo, 'log', '-1', '--format=%s')).toBe('First release')
   expect(JSON.parse(fs.readFileSync(path.join(paths.root, 'update.json'), 'utf8')).checked.available).toHaveLength(2)
+})
+
+test('tests, docs, plans and ledgers are left out of what is new, and alone are no update', async () => {
+  git(hubRepo, 'pull', '-q', '--ff-only')
+  publish('Tests: videos in the mosaic and alt text', [], 'test.txt')
+  publish('Panels test: the list pill is waited for', [], 'test.txt')
+  publish('Docs: the update steps', [], 'docs.txt')
+  expect(await check(paths, hubRepo)).toMatchObject({ supported: true, target: null, available: [] })
+
+  publish('Voice notes: play from where you stopped', [])
+  const found = await check(paths, hubRepo)
+  if (!found.supported) throw new Error(found.reason)
+  expect(found.available.map((r) => r.title)).toEqual(['Voice notes: play from where you stopped'])
+  // Installing takes everything up to the newest commit, the hidden ones with it.
+  expect(found.target).toBe(git(upstream, 'rev-parse', 'HEAD'))
+})
+
+test('the subjects left out are the ones about tests, docs, CI, deploys, plans and ledgers', () => {
+  const hidden = ['Tests: videos in the mosaic', 'Test: a fresh hub', 'App tests: the link check runs after the memory checks', 'Panels test: the emoji file', 'Hide-muted test: the second window', 'Test demo bot: reports', 'Docs: the update steps', 'README: install on Windows', 'CI: cache pnpm', 'Deploy: drop removes a release only when it is not the live one', 'Plans: the next week', 'Hub ledger: the live hub is 62e3cc4a85', 'Apps ledger: 0.2.24 on every device']
+  const shown = ['Messages: a link preview with one large picture is as wide as the picture', 'Ledger: Open message only for the messages the hub lists as this thread\'s', 'Testing ground: a new channel kind', 'Updates: the dates sit in each version\'s header', 'See all in the channel list opens the channel\'s threads as a centred dialog', 'Desktop app: a left click on a link opens it in the browser again', 'Fix: tests run faster: nothing else']
+  expect(hidden.filter((t) => !backstage(t))).toEqual([])
+  expect(shown.filter(backstage)).toEqual([])
 })
 
 test('a checkout changed by hand is told so; a fork or a checkout with no remote is left alone', async () => {

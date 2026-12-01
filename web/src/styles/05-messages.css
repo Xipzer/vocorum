@@ -141,4 +141,14 @@
 .steps-live .subtext {
   line-height: 18px;
 }
+/* A thought among the steps, laid out like a tool line: a bulb, its time, its headline.
+   The live one carries the working colour. */
+.step-thought svg {
+  display: inline-block;
+  margin: 0 -2px 0 -3px;
+  vertical-align: -2px;
+}
+.step-thought.live {
+  --tool: var(--busy);
+}
 

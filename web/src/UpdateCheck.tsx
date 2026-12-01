@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appInfo, invoke, native } from './native.ts'
 import { busy } from './busy.ts'
 import { Group, Item, Page, Switch } from './SettingsKit.tsx'
-import { HubUpdateGroup } from './HubUpdate.tsx'
+import { ChangeList, HubUpdateGroup } from './HubUpdate.tsx'
 
 export const desktopUpdates = native && !/iPhone|iPad|Android/.test(navigator.userAgent)
 const requestUpdateCheck = () => window.dispatchEvent(new Event('vocorum-settings-update-check'))
@@ -122,18 +122,58 @@ export function UpdateCheck() {
   </dialog> : null
 }
 
-export function UpdatesPage() {
+// Release notes as change-log lines: the "- " lines, else the whole text as one.
+const noteLines = (text: string) => {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
+  return lines.every((l) => l.startsWith('- ')) ? lines.map((l) => l.slice(2)) : text.trim() ? [text.trim()] : []
+}
+
+// This app: its version, whether a newer one waits, and one button for it. The check runs
+// here; the dialog stays for the menu, the tray and the title bar.
+function AppUpdateGroup() {
+  const waiting = useSyncExternalStore(subscribeReady, () => ready)
+  const [installed, setInstalled] = useState('')
+  const [found, setFound] = useState<Found | null>(null)
+  const [state, setState] = useState<'idle' | 'checking' | 'checked' | 'installing'>('idle')
+  const [error, setError] = useState<string | null>(null)
   const [auto, setAuto] = useState<boolean | null>(null)
-  useEffect(() => { if (desktopUpdates) void invoke<boolean>('auto_update').then(setAuto).catch(() => setAuto(false)) }, [])
+  const check = (quiet = false) => {
+    if (!quiet) setState('checking')
+    setError(null)
+    void invoke<Found | null>('check_app_update').then((f) => { setFound(f); setState('checked') }, (e) => { setState('idle'); if (!quiet) setError(String(e)) })
+  }
+  useEffect(() => {
+    void appInfo().then((info) => setInstalled(info.version), () => {})
+    void invoke<boolean>('auto_update').then(setAuto).catch(() => setAuto(false))
+  }, [])
+  // An update the app found by itself: ask for its notes.
+  useEffect(() => { if (waiting && !found) check(true) }, [waiting])
+  const install = () => {
+    setState('installing')
+    setError(null)
+    invoke('install_app_update').catch((e) => { setState('checked'); setError(String(e)) })
+  }
+  const next = found?.version ?? waiting
+  const label = state === 'installing' ? 'Updating…' : state === 'checking' ? 'Checking…' : next ? 'Update available' : state === 'checked' ? 'Up to date' : 'No update waiting'
+  const note = state === 'installing' ? `Installing version ${next}. Vocorum restarts when it's done.` : next ? `Version ${installed}. ${next} is ready to install.` : `Version ${installed}.${state === 'checked' ? '' : ' The app checks your hub every hour.'}`
+  const lines = found?.notes ? noteLines(found.notes) : []
+  return <Group title="This app">
+    <Item label={label} note={installed ? note : undefined}>
+      {state !== 'installing' && (next
+        ? <button className="button medium primary" onClick={install}>Restart to update</button>
+        : <button className="button medium" disabled={state === 'checking'} onClick={() => check()}>Check now</button>)}
+    </Item>
+    {error && <p className="settings-feedback bad" role="alert">{error}</p>}
+    {next && lines.length > 0 && <ChangeList label={`What's new in ${next}`} days={[{ key: next, label: `Version ${next}`, lines: lines.map((text, i) => ({ id: String(i), text })) }]} />}
+    <Item label="Update automatically" note="Installs a new version while the window is closed, or after five minutes without you touching it. Never during a call or a recording.">
+      <Switch label="Update automatically" checked={auto === true} disabled={auto === null} onChange={(on) => void invoke<boolean>('auto_update', { enabled: on }).then(setAuto).catch(() => {})} />
+    </Item>
+  </Group>
+}
+
+export function UpdatesPage() {
   return <Page title="Updates">
     <HubUpdateGroup />
-    {desktopUpdates && <Group title="This app">
-      <Item label="Check for updates" note="Asks your hub for a newer version of this app and shows what changed.">
-        <button className="button medium" onClick={requestUpdateCheck}>Check for Updates…</button>
-      </Item>
-      <Item label="Update automatically" note="Installs a new version while the window is closed, or after five minutes without you touching it. Never during a call or a recording.">
-        <Switch label="Update automatically" checked={auto === true} disabled={auto === null} onChange={(on) => void invoke<boolean>('auto_update', { enabled: on }).then(setAuto).catch(() => {})} />
-      </Item>
-    </Group>}
+    {desktopUpdates && <AppUpdateGroup />}
   </Page>
 }

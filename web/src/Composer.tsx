@@ -19,7 +19,8 @@ import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { MESSAGE_MAX } from '../../src/limits.ts'
-import { SEND_AGAIN, useSendChoice, useWay, wayInfo, WayGlyph, WAY_STICKS, type SendAgain } from './SendWay.tsx'
+import { SEND_AGAIN, useDeliveryOffered, useSendChoice, useWay, wayInfo, WayGlyph, WAY_STICKS, type SendAgain } from './SendWay.tsx'
+import { followFork, forkTyped } from './queue.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
 
 // A pending file. The server keeps the name it was uploaded under, so a rename or a
@@ -587,11 +588,14 @@ export function Composer({
   const [pick, setPick] = useState(0)
   // While the thread's agent works (and the thread takes it), how the next message reaches it.
   // Interrupt is what a plain send has always done, and what it goes back to.
-  const choice = useSendChoice(channelId)
+  // Offered in this thread (the choice shows whether or not its agent works), and working now.
+  const choice = useDeliveryOffered(channelId)
+  const busy = useSendChoice(channelId)
   const [way, setWay] = useWay(channelId)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { if (!choice) setWay('interrupt') }, [choice, channelId])
-  const chosen = choice && way !== 'interrupt' ? way : undefined
+  // The agent starts or stops: the choice goes back to the first way (Send or Interrupt).
+  useEffect(() => { setWay('interrupt') }, [choice, busy, channelId])
+  const chosen = choice && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -983,6 +987,8 @@ export function Composer({
       if (!once && !WAY_STICKS) setWay('interrupt')
       try {
         const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
+        // A fork from this thread: when its thread is made, it opens, if he stays and waits for it.
+        if (delivery === 'fork') followFork(channelId, posted.id)
         store.confirmSent(posted, local)
         if (!local) clear()
         drop(files)
@@ -1171,10 +1177,11 @@ export function Composer({
                 ref={textarea}
                 rows={1}
                 value={text}
-                placeholder={(chosen && wayInfo(chosen).placeholder) || placeholder}
-                aria-label={(chosen && wayInfo(chosen).placeholder) || placeholder}
+                placeholder={(chosen && wayInfo(chosen, busy).placeholder) || placeholder}
+                aria-label={(chosen && wayInfo(chosen, busy).placeholder) || placeholder}
                 onChange={(e) => {
                   setText(e.target.value)
+                  if (e.target.value) forkTyped(channelId)
                   setCaret({ start: e.target.selectionStart, end: e.target.selectionEnd })
                   setDismissed(null)
                 }}
@@ -1233,7 +1240,7 @@ export function Composer({
                   if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
                     e.preventDefault()
                     // Alt+Enter while the agent works: this one waits for the run to end.
-                    void send(e.altKey && choice ? 'queue' : undefined)
+                    void send(e.altKey && busy ? 'queue' : undefined)
                   }
                   if (e.key === 'Escape' && replyTo) onCancelReply()
                 }}
@@ -1257,7 +1264,7 @@ export function Composer({
                 <SendGlyph />
               </button>
             ) : text.trim() || uploads.length ? (
-              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen, busy).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 {chosen ? <WayGlyph way={chosen} /> : <SendGlyph />}
               </button>
             ) : (

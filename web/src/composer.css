@@ -200,15 +200,21 @@
   html[data-keyboard='open'] .footer {
     padding-bottom: 10px;
   }
-  .footer > .footer-line {
+  .footer > .footer-line,
+  .footer > .status-line > .footer-line {
     padding: 0 0 2px 16px;
+  }
+  .footer > .status-line {
+    left: 16px;
+    right: 16px;
   }
   .footer > .snackbar {
     left: 16px;
     right: 16px;
   }
   /* While a recording is held, its hint takes the line above the box. */
-  .footer:has(.rec-tip) > .footer-line {
+  .footer:has(.rec-tip) > .footer-line,
+  .footer:has(.rec-tip) > .status-line {
     visibility: hidden;
   }
   .composer-box {

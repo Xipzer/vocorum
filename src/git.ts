@@ -35,6 +35,15 @@ export async function history(repo: string, ...range: string[]): Promise<Release
   })
 }
 
+// Commits that change nothing a person using the hub sees, named by the area before the
+// subject's colon: "Tests:", "Panels test:", "Docs:", "README:", "CI:", "Deploy:", "Plans:",
+// "Hub ledger:". A bare "Ledger:" is the app's request ledger, which people do see.
+const BACKSTAGE = /^(?:tests?|docs|readme|ci|deploy|plans?|tests?\s.*|.*\s(?:tests?|ledger))$/i
+export function backstage(title: string) {
+  const colon = title.indexOf(': ')
+  return colon > 0 && colon <= 40 && BACKSTAGE.test(title.slice(0, colon))
+}
+
 // The "- " lines of a commit message, each with the indented lines it wraps onto.
 function bullets(body: string): string[] {
   const notes: string[] = []

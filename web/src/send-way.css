@@ -70,6 +70,9 @@
   background: var(--fill-control-press);
   color: var(--text-strong);
 }
+/* Queue with no run to wait behind: there, greyed, and not chosen. */
+.segment[aria-disabled='true'] { opacity: var(--disabled-opacity); cursor: not-allowed; }
+.segment[aria-disabled='true']:hover { color: var(--text-muted); }
 /* What is not the usual way says so in the accent, as the Send button then does. */
 .segment[aria-checked='true']:not([data-way='interrupt']) > svg { color: var(--accent); }
 

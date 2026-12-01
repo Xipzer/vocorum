@@ -1,0 +1,70 @@
+// Row 6 of the fold defaults: while the pointer rests on the Overview (or the Activity column)
+// its rows keep their places. A session that starts waiting on him moves up to "Needs you" when
+// the pointer leaves, not under it. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ThreadChannel } from 'discord.js'
+import type { Page } from 'playwright-core'
+import { behaviour, places, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+
+let f: Fold
+const FOOTER = '-# *kimaki ⋅ main ⋅ 1m 2s ⋅ 9% ⋅ claude-opus-5-5*'
+const RUNNING = ['Bump the parser', 'Clean the fixtures', 'Rename the config keys', 'Split the router', 'Pin the test runner', 'Drop the old flag']
+const threads: Record<string, ThreadChannel> = {}
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  for (const title of RUNNING) {
+    const t = (threads[title] = await f.demo.kimaki.threads.create({ name: title }))
+    await t.send(`Started on ${title.toLowerCase()}.\n${FOOTER}`)
+    // His last word and no answer yet: the session is running.
+    await f.hub.twin.simulateUserMessage({ channelId: t.id, userId: f.owner, content: `${title}, please` })
+  }
+  for (const t of Object.values(threads)) await f.hub.sessions.recompute(t.id)
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+const row = (p: Page, title: string) => p.locator('.ov-item', { hasText: title })
+const rows = (p: Page) => places(p, '.overview .ov-item').then((all) => all.map((place) => place.replace(/^.* @ /, '')))
+let asked = 0
+async function ask(title: string) {
+  asked++
+  await threads[title]!.send(`**Question:** Should the docs move too? (${asked})`)
+  await f.hub.sessions.recompute(threads[title]!.id)
+  await f.hub.events.flush()
+}
+
+test.skipIf(!behaviour)('a session that starts waiting moves up only when the pointer leaves the Overview', async () => {
+  const p = await f.page()
+  await f.go(p, '#/overview')
+  const target = row(p, 'Split the router')
+  await target.waitFor()
+  const box = (await target.boundingBox())!
+  await p.mouse.move(box.x + 60, box.y + 12)
+  await p.waitForTimeout(200)
+  const before = await rows(p)
+  await ask('Pin the test runner')
+  await p.waitForTimeout(1500)
+  expect(await rows(p)).toEqual(before)
+  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.ov-item')?.textContent, [box.x + 60, box.y + 12])).toContain('Split the router')
+  await p.mouse.move(box.x + 60, 5)
+  await expect.poll(() => p.locator('.ov-section', { hasText: 'Needs you' }).locator('.ov-item', { hasText: 'Pin the test runner' }).count()).toBe(1)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!stills)('stills: a session starts waiting while his pointer rests on a row', async () => {
+  const p = await f.page()
+  await f.go(p, '#/overview')
+  const target = row(p, 'Split the router')
+  await target.waitFor()
+  await p.waitForTimeout(500)
+  const box = (await target.boundingBox())!
+  const pointer = { x: box.x + 60, y: box.y + 12 }
+  await p.mouse.move(pointer.x, pointer.y)
+  await still(p, '06-pointing', target, { pointer })
+  await ask('Rename the config keys')
+  await p.waitForTimeout(1500)
+  await still(p, '06-waiting', target, { pointer })
+  await p.context().close()
+}, 60_000)

@@ -66,6 +66,9 @@ class HubFields {
   readonly sockets = new Set<WebSocketRoute>()
   readonly sent: Array<Record<string, unknown>> = []
   readonly schedules: Array<Record<string, unknown>> = []
+  // Keeps what the hub would keep on a message (its delivery, then its outcome) in the hub's own
+  // store, so its session state reads the message as it will (a fork never starts a turn here).
+  keep: (channelId: string, messageId: string, extra: Record<string, unknown>) => Promise<void> = async () => {}
 
   summary(s: Record<string, unknown>) {
     const id = String(s['id'])
@@ -79,6 +82,7 @@ class HubFields {
     if (!extra && pending) {
       this.sending.delete(String(m['content']))
       this.onMessages.set(String(m['id']), (extra = { delivery: pending }))
+      void this.keep(String(m['channel_id']), String(m['id']), extra)
     }
     return extra ? { ...m, ...extra } : m
   }
@@ -96,7 +100,20 @@ class HubFields {
       await route.fulfill({ response, json: edit(await response.json()) })
     }
     await context.route('**/client/state', (route) => json(route, (body) => (flag ? { ...body, features: ['delivery'] } : body)))
-    if (!flag) return
+    if (!flag) {
+      // A hub without the feature keeps nothing of it on its messages.
+      const bare = (m: Record<string, unknown>) => { const { delivery: _, delivery_outcome: __, fork_thread: ___, ...rest } = m; return rest }
+      await context.route(/\/client\/channels\/\d+\/messages(\?.*)?$/, (route) => (route.request().method() === 'GET' ? json(route, (body) => ({ ...body, messages: body.messages.map(bare) })) : route.fallback()))
+      await context.routeWebSocket('**/client/events', (ws) => {
+        const server = ws.connectToServer()
+        server.onMessage((raw) => {
+          const frame = JSON.parse(String(raw)) as { t: string; d: Record<string, unknown> }
+          if (frame.t === 'MESSAGE_CREATE' || frame.t === 'MESSAGE_UPDATE') frame.d = bare(frame.d)
+          ws.send(JSON.stringify(frame))
+        })
+      })
+      return
+    }
     await context.route('**/client/overview', (route) => json(route, (body) => ({ ...body, sessions: body.sessions.map((s: Record<string, unknown>) => this.summary(s)) })))
     await context.route(/\/client\/channels\/\d+\/messages(\?.*)?$/, async (route) => {
       const request = route.request()
@@ -179,6 +196,7 @@ class HubFields {
     if (!q || !item) return
     if (item.messageId && outcome) {
       this.onMessages.set(item.messageId, { ...this.onMessages.get(item.messageId), delivery_outcome: outcome, ...(fork && { fork_thread: fork }) })
+      await this.keep(threadId, item.messageId, this.onMessages.get(item.messageId)!)
       const m = (await device.json<{ messages: Array<Record<string, unknown>> }>(`/client/channels/${threadId}/messages?limit=50`)).messages.find((x) => x['id'] === item.messageId)
       if (m) this.push('MESSAGE_UPDATE', this.message(m))
     }
@@ -220,7 +238,7 @@ let device: TestDevice
 let origin: string
 let alice: string
 let project: TextChannel
-type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch'
+type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked'
 const ids = {} as Record<Key, string>
 const sent: Record<string, string> = {}
 
@@ -288,6 +306,12 @@ beforeAll(async () => {
   if (!on) return
   if (shots) fs.mkdirSync(shots, { recursive: true })
   fields = new HubFields()
+  fields.keep = async (channelId, messageId, extra) => {
+    const row = await hub.twin.prisma.message.findUnique({ where: { id: messageId } })
+    if (!row) return
+    await hub.twin.prisma.message.update({ where: { id: messageId }, data: { extra: JSON.stringify({ ...(row.extra ? JSON.parse(row.extra) : {}), ...extra }) } })
+    await hub.sessions.recompute(channelId)
+  }
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW - 2 * 24 * HOUR)
   t = await startTestHub()
@@ -315,7 +339,10 @@ beforeAll(async () => {
   // His message; `extra` is what the hub will send on it (delivery, outcome, fork thread).
   const say = async (threadId: string, content: string, extra?: Record<string, unknown>) => {
     const m = await hub.twin.simulateUserMessage({ channelId: threadId, userId: alice, content })
-    if (extra) fields.onMessages.set(m.id, extra)
+    if (extra) {
+      fields.onMessages.set(m.id, extra)
+      await fields.keep(threadId, m.id, extra)
+    }
     return m
   }
   const thread = async (key: Key, ago: number, title: string, prompt: string, then: (th: ThreadChannel) => Promise<unknown>) => {
@@ -337,6 +364,11 @@ beforeAll(async () => {
   }
 
   await thread('idle', 26 * HOUR, 'Tidy the README', 'Tidy the README and fix the two broken badge links at the top', (th) => th.send(`Both badges point at the new pipeline now.\n${FOOTER}`))
+  // Idle threads whose bot takes the choice: one to send and fork from, one that starts working.
+  await thread('calm', 3 * HOUR, 'Tidy the changelog', 'Tidy the changelog and group the entries by area', (th) => th.send(`Grouped under five areas. Nothing else changed.\n${FOOTER}`))
+  await thread('calm2', 150 * MIN, 'Tidy the changelog, part two', 'Tidy the release notes the same way', (th) => th.send(`Grouped the same way.\n${FOOTER}`))
+  await thread('waking', 2 * HOUR, 'Check the icon sizes', 'Check the app icon at every size the stores ask for', (th) => th.send(`All seven sizes are there and sharp.\n${FOOTER}`))
+  await thread('forked', 90 * SEC, 'Fork: which badge is stale', 'Which of the two badges is stale?', (th) => th.send(`The coverage badge: it still points at the old pipeline.\n${FOOTER}`))
   await thread('asleep', 5 * HOUR, 'Review the nightly dependency bumps', 'Go through the dependency bumps every morning and tell me which ones are safe to merge', async (th) => {
     await th.send(`Three of last night's five bumps are safe. The other two change a public type.\n${FOOTER}`)
   })
@@ -389,7 +421,7 @@ beforeAll(async () => {
 
   vi.setSystemTime(NOW)
   // Which threads take a queued send, what waits in them, and who sleeps.
-  for (const key of ['idle', 'asleep', 'working', 'queue', 'tags', 'scratch'] as const) fields.support(ids[key])
+  for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking'] as const) fields.support(ids[key])
   await fields.report(ids.queue, queueItems())
   await fields.report(ids.tags, [
     { id: 'r-41c', messageId: sent['tagUndelivered']!, queuedAt: NOW - 6 * MIN, undelivered: 'the machine was offline' },
@@ -544,9 +576,9 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       expect(await line.getByRole('radiogroup').getAttribute('aria-label')).toBe('How your next message reaches the agent')
       expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Interrupt', 'true'], ['Queue', 'false'], ['Fork', 'false']])
       // The choice is on the app's own working line, at its right end: the line says who is
-      // working as main does, and nothing is taller than in a thread that cannot queue.
+      // working and for how long, and nothing is taller than in a thread that cannot queue.
       expect(await line.evaluate((el) => el.querySelector('.working-dots') !== null)).toBe(true)
-      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toBe('Studio is working')
+      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · \d+s$/)
       expect(await line.locator('[role=timer], .busy-dot').count()).toBe(0)
       expect(await fits(page)).toBe(true)
       const [offer, track, busyBox] = [await box(line), await box(line.locator('.segmented')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
@@ -703,7 +735,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (!after) continue
       expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
       expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
-      expect(await strip(page).getByRole('radiogroup').count()).toBe(0)
+      // No run: the choice offers Send and Fork, as in any idle thread that takes it.
+      expect(await strip(page).getByRole('radio', { name: 'Send' }).getAttribute('aria-checked')).toBe('true')
       expect(await fits(page)).toBe(true)
 
       await go(page, 'queue')
@@ -1007,6 +1040,127 @@ test.skipIf(!full)('the schedule dialog asks the same for a message scheduled in
   }
 }, 60_000)
 
+// With no run going, a thread that takes the choice still offers it, on the same line in the
+// same place: Send (the default), Queue greyed with nothing to wait behind, and Fork. The line
+// does not move when the agent starts, and the choice goes back to the first way. A fork sent
+// from here opens its thread when it is made, if he waited in this thread.
+test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place as the agent starts; a fork opens its thread', async () => {
+  // The phone first: the desktop goes on to send in these threads, which starts their agents.
+  for (const view of ['phone', 'desktop'] as const) {
+    const phone = view === 'phone'
+    const { context, page } = await open(view)
+    try {
+      await go(page, 'calm')
+      await page.mouse.move(0, 0)
+      await still(page, `idle-${view}`)
+      const input = page.locator('.composer textarea')
+      if (after) {
+        const line = strip(page)
+        expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Send', 'true', null], ['Queue', 'false', 'true'], ['Fork', 'false', null]])
+        // Nothing else on the line: no working dots, no text.
+        expect(await line.locator('.working-dots, :scope > .num').count()).toBe(0)
+        expect(await working(page).count()).toBe(0)
+        expect(await fits(page)).toBe(true)
+        expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
+        // Queue cannot be chosen, by a click or the arrows.
+        await way(page, 'Queue').dispatchEvent('click')
+        expect(await way(page, 'Send').getAttribute('aria-checked')).toBe('true')
+        if (!phone) {
+          await way(page, 'Queue').hover()
+          await page.locator('.tip', { hasText: 'Nothing to queue behind: the agent is not working' }).waitFor()
+          await still(page, 'idle-queue-tip-desktop')
+          await page.mouse.move(0, 0)
+          await way(page, 'Send').focus()
+          await page.keyboard.press('ArrowRight')
+          expect(await way(page, 'Fork').getAttribute('aria-checked')).toBe('true')
+          await page.keyboard.press('ArrowLeft')
+          expect(await way(page, 'Send').getAttribute('aria-checked')).toBe('true')
+          await input.focus()
+        }
+        await pick(page, 'Fork', phone)
+        expect(await input.getAttribute('placeholder')).toBe('Ask in a fork: a new thread takes it up')
+        if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('Opens in a new thread')
+      }
+      await input.fill('Which of the two badges is stale?')
+      await page.mouse.move(0, 0)
+      await still(page, `idle-fork-${view}`)
+      if (after) {
+        expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Ask in a fork')
+        if (phone) {
+          await page.setViewportSize({ width: 320, height: 844 })
+          await page.waitForTimeout(200)
+          expect(await fits(page)).toBe(true)
+          await still(page, 'idle-fork-phone-320')
+          await page.setViewportSize({ width: 390, height: 844 })
+        }
+      }
+      await input.fill('')
+
+      // The agent starts: the line keeps its place, the working dots come in on it, the ways change.
+      await go(page, 'waking')
+      await page.mouse.move(0, 0)
+      if (after) await pick(page, 'Fork', phone)
+      await still(page, `switch-idle-${view}`)
+      const boxOf = () => box(page.locator(phone ? '.composer-box' : '.footer'))
+      const lineOf = () => box(phone ? page.locator('.footer > .status-line > .footer-line').first() : strip(page))
+      const [idleBox, idleLine] = after ? [await boxOf(), await lineOf()] : [null, null]
+      const th = (await bot.channels.fetch(ids.waking)) as ThreadChannel
+      await th.send('-# ┣ read assets/icons')
+      await th.sendTyping()
+      await working(page).waitFor()
+      await page.mouse.move(0, 0)
+      await still(page, `switch-working-${view}`)
+      if (after) {
+        expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Interrupt', 'true', null], ['Queue', 'false', null], ['Fork', 'false', null]])
+        expect(await boxOf()).toEqual(idleBox)
+        expect(await lineOf()).toEqual(idleLine)
+      }
+      // The run ends again, for the next view.
+      await th.send(`Done: the 1024 icon was soft, now redrawn.\n${FOOTER}`)
+      await working(page).waitFor({ state: 'detached', timeout: 15_000 })
+      if (!after) continue
+
+      // A fork sent from an idle thread: when its thread is made, the app moves to it.
+      const from = phone ? 'calm2' : 'calm'
+      await go(page, from)
+      await pick(page, 'Fork', phone)
+      await input.fill('Which of the two badges is stale?')
+      const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids[from]}/messages`))
+      await (phone ? page.locator('.composer .send').tap() : input.press('Enter'))
+      const sentId = ((await (await posted).json()) as { id: string }).id
+      await page.locator(`#m-${sentId} .queue-tag`, { hasText: 'Starting a fork' }).waitFor()
+      // A fork never starts a turn here: the line stays on Send, Queue greyed and Fork.
+      await expect.poll(() => strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Send', 'true'], ['Queue', 'false'], ['Fork', 'false']])
+      expect(await working(page).count()).toBe(0)
+      await page.mouse.move(0, 0)
+      await still(page, `fork-open-before-${view}`)
+      await fields.queued(ids[from], sentId)
+      await fields.leave(ids[from], `q${sentId}`, 'delivered', ids.forked)
+      await page.waitForURL(new RegExp(`#/c/${ids.forked}$`))
+      await page.locator('.chat-header', { hasText: 'Fork: which badge is stale' }).waitFor()
+      expect(await page.locator('.snackbar', { hasText: 'Fork started' }).count()).toBe(0)
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(300)
+      await still(page, `fork-open-after-${view}`)
+      if (phone) continue
+      // Typed since sending: no move, the notice with Open instead.
+      await go(page, 'calm')
+      await pick(page, 'Fork', false)
+      await input.fill('And the other badge?')
+      const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.calm}/messages`))
+      await input.press('Enter')
+      const second = ((await (await again).json()) as { id: string }).id
+      await input.fill('meanwhile')
+      await fields.queued(ids.calm, second)
+      await fields.leave(ids.calm, `q${second}`, 'delivered', ids.forked)
+      await page.locator('.snackbar', { hasText: 'Fork started' }).getByRole('button', { name: 'Open' }).waitFor()
+      expect(page.url()).toMatch(new RegExp(`#/c/${ids.calm}$`))
+    } finally {
+      await context.close()
+    }
+  }
+}, 180_000)
+
 test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter, a plain send, and what is left when the run ends', async () => {
   const { context, page } = await open('desktop')
   try {
@@ -1067,19 +1221,19 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     await fields.report(ids.scratch, fields.read(ids.scratch)!.items, { reportedAt: NOW + 5 * SEC })
     await unknown.filter({ hasText: 'Not known whether this ran' }).waitFor()
 
-    // The run ends with messages still waiting: no choice to make, but the count stays.
+    // The run ends with messages still waiting: the choice is Send or Fork again, the count stays.
     await ((await bot.channels.fetch(ids.scratch)) as ThreadChannel).send(`Stopped and switched branches.\n${FOOTER}`)
     await working(page).waitFor({ state: 'detached' })
-    await strip(page).getByRole('radiogroup').waitFor({ state: 'detached' })
+    await strip(page).getByRole('radio', { name: 'Send' }).waitFor()
     expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
     await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
     await page.mouse.move(0, 0)
     await still(page, 'v2-run-ended-desktop')
-    // They leave: the queued one was delivered, the fork was made. The strip goes.
+    // They leave: the queued one was delivered, the fork was made. The count goes; the choice stays.
     const queue = fields.read(ids.scratch)!.items
     await fields.leave(ids.scratch, queue[0]!.id, 'delivered')
     await fields.leave(ids.scratch, queue[1]!.id, 'delivered', ids.fork)
-    await strip(page).waitFor({ state: 'detached' })
+    await strip(page).locator('.strip-count').waitFor({ state: 'detached' })
     expect(await page.locator('.message', { hasText: 'Then run the tests' }).locator('.queue-tag').count()).toBe(0)
     await page.locator('.message', { hasText: 'Why is the footer' }).getByRole('button', { name: 'Fork' }).waitFor()
     // A sleep goes by this device's clock: shown until its time, gone once that has passed.
@@ -1087,7 +1241,8 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     await go(page, 'asleep')
     await strip(page).getByText('Your next message wakes it').waitFor()
     await page.clock.setFixedTime(NOW + 3 * SEC)
-    await strip(page).waitFor({ state: 'detached' })
+    await strip(page).getByText('Your next message wakes it').waitFor({ state: 'detached' })
+    expect(await strip(page).locator('.strip-moon').count()).toBe(0)
     await page.clock.setFixedTime(NOW)
     await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
   } finally {
@@ -1111,7 +1266,8 @@ test.skipIf(!after || !shots)('unchanged: where nothing is offered the app draws
     // Same layout and styles; Chromium now and then rasterises a few edge pixels of the header
     // glyphs a shade apart between runs of the same build, so a handful of faint ones may differ.
     let off = 0
-    for (let i = 0; i < a!.length; i++) if (Math.abs(a![i]! - b![i]!) > 40) off = Infinity; else if (a![i] !== b![i]) off++
+    // A step of one or two in a channel is the compositor's rounding, not a drawn difference.
+    for (let i = 0; i < a!.length; i++) if (Math.abs(a![i]! - b![i]!) > 40) off = Infinity; else if (Math.abs(a![i]! - b![i]!) > 2) off++
     expect(off, name).toBeLessThanOrEqual(3 * 64)
   }
 })

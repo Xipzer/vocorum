@@ -9,7 +9,7 @@ import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
 import { forgetMissingImages } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { displayName, machineLabel } from './text.ts'
-import { receiveQueue } from './queue.ts'
+import { forkToOpen, receiveQueue } from './queue.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
@@ -827,9 +827,14 @@ class Store {
         {
           // Full replacement: Discord omits empty fields (components: []).
           const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
-          // The bot has made the thread a fork asked for: said once, as it happens.
+          // The bot has made the thread a fork asked for, once: it opens if he waited for it in
+          // the thread he sent from (queue.ts), else the app says so, with Open.
           const forkThread = forkThreadOf(d as Message)
-          if (forkThread && d.author?.id === this.data.state?.me.id && this.data.messages[d.channel_id]?.list.some((m) => m.id === d.id && !forkThreadOf(m))) this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
+          if (forkThread && d.author?.id === this.data.state?.me.id && this.data.messages[d.channel_id]?.list.some((m) => m.id === d.id && !forkThreadOf(m))) {
+            const here = /^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null
+            if (forkToOpen(d.channel_id, d.id, here)) location.hash = `#/c/${forkThread}`
+            else this.notice('Fork started', { label: 'Open', run: () => sessionActions.openThread?.(forkThread) })
+          }
           this.patchMessages(d.channel_id, replace)
           if (this.isBookmarked(d.id)) this.editBookmarks(`text:${d.id}`, (list) => list.map((b) => (b.message.id === d.id ? { ...b, message: { ...b.message, ...(d as Message) } } : b)))
           // A thread starter is shown inside its thread too.

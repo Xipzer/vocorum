@@ -175,6 +175,35 @@
 .icon-button.with-dot {
   position: relative;
 }
+/* The Workspace's dot follows it when it leaves the toolbar: onto More in a narrow header, and
+   after the title on a phone, whose sheet lists it. */
+.icon-button.folded-dot {
+  position: relative;
+}
+@container chat (max-width: 640px) {
+  .chat-header .icon-button.folded-dot::after {
+    content: '';
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 2px var(--bg-2);
+  }
+}
+@media (max-width: 767px) {
+  .chat-title.folded-dot::after {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-left: 2px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+}
 .icon-button.with-dot::after {
   content: '';
   position: absolute;
