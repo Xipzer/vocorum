@@ -19,8 +19,19 @@ html[data-keyboard='open'] .footer {
   align-items: center;
   padding: max(12px, env(safe-area-inset-top)) 0 12px;
   gap: 8px;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
   border-right: 1px solid var(--line);
+}
+/* An icon that is a button is the button: no iOS image menu or image drag on a long press. */
+.rail img,
+button img,
+[role='button'] img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 .rail-item {
   position: relative;

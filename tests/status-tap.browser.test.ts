@@ -60,34 +60,79 @@ async function phone(reduced = false) {
   return page
 }
 
-// Scroll `sel` well down, tap the status bar, and return what it did: [smallest scrollTop
-// reached, frames spent moving, scrollTop of every other scroller before and after].
+// Scroll `sel` well down, tap the status bar, and return what it did: where it started, the
+// smallest scrollTop reached, the places it passed on the way (scroll events between the start
+// and the top), how the app asked for the scroll, whether it was still where it started straight
+// after the tap (a jump would already be at the top), and whether every other scroller stayed
+// put. It waits on the page's own state: the list at rest before the tap, the scroll's end after.
 async function tap(page: Page, sel: string) {
   await page.locator(sel).first().waitFor()
   return page.evaluate(async (sel) => {
-    const el = document.querySelector(sel)!
-    el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + 600)
-    await new Promise((r) => setTimeout(r, 300))
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    // Still: nothing on the page scrolls or moves (a screen sliding in, a dialog opening; not the
+    // endless ones, such as a typing dot) for two frames running.
+    const still = async () => {
+      let last = '', same = 0
+      for (let i = 0; i < 600 && same < 2; i++) {
+        await frame()
+        const now = [...document.querySelectorAll('*')].map((o) => o.scrollTop).join()
+        const moving = document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity)
+        same = now === last && !moving ? same + 1 : 0
+        last = now
+      }
+    }
+    // Scrolled well down, and still there once the page is at rest: a page that finishes loading
+    // can put its list back at the top, and then it is scrolled down again.
+    let el = document.querySelector(sel)!
+    await still()
+    for (let i = 0; i < 20; i++) {
+      el = document.querySelector(sel)!
+      const want = Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + 600)
+      el.scrollTop = want
+      await still()
+      if (el.isConnected && el.scrollTop > 40 && Math.abs(el.scrollTop - want) <= 1) break
+    }
     const start = el.scrollTop
     const others = [...document.querySelectorAll('*')].filter((o) => o !== el && o.scrollTop > 0)
     const before = others.map((o) => o.scrollTop)
-    let low = start, frames = 0
-    const watch = () => { low = Math.min(low, el.scrollTop); if (el.scrollTop !== start && el.scrollTop > 0) frames++ }
+    const asked: string[] = []
+    const scrollTo = el.scrollTo
+    el.scrollTo = function (this: Element, ...args: unknown[]) { asked.push(String((args[0] as ScrollToOptions | undefined)?.behavior)); return (scrollTo as (...a: unknown[]) => void).apply(this, args) } as typeof el.scrollTo
+    let low = start
+    const passed: number[] = []
+    const watch = () => { low = Math.min(low, el.scrollTop); if (el.scrollTop < start - 1 && el.scrollTop > 1) passed.push(Math.round(el.scrollTop)) }
     el.addEventListener('scroll', watch)
+    const ended = new Promise((r) => el.addEventListener('scrollend', r, { once: true }))
     window.dispatchEvent(new Event('vocorum:status-tap'))
-    await new Promise((r) => setTimeout(r, 1200))
+    const atOnce = el.scrollTop
+    // The scroll's own end; a list already at rest (a jump, or no scroll at all) has none.
+    await Promise.race([ended, new Promise((r) => setTimeout(r, 15_000))])
+    await still()
     el.removeEventListener('scroll', watch)
-    return { start, low: Math.round(low), frames, others: others.map((o, i) => o.scrollTop === before[i]) }
+    delete (el as { scrollTo?: unknown }).scrollTo
+    return { start, low: Math.round(low), atOnce: Math.round(atOnce), passed, asked, others: others.map((o, i) => o.scrollTop === before[i]) }
   }, sel)
 }
 
+// Marks the first scroller under `within` with more than 100px to scroll, once there is one.
+const probe = (page: Page, within: string, name: string, wide = 0) => page.waitForFunction(([within, name, wide]) => {
+  const el = [...document.querySelectorAll(`${within} *`)].find((e) => e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.getBoundingClientRect().width > (wide as number))
+  el?.setAttribute('data-probe', name as string)
+  return Boolean(el)
+}, [within, name, wide] as const, { polling: 'raf' })
+
+// Six screens opened in turn, each at rest, scrolled and tapped: about 9 s on a quiet machine and
+// 23 s with a tenth of a processor, so it has a minute.
 test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each go to their top, smoothly', async () => {
   const page = await phone()
   const expectTop = async (sel: string, name: string) => {
     const r = await tap(page, sel)
     expect(r.start, `${name} was scrolled down first`).toBeGreaterThan(40)
     expect(r.low, `${name} reached its top`).toBeLessThanOrEqual(1)
-    expect(r.frames, `${name} moved smoothly`).toBeGreaterThan(2)
+    // Smoothly: asked for so, still where it was straight after the tap, then by places in between.
+    expect(r.asked, `${name} was asked to glide`).toEqual(['smooth'])
+    expect(r.atOnce, `${name} did not jump`).toBe(r.start)
+    expect(r.passed.length, `${name} moved smoothly`).toBeGreaterThan(2)
     expect(r.others.every(Boolean), `nothing else under ${name} moved`).toBe(true)
   }
   // The chat: to the top of what is loaded.
@@ -105,39 +150,41 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.chat-header .chat-title').tap()
   await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
   await page.locator('.side-panel', { hasText: 'Thread 15' }).waitFor()
-  await page.waitForTimeout(500)
-  await page.evaluate(() => [...document.querySelectorAll('.side-panel *')].find((e) => e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY))?.setAttribute('data-probe', 'threads'))
+  await probe(page, '.side-panel', 'threads')
   await expectTop('[data-probe="threads"]', 'Threads')
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   // The channel list.
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
-  await page.waitForTimeout(500)
-  await page.evaluate(() => [...document.querySelectorAll('.sidebar.open *')].find((e) => e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.getBoundingClientRect().width > 200)?.setAttribute('data-probe', 'list'))
+  await probe(page, '.sidebar.open', 'list', 200)
   await expectTop('[data-probe="list"]', 'the channel list')
   // A page: Mentions, many of them.
   await page.locator('.rail [aria-label^="Mentions"]').tap()
-  await page.locator('.chat.overview, .app > .chat', { hasText: 'Note 0' }).first().waitFor()
-  await page.waitForTimeout(500)
-  await page.evaluate(() => [...document.querySelectorAll('.app > .chat *')].find((e) => e.scrollHeight > e.clientHeight + 100 && /auto|scroll/.test(getComputedStyle(e).overflowY))?.setAttribute('data-probe', 'mentions'))
-  await expectTop('[data-probe="mentions"]', 'Mentions')
-  // Settings.
+  await page.locator('.mentions-page', { hasText: 'Note 0' }).waitFor()
+  await expectTop('.messages:has(> .mentions-page)', 'Mentions')
+  // Settings. Its list is barely taller than this screen (54px to scroll): a glide that short
+  // spans a few frames, which a busy machine paints one or two of. In a shorter window it has
+  // as far to go as the other lists.
+  await page.setViewportSize({ width: 402, height: 560 })
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).tap()
+  // The menu is still sliding up a moment: its items are tapped once it is at rest.
+  await page.getByRole('button', { name: 'User settings' }).waitFor()
+  await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity), null, { polling: 'raf' })
   await page.getByRole('button', { name: 'User settings' }).tap()
   await page.locator('.settings-layer .settings-phone-list').waitFor()
-  await page.waitForTimeout(500)
+  expect(await page.locator('.settings-layer .settings-phone-list').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(300)
   await expectTop('.settings-layer .settings-phone-list', 'settings')
   await page.context().close()
-})
+}, 60_000)
 
 test.skipIf(!ready)('reduced motion: straight to the top', async () => {
   const page = await phone(true)
   await page.locator('.chat .messages').evaluate((el) => (el.scrollTop = el.scrollHeight))
   const r = await tap(page, '.app > .chat .messages')
   expect(r.low).toBeLessThanOrEqual(1)
-  expect(r.frames).toBe(0)
+  expect([r.asked, r.atOnce, r.passed]).toEqual([['auto'], 0, []])
   await page.context().close()
 })

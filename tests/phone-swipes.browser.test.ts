@@ -109,8 +109,9 @@ function recordSlides() {
   }
 }
 // At rest: no slide running on the list, the chat or a panel, for two frames running.
+// A sheet counts too: one still sliding up moves its items under a finger about to tap one.
 const rest = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
-  const moving = () => document.getAnimations().some((a) => a.playState === 'running' && Boolean((a.effect as KeyframeEffect | null)?.target?.matches('.sidebar, .app > .chat, .side-panel')))
+  const moving = () => document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity && Boolean((a.effect as KeyframeEffect | null)?.target?.matches('.sidebar, .app > .chat, .side-panel, .sheet-layer, .sheet-layer *')))
   let quiet = 0
   const tick = () => { quiet = moving() ? 0 : quiet + 1; if (quiet >= 2) done(); else requestAnimationFrame(tick) }
   requestAnimationFrame(tick)
@@ -391,6 +392,8 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   expect(slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
   // Threads is a modal: up from the bottom, the chat stays put.
   await page.locator('.chat-header .chat-title').tap()
+  await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().waitFor()
+  await rest(page)
   await slides(page)
   await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
   await page.locator('.side-panel').waitFor()
@@ -479,8 +482,11 @@ test.skipIf(!ready)('Threads on a phone follows its header down: far enough and 
   const page = await phone()
   const open = async () => {
     await page.locator('.chat-header .chat-title').tap()
+    await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().waitFor()
+    await rest(page)
     await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
-    await page.waitForTimeout(600)
+    await page.locator('.side-panel').waitFor()
+    await rest(page)
   }
   await open()
   const head = (await box(page, '.side-panel .panel-head'))!

@@ -319,17 +319,31 @@ test.skipIf(!ready)('output view: a locked thread has no composer, a pinned pane
 
 test.skipIf(!ready)('services: the user panel flags a failure, the panel groups units, a restart is confirmed and recorded', async () => {
   page.setDefaultTimeout(8000)
-  await demo.thread.send('Restarting it: `systemctl --user restart web-api`')
-  await visit(page, `${origin}/#/overview`)
-  await page.getByRole('button', { name: 'Services: 1 failed' }).click()
+  // The command lands while a poll is on its way, past the point where it read which threads ran
+  // what (here one held 3 s by a slow systemctl, as on a busy machine): the poll the command asks
+  // for is still made, after that one, not folded into it. The regular poll every 15 s is off
+  // meanwhile, so only that one can bring the thread in.
   const panel = page.locator('.side-panel')
-  await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
-  await expect(panel.locator('.service-row').allTextContents()).resolves.toEqual([expect.stringContaining('crashy'), expect.stringContaining('web-api'), expect.stringContaining('nightly')])
-  await expect(panel.getByText('dbus').count()).resolves.toBe(0)
-  await page.screenshot({ path: path.join(shots, 'services-panel.png') })
-  await panel.locator('.service-row', { hasText: 'web-api' }).click()
-  await panel.getByText('4100').waitFor()
-  await expect.poll(() => panel.locator('.linked-row', { hasText: 'Fix footer on short turns' }).count(), { timeout: 10_000 }).toBe(1)
+  hub.sessions.services.stop()
+  try {
+    const slow = path.join(t.paths.root, 'slow-poll')
+    process.env['FAKE_SYSTEMCTL_SLOW'] = slow
+    const inFlight = hub.sessions.services.poll()
+    await expect.poll(() => fs.existsSync(slow)).toBe(true)
+    await demo.thread.send('Restarting it: `systemctl --user restart web-api`')
+    await inFlight.finally(() => delete process.env['FAKE_SYSTEMCTL_SLOW'])
+    await visit(page, `${origin}/#/overview`)
+    await page.getByRole('button', { name: 'Services: 1 failed' }).click()
+    await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
+    await expect(panel.locator('.service-row').allTextContents()).resolves.toEqual([expect.stringContaining('crashy'), expect.stringContaining('web-api'), expect.stringContaining('nightly')])
+    await expect(panel.getByText('dbus').count()).resolves.toBe(0)
+    await page.screenshot({ path: path.join(shots, 'services-panel.png') })
+    await panel.locator('.service-row', { hasText: 'web-api' }).click()
+    await panel.getByText('4100').waitFor()
+    await expect.poll(() => panel.locator('.linked-row', { hasText: 'Fix footer on short turns' }).count(), { timeout: 10_000 }).toBe(1)
+  } finally {
+    await hub.sessions.services.start()
+  }
   await panel.getByRole('button', { name: 'Restart' }).click()
   await page.locator('.sheet').getByRole('menuitem', { name: 'Restart' }).click()
   await panel.locator('.history li', { hasText: 'Restart requested' }).waitFor()

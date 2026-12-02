@@ -8,6 +8,8 @@ const [cmd, ...rest] = args
 const save = () => fs.writeFileSync(file, JSON.stringify(state))
 if (cmd === '--version') console.log('systemd 255 (fake)')
 else if (cmd === 'list-units') console.log(JSON.stringify(state.units.map((u) => ({ unit: u.Id, load: 'loaded', active: u.ActiveState, sub: u.SubState, description: u.Description }))))
+// FAKE_SYSTEMCTL_SLOW=<file>: list-timers (a poll's last step) writes the file, then takes 3 s.
+else if (cmd === 'list-timers' && process.env.FAKE_SYSTEMCTL_SLOW) { fs.writeFileSync(process.env.FAKE_SYSTEMCTL_SLOW, ''); setTimeout(() => console.log('[]'), 3000) }
 else if (cmd === 'list-timers') console.log(JSON.stringify(state.units.filter((u) => u.Id.endsWith('.timer')).map((u) => ({ unit: u.Id, next: u.next ?? null, activates: u.Triggers }))))
 else if (cmd === 'show') console.log(state.units.filter((u) => rest.includes(u.Id)).map((u) => Object.entries(u).filter(([k]) => k !== 'next').map(([k, v]) => `${k}=${v}`).join('\n')).join('\n\n'))
 else if (['start', 'stop', 'restart'].includes(cmd)) {

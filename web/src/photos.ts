@@ -33,6 +33,9 @@ export type PhotoLibrary = {
   thumb(id: string, size: number): string
   /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. */
   upload(id: string, filename: string, progress?: (part: number) => void): PhotoUpload
+  /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
+   *  cancelled), nothing read yet. Absent in an app without it: then the file input. */
+  pick?: () => Promise<Photo[]>
 }
 
 const COMMANDS = {
@@ -44,6 +47,7 @@ const COMMANDS = {
   get: 'photos_get',
   upload: 'photos_upload',
   cancel: 'photos_upload_cancel',
+  pick: 'photos_pick',
 } as const
 const thumbUrl = (id: string, size: number) => `/app/photos/thumb/${encodeURIComponent(id)}?w=${Math.min(512, Math.max(1, Math.round(size)))}`
 const CANCELLED = 'cancelled'
@@ -67,7 +71,7 @@ const photos = (list: unknown) => (Array.isArray(list) ? list.map(photo).filter(
 // The shell rejects with the hub's own reason as text, or "cancelled".
 const reason = (e: unknown) => new Error(typeof e === 'string' && e.trim() ? e.trim() : e instanceof Error && e.message ? e.message : 'Upload failed')
 
-function library(): PhotoLibrary {
+function library(features?: string[]): PhotoLibrary {
   const core = () => import('@tauri-apps/api/core')
   const invoke = async <T>(command: string, args?: Record<string, unknown>) => (await core()).invoke<T>(command, args)
   let uploads = 0
@@ -78,6 +82,7 @@ function library(): PhotoLibrary {
     settings: () => invoke<void>(COMMANDS.settings),
     recent: async ({ limit, before }) => photos(await invoke(COMMANDS.recent, { limit, ...(before !== undefined && { before }) })),
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
+    ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
     thumb: thumbUrl,
     upload(id, filename, progress) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
@@ -109,7 +114,7 @@ export function photoLibrary(): Promise<PhotoLibrary | null> {
     (info) => {
       // The app says what it can do; an app from before it said so is asked once, and one from
       // before the bridge does not know the command: then there is no library.
-      if (Array.isArray(info.features)) return info.features.includes('photos') ? library() : null
+      if (Array.isArray(info.features)) return info.features.includes('photos') ? library(info.features) : null
       if (info.platform !== 'ios') return null
       const photos = library()
       return photos.status().then(() => photos, () => null)

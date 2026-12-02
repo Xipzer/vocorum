@@ -205,7 +205,9 @@ export function createDraftFiles(deps: {
         const ids = back.flatMap((u) => (u.library ? [u.library.id] : []))
         const still = ids.length ? await deps.library?.().then((library) => library?.still(ids)).catch(() => undefined) : undefined
         if (still) {
-          for (const u of back) if (u.library && !still.includes(u.library.id)) deps.onLost?.(draft, u.name)
+          // A photo picked through iOS's own picker that PhotoKit could not name (`pick-…`) lasts
+          // only while the app runs: gone after a relaunch, it goes quietly.
+          for (const u of back) if (u.library && !still.includes(u.library.id) && !u.library.id.startsWith('pick-')) deps.onLost?.(draft, u.name)
           back = back.filter((u) => !u.library || still.includes(u.library.id))
         }
         const here = new Set(list(draft).map((u) => u.key))
@@ -229,9 +231,17 @@ export function createDraftFiles(deps: {
     },
     /** A photo or video from the library: nothing is uploaded until the message is sent. */
     addLibrary(draft: string, item: LibraryItem & { name: string }, preview: string) {
-      const { name, ...library } = item
-      const spoiler = name.startsWith('SPOILER_')
-      set(draft, [...list(draft), { key: `library-${item.id}-${Math.random()}`, library: { id: library.id, kind: library.kind, width: library.width, height: library.height, ...(library.durationSecs && { durationSecs: library.durationSecs }) }, name: spoiler ? name.slice(8) || 'file' : name, description: '', spoiler, preview }])
+      api.addLibraries(draft, [{ item, preview }])
+    },
+    /** Several at once (a pick of many): one change to the draft, not one each. Ones already in it are left. */
+    addLibraries(draft: string, items: Array<{ item: LibraryItem & { name: string }; preview: string }>) {
+      const here = new Set(list(draft).flatMap((u) => (u.library ? [u.library.id] : [])))
+      const added = items.filter(({ item }) => !here.has(item.id) && (here.add(item.id), true)).map(({ item, preview }): DraftFile => {
+        const { name, ...library } = item
+        const spoiler = name.startsWith('SPOILER_')
+        return { key: `library-${item.id}-${Math.random()}`, library: { id: library.id, kind: library.kind, width: library.width, height: library.height, ...(library.durationSecs && { durationSecs: library.durationSecs }) }, name: spoiler ? name.slice(8) || 'file' : name, description: '', spoiler, preview }
+      })
+      if (added.length) set(draft, [...list(draft), ...added])
     },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */
     begin(draft: string) {

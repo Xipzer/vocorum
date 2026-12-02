@@ -58,7 +58,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, has
 
 // The Updates page with the hub saying `update`; `app` plays the desktop app's side.
 // `update` is what GET answers (a function: asked on each request); `install` what POST answers.
-async function open(update: object | (() => object), { app, phone, install }: { app?: { version: string; ready: string | null }; phone?: boolean; install?: { status: number; json: object } } = {}) {
+async function open(update: object | (() => object), { app, phone, install }: { app?: { version: string; ready: string | null; build?: string; platform?: string }; phone?: boolean; install?: { status: number; json: object } } = {}) {
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }) })
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
@@ -69,7 +69,7 @@ async function open(update: object | (() => object), { app, phone, install }: { 
       if (cmd === 'check_app_update') return ${JSON.stringify(app.ready ? { version: app.ready, notes: '- Links open in your browser again.' } : null)}
       return cmd === 'auto_update' ? false : null
     } }`)
-    await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, platform: 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
+    await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, build: app.build, platform: app.platform ?? 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
   }
   await page.route('**/client/hub/update', (r) =>
     r.request().method() === 'POST' && install ? r.fulfill(install) : r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...(typeof update === 'function' ? update() : update) } }))
@@ -206,3 +206,18 @@ for (const [name, phone] of [['the dialog', false], ['a phone', true]] as const)
     for (const gaps of [l.lineGaps, l.dayGaps, l.headGaps]) expect(same(gaps), JSON.stringify(gaps)).toBe(true)
     await page.context().close()
   }, 60_000)
+
+test.skipIf(!ready)("Settings ends with the app's version and build, inside the app only", async () => {
+  let page = await open({ checked: checked([]) }, { app: { version: '0.2.24', ready: null } })
+  await expect.poll(() => page.locator('.settings-nav .settings-version').innerText()).toBe('Vocorum 0.2.24')
+  await page.context().close()
+
+  page = await open({ checked: checked([]) }, { app: { version: '0.2.46', ready: null, build: '2612021546', platform: 'ios' }, phone: true })
+  await page.locator('.settings-phone-head').getByRole('button', { name: 'Back' }).click()
+  await expect.poll(() => page.locator('.settings-phone-list .settings-version').innerText()).toBe('Vocorum 0.2.46 (2612021546)')
+  await page.context().close()
+
+  page = await open({ checked: checked([]) })
+  expect(await page.locator('.settings-version').count()).toBe(0)
+  await page.context().close()
+}, 60_000)

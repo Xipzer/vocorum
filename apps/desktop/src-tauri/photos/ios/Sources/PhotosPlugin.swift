@@ -77,6 +77,9 @@ class PhotosPlugin: Plugin {
   private var requests = [String: PHAssetResourceDataRequestID]()
   private var imageRequests = [String: PHImageRequestID]()
   private var cancelled = Set<String>()
+  private var picked = [String: Picked]()
+  private var pickedReads = [String: Progress]()
+  private let picker = Picker()
 
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
   private var keyboard: Keyboard?
@@ -255,6 +258,13 @@ class PhotosPlugin: Plugin {
   // A JPEG whose shorter side is `size` pixels (at most 512), not cropped.
   @objc public func thumb(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ThumbArgs.self)
+    if let one = pickedItem(args.id) {
+      PhotosPlugin.pickedThumb(one, side: CGFloat(min(max(args.size ?? 256, 32), 512))) { data in
+        guard let data = data else { return invoke.reject(gone) }
+        invoke.resolve(Thumb(jpeg: data.base64EncodedString()))
+      }
+      return
+    }
     guard let asset = asset(args.id) else {
       invoke.reject(gone)
       return
@@ -290,6 +300,7 @@ class PhotosPlugin: Plugin {
     defer { lock.unlock() }
     requests[token] = nil
     imageRequests[token] = nil
+    pickedReads[token] = nil
     return cancelled.remove(token) != nil
   }
 
@@ -306,6 +317,10 @@ class PhotosPlugin: Plugin {
   // phone) and says where. The Rust side streams that file to the hub and deletes it.
   @objc public func export(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ExportArgs.self)
+    if let one = pickedItem(args.id) {
+      exportPicked(one, token: args.token, invoke: invoke)
+      return
+    }
     guard let asset = asset(args.id), let sent = resource(asset) else {
       invoke.reject(gone)
       return
@@ -404,6 +419,76 @@ class PhotosPlugin: Plugin {
     }
   }
 
+  // MARK: the full picker (Picker.swift)
+
+  private func pickedItem(_ id: String) -> Picked? {
+    guard id.hasPrefix("pick-") else { return nil }
+    lock.lock()
+    defer { lock.unlock() }
+    return picked[id]
+  }
+
+  // Opens iOS's photo picker for any number of photos and videos; resolves with what was chosen
+  // when it closes (nothing if cancelled). No file is read here.
+  @objc public func pick(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let parent = self.manager.viewController else {
+        invoke.reject("The photo picker could not open.")
+        return
+      }
+      self.picker.show(from: parent) { results in
+        self.work.async {
+          let known = PHAsset.fetchAssets(withLocalIdentifiers: results.compactMap { $0.assetIdentifier }, options: nil)
+          var library = [String: PHAsset]()
+          if self.readable { known.enumerateObjects { asset, _, _ in library[asset.localIdentifier] = asset } }
+          var items = [Item]()
+          for result in results {
+            if let id = result.assetIdentifier, let asset = library[id] {
+              items.append(self.item(asset))
+              continue
+            }
+            let (kind, type, name) = PhotosPlugin.describe(result.itemProvider)
+            let id = "pick-" + UUID().uuidString.lowercased()
+            self.lock.lock()
+            self.picked[id] = Picked(provider: result.itemProvider, kind: kind, name: name, type: type)
+            self.lock.unlock()
+            items.append(Item(id: id, kind: kind, width: 0, height: 0, durationSecs: nil, created: (Date().timeIntervalSince1970 * 1000).rounded(.down), name: name))
+          }
+          invoke.resolve(Items(items: items))
+        }
+      }
+    }
+  }
+
+  private func exportPicked(_ one: Picked, token: String, invoke: Invoke) {
+    let file = temporaryFile()
+    let progress = one.provider.loadFileRepresentation(forTypeIdentifier: one.type) { url, error in
+      // The URL lasts only for this call, so the file is copied (or converted) before it returns.
+      let stopped = self.finish(token)
+      if stopped { return invoke.reject("cancelled") }
+      guard let url = url, error == nil else {
+        return invoke.reject(one.kind == "video" ? "This video could not be read from your library." : "This photo could not be read from your library.")
+      }
+      if one.kind == "image", one.name.hasSuffix(".jpg"), let type = UTType(one.type), !type.conforms(to: .jpeg) {
+        guard let data = try? Data(contentsOf: url), let bytes = self.jpeg(data), (try? bytes.write(to: file)) != nil else {
+          return invoke.reject("This photo could not be converted to JPEG.")
+        }
+        return invoke.resolve(Export(path: file.path, size: bytes.count, contentType: "image/jpeg", name: one.name))
+      }
+      do {
+        try FileManager.default.copyItem(at: url, to: file)
+      } catch {
+        return invoke.reject("The phone has no room to prepare this file.")
+      }
+      let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+      let ext = (one.name as NSString).pathExtension
+      invoke.resolve(Export(path: file.path, size: size, contentType: UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream", name: one.name))
+    }
+    lock.lock()
+    pickedReads[token] = progress
+    lock.unlock()
+  }
+
   // MARK: haptics
 
   @objc public func haptic(_ invoke: Invoke) throws {
@@ -432,8 +517,10 @@ class PhotosPlugin: Plugin {
     lock.lock()
     let request = requests[args.token]
     let imageRequest = imageRequests[args.token]
-    if request != nil || imageRequest != nil { cancelled.insert(args.token) }
+    let read = pickedReads[args.token]
+    if request != nil || imageRequest != nil || read != nil { cancelled.insert(args.token) }
     lock.unlock()
+    read?.cancel()
     if let request = request { PHAssetResourceManager.default().cancelDataRequest(request) }
     if let imageRequest = imageRequest { PHImageManager.default().cancelImageRequest(imageRequest) }
     invoke.resolve()

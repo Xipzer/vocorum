@@ -80,7 +80,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       const [row, box, a, b, file] = [await rect(page, '.upload-row'), await rect(page, '.composer-box'), await rect(page, '.upload-thumb', 0), await rect(page, '.upload-thumb', 1), await rect(page, '.upload-thumb', 2)]
       // Discord's numbers: 60pt squares with 16pt corners, 8pt apart, the first 20pt from the
       // screen's edge, 11pt above the box; the box where it was, one line tall.
-      expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 11])
+      // ...and the line above the box (empty here) sits between them: 11pt under the row, 24pt tall, on the box.
+      expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 11 + 24])
       expect([box.x, box.w, box.h, box.bottom]).toEqual([16, viewport.width - 32, 58, empty.bottom])
       expect(await page.locator('.upload-thumb-open').first().evaluate((el) => [getComputedStyle(el).borderRadius, getComputedStyle(el.querySelector('img')!).objectFit])).toEqual(['16px', 'cover'])
       expect([row.x, row.w]).toEqual([0, viewport.width])
@@ -107,13 +108,33 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
         return [getComputedStyle(el).backgroundColor === accent, getComputedStyle(el).borderRadius]
       })).toEqual([true, '8px'])
 
-      // A tap on a thumbnail: its options. Description first.
+      // A tap on a thumbnail: its options, as Discord's. The file's name, its picture large, then
+      // Image Description (with a chevron) and Mark as spoiler (a checkbox), then Remove file as a
+      // full-width red button.
       const options = page.locator('.sheet-layer.phone .sheet')
       await thumbs.nth(0).locator('.upload-thumb-open').tap()
       await options.waitFor()
-      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Modify attachment', 'Mark as spoiler', 'Remove attachment'])
+      await options.locator('.sheet-preview img').evaluate((img: HTMLImageElement) => img.decode())
+      expect(await options.locator('.sheet-title').innerText()).toBe('first.png')
+      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Remove file'])
+      const look = await options.evaluate((sheet) => {
+        const box = (s: string) => sheet.querySelector(s)!.getBoundingClientRect()
+        const pic = box('.sheet-preview img'), rows = box('.sheet-group'), wide = box('.sheet-wide'), title = box('.sheet-title')
+        const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--danger)'
+        const red = getComputedStyle(probe).backgroundColor; probe.remove()
+        return {
+          order: title.bottom <= pic.top && pic.bottom <= rows.top && rows.bottom <= wide.top,
+          picture: pic.height >= 120,
+          wide: [Math.round(wide.width) === Math.round(rows.width), wide.height >= 44, getComputedStyle(sheet.querySelector('.sheet-wide')!).backgroundColor === red],
+          chevron: Boolean(sheet.querySelector('.sheet-item .sheet-more')),
+          check: Boolean(sheet.querySelector('[role=menuitemcheckbox] .sheet-check')) && !sheet.querySelector('[role=menuitemcheckbox] .switch'),
+        }
+      })
+      expect(look).toEqual({ order: true, picture: true, wide: [true, true, true], chevron: true, check: true })
       await still(page, `attach-${at}-options`)
-      await options.getByRole('menuitem', { name: 'Modify attachment' }).tap()
+      await options.getByRole('menuitem', { name: 'Image Description' }).tap()
+      // The description takes focus; the name is there too.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('Add a description')
       await page.getByPlaceholder('Add a description').fill('the hub icon')
       // The field selects the name up to its extension as it takes focus: typed over once it has.
       await page.getByLabel('File name').focus()
@@ -128,7 +149,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(await thumbs.nth(1).evaluate((el) => el.classList.contains('spoilered'))).toBe(true)
       await thumbs.nth(1).locator('.upload-thumb-open').tap()
       expect(await options.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).getAttribute('aria-checked')).toBe('true')
-      await options.getByRole('menuitem', { name: 'Remove attachment' }).tap()
+      await options.getByRole('menuitem', { name: 'Remove file' }).tap()
       await expect.poll(() => thumbs.count()).toBe(2)
       // The round mark removes one outright.
       await page.getByRole('button', { name: 'Remove steps to reproduce.txt' }).tap()
@@ -189,6 +210,48 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
     } finally { await page.context().close() }
   }, 90_000)
 }
+
+test.skipIf(!ready)('a phone: the files are above the line that says what waits or works, and the line is on the box; the chat gives up only the row', async () => {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }]) {
+    const id = await thread(`Order ${viewport.width}`)
+    // Something on the line: a message scheduled in this thread.
+    await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: id, content: 'later', at: Date.now() + 3_600_000 } })
+    const page = await open(viewport, id, `Order ${viewport.width}`)
+    try {
+      const line = page.locator('.footer > .status-line')
+      await line.getByText('1 scheduled message').waitFor()
+      const lastLine = () => rect(page, '.messages .message >> nth=-1')
+      const chatBefore = (await rect(page, '.messages')).h, endBefore = (await lastLine()).bottom
+      const [lineBefore, boxBefore] = [await rect(page, '.footer > .status-line'), await rect(page, '.composer-box')]
+      expect(Math.round(boxBefore.y - lineBefore.bottom)).toBe(0)
+      await pick(page, [png('first.png'), png('second.png')])
+      await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy)').count()).toBe(2)
+      await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-row img')].every((i) => i.complete && i.naturalWidth > 0))
+      await still(page, `order-${viewport.width}x${viewport.height}`)
+      // Top to bottom: the thumbnails, the line, the box; the box has not moved.
+      const [thumb, at, box] = [await rect(page, '.upload-thumb'), await rect(page, '.footer > .status-line'), await rect(page, '.composer-box')]
+      expect(at.y).toBeGreaterThanOrEqual(thumb.bottom)
+      expect(Math.round(box.y - at.bottom)).toBe(0)
+      expect(Math.round(at.h)).toBe(Math.round(lineBefore.h))
+      expect(box.bottom).toBe(boxBefore.bottom)
+      expect(await line.getByText('1 scheduled message').isVisible()).toBe(true)
+      // The chat's end moved up by the row's 77pt and no more: the room it kept for the line under
+      // its last message is the line's place now, under the row.
+      expect(Math.round(endBefore - (await lastLine()).bottom)).toBe(77)
+      // The suggestions open above the row, the topmost of the three.
+      await page.locator('.composer textarea').fill(':smi')
+      const palette = page.locator('.composer-box > .palette')
+      await palette.waitFor()
+      expect((await rect(page, '.composer-box > .palette')).bottom).toBeLessThanOrEqual((await rect(page, '.upload-thumb')).y - 8)
+      await page.locator('.composer textarea').fill('')
+      // The files gone, the line is back on the box with its room in the chat.
+      for (const name of ['first.png', 'second.png']) await page.getByRole('button', { name: `Remove ${name}` }).tap()
+      await expect.poll(() => page.locator('.upload-row').count()).toBe(0)
+      expect(Math.round((await rect(page, '.messages')).h)).toBe(Math.round(chatBefore))
+      expect(Math.round((await rect(page, '.composer-box')).y - (await rect(page, '.footer > .status-line')).bottom)).toBe(0)
+    } finally { await page.context().close() }
+  }
+}, 120_000)
 
 test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile its reason on hover', async () => {
   const id = await thread('Desk')

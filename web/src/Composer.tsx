@@ -25,7 +25,7 @@ import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contr
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { keyboardHeight, settleKeyboard } from './keyboard.ts'
+import { keyboardHeight, keyboardShell, keyboardUp, settleKeyboard } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 
 type Upload = DraftFile
@@ -167,7 +167,21 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
   )
 }
 
-function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (name: string, description: string) => void; onClose: () => void }) {
+// The file's picture in its options sheet, large, whole: the thumbnail's own picture, a still for a
+// video from the library, else the file's mark and name.
+function FilePreview({ upload }: { upload: Upload }) {
+  const kind = fileKind(upload)
+  if (upload.preview && (kind === 'image' || upload.library)) return <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
+  if (upload.preview && kind === 'video') return <video src={upload.preview} muted playsInline preload="metadata" />
+  return (
+    <span className="sheet-preview-file">
+      <Icon name="file" size={48} />
+      {extension(upload.name) && <span className="num">{extension(upload.name)}</span>}
+    </span>
+  )
+}
+
+function UploadEditor({ upload, focus, onSave, onClose }: { upload: Upload; focus?: 'description'; onSave: (name: string, description: string) => void; onClose: () => void }) {
   const [name, setName] = useState(upload.name)
   const [description, setDescription] = useState(upload.description)
   const valid = name.trim().length > 0
@@ -200,7 +214,7 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
         <input
           value={name}
           maxLength={200}
-          autoFocus
+          autoFocus={focus !== 'description'}
           onFocus={(e) => {
             const dot = e.target.value.lastIndexOf('.')
             e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length)
@@ -211,7 +225,7 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
       <label className="field">
         <span className="field-label">Description</span>
         <span className="field-description">Alt text for people using screen readers.</span>
-        <input value={description} placeholder="Add a description" onChange={(e) => setDescription(e.target.value)} />
+        <input value={description} placeholder="Add a description" autoFocus={focus === 'description'} onChange={(e) => setDescription(e.target.value)} />
       </label>
     </Dialog>
   )
@@ -817,6 +831,25 @@ export function Composer({
   const [posting, setPosting] = useState(false)
   const phone = useMediaQuery(PHONE)
   const thumbs = useLeaving(phone ? uploads : NO_UPLOADS)
+  // Phones: the line above the box (who works or sleeps, the send choice) goes between the files'
+  // row and the box, as his order has it: the footer says where the row (and any failed files'
+  // reasons) ends, for the line to lie there (composer.css).
+  const rowEnd = useRef<HTMLUListElement>(null)
+  const reasonsEnd = useRef<HTMLUListElement>(null)
+  const anyFailed = thumbs.some(({ u }) => u.error)
+  useLayoutEffect(() => {
+    const row = rowEnd.current, footer = row?.closest<HTMLElement>('.footer')
+    if (!row || !footer) return
+    const place = () => {
+      const last = reasonsEnd.current ?? row
+      footer.style.setProperty('--stack-h', `${last.offsetTop + last.offsetHeight + (last === row ? 0 : parseFloat(getComputedStyle(last).marginBottom))}px`)
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(row)
+    if (reasonsEnd.current) watch.observe(reasonsEnd.current)
+    return () => { watch.disconnect(); footer.style.removeProperty('--stack-h') }
+  }, [thumbs.length > 0, anyFailed])
 
   useEffect(() => {
     setText(readDraft(draftKey))
@@ -867,8 +900,10 @@ export function Composer({
     if (footer && app && box) {
       // What the + sheet takes is the keyboard's room, not the box's.
       const sheet = footer.querySelector<HTMLElement>(':scope > .attach-sheet')
+      // The line lies above the footer, or inside it under the files' row (composer.css).
       const line = footer.querySelector<HTMLElement>(':scope > .status-line')
-      const top = footer.getBoundingClientRect().top - (line?.offsetHeight ?? 0), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
+      const inside = Boolean(footer.querySelector(':scope > .upload-row'))
+      const top = footer.getBoundingClientRect().top - (inside ? 0 : (line?.offsetHeight ?? 0)), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
       const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height
       const under = sheet ? 0 : footer.getBoundingClientRect().bottom - bottom
       room = Math.floor(visible * 0.45 - (bottom - top - el.offsetHeight) - under)
@@ -877,9 +912,11 @@ export function Composer({
     el.style.height = `${height}px`
     el.scrollTop = scroll
     if (document.activeElement === el && (height !== had || full > height)) showCaret(el)
-    // The suggestions open above the box, and stop 8pt short of the header.
+    // The suggestions open above the box, or above the files' row and the line under it, and stop
+    // 8pt short of the header.
     const header = el.closest('.chat')?.querySelector('.chat-header')
-    if (box && header) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(box.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 16))}px`)
+    const highest = footer?.querySelector(':scope > .upload-row') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
+    if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
   useLayoutEffect(() => fit.current(), [text, uploads.length, touchPhone])
   // The room changes with the keyboard and the + sheet, and with the working line.
@@ -1020,18 +1057,24 @@ export function Composer({
   // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   // Phones: what the desktop tile's three buttons do, from a tap on the thumbnail.
-  const fileSheet = (u: Upload): SheetSpec => ({
-    title: u.name,
-    subtitle: u.error ? `Upload failed: ${u.error}` : u.description || undefined,
-    groups: [
-      u.error ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, u.key) }] : [],
-      [
-        { label: 'Modify attachment', sub: 'File name and description', icon: 'pencil', run: () => setEditing(u.key) },
-        { label: 'Mark as spoiler', icon: 'eyeOff', toggle: true, checked: u.spoiler, run: () => changeUpload(u, { spoiler: !u.spoiler }) },
+  // As Discord's: the file's name, its picture large, its description (and name), the spoiler mark
+  // as a checkbox, and Remove file as a full-width red button.
+  const fileSheet = (u: Upload): SheetSpec => {
+    const kind = fileKind(u)
+    return {
+      title: u.name,
+      subtitle: u.error ? `Upload failed: ${u.error}` : undefined,
+      preview: <FilePreview upload={u} />,
+      groups: [
+        u.error ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, u.key) }] : [],
+        [
+          { label: kind === 'image' ? 'Image Description' : kind === 'video' ? 'Video Description' : 'File Description', icon: 'image', chevron: true, run: () => setEditing(u.key) },
+          { label: 'Mark as spoiler', icon: 'eyeOff', check: true, checked: u.spoiler, run: () => changeUpload(u, { spoiler: !u.spoiler }) },
+        ],
       ],
-      [{ label: 'Remove attachment', icon: 'trash', red: true, run: () => removeUpload(u) }],
-    ],
-  })
+      wide: { label: 'Remove file', icon: 'trash', red: true, run: () => removeUpload(u) },
+    }
+  }
   const canSchedule = useStore((d) => d.reminders !== null)
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
@@ -1097,35 +1140,43 @@ export function Composer({
     void photoLibrary().then((found) => { if (live) setLibrary(found) })
     return () => { live = false }
   }, [])
-  // How the sheet comes and goes, so the box never jumps. In the keyboard's place it takes the
-  // keyboard's room at once and rises inside it (`swap`); with no keyboard up it lifts the box
-  // with it as it rises (`lift`). Going, it lowers the box with it (`leaving`), or, when the
-  // keyboard is coming, keeps its room and slides away under it until the keyboard is up
-  // (`yielding`): then it goes in the same frame as the keyboard takes the room.
+  // How the sheet comes and goes, so the box never jumps and the keyboard and the sheet never hold
+  // the room under it at once. Where the keyboard lies over the page (a browser), the sheet takes
+  // its room at once in its place and rises inside it (`swap`), and when the keyboard comes back
+  // it keeps the room and slides away under it until the keyboard is up (`yielding`). In the app,
+  // whose shell moves the window with the keyboard, the room the keyboard gives up as the window
+  // grows is the room the sheet takes, on the keyboard's own clock (`lift`), and the room it gives
+  // back as the keyboard comes is the room the window loses (`leaving`). With no keyboard at all,
+  // the sheet lifts the box as it rises and lowers it as it goes. A turn taken halfway carries on
+  // from where the sheet is.
   const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding' } | null>(null)
   const addingNow = phone && !command && !recording ? adding : null
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const openAdding = () => {
-    const keyboard = document.documentElement.dataset['keyboard'] === 'open'
+    const keyboard = keyboardUp()
+    const shell = keyboardShell()
     // As tall as the keyboard it takes over from, so the box does not move. On a short screen (a
     // phone on its side) never so tall that the header, the box and the row of files a pick will
-    // add would be pushed off the screen; at least the handle and the bar.
+    // add (with the line it brings down under it) would be pushed off the screen; at least the
+    // handle and the bar.
     const chat = textarea.current?.closest('.chat')?.querySelector<HTMLElement>('.messages')?.clientHeight
-    const room = chat === undefined ? Infinity : chat + (keyboard ? keyboardHeight() : 0) - 10 - (uploads.length ? 0 : 77) - 24
+    const room = chat === undefined ? Infinity : chat + (keyboard ? keyboardHeight() : 0) - 10 - (uploads.length ? 0 : 77 + 24) - 24
     const height = Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
-    setAdding({ height, phase: keyboard ? 'swap' : 'lift' })
+    setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift' })
   }
   const closeAdding = (keyboard = false) => {
     if (keyboard) return void textarea.current?.focus()
     setAdding((a) => (!a || still() ? null : { ...a, phase: 'leaving' }))
   }
   // A tap in the box: the keyboard is on its way.
-  const yieldAdding = () => setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: 'yielding' }))
+  const yieldAdding = () => setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: keyboardShell() ? 'leaving' : 'yielding' }))
   useEffect(() => {
     if (adding?.phase === 'leaving') {
-      const id = window.setTimeout(() => setAdding(null), ATTACH_MOVE)
+      // On the keyboard's clock in the app (attach-sheet.css), else the sheet's own.
+      const shell = keyboardShell() && parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-duration'))
+      const id = window.setTimeout(() => setAdding(null), (shell || ATTACH_MOVE) + 30)
       return () => window.clearTimeout(id)
     }
     if (adding?.phase !== 'yielding') return
@@ -1253,7 +1304,7 @@ export function Composer({
     <>
       {phone && thumbs.length > 0 && (
         // A sideways drag here is the row's own, never the way back to the list.
-        <ul className="upload-row" aria-label="Attachments" data-swipe="off">
+        <ul ref={rowEnd} className="upload-row" aria-label="Attachments" data-swipe="off">
           {thumbs.map(({ u, leaving }) => (
             <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={() => setSheet(fileSheet(u))} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
           ))}
@@ -1261,7 +1312,7 @@ export function Composer({
       )}
       {/* Why each failed file failed, in the hub's words: a finger has no hover to read it from. */}
       {phone && uploads.some((u) => u.error) && (
-        <ul className="upload-reasons" role="alert" aria-label="Uploads that failed">
+        <ul ref={reasonsEnd} className="upload-reasons" role="alert" aria-label="Uploads that failed">
           {uploads.filter((u) => u.error).map((u) => (
             <li key={u.key}>
               <Icon name="warn" size={14} />
@@ -1368,6 +1419,8 @@ export function Composer({
             u && (
               <UploadEditor
                 upload={u}
+                // A phone opens it from Image Description in the file's sheet.
+                focus={phone ? 'description' : undefined}
                 onClose={() => setEditing(null)}
                 onSave={(name, description) => {
                   changeUpload(u, { name, description })
@@ -1551,7 +1604,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onFiles={addFiles} onClose={() => closeAdding()} />}
+      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => library && draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) })))} onFiles={addFiles} onClose={() => closeAdding()} />}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>

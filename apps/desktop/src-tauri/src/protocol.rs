@@ -217,9 +217,21 @@ fn mime(path: &str) -> &'static str {
 // "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
 // "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics"];
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick"];
 #[cfg(not(target_os = "ios"))]
 const FEATURES: &[&str] = &["upload-pieces"];
+
+#[cfg(target_os = "ios")]
+fn build_number() -> Option<String> {
+  use objc2_foundation::{NSBundle, NSString};
+  let value = NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str("CFBundleVersion"))?;
+  value.downcast::<NSString>().ok().map(|s| s.to_string())
+}
+
+#[cfg(not(target_os = "ios"))]
+fn build_number() -> Option<String> {
+  None
+}
 
 fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
   let state = app.state::<State>();
@@ -232,6 +244,9 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
   let body = serde_json::json!({
     "version": app.package_info().version.to_string(),
     "platform": std::env::consts::OS,
+    // The iPhone app's build number (CFBundleVersion, e.g. "2612021546"): one version is built many
+    // times a day, and Settings shows both so he can tell which he has.
+    "build": build_number(),
     "paired": hub.is_some(),
     "signedOut": hub.as_ref().map(|h| h.config.signed_out).unwrap_or(false),
     "origin": hub.as_ref().map(|h| h.config.origin()),

@@ -1526,3 +1526,16 @@ select.settings-input {
     transition: none;
   }
 }
+
+/* The app's version and build at the end of the sections: small, muted, selectable to copy. */
+.settings-version {
+  margin: 16px 10px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-muted);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.settings-phone-list > .settings-version {
+  margin: 20px 16px 8px;
+}

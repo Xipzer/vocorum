@@ -278,6 +278,16 @@ pub async fn photos_recent(app: AppHandle, limit: Option<u32>, before: Option<f6
   Err((app, limit, before, ELSEWHERE).3.into())
 }
 
+/// iOS's full photo picker, any number at once; resolves when it closes with the chosen Items
+/// (empty if cancelled). Nothing is read until photos_upload. See photos/ios/Sources/Picker.swift.
+#[tauri::command]
+pub async fn photos_pick(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+  #[cfg(target_os = "ios")]
+  return ios::items(&app, "pick", serde_json::json!({})).await;
+  #[cfg(not(target_os = "ios"))]
+  Err((app, ELSEWHERE).1.into())
+}
+
 #[tauri::command]
 pub async fn photos_get(app: AppHandle, ids: Vec<String>) -> Result<Vec<serde_json::Value>, String> {
   #[cfg(target_os = "ios")]

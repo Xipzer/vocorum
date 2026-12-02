@@ -1820,7 +1820,11 @@ function Main() {
   const owner = state?.hub_owner === true
   const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
   const [railPick, setRailPick] = useState<string | null>(null)
-  if (railFor(current) !== railPick) setRailPick(railFor(current))
+  // A server picked on a phone shows its list without opening anything, so the open page stays
+  // a rail entry's: picking the server still hands the column back to the server's list.
+  const [railLeft, setRailLeft] = useState<string | null>(null)
+  const railWanted = railLeft !== null && railLeft === current ? null : railFor(current)
+  if (railWanted !== railPick) setRailPick(railWanted)
   // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
   const shown = useRef(drawer)
   useLayoutEffect(() => {
@@ -2185,6 +2189,7 @@ function Main() {
     const state = store.data.state!
     setGuildPick(id)
     localStorage.setItem('guild', id)
+    setRailLeft(current)
     if (isPhone()) return
     const last = JSON.parse(localStorage.getItem('lastByGuild') ?? '{}')[id] as string | undefined
     const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(a.last_message_id ?? a.id, b.last_message_id ?? b.id) ? -1 : 1))[0]
@@ -2195,6 +2200,7 @@ function Main() {
   }
   const open = (id: string) => {
     setModal(null)
+    setRailLeft(null)
     setCurrent(id)
     setDrawer(false)
   }

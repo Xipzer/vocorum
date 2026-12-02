@@ -496,13 +496,23 @@ async function open(view: View, width?: number, features = true): Promise<{ cont
 // Threads whose agent is working: it types, as a running agent does, so the app's own working
 // line shows above the message box (it stays up while the page's clock is held).
 const TYPING: Key[] = ['working', 'queue', 'tags', 'scratch', 'legacy', 'spoken']
+// The agent types, as a running one does every few seconds while it works, until the page shows
+// `shows`. Typing reaches a page only as it happens: one sent before a page just opened or
+// reloaded has its live connection is not seen there, as on Discord.
+async function types(page: Page, channelId: string, shows: Locator = working(page)) {
+  const th = (await bot.channels.fetch(channelId)) as ThreadChannel
+  for (const until = Date.now() + 15_000; ;) {
+    await th.sendTyping()
+    if (await shows.waitFor({ timeout: 1500 }).then(() => true, () => false)) return
+    if (Date.now() > until) return shows.waitFor({ timeout: 1 })
+  }
+}
 async function go(page: Page, key: Key, query = '') {
   await visit(page, `${origin}/#/c/${ids[key]}${query}`)
   await page.locator('.composer textarea').waitFor()
   await page.locator('.app .chat .message, .chat .message').last().waitFor()
   if (!TYPING.includes(key)) return
-  await ((await bot.channels.fetch(ids[key])) as ThreadChannel).sendTyping()
-  await working(page).waitFor()
+  await types(page, ids[key])
 }
 // The working line as main has it: the dots and "<agent> is working", above the box.
 const working = (page: Page) => page.locator('.footer .footer-line', { has: page.locator('.working-dots') })
@@ -998,8 +1008,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await fields.report(ids.queue, [...queueItems(), ...Array.from({ length: 46 }, (_, i): QueueItem => ({ id: `bulk-${i}`, from: { kind: i % 2 ? 'routine' : 'agent', name: i % 2 ? 'Hourly sync' : 'Laptop' }, text: `Check the import for batch ${i + 1} and report the rows it skipped`, queuedAt: NOW - (45 + i) * MIN }))], { total: 63 })
       await page.reload()
       await strip(page).locator('.strip-count', { hasText: '63 waiting' }).waitFor()
-      await ((await bot.channels.fetch(ids.queue)) as ThreadChannel).sendTyping()
-      await working(page).waitFor()
+      await types(page, ids.queue)
       await openList()
       await page.waitForTimeout(350)
       const rows = await list.locator('.queue-rows').evaluate((el) => ({ shown: el.clientHeight, all: el.scrollHeight, window: innerHeight, count: el.querySelectorAll('.queue-row').length }))
@@ -1016,8 +1025,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
       await page.reload()
       await strip(page).locator('.strip-count', { hasText: '4 waiting' }).waitFor()
-      await ((await bot.channels.fetch(ids.queue)) as ThreadChannel).sendTyping()
-      await working(page).waitFor()
+      await types(page, ids.queue)
       if (!phone) expect((await strip(page).locator('.strip-count').innerText()).replace(/\s+/g, ' ').trim()).toBe('4 waiting · as of 14:02')
       await openList()
       await page.waitForTimeout(350)
@@ -1263,8 +1271,7 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place 
       const [idleBox, idleLine] = after ? [await boxOf(), await lineOf()] : [null, null]
       const th = (await bot.channels.fetch(ids.waking)) as ThreadChannel
       await th.send('-# ┣ read assets/icons')
-      await th.sendTyping()
-      await working(page).waitFor()
+      await types(page, ids.waking)
       await page.mouse.move(0, 0)
       await still(page, `switch-working-${view}`)
       if (after) {
@@ -1498,8 +1505,7 @@ test.skipIf(!after)('voice notes: queued and forked as chosen, a retried note ke
     await page.reload()
     await page.locator('.composer textarea').waitFor()
     await page.getByText('Unsent voice note', { exact: true }).waitFor()
-    await ((await bot.channels.fetch(ids.spoken)) as ThreadChannel).sendTyping()
-    await way(page, 'Interrupt').waitFor()
+    await types(page, ids.spoken, way(page, 'Interrupt'))
     expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
     await page.unroute('**/client/uploads')
     const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))

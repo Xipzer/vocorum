@@ -414,6 +414,22 @@
     left: 16px;
     right: 16px;
   }
+  /* With files above the box, the line sits between their row and the box: the box keeps its
+     24pt under the row, the line lies there, and the chat keeps no room of its own for it, so the
+     chat gives up the row's height and no more. Whatever opens above the box opens above the row. */
+  .footer:has(> .upload-row) > .composer-box {
+    margin-top: 24px;
+  }
+  .footer:has(> .upload-row) > .status-line {
+    top: var(--stack-h, 77px);
+    bottom: auto;
+  }
+  .chat:has(.footer > .upload-row) .status-room {
+    display: none;
+  }
+  .footer:has(> .upload-row) .composer-box > .palette {
+    bottom: calc(100% + 24px + var(--stack-h, 77px) + 8px);
+  }
   /* While a recording is held, its hint takes the line above the box. */
   .footer:has(.rec-tip) > .footer-line,
   .footer:has(.rec-tip) > .status-line {
@@ -472,6 +488,13 @@
     background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--backdrop, var(--bg-2)) 42%, transparent) 22px, color-mix(in srgb, var(--backdrop, var(--bg-2)) 100%, transparent) 32px);
     pointer-events: none;
     visibility: visible;
+  }
+  /* Under the files' row, the line has the box's room beneath it and the row above: the chat
+     fades out over its last 22pt above the row instead, where it is cut. */
+  .footer:has(> .upload-row) > .status-line::before {
+    top: calc(-22px - var(--stack-h, 77px));
+    bottom: calc(100% + var(--stack-h, 77px));
+    background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--backdrop, var(--bg-2)) 42%, transparent));
   }
 }
 
@@ -646,4 +669,53 @@
   .rec-dot {
     animation: none;
   }
+}
+
+/* A file's options on a phone, as Discord's: its picture large and whole under the name (at most
+   40% of the screen's height), then the rows, then Remove file as a full-width red button. */
+.sheet-preview {
+  display: grid;
+  place-items: center;
+  margin: 4px 0 20px;
+}
+.sheet-preview > :is(img, video) {
+  display: block;
+  max-width: 100%;
+  max-height: 40dvh;
+  object-fit: contain;
+  border-radius: 12px;
+}
+.sheet-preview-file {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  width: 160px;
+  height: 160px;
+  border-radius: 12px;
+  background: var(--bg-4);
+  color: var(--text-muted);
+}
+.sheet-preview-file .num {
+  font: 600 13px/16px var(--font);
+  letter-spacing: 0.04em;
+}
+.sheet-wide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 16px;
+  border-radius: 12px;
+  background: var(--fill-control-hover);
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.sheet-wide.red {
+  background: var(--danger);
+  color: #fff;
+}
+.sheet-wide.red:active {
+  background: color-mix(in srgb, var(--danger) 85%, #000);
 }

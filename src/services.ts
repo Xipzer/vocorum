@@ -102,6 +102,7 @@ export class Services {
   private units = new Map<string, ServiceSummary & { fileMtime: number | null }>()
   private timer: NodeJS.Timeout | null = null
   private polling: Promise<void> | null = null
+  private next: Promise<void> | null = null
   private origins = new Map<string, string[]>()
   private originsAt = 0
   readonly available: Promise<boolean>
@@ -143,8 +144,11 @@ export class Services {
     return file.includes('/transient/')
   }
 
+  // One poll at a time. One asked for while another runs is run again after it: what it was
+  // asked for (a unit command just seen in a thread) may have come too late for the one running.
   poll(first = false): Promise<void> {
-    this.polling ??= this.doPoll(first).finally(() => (this.polling = null))
+    if (this.polling) return (this.next ??= this.polling.then(() => { this.next = null; return this.poll(first) }, () => { this.next = null; return this.poll(first) }))
+    this.polling = this.doPoll(first).finally(() => (this.polling = null))
     return this.polling
   }
 

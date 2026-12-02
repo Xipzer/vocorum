@@ -19,6 +19,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
+import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
@@ -46,9 +47,19 @@ type NavGroup = { heading?: string; items: NavItem[] }
 
 const usePhone = () => useMediaQuery(PHONE)
 
+// The app's version and build under the sections, as Discord's settings end: only inside the app.
+function AppVersion() {
+  const [text, setText] = useState('')
+  useEffect(() => {
+    if (!native) return
+    void appInfo().then((info) => setText(`Vocorum ${info.version}${info.build ? ` (${info.build})` : ''}`), () => {})
+  }, [])
+  return text ? <p className="settings-version">{text}</p> : null
+}
+
 // --- the shell
 
-function Shell({ label, groups, section, onSection, title, onClose, dialog, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; children: ReactNode }) {
+function Shell({ label, groups, section, onSection, title, onClose, dialog, footer, children }: { label: string; groups: NavGroup[]; section: string | null; onSection: (id: string | null) => void; title: string; onClose: () => void; dialog?: boolean; footer?: ReactNode; children: ReactNode }) {
   const phone = usePhone()
   const layer = useRef<HTMLDivElement>(null)
   const closeRef = useRef(onClose)
@@ -142,6 +153,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, chil
                   </div>
                 </section>
               ))}
+              {footer}
             </div>
           </div>
         ) : (
@@ -176,6 +188,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, chil
             ))}
           </div>
         ))}
+        {footer}
       </nav>
     </div>
   )
@@ -943,7 +956,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'permissions' ? <ServerPermissionsPage state={state} />
     : null
   return (
-    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!phone && !serverSection}>
+    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!phone && !serverSection} footer={(phone || !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )

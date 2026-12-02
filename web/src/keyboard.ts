@@ -17,6 +17,11 @@ let lastHeight = 0
 let settle = () => {}
 export const keyboardHeight = () => lastHeight
 export const settleKeyboard = () => settle()
+/** The app's shell moves the window with the keyboard (it marks the page with data-kb, and its app
+ *  info lists the feature); elsewhere the keyboard lies over the page and this file docks it. */
+export const keyboardShell = () => 'kb' in document.documentElement.dataset || appCan('keyboard')
+/** Whether the keyboard is up, as the shell or the dock says. */
+export const keyboardUp = () => (keyboardShell() ? document.documentElement.dataset['kb'] === 'open' : document.documentElement.dataset['keyboard'] === 'open')
 
 export function installKeyboardDock() {
   const vv = window.visualViewport
@@ -29,7 +34,7 @@ export function installKeyboardDock() {
 
   // The app's shell moves the web view with the keyboard: it marks the page (data-kb) before each
   // move, and its app info lists the feature.
-  const shellSizes = () => 'kb' in root.dataset || appCan('keyboard')
+  const shellSizes = keyboardShell
   const isField = (el: Element | null) => Boolean(el && (el.matches('textarea, input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]), [contenteditable=true]')))
   const apply = () => {
     // A keyboard that shrinks the window itself (the iPhone app, which ends its web view at the

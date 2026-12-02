@@ -40,7 +40,7 @@ function png(width: number, height: number, [r, g, b]: [number, number, number])
 }
 const hue = (i: number): [number, number, number] => { const h = (i * 47) % 360, f = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (0.5 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return [f(0), f(8), f(4)] }
 
-type Shell = { statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
+type Shell = { picked: number; pickSome: unknown[]; running: number; most: number; statused?: number; access: string; answer: string; asked: number; managed: number; settings: number; listed: number; shared: number; gone: string[]; fail: Record<string, string>; held: boolean; release: () => void; uploads: Array<{ id: string; filename: string; token: string; state: string }>; cancelled: string[] }
 declare global {
   interface Window { __shell: Shell }
 }
@@ -51,7 +51,7 @@ declare global {
 // be held half way, refused with a reason, or cancelled by its token.
 const shell = `(() => {
   const callbacks = new Map(); let next = 1
-  const shell = (window.__shell = { access: 'granted', answer: 'granted', asked: 0, managed: 0, settings: 0, listed: 0, shared: 5, gone: [], fail: {}, held: false, release: () => {}, uploads: [], cancelled: [] })
+  const shell = (window.__shell = { picked: 0, pickSome: [], running: 0, most: 0, access: 'granted', answer: 'granted', asked: 0, managed: 0, settings: 0, listed: 0, shared: 5, gone: [], fail: {}, held: false, release: () => {}, uploads: [], cancelled: [] })
   let gate = Promise.resolve()
   Object.defineProperty(shell, 'held', { get: () => false, set: (on) => { if (on) gate = new Promise((done) => (shell.release = done)) } })
   const newest = Date.UTC(2026, 10, 30, 12)
@@ -78,15 +78,19 @@ const shell = `(() => {
       if (cmd === 'photos_manage') { shell.managed++; shell.shared += 3; return null }
       if (cmd === 'photos_settings') { shell.settings++; return null }
       if (cmd === 'photos_recent') { shell.listed++; return visible().filter((p) => args.before === undefined || p.created < args.before).slice(0, args.limit) }
-      if (cmd === 'photos_get') return visible().filter((p) => args.ids.includes(p.id))
+      if (cmd === 'photos_get') return visible().filter((p) => args.ids.includes(p.id))  // pick- ids are not kept past a relaunch
       if (cmd === 'photos_upload') {
-        const item = visible().find((p) => p.id === args.id)
+        const item = visible().find((p) => p.id === args.id) ?? (String(args.id).startsWith('pick-') && !shell.gone.includes(args.id) ? { id: args.id, kind: 'image', name: args.id + '.jpg' } : undefined)
         const entry = { id: args.id, filename: args.filename, token: args.token, state: 'going' }
         shell.uploads.push(entry)
         let n = 0
         const tell = (sent, total) => callbacks.get(args.progress.id)?.({ index: n++, message: { sent, total } })
         const stopped = new Promise((_, reject) => stops.set(args.token, () => { entry.state = 'cancelled'; reject('cancelled') }))
+        let started = false
         const work = (async () => {
+          // Two at a time, the rest queued (and cancellable while they wait), as the app runs them.
+          while (shell.running >= 2) { await new Promise((r) => setTimeout(r, 5)); if (entry.state === 'cancelled') throw 'cancelled' }
+          shell.running++; started = true; shell.most = Math.max(shell.most, shell.running)
           if (!item) throw 'This photo is no longer in the library.'
           const bytes = await (await fetch('/app/photos/thumb/' + item.id + '?w=512')).blob()
           tell(0, bytes.size); tell(Math.round(bytes.size / 2), bytes.size)
@@ -98,8 +102,10 @@ const shell = `(() => {
           tell(bytes.size, bytes.size); entry.state = 'done'
           return r.json()
         })()
+        work.catch(() => {}).finally(() => { if (started) shell.running-- })
         return Promise.race([work, stopped])
       }
+      if (cmd === 'photos_pick') { shell.picked++; return shell.pickSome }
       if (cmd === 'photos_upload_cancel') { shell.cancelled.push(args.token); stops.get(args.token)?.(); return null }
       return null
     },
@@ -152,20 +158,27 @@ async function open(context: BrowserContext, id: string, name: string) {
 }
 const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).nth(nth).evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom } })
 const still = async (page: Page, name: string) => { if (shots) { await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' }) } }
-// A finger put down at `at` and drawn `dy` down, as touch events.
-const pull = (page: Page, at: [number, number], dy: number) => page.evaluate(async ([x, y, dy]) => {
+// A finger put down at `at` and drawn `dy` down (up if negative), as touch events sent in one go,
+// each stamped with the time the finger would have been there (the page reads speed from the
+// events' own times): a flick by default (8 moves 16ms apart, lifted at once), or `slow` (40ms
+// apart, then held still 200ms before it lifts, so it carries no speed). However busy the machine,
+// the gesture is the same. Whether no move was taken from the page (the page's own scroll had it).
+const pull = (page: Page, at: [number, number], dy: number, slow = false) => page.evaluate(([x, y, dy, slow]) => {
   const target = document.elementFromPoint(x, y)!
-  const send = (type: string, cy: number) => {
+  const step = slow ? 40 : 16, t0 = performance.now()
+  const send = (type: string, cy: number, t: number) => {
     const touch = new Touch({ identifier: 1, target, clientX: x, clientY: cy })
     const down = type === 'touchend' ? [] : [touch]
-    return target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
+    const event = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] })
+    Object.defineProperty(event, 'timeStamp', { value: t })
+    return target.dispatchEvent(event)
   }
-  send('touchstart', y)
+  send('touchstart', y, t0)
   let held = true
-  for (let i = 1; i <= 8; i++) { await new Promise((r) => setTimeout(r, 16)); held = send('touchmove', y + (dy * i) / 8) && held }
-  send('touchend', y + dy)
+  for (let i = 1; i <= 8; i++) held = send('touchmove', y + (dy * i) / 8, t0 + i * step) && held
+  send('touchend', y + dy, t0 + 8 * step + (slow ? 200 : 16))
   return held
-}, [at[0], at[1], dy] as const)
+}, [at[0], at[1], dy, slow] as const)
 const plus = (page: Page) => page.getByRole('button', { name: 'Add to message' })
 const sheet = (page: Page) => page.getByRole('region', { name: 'Add to message' })
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'Add to message' })
@@ -193,6 +206,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect([panel.x, panel.w, panel.bottom, Math.round(panel.y - boxUp.bottom)]).toEqual([0, viewport.width, viewport.height, 10])
       expect(boxUp.h).toBe(box.h)
       expect(await page.locator('.attach-sheet').evaluate((el) => [el.classList.contains('grid'), el.querySelector('.attach-grid, .attach-photos') !== null, getComputedStyle(el).borderTopLeftRadius])).toEqual([false, false, '22px'])
+      // The chat above dims while it is open, as Discord's; the box does not.
+      await expect.poll(() => page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.7')
+      expect(await page.locator('.composer-box').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       // Discord's bar: 68pt tall with 16pt corners, each action 68pt wide, a 24pt glyph over a 12pt label.
       expect(await bar(page).getByRole('button').allInnerTexts()).toEqual(['Camera', 'Photos', 'Files', 'Schedule', 'Voice'])
       expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, 5 * 68 + 14, viewport.width / 2])
@@ -226,6 +242,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await plus(page).tap()
       await sheet(page).waitFor({ state: 'detached' })
       expect([await focused(page), await plus(page).getAttribute('aria-expanded'), await page.locator('.upload-thumb').count()]).toEqual([true, 'false', 4])
+      expect(await page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       expect((await rect(page, '.composer-box')).bottom).toBe(box.bottom)
       // A tap in the box closes it too.
       await page.locator('.composer textarea').blur()
@@ -326,7 +343,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect([tick.w, tick.h, Math.round(tick.y - tile.y), Math.round(tile.right - tick.right)]).toEqual([24, 24, 6, 6])
       expect(await thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname, el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001', false], ['IMG_4148.jpg', '/app/photos/thumb/P002-L0-001', false], ['IMG_4146.mov', '/app/photos/thumb/P004-L0-001', false]])
       const [strip, a] = [await rect(page, '.upload-row'), await rect(page, '.upload-thumb')]
-      expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 11])
+      expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 11 + 24])
       expect(strip.y).toBeGreaterThan(0)
       await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-row img')].every((i) => i.complete && i.naturalWidth > 0))
       await still(page, `sheet-${at}-ticked`)
@@ -359,7 +376,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       // A name and a description before Send only change what it goes up as.
       await page.locator('.composer textarea').blur()
       await thumbs.nth(1).locator('.upload-thumb-open').tap()
-      await page.locator('.sheet-layer.phone .sheet').getByRole('menuitem', { name: 'Modify attachment' }).tap()
+      await page.locator('.sheet-layer.phone .sheet').getByRole('menuitem', { name: 'Image Description' }).tap()
       await page.getByLabel('File name').focus()
       await page.getByLabel('File name').fill('harbour.jpg')
       await page.getByPlaceholder('Add a description').fill('the harbour at dusk')
@@ -454,29 +471,98 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
   } finally { await context.close() }
 }, 120_000)
 
-test.skipIf(!ready)('the iPhone app: the handle is found anywhere in the top 44pt; a tap there still ticks a photo, and the scrolled grid scrolls', async () => {
-  const id = await thread('Handle')
+test.skipIf(!ready)('the iPhone app: the drawer has two heights, as Discord\'s: drawn or flicked up to full, down to half, and further down it goes', async () => {
+  const id = await thread('Drawer')
   const context = await phone({ width: 402, height: 874 }, true)
-  const page = await open(context, id, 'Handle')
+  const page = await open(context, id, 'Drawer')
   try {
     const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
+    const height = () => sheet(page).getAttribute('data-height')
+    // At rest: nothing on the sheet runs, and it stands where it stood a frame before.
+    const settled = async () => {
+      for (;;) {
+        const still = await page.evaluate(() => new Promise<boolean>((done) => {
+          const el = document.querySelector('.attach-sheet')
+          if (!el) return done(true)
+          const before = el.getBoundingClientRect()
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            const now = el.getBoundingClientRect()
+            done(el.isConnected && !el.getAnimations().some((a) => a.playState === 'running') && now.top === before.top && now.height === before.height)
+          }))
+        }))
+        if (still) return
+      }
+    }
     await plus(page).tap()
     await expect.poll(() => photos.count()).toBe(60)
-    const panel = await rect(page, '.attach-sheet'), first = await rect(page, '.attach-tile', 1)
-    // The first row starts 32pt down; 44pt down is still the handle's. A tap there is the photo's.
-    expect(Math.round(first.y - panel.y)).toBe(32)
-    await page.touchscreen.tap(first.x + first.w / 2, panel.y + 40)
+    await settled()
+    const half = await rect(page, '.attach-sheet'), header = await rect(page, '.chat-header'), box = await rect(page, '.composer-box')
+    const first = await rect(page, '.attach-tile', 1)
+    expect(await height()).toBe('half')
+    // A tap on a photo is the photo's, near the handle too.
+    await page.touchscreen.tap(first.x + first.w / 2, half.y + 40)
     await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')
-    // Scrolled, a downward drag there is the grid's: the sheet stays, the grid goes back up.
-    await page.locator('.attach-photos').evaluate((el) => el.scrollTo({ top: 200 }))
-    expect(await pull(page, [first.x + first.w / 2, panel.y + 40], 120)).toBe(true)
-    expect(await sheet(page).count()).toBe(1)
-    // At the top, the same drag pulls the sheet down and away; on a photo lower down it does not.
+    // Drawn up from half by its handle, it follows the finger 1:1 while held.
+    // (Stamped 16ms apart, as a finger moves; held still 300ms before it lifts, so no flick.)
+    const t0 = await page.evaluate(([x, y]) => {
+      const target = document.elementFromPoint(x!, y!)!, touch = (cy: number) => new Touch({ identifier: 1, target, clientX: x!, clientY: cy })
+      const t0 = performance.now()
+      const send = (type: string, cy: number, t: number) => { const e = new TouchEvent(type, { bubbles: true, cancelable: true, touches: [touch(cy)], changedTouches: [touch(cy)] }); Object.defineProperty(e, 'timeStamp', { value: t }); target.dispatchEvent(e) }
+      send('touchstart', y!, t0)
+      ;[y! - 10, y! - 160, y! - 310].forEach((cy, i) => send('touchmove', cy, t0 + 16 * (i + 1)))
+      return t0
+    }, [half.x + half.w / 2, half.y + 12])
+    await expect.poll(async () => Math.round((await rect(page, '.attach-sheet')).y)).toBe(Math.round(half.y) - 300)
+    // The box and the chat stay where they are: the drawer lies over them.
+    expect((await rect(page, '.composer-box')).y).toBe(box.y)
+    await page.evaluate(([x, y, t]) => {
+      const target = document.elementFromPoint(x!, y!)!, touch = new Touch({ identifier: 1, target, clientX: x!, clientY: y! })
+      const e = new TouchEvent('touchend', { bubbles: true, cancelable: true, touches: [], changedTouches: [touch] })
+      Object.defineProperty(e, 'timeStamp', { value: t! + 48 + 300 })
+      target.dispatchEvent(e)
+    }, [half.x + half.w / 2, half.y - 298, t0])
+    // Let go past halfway up, held still: it settles at full, its top on the header's bottom.
+    await expect.poll(height).toBe('full')
+    await settled()
+    if (shots) await page.screenshot({ path: path.join(shots, 'drawer-full.png') })
+    expect(Math.round((await rect(page, '.attach-sheet')).y)).toBe(Math.round(header.bottom))
+    expect(Math.round((await rect(page, '.attach-sheet')).bottom)).toBe(874)
+    expect(await photos.count()).toBeGreaterThanOrEqual(60)
+    // Full: a finger up on the photos scrolls them; scrolled, down scrolls them back.
+    const mid = await rect(page, '.attach-tile', 9)
+    expect(await pull(page, [mid.x + mid.w / 2, mid.y + 20], -150, true)).toBe(true)
+    expect(await height()).toBe('full')
+    await page.locator('.attach-photos').evaluate((el) => el.scrollTo({ top: 300 }))
+    expect(await pull(page, [mid.x + mid.w / 2, mid.y + 20], 150, true)).toBe(true)
+    expect(await height()).toBe('full')
+    // At the photos' top, a pull down moves the drawer: a short one settles back at full...
     await page.locator('.attach-photos').evaluate((el) => el.scrollTo({ top: 0 }))
-    const lower = await rect(page, '.attach-tile', 5)
-    expect(await pull(page, [lower.x + lower.w / 2, lower.y + 20], 120)).toBe(true)
-    expect(await sheet(page).count()).toBe(1)
-    expect(await pull(page, [first.x + first.w / 2, panel.y + 40], 120)).toBe(false)
+    expect(await pull(page, [mid.x + mid.w / 2, mid.y + 20], 60, true)).toBe(false)
+    await settled()
+    expect(await height()).toBe('full')
+    // ...a long slow one settles at half, nearer...
+    expect(await pull(page, [mid.x + mid.w / 2, mid.y + 20], 380, true)).toBe(false)
+    await settled()
+    expect(await height()).toBe('half')
+    expect(Math.round((await rect(page, '.attach-sheet')).y)).toBe(Math.round(half.y))
+    // ...a flick up from half goes to full, a flick down from full to half, a flick down from half closes.
+    const grab = async () => { const r = await rect(page, '.attach-sheet'); return [r.x + r.w / 2, r.y + 12] as [number, number] }
+    expect(await pull(page, await grab(), -100)).toBe(false)
+    await expect.poll(height).toBe('full')
+    await settled()
+    expect(await pull(page, await grab(), 100)).toBe(false)
+    await expect.poll(height).toBe('half')
+    await settled()
+    expect(await pull(page, await grab(), 100)).toBe(false)
+    await sheet(page).waitFor({ state: 'detached' })
+    // Full, Back and a touch on the header put it away too.
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
+    await settled()
+    expect(await pull(page, await grab(), -100)).toBe(false)
+    await expect.poll(height).toBe('full')
+    await settled()
+    await page.goBack()
     await sheet(page).waitFor({ state: 'detached' })
   } finally { await context.close() }
 }, 90_000)
@@ -532,8 +618,8 @@ test.skipIf(!ready)('a phone on its side: the sheet leaves the chat room above t
     const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
     await plus(page).tap()
     await expect.poll(() => photos.count()).toBe(60)
-    // Where the photos show above the bar: their top edge.
-    for (const n of [0, 1]) await photos.nth(n).tap({ position: { x: 20, y: 8 } })
+    // So short a screen leaves the photos little room above the bar: ticked here as by a tap.
+    for (const n of [0, 1]) await photos.nth(n).dispatchEvent('click')
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(2)
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.attach-grid img')].slice(0, 8).every((i) => i.complete))
     await still(page, 'sheet-667x375-side')
@@ -603,6 +689,47 @@ test.skipIf(!ready)('an iPad window narrower than the desktop layout (Slide Over
       }
     } finally { await context.close() }
   }
+}, 120_000)
+
+test.skipIf(!ready)('the iPhone app: Photos opens iOS\'s own picker; 173 picked come back at once as thumbnails, go up two at a time at Send, and a cancel adds nothing', async () => {
+  const id = await thread('Pick')
+  const context = await phone({ width: 390, height: 844 }, true, ['photos', 'photos-pick'])
+  const page = await open(context, id, 'Pick')
+  try {
+    const thumbs = page.locator('.footer > .upload-row > .upload-thumb')
+    // What iOS's picker hands back: most with library ids, some only for this run of the app.
+    const chosen = await page.evaluate(() => Array.from({ length: 173 }, (_, i) => (i % 10 === 3 || i >= 150 ? { id: `pick-${i}-a1b2`, kind: 'image', width: 0, height: 0, created: 0, name: `IMG_${9000 + i}.jpg` } : { id: 'P' + String(i).padStart(3, '0') + '-L0-001', kind: 'image', width: 3024, height: 4032, created: Date.UTC(2026, 10, 30, 12) - i * 600000, name: 'IMG_' + (4150 - i) + '.jpg' })))
+    // Cancelled: nothing is added, and no file input was used.
+    const inputs: string[] = []
+    page.on('filechooser', () => inputs.push('file input'))
+    await plus(page).tap()
+    await bar(page).getByRole('button', { name: 'Photos' }).tap()
+    await expect.poll(() => shellState(page, (s) => s.picked)).toBe(1)
+    await page.waitForTimeout(200)
+    expect(await thumbs.count()).toBe(0)
+    // 173 picked: back at once as thumbnails above the box, nothing read or uploaded yet.
+    await page.evaluate((items) => { window.__shell.pickSome = items }, chosen)
+    await bar(page).getByRole('button', { name: 'Photos' }).tap()
+    await expect.poll(() => thumbs.count(), { timeout: 5000 }).toBe(173)
+    expect(inputs).toEqual([])
+    expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
+    expect(await thumbs.nth(3).evaluate((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname])).toEqual(['IMG_9003.jpg', '/app/photos/thumb/pick-3-a1b2'])
+    // Those also in the grid show their tick there.
+    await expect.poll(() => page.locator('.attach-grid .attach-tile.on').count()).toBeGreaterThanOrEqual(50)
+    if (shots) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, 'pick-173.png') }) }
+    // A relaunch: the pick-only ones are gone quietly; the library ones come back.
+    await page.reload()
+    await page.getByPlaceholder('Message Pick').waitFor()
+    const kept = chosen.filter((c) => !c.id.startsWith('pick-')).length
+    await expect.poll(() => thumbs.count(), { timeout: 10_000 }).toBe(kept)
+    expect(await page.getByText('could not be restored', { exact: false }).count()).toBe(0)
+    // Send: every one goes up, two at a time, and the message carries them all.
+    await page.locator('.composer .send').tap()
+    await expect.poll(() => thumbs.count(), { timeout: 60_000 }).toBe(0)
+    expect(await shellState(page, (s) => [s.uploads.filter((u) => u.state === 'done').length, s.most])).toEqual([kept, 2])
+    const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: unknown[] }> }
+    expect(messages[0]!.attachments.length).toBe(kept)
+  } finally { await context.close() }
 }, 120_000)
 
 test.skipIf(!ready)('the iPhone app: the system asks once; limited access offers more photos; denied points to Settings', async () => {

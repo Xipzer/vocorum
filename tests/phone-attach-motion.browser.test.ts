@@ -58,6 +58,40 @@ const keyboard = (height: number) => `(() => {
   })
 })()`
 
+// What the app starts, recorded the moment React has put it on the page, whatever the frame rate:
+// a busy machine can paint a 250 ms motion in one or two frames, or end it before anything looks.
+// The animations a new thumbnail starts with, by name. For each motion of the + sheet, where the
+// box's bottom edge is at every frame a 60 fps screen paints during it: read in that same task
+// from a paused copy of each of the sheet's new animations and transitions at that time, laid over the live
+// one and removed again before anything is painted.
+const motionRecorder = `(() => {
+  const w = window, seen = new WeakSet(), left = new WeakSet()
+  w.__motion = { thumbs: [], leaving: [], sheet: [] }
+  new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (n instanceof Element) for (const el of [n, ...n.querySelectorAll('.upload-thumb')]) if (el.matches('.upload-thumb') && !seen.has(el)) { seen.add(el); w.__motion.thumbs.push(el.getAnimations().map((a) => a.animationName)) }
+    for (const r of records) if (r.type === 'attributes' && r.target.matches('.upload-thumb.leaving') && !left.has(r.target)) {
+      left.add(r.target)
+      const el = r.target
+      w.__motion.leaving.push([el.getAttribute('aria-hidden'), el.hasAttribute('inert'), el.getAttribute('data-was'), el.querySelector('img').naturalWidth > 0, el.getAnimations().map((a) => a.animationName)])
+    }
+    const sheet = document.querySelector('.attach-sheet'), box = document.querySelector('.composer-box')
+    if (!sheet || !box) return
+    const fresh = sheet.getAnimations().filter((a) => (a instanceof CSSAnimation || a instanceof CSSTransition) && !seen.has(a))
+    if (!fresh.length) return
+    for (const a of fresh) seen.add(a)
+    const parts = fresh.map((a) => ({ keyframes: a.effect.getKeyframes(), duration: Number(a.effect.getTiming().duration) }))
+    const end = Math.max(...parts.map((p) => p.duration)), points = []
+    for (let at = 1000 / 60; at < end; at += 1000 / 60) {
+      const copies = parts.map(({ keyframes, duration }) => { const c = sheet.animate(keyframes, { duration, fill: 'both' }); c.pause(); c.currentTime = Math.min(at, duration); return c })
+      points.push(Math.round(box.getBoundingClientRect().bottom))
+      for (const c of copies) c.cancel()
+    }
+    w.__motion.sheet.push({ names: fresh.map((a) => a.animationName ?? a.transitionProperty), points })
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'inert', 'aria-hidden'] })
+})()`
+// The sheet's motions recorded since the last call: [names, the box's bottom at each 60 fps frame].
+const sheetMotions = (page: Page) => page.evaluate(() => (window as unknown as { __motion: { sheet: Array<{ names: string[]; points: number[] }> } }).__motion.sheet.splice(0))
+
 let t: Awaited<ReturnType<typeof startTestHub>>
 let owner: Awaited<ReturnType<typeof pairedDevice>>
 let browser: Browser
@@ -78,6 +112,7 @@ async function open(name: string, reduced = false) {
   const context = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'dark', reducedMotion: reduced ? 'reduce' : 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   await context.addInitScript(keyboard(KEYBOARD))
+  await context.addInitScript(motionRecorder)
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
   await page.getByPlaceholder(`Message ${name}`).waitFor()
@@ -108,14 +143,22 @@ test.skipIf(!ready)('with the keyboard up, the sheet takes its place and gives i
     expect(above).toBe(874 - KEYBOARD - 10)
     // Keyboard to sheet. With no photo grid (a browser) the sheet is shorter than the keyboard:
     // from where it was, the box comes down to the sheet's top as the keyboard goes, by small steps.
+    await sheetMotions(page)
     let seen = await track(page, () => plus(page).tap())
     const low = await rest(page)
     expect(await sheet(page).evaluate((el) => el.classList.contains('swap'))).toBe(true)
     expect(low).toBeGreaterThan(above + 100)
-    expect(seen.find((y) => y !== above) ?? low).toBeLessThan(above + 60)
+    // Every frame painted lies between the two places and never goes back...
     expect(seen.every((y) => y >= above && y <= low)).toBe(true)
     expect(seen.slice(1).every((y, i) => y >= seen[i]!)).toBe(true)
-    expect(new Set(seen.filter((y) => y > above && y < low)).size).toBeGreaterThanOrEqual(3)
+    // ...and the motion, frame by frame at 60 fps, goes by small steps.
+    let [motion] = await sheetMotions(page)
+    expect(motion!.names).toContain('attach-settle')
+    let at = motion!.points
+    expect(at.find((y) => y !== above) ?? low).toBeLessThan(above + 60)
+    expect(at.every((y) => y >= above && y <= low)).toBe(true)
+    expect(at.slice(1).every((y, i) => y >= at[i]!)).toBe(true)
+    expect(new Set(at.filter((y) => y > above && y < low)).size).toBeGreaterThanOrEqual(3)
     // Sheet to keyboard, by a tap in the box: the box goes back up as the keyboard comes, and the
     // sheet goes in the frame the keyboard takes its room.
     seen = await track(page, () => page.locator('.composer textarea').tap())
@@ -123,7 +166,12 @@ test.skipIf(!ready)('with the keyboard up, the sheet takes its place and gives i
     expect(await rest(page)).toBe(above)
     expect(seen.every((y) => y >= above && y <= low)).toBe(true)
     expect(seen.slice(1).every((y, i) => y <= seen[i]!)).toBe(true)
-    expect(new Set(seen.filter((y) => y > above && y < low)).size).toBeGreaterThanOrEqual(3)
+    ;[motion] = await sheetMotions(page)
+    expect(motion!.names).toContain('attach-unsettle')
+    at = motion!.points
+    expect(at.every((y) => y >= above && y <= low)).toBe(true)
+    expect(at.slice(1).every((y, i) => y <= at[i]!)).toBe(true)
+    expect(new Set(at.filter((y) => y > above && y < low)).size).toBeGreaterThanOrEqual(3)
     // And by the X, the same.
     await plus(page).tap()
     await sheet(page).waitFor()
@@ -141,13 +189,20 @@ test.skipIf(!ready)('with no keyboard, the box rides up on the sheet and down wi
   const page = await open('Lift')
   try {
     const low = await rest(page)
+    await sheetMotions(page)
     let seen = await track(page, () => plus(page).tap())
     const high = await rest(page)
     expect(high).toBeLessThan(low - 80)
-    // From where it rested to where it ends, by small steps, never past either end.
+    // From where it rested to where it ends, by small steps (at 60 fps), never past either end.
     expect(seen.every((y) => y >= high && y <= low)).toBe(true)
-    expect(new Set(seen.filter((y) => y > high && y < low)).size).toBeGreaterThanOrEqual(3)
     expect(seen.slice(1).every((y, i) => y <= seen[i]!)).toBe(true)
+    let [motion] = await sheetMotions(page)
+    // Its room, as a transition: a turn halfway carries on from where it is.
+    expect(motion!.names).toEqual(['margin-bottom'])
+    let at = motion!.points
+    expect(at.every((y) => y >= high && y <= low)).toBe(true)
+    expect(new Set(at.filter((y) => y > high && y < low)).size).toBeGreaterThanOrEqual(3)
+    expect(at.slice(1).every((y, i) => y <= at[i]!)).toBe(true)
     // The page itself never scrolls while the sheet is below the screen.
     expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.scrollingElement!.scrollHeight <= innerHeight])).toEqual([0, true])
     expect(await plus(page).evaluate((el) => getComputedStyle(el.querySelector('svg')!).transitionDuration)).toBe('0.25s')
@@ -155,8 +210,13 @@ test.skipIf(!ready)('with no keyboard, the box rides up on the sheet and down wi
     seen = await track(page, () => page.keyboard.press('Escape'))
     await sheet(page).waitFor({ state: 'detached' })
     expect(seen.every((y) => y >= high && y <= low)).toBe(true)
-    expect(new Set(seen.filter((y) => y > high && y < low)).size).toBeGreaterThanOrEqual(3)
     expect(seen.slice(1).every((y, i) => y >= seen[i]!)).toBe(true)
+    ;[motion] = await sheetMotions(page)
+    expect(motion!.names).toEqual(['margin-bottom'])
+    at = motion!.points
+    expect(at.every((y) => y >= high && y <= low)).toBe(true)
+    expect(new Set(at.filter((y) => y > high && y < low)).size).toBeGreaterThanOrEqual(3)
+    expect(at.slice(1).every((y, i) => y >= at[i]!)).toBe(true)
     expect(await rest(page)).toBe(low)
   } finally { await page.context().close() }
 }, 60_000)
@@ -166,15 +226,21 @@ test.skipIf(!ready)('a thumbnail grows in, and shrinks away with the row closing
   try {
     await page.locator('.composer > input[type=file]').setInputFiles(['a', 'b', 'c'].map((n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer: icon })))
     const thumbs = page.locator('.upload-row > .upload-thumb')
-    expect(await thumbs.first().evaluate((el) => el.getAnimations().map((a) => (a as CSSAnimation).animationName))).toContain('thumb-in')
+    await thumbs.nth(2).waitFor()
+    const grew = await page.evaluate(() => (window as unknown as { __motion: { thumbs: string[][] } }).__motion.thumbs)
+    expect(grew.length).toBe(3)
+    for (const names of grew) expect(names).toContain('thumb-in')
     await expect.poll(() => page.locator('.upload-thumb:not(.busy)').count()).toBe(3)
     await page.waitForFunction(() => document.querySelectorAll('.upload-row img').length === 3 && !document.getAnimations().some((a) => a.playState === 'running'))
     const third = await thumbs.nth(2).evaluate((el) => el.getBoundingClientRect().x)
     await thumbs.first().evaluate((el) => el.setAttribute('data-was', 'first'))
     await page.getByRole('button', { name: 'Remove a.png' }).tap()
     // For a moment it is still there, shrinking, and takes no taps; the others move over. It is
-    // the same element with its picture still drawn, though the file's preview is let go.
-    expect(await page.locator('.upload-thumb.leaving').evaluate((el) => [el.getAttribute('aria-hidden'), el.hasAttribute('inert'), el.getAttribute('data-was'), (el.querySelector('img') as HTMLImageElement).naturalWidth > 0])).toEqual(['true', true, 'first', true])
+    // the same element with its picture still drawn, though the file's preview is let go. Read as
+    // it starts to leave: on a busy machine it can be gone before anything here looks.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __motion: { leaving: unknown[] } }).__motion.leaving.length)).toBe(1)
+    const [leaving] = await page.evaluate(() => (window as unknown as { __motion: { leaving: unknown[][] } }).__motion.leaving)
+    expect(leaving!.slice(0, 4)).toEqual(['true', true, 'first', true])
     await expect.poll(() => page.locator('.upload-thumb.leaving').count()).toBe(0)
     expect(await thumbs.count()).toBe(2)
     expect(await thumbs.nth(1).evaluate((el) => el.getBoundingClientRect().x)).toBe(third - 68)

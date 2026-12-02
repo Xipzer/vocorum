@@ -7,15 +7,13 @@
 // the sheet is the bar alone, with Camera in it. Camera and Photos are the system's own, through
 // file inputs, everywhere: what they give is a file, attached as any other.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 
 const PAGE = 60
-/** How far down the sheet a finger finds its handle: a full touch target. */
-const HANDLE = 44
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
 const taken = (p: Photo) => (p.created ? new Date(p.created).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '')
 
@@ -28,6 +26,7 @@ export function AttachSheet({
   actions,
   picked,
   onToggle,
+  onPicked,
   onFiles,
   onClose,
 }: {
@@ -44,6 +43,8 @@ export function AttachSheet({
   /** The library's photos that are in the message. */
   picked: ReadonlySet<string>
   onToggle: (photo: Photo) => void
+  /** Chosen in iOS's own picker: added as photos from the library, ticked in the grid or not. */
+  onPicked: (photos: Photo[]) => void
   onFiles: (files: FileList) => void
   onClose: () => void
 }) {
@@ -113,41 +114,102 @@ export function AttachSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [library])
 
-  // Pulled down by its handle, the sheet goes; the keyboard does not come back. A finger finds the
-  // handle anywhere in the sheet's top 44pt, over the first row of photos too: a tap there still
-  // reaches the photo, and only a drag downwards moves the sheet (never while the grid is scrolled).
+  // A drawer with two heights, as Discord's: half (in the keyboard's place, where it opens) and,
+  // with the photo grid, full (from under the header to the bottom of the screen, over the chat
+  // and the box). It follows the finger 1:1 from anywhere on it; let go, it settles at the nearest
+  // height, or, flicked, at the next one in that direction, and pulled down past half it goes.
+  // In the grid a finger scrolls the photos when the drawer is full or the photos are scrolled;
+  // otherwise it moves the drawer: up from half to full, and down from the photos' top. A tap is
+  // always the photo's or the button's. The keyboard does not come back.
   const panel = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ y: number; x: number; t: number; dy: number; on: boolean } | null>(null)
-  const [offset, setOffset] = useState(0)
-  const letGo = () => {
+  // `p`: where the drawer's top is, above its half height (negative: on its way down to close).
+  const drag = useRef<{ y: number; x: number; p: number; on: boolean; last: { y: number; t: number }; v: number } | null>(null)
+  // Lifting, it starts below the screen with no room and rises from there; going, it goes back
+  // there. Both are a transition of its room, so a turn taken halfway carries on from where it is.
+  const [placed, setPlaced] = useState(phase !== 'lift')
+  useLayoutEffect(() => {
+    if (placed) return
+    panel.current?.getBoundingClientRect()
+    setPlaced(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const [pos, setPos] = useState(0)
+  const [held, setHeld] = useState(false)
+  const at = useRef(0)
+  at.current = pos
+  // How far above half the full height is: the drawer's top on the header's bottom edge. Read when
+  // a finger takes it (the half height's top does not move while it is open).
+  const [limit, setLimit] = useState(0)
+  const top = useRef(0)
+  const fullAt = () => top.current
+  const measure = () => {
+    const el = panel.current
+    if (!el || !library) return (top.current = 0)
+    const header = el.closest('.chat')?.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
+    top.current = Math.max(0, Math.round(el.getBoundingClientRect().top + at.current - header))
+    setLimit(top.current)
+    return top.current
+  }
+  const full = pos > 0 && pos >= limit - 2
+  // Speed is read from the events' own times (when the finger moved), never from when they are
+  // handled, so a busy page reads a flick as a flick; and where the drawer is, from the last move
+  // itself, not from the last frame drawn.
+  const begin = (y: number, x: number, t: number) => {
+    measure()
+    drag.current = { y, x, p: at.current, on: false, last: { y, t }, v: 0 }
+  }
+  const follow = (y: number, t: number) => {
+    const d = drag.current!
+    if (t > d.last.t) d.v = (y - d.last.y) / (t - d.last.t)
+    d.last = { y, t }
+    at.current = Math.min(fullAt(), d.p - (y - d.y))
+    setPos(at.current)
+  }
+  const letGo = (e: { timeStamp: number }) => {
     const d = drag.current
     drag.current = null
+    setHeld(false)
     if (!d?.on) return
-    if (d.dy > 70 || d.dy / Math.max(1, performance.now() - d.t) > 0.55) onClose()
-    else setOffset(0)
+    const top = fullAt(), now = at.current
+    const fresh = e.timeStamp - d.last.t < 100 ? d.v : 0
+    const heights = library ? [0, top] : [0]
+    let to: number | 'close'
+    if (fresh > 0.5) to = now > 2 ? (heights.filter((h) => h < now - 2).at(-1) ?? 0) : 'close'
+    else if (fresh < -0.5) to = heights.find((h) => h > now + 2) ?? heights.at(-1)!
+    else to = now < -70 ? 'close' : heights.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
+    if (to === 'close') { setPos(0); onClose() }
+    else setPos(to)
   }
   useEffect(() => {
     const el = panel.current
     if (!el) return
     const start = (e: TouchEvent) => {
       const f = e.touches[0]
-      drag.current = e.touches.length === 1 && f && f.clientY - el.getBoundingClientRect().top <= HANDLE ? { y: f.clientY, x: f.clientX, t: performance.now(), dy: 0, on: false } : null
+      if (e.touches.length !== 1 || !f) return void (drag.current = null)
+      begin(f.clientY, f.clientX, e.timeStamp)
     }
     const move = (e: TouchEvent) => {
       const d = drag.current, f = e.touches[0]
       if (!d || !f) return
       const dy = f.clientY - d.y, dx = f.clientX - d.x
       if (!d.on) {
+        if (Math.abs(dy) <= 6 && Math.abs(dx) <= 6) return
+        if (Math.abs(dx) >= Math.abs(dy)) return void (drag.current = null)
         const grid = (e.target as Element).closest?.('.attach-photos')
-        if (dy > 6 && dy > Math.abs(dx) && !(grid && grid.scrollTop > 0)) d.on = true
-        else if (Math.abs(dy) > 6 || Math.abs(dx) > 6) return void (drag.current = null)
-        else return
+        const atTop = !grid || grid.scrollTop <= 0
+        const isFull = d.p > 0 && d.p >= fullAt() - 2
+        // The photos' own scroll: down while scrolled, up while full.
+        if (grid && ((dy > 0 && !atTop) || (dy < 0 && isFull))) return void (drag.current = null)
+        // Up with nothing higher to go to (no grid): nothing to do.
+        if (dy < 0 && (!library || isFull)) return void (drag.current = null)
+        d.on = true
+        d.y = f.clientY
+        setHeld(true)
       }
       e.preventDefault()
-      d.dy = Math.max(0, dy)
-      setOffset(d.dy)
+      follow(f.clientY, e.timeStamp)
     }
-    const cancel = () => { if (drag.current?.on) setOffset(0); drag.current = null }
+    const cancel = () => { if (drag.current?.on) { setHeld(false); setPos((p) => (p < 0 ? 0 : p)) } drag.current = null }
     el.addEventListener('touchstart', start, { passive: true })
     el.addEventListener('touchmove', move, { passive: false })
     el.addEventListener('touchend', letGo)
@@ -159,20 +221,18 @@ export function AttachSheet({
       el.removeEventListener('touchcancel', cancel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [library])
   // A mouse (a tablet's pointer) drags the handle itself.
   const grab = {
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
       if (e.pointerType !== 'mouse') return
-      drag.current = { y: e.clientY, x: e.clientX, t: performance.now(), dy: 0, on: true }
+      begin(e.clientY, e.clientX, e.timeStamp)
+      drag.current!.on = true
+      setHeld(true)
       e.currentTarget.setPointerCapture(e.pointerId)
     },
-    onPointerMove: (e: React.PointerEvent) => {
-      if (e.pointerType !== 'mouse' || !drag.current) return
-      drag.current.dy = Math.max(0, e.clientY - drag.current.y)
-      setOffset(drag.current.dy)
-    },
-    onPointerUp: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') letGo() },
+    onPointerMove: (e: React.PointerEvent) => { if (e.pointerType === 'mouse' && drag.current?.on) follow(e.clientY, e.timeStamp) },
+    onPointerUp: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') letGo(e) },
   }
 
   const takeFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -181,12 +241,14 @@ export function AttachSheet({
   }
   const bar: AttachAction[] = [
     ...(library ? [] : [{ key: 'camera', label: 'Camera', icon: 'camera' as const, run: () => camera.current?.click() }]),
-    { key: 'photos', label: 'Photos', icon: 'image', run: () => system.current?.click() },
+    // In the app, iOS's own picker, which hands back the chosen photos without reading them (a file
+    // input copies every one into the page first, which hangs on a large pick); else the file input.
+    { key: 'photos', label: 'Photos', icon: 'image', run: () => (library?.pick ? void library.pick().then((chosen) => { if (chosen.length) onPicked(chosen) }, () => {}) : system.current?.click()) },
     ...actions,
   ]
 
   return (
-    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${library ? ' grid' : ''}`} role="region" aria-label="Add to message" aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={{ '--attach-kb': `${keyboard}px`, ...(library && { '--attach-h': `${height}px` }), ...(offset && { transform: `translateY(${offset}px)`, transition: 'none' }) } as React.CSSProperties}>
+    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${!placed || phase === 'leaving' ? ' below' : ''}${library ? ' grid' : ''}${held ? ' held' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label="Add to message" aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={{ '--attach-kb': `${keyboard}px`, ...(library && { '--attach-h': `${height}px` }), '--attach-extra': `${Math.max(0, pos)}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) } as React.CSSProperties}>
       <div className="attach-grab" {...grab} />
       <input ref={camera} type="file" accept="image/*,video/*" capture hidden onChange={takeFiles} />
       <input ref={system} type="file" accept="image/*,video/*" multiple hidden onChange={takeFiles} />

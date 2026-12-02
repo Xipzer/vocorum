@@ -177,6 +177,7 @@ try {
   check('the page ran without an error', (report.errors ?? []).length === 0, (report.errors ?? []).join(' | ').slice(0, 300))
   check('signs in to the hub', report.signedIn === true)
   check('says it has the photo bridge', (report.info?.features ?? []).includes('photos') && report.info?.platform === 'ios', JSON.stringify(report.info?.features))
+  check('the app says its build number', typeof report.info?.build === 'string' && report.info.build.length > 0, String(report.info?.build))
   check('the page fills the screen with the keyboard down', report.screen?.inner === report.screen?.screen && report.screen?.visual === report.screen?.inner, JSON.stringify(report.screen))
   console.log(`      after focusing the message box from a script: ${JSON.stringify(report.focused)}`)
   const played = (report.haptics ?? []).filter((h: any) => !h.error)

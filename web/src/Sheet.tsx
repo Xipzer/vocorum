@@ -12,11 +12,11 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null) }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** Desktop: a row over the items (the message menu's quick reactions). */ lead?: (finish: (run: () => void) => void) => ReactNode }
+export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** Desktop: a row over the items (the message menu's quick reactions). */ lead?: (finish: (run: () => void) => void) => ReactNode }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -351,7 +351,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
         {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <Tick />}</i>}
         {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
-        {more && <Icon name="chevron" size={18} className="sheet-more" />}
+        {(more || action.chevron) && <Icon name="chevron" size={18} className="sheet-more" />}
       </button>
     )
   }
@@ -407,6 +407,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}><Icon name="close" size={16} /></button>}
         </div>}
         {!isPhone && !picker && spec.lead && <div className="sheet-lead">{spec.lead(finish)}</div>}
+        {isPhone && !picker && spec.preview && <div className="sheet-preview">{spec.preview}</div>}
         {picker ? picker.body(finish, close) : spec.groups
           .map((group, i) => ({ group, heading: isPhone ? spec.headings?.[i] : undefined }))
           .filter(({ group }) => group.length)
@@ -416,6 +417,12 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
               {group.map((action) => item(action, false))}
             </div>,
           ])}
+        {!picker && spec.wide && (
+          <button className={`sheet-wide${spec.wide.red ? ' red' : ''}`} role="menuitem" onClick={() => finish(spec.wide!.run)}>
+            {spec.wide.icon && <Icon name={spec.wide.icon} size={20} />}
+            {spec.wide.label}
+          </button>
+        )}
         {fly && (
           <div ref={flyPanel} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} style={flyPos ?? { visibility: 'hidden' }} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
             {fly.spec.groups.filter((group) => group.length).map((group, i) => (
