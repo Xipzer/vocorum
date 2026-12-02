@@ -135,11 +135,29 @@ test.skipIf(!ready)('phone: the chat dims over its last 22pt above the message b
   }
 }, 120_000)
 
-test.skipIf(!ready)('desktop and a narrow desktop window: no fade above the message box', async () => {
+// A desktop's fade (08-composer.css): the line has no fill, and the chat fades out under it in a
+// 78px ramp that is off at the end of the chat and full once the chat runs on under it.
+const desktopFade = (page: Page) => page.evaluate(() => {
+  const line = document.querySelector<HTMLElement>('.footer > .status-line')!, s = getComputedStyle(line, '::before')
+  const footer = document.querySelector('.footer')!.getBoundingClientRect(), last = [...document.querySelectorAll('.messages .message')].at(-1)!.getBoundingClientRect()
+  return { opacity: s.opacity, height: s.height, image: s.backgroundImage, events: s.pointerEvents, fill: getComputedStyle(line).backgroundColor, clear: footer.top - 24 - last.bottom }
+})
+
+test.skipIf(!ready)('desktop and a narrow desktop window: the chat fades under the line only when it runs on under it, never the phone\'s fade', async () => {
   for (const viewport of [{ width: 1584, height: 991 }, { width: 600, height: 800 }]) {
     const page = await open(long.id, { viewport, touch: false })
     await atBottom(page)
-    expect((await fade(page)).drawn).toBe(false)
+    // At the end: no fill, the fade off, the newest message clear of it.
+    let f = await desktopFade(page)
+    expect(f).toMatchObject({ opacity: '0', height: '78px', events: 'none', fill: 'rgba(0, 0, 0, 0)' })
+    expect(f.clear).toBeGreaterThanOrEqual(-1)
+    // A desktop's ramp, not the phone's 22pt one: clear to the chat's own colour over 68px.
+    expect(f.image).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\), rgb\(\d+, \d+, \d+\) 68px\)$/)
+    // Scrolled up, the chat runs on under the line and the fade is full.
+    await page.locator('.messages').evaluate(el => { el.scrollTop -= 160; el.dispatchEvent(new Event('scroll')) })
+    await expect.poll(async () => (await desktopFade(page)).opacity).toBe('1')
+    f = await desktopFade(page)
+    expect(f).toMatchObject({ height: '78px', fill: 'rgba(0, 0, 0, 0)' })
     await page.context().close()
   }
 }, 60_000)

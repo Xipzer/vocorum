@@ -186,10 +186,41 @@ impl Events {
       return;
     }
     if let Some(page) = &inner.page {
-      if page.send(frame).is_err() {
+      let log = frame_log(app);
+      let size = log.as_ref().map(|_| serde_json::to_string(&frame).map(|s| s.len()).unwrap_or(0));
+      let started = std::time::Instant::now();
+      let sent = page.send(frame).is_ok();
+      if let (Some(path), Some(size)) = (log, size) {
+        record_frame(&path, &kind, size, started.elapsed());
+      }
+      if !sent {
         inner.page = None;
       }
     }
+  }
+}
+
+// For measuring only (Mac performance's A/B slots): when the file `frame-log` exists in the app's
+// config folder, each frame handed to the page adds one line to `frames.jsonl` beside it: UTC time,
+// event type, JSON size, the path Tauri takes for that size (eval under 8 KB, else fetch) and how
+// long the hand-off took here. Names and sizes only, never contents.
+fn frame_log(app: &AppHandle) -> Option<std::path::PathBuf> {
+  let dir = &app.state::<crate::State>().dir;
+  dir.join("frame-log").exists().then(|| dir.join("frames.jsonl"))
+}
+
+fn record_frame(path: &std::path::Path, kind: &str, size: usize, took: Duration) {
+  use std::io::Write;
+  let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+  let line = json!({
+    "at_ms": now.as_millis() as u64,
+    "t": kind,
+    "bytes": size,
+    "path": if size < 8192 { "eval" } else { "fetch" },
+    "handoff_us": took.as_micros() as u64,
+  });
+  if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+    let _ = writeln!(file, "{line}");
   }
 }
 

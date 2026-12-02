@@ -45,6 +45,9 @@ const HOUR = 60 * MIN
 // One moment for everything: today at 14:07:12 UTC. Pages read it in UTC.
 const NOW = new Date().setUTCHours(14, 7, 12, 0)
 const FOOTER = '-# *website ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ studio-large*'
+// A hundred lines in one message: taller than the chat at 3840 by 2160.
+const LONG_ANSWER = Array.from({ length: 100 }, (_, i) => `${i + 1}. Moved module ${i + 1}`).join('\n')
+const LONG = ['calm', 'working', 'asleep', 'retrying', 'queue', 'leftover', 'legacy', 'idle']
 
 type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string }
 type Queue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
@@ -353,6 +356,8 @@ beforeAll(async () => {
     const made = await project.threads.create({ name: title, startMessage: starter.id })
     ids[key] = made.id
     at(ago - 40 * SEC)
+    // The row test's threads start with a long answer, so the chat runs on under the line at 3840 too.
+    if (LONG.includes(key)) await made.send(LONG_ANSWER)
     await then(made)
     return made
   }
@@ -620,6 +625,33 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           if (choice) expect(await fits(page), name).toBe(true)
           expect(at.wide, name).toBe(true)
         }
+
+        // The chat runs on under the line and fades out there, as Discord's: at the end nothing is
+        // under it and the newest message is clear of the fade; scrolled up, the ramp covers the
+        // chat's last 78px with no fill or edge of the line's own, and the chat keeps its height.
+        const fade = () => page.evaluate(() => {
+          const line = document.querySelector<HTMLElement>('.app > .chat .footer > .status-line')!
+          const ramp = getComputedStyle(line, '::before'), footer = document.querySelector('.app > .chat .footer')!.getBoundingClientRect()
+          const last = [...document.querySelectorAll('.app > .chat .messages .message')].at(-1)!.getBoundingClientRect()
+          return { under: getComputedStyle(line).getPropertyValue('--under'), opacity: ramp.opacity, height: ramp.height, image: ramp.backgroundImage, fill: getComputedStyle(line).backgroundColor, lastClear: footer.y - 24 - last.bottom, chat: document.querySelector('.app > .chat .messages')!.getBoundingClientRect().height }
+        })
+        const atEnd = after ? await fade() : null
+        if (atEnd) {
+          expect([atEnd.under, atEnd.opacity, atEnd.fill], name).toEqual(['0', '0', 'rgba(0, 0, 0, 0)'])
+          expect(atEnd.lastClear, name).toBeGreaterThanOrEqual(-1)
+        }
+        await page.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop -= 160 })
+        await page.waitForTimeout(150)
+        await page.mouse.move(0, 0)
+        await still(page, `row-${name}-under-${view}`)
+        if (atEnd) {
+          const under = await fade()
+          expect([under.under, under.opacity, under.height], name).toEqual(['1', '1', '78px'])
+          expect(under.image, name).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\), rgb\(\d+, \d+, \d+\) 68px\)$/)
+          expect(under.chat, name).toBe(atEnd.chat)
+        }
+        await page.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = el.scrollHeight })
+        await page.waitForTimeout(150)
 
         // What opens above the box opens above the line: the queue, its right edge on the choice's.
         if (name === 'queue') {
@@ -1421,9 +1453,11 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
 test.skipIf(!after || !shots)('unchanged: where nothing is offered the app draws as the other build does', async () => {
   // Idle and a thread whose bot does not take it, with the feature on; and with the hub not
   // offering the feature at all, a working thread, a thread with queued messages and the tags thread.
+  // A desktop's working line no longer has a fill of its own (the row test checks it): only a
+  // phone's, and a desktop with no line, are compared.
   const same: Array<[before: string, after: string]> = [
-    ...['v1-idle-desktop', 'v1-idle-phone', 'v1-unsupported-desktop', 'v1-unsupported-phone'].map((n): [string, string] => [n, n]),
-    ...(['desktop', 'phone'] as const).flatMap((v): Array<[string, string]> => [`off-working-${v}`, `off-queue-${v}`, `off-tags-${v}`].map((n): [string, string] => [n, n])),
+    ...['v1-idle-desktop', 'v1-idle-phone', 'v1-unsupported-phone'].map((n): [string, string] => [n, n]),
+    ...(['phone'] as const).flatMap((v): Array<[string, string]> => [`off-working-${v}`, `off-queue-${v}`, `off-tags-${v}`].map((n): [string, string] => [n, n])),
   ]
   for (const [beforeName, name] of same) {
     const before = path.join(shots!, `before-${beforeName}.png`)

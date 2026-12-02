@@ -33,6 +33,29 @@
 .status-room {
   height: 24px;
 }
+/* A desktop, as Discord's (measured on his 1:1 capture): the line has no fill of its own and
+   floats on the chat, which runs on under it and fades out in a straight ramp, 68px from untouched
+   to the chat's own colour 10px above the box; the text under the line is all but gone. The ramp
+   starts 54px above the line. At the end of the chat nothing runs under it and the newest message
+   is never dimmed: the fade grows with what is under it (--under, set by Chat.tsx). A narrow window
+   with a mouse has the same; a touch phone has its own (composer.css). */
+@media not all and (max-width: 767px) and (pointer: coarse) {
+  .footer > .status-line {
+    background: none;
+  }
+  .footer > .status-line::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: -16px;
+    right: -16px;
+    bottom: 0;
+    height: 78px;
+    background: linear-gradient(to bottom, transparent, var(--backdrop, var(--bg-2)) 68px);
+    opacity: var(--under, 0);
+    pointer-events: none;
+  }
+}
 .chat:has(> .footer > .status-line) > .jump-dock.bottom {
   top: -24px;
 }

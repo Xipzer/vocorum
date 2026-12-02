@@ -259,11 +259,24 @@ test.skipIf(!ready)('phone: the line above the box has no fill; the fade carries
   }
 }, 240_000)
 
-test.skipIf(!ready)('desktop: the line above the box keeps its fill and no fade', async () => {
+test.skipIf(!ready)('desktop: the line above the box has no fill; the chat fades under it only when it runs on under it', async () => {
   const page = await open({ width: 1440, height: 900 })
   await long.sendTyping()
   await page.locator('.footer .footer-line', { hasText: 'is working' }).waitFor()
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.footer > .status-line')!, '::before').content)).toBe('none')
+  const look = () => page.evaluate(() => {
+    const line = document.querySelector<HTMLElement>('.footer > .status-line')!, s = getComputedStyle(line, '::before')
+    const footer = document.querySelector('.footer')!.getBoundingClientRect(), last = [...document.querySelectorAll('.messages .message')].at(-1)!.getBoundingClientRect()
+    return { opacity: s.opacity, height: s.height, fill: getComputedStyle(line).backgroundColor, clear: footer.top - 24 - last.bottom }
+  })
+  // At the end the newest message is clear and the fade is off.
+  await page.waitForFunction(() => { const el = document.querySelector('.messages'); return !!el && el.scrollHeight - el.clientHeight - el.scrollTop < 4 }, null, { polling: 'raf' })
+  const end = await look()
+  expect(end).toMatchObject({ opacity: '0', height: '78px', fill: 'rgba(0, 0, 0, 0)' })
+  expect(end.clear).toBeGreaterThanOrEqual(-1)
+  // Scrolled up, it is full; the line still has no fill of its own.
+  await page.locator('.messages').evaluate(el => { el.scrollTop -= 160; el.dispatchEvent(new Event('scroll')) })
+  await expect.poll(async () => (await look()).opacity).toBe('1')
+  expect((await look()).fill).toBe('rgba(0, 0, 0, 0)')
   await page.context().close()
 }, 60_000)
 

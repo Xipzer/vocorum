@@ -1058,6 +1058,9 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
   )
 }
 
+// The fade's height above the line over the message box (08-composer.css, --fade-above).
+const UNDER_PX = 54
+
 export function Chat({
   channel,
   state,
@@ -1387,9 +1390,11 @@ export function Chat({
     const inner = content.current
     if (!el || !inner) return
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+    underLine(el)
     const observer = new ResizeObserver(() => {
       if (!resized(el)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+      underLine(el)
     })
     observer.observe(inner)
     observer.observe(el)
@@ -1401,6 +1406,16 @@ export function Chat({
   // can report the change as a scroll up before the pane's new size is observed: that is not him
   // leaving the end. A computer's window keeps its top, as before; only a touch screen keeps the bottom.
   const heldView = useRef({ height: 0, fromEnd: 0 })
+  // How much of the chat runs on under the line above the message box, for the fade there
+  // (08-composer.css): none at the end, so the newest message is never dimmed; full once a
+  // message's height of it is under the fade.
+  // A new footer (another chat, the box back after an archive) takes the value at once.
+  useLayoutEffect(() => { if (scroller.current) underLine(scroller.current) })
+  const underLine = (el: HTMLDivElement) => {
+    const line = el.parentElement?.querySelector<HTMLElement>(':scope > .footer > .status-line')
+    const value = String(Math.round(Math.min(1, Math.max(0, fromEnd(el) / UNDER_PX)) * 100) / 100)
+    if (line && line.style.getPropertyValue('--under') !== value) line.style.setProperty('--under', value)
+  }
   const resized = (el: HTMLDivElement) => {
     const was = heldView.current
     if (!was.height || el.clientHeight === was.height || typeof follow.state === 'object') return false
@@ -1746,6 +1761,7 @@ export function Chat({
           const was = follow.state
           follow.scrolled(el)
           heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+          underLine(el)
           const end = follow.state === 'end'
           if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
           if (end) readVisibleEnd()
