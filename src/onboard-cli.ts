@@ -109,7 +109,8 @@ vocorum config set KEY VALUE
 Keys you can set: ownerUsername, ownerDiscordIds (your Discord user ids, comma
 separated), botUsername, guildName, publicUrl (or none), tailscaleLogin (or none),
 localAccess (open: this computer uses http://localhost:<port> with no code or passkey;
-off: every browser pairs), updates (notify, auto or off: see vocorum update --help).
+off: every browser pairs), updates (notify, auto or off: see vocorum update --help),
+uiBundles (the folder of signed UI bundles for the desktop app, or none: docs/ui-bundles.md).
 Restart the hub afterwards: vocorum restart`,
   admin: `vocorum admin setup [--kimaki PATH] [--model PROVIDER/MODEL] [--no-service] [--json]
 vocorum admin status [--json]
@@ -306,6 +307,11 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
   localAccess: (v) => {
     if (v !== 'open' && v !== 'off') throw new Error('localAccess: open (no code or passkey at http://localhost on this computer) or off (every browser pairs)')
     return v === 'open' ? 'open' : null
+  },
+  uiBundles: (v) => {
+    if (v === 'none') return null
+    if (!path.isAbsolute(v)) throw new Error('uiBundles: the absolute path of the folder your signer writes UI bundles to (docs/ui-bundles.md), or none')
+    return path.resolve(v)
   },
 }
 

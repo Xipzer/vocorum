@@ -1,0 +1,16 @@
+[package]
+name = "vocorum-photos"
+version = "0.1.0"
+description = "The iPhone and iPad app's Swift side: the photo library (PhotoKit) and the keyboard"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+publish = false
+links = "vocorum-photos"
+
+[build-dependencies]
+tauri-plugin = { version = "2.7", features = ["build"] }
+
+[dependencies]
+tauri = "2.12"
+serde = "1"

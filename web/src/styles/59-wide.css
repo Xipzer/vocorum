@@ -34,15 +34,14 @@
   }
 }
 
-/* Wide screens (.wide-screen from 2400px, App.tsx): docked side columns grow with the screen and
-   chat prose keeps a reading measure instead of running the whole lane. The rule is for docked
+/* Wide screens (.wide-screen from 2400px, App.tsx): docked side columns grow with the screen, and
+   chat text runs the whole lane as at every other width, as in Discord. The rule is for docked
    columns only: popouts keep Discord's fixed widths, an output at full size keeps its own, and
    the member list keeps its 264px (a roster of names gains nothing from width, and the chat
    header runs on over exactly that column). The split view never narrows where the screen widens.
    The exceptions are named inside :where(), so the rule weighs what it always did. */
 .app.wide-screen .side-panel:where(:not(.popout, .look, .split-panel, .members-panel)) { width: clamp(440px, 22vw, 860px); }
 .app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
-.app.wide-screen .message > .message-body { max-width: 960px; }
 .activity-pane .panel-body { overflow-y: auto; }
 .activity-pane .ov { padding: 0 16px 16px; }
 .activity-pane .panel-title { text-align: left; color: var(--text-strong); }

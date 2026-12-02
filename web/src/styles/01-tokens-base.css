@@ -119,12 +119,19 @@
   --fast: 120ms;
   --move: 220ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Phones: the list and a conversation push and pop as iOS's navigation stack does. */
+  --nav: 350ms;
+  --nav-ease: cubic-bezier(0.32, 0.72, 0, 1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;
   --backdrop-out: 100ms;
   --card-in: 120ms;
   --card-out: 50ms;
+  /* User Settings: Discord's card grows in over ~270 ms (most of it in the first half) and
+     shrinks out with its backdrop over ~100 ms. */
+  --settings-in: 270ms;
+  --settings-out: 100ms;
   --confirm-out: 120ms;
   --menu-in: 130ms;
   --tip-in: 50ms;
@@ -168,10 +175,13 @@
   :root {
     --fast: 0ms;
     --move: 0ms;
+    --nav: 0ms;
     --backdrop-in: 0ms;
     --backdrop-out: 0ms;
     --card-in: 0ms;
     --card-out: 0ms;
+    --settings-in: 0ms;
+    --settings-out: 0ms;
     --confirm-out: 0ms;
     --menu-in: 0ms;
     --tip-in: 0ms;

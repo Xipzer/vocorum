@@ -141,7 +141,7 @@
     filter: brightness(calc(1 - 0.45 * var(--pull-open)));
   }
   html[data-pull='settle'] .app > :is(.members-panel, .chat) {
-    transition: transform var(--move) var(--ease-out), filter var(--move) var(--ease-out);
+    transition: transform var(--nav) var(--nav-ease), filter var(--nav) var(--nav-ease);
   }
 }
 .steps b {

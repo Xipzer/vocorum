@@ -241,7 +241,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
     expect(await run.isDisabled()).toBe(true)
     await file.setInputFiles({ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('two') })
     await p.locator('.slash-file', { hasText: /^second\.txt$/ }).waitFor()
-    const settled = p.waitForResponse((r) => r.url().endsWith('/client/uploads') && r.request().postDataBuffer()?.includes('first.txt') === true)
+    const settled = p.waitForResponse((r) => r.url().endsWith('/client/uploads') && (r.request().headers()['x-filename'] === 'first.txt' || r.request().postDataBuffer()?.includes('first.txt') === true))
     release(); await settled
     await expect.poll(() => run.isDisabled()).toBe(false)
     await run.click()

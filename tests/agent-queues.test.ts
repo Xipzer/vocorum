@@ -92,7 +92,7 @@ test('the choice is offered only after the bot says it takes it on a live connec
   expect((await hello(token, ['something-else'])).status).toBe(200)
   expect(summary(thread.id)).not.toHaveProperty('sendChoice')
   const said = await hello()
-  expect(await said.json()).toEqual({ features: ['delivery'] })
+  expect(await said.json()).toEqual({ features: ['delivery'], limits: { message: null } })
   await waitFor(() => summary(thread.id)?.sendChoice === true)
   // A channel that is not a session, and a forward, never take one.
   expect((await send(parent.id, { content: 'x', delivery: 'queue' })).status).toBe(409)

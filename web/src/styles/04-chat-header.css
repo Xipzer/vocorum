@@ -109,3 +109,18 @@
   -webkit-overflow-scrolling: touch;
 }
 
+
+/* A touch screen wide enough for the desktop header (an iPad, a phone on its side): the icons
+   keep their 32px look and spacing, and each takes a 44pt touch target around it. */
+@media (pointer: coarse) and (min-width: 768px) {
+  .chat-header .icon-button,
+  .panel-head .icon-button {
+    position: relative;
+  }
+  .chat-header .icon-button::before,
+  .panel-head .icon-button::before {
+    content: '';
+    position: absolute;
+    inset: calc((var(--hit) - 44px) / 2);
+  }
+}

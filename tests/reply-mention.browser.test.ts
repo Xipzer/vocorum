@@ -55,7 +55,9 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the rep
     await page.getByRole('button', { name: 'Cancel reply' }).click()
     await hoverReply(page, question.id)
     await expect.poll(() => toggle.textContent()).toBe('@ ON')
-    await hoverReply(page, mine.id)
+    // Your own message has Edit where Reply is, as on Discord: Reply is in its menu.
+    await page.locator(`#m-${mine.id}`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Reply', exact: true }).click()
     await page.locator('.footer-line', { hasText: 'Replying to' }).waitFor()
     expect(await toggle.count()).toBe(0)
   } finally { await browser.close(); await demo.stop(); await t.cleanup() }

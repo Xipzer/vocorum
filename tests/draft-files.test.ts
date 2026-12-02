@@ -84,7 +84,7 @@ test('a reload brings back each chat\'s files, their alt text, spoilers and uplo
     ['shot.png', 'the error dialog', true, true],
     ['notes.txt', '', false, false],
   ])
-  expect(await a[0]!.file.arrayBuffer()).toEqual(await png('x').arrayBuffer())
+  expect(await a[0]!.file!.arrayBuffer()).toEqual(await png('x').arrayBuffer())
   expect(after.files.list('draft:b').map((u) => u.name)).toEqual(['other.png'])
   // The text file never reached the hub before the reload: it goes up again; the others do not.
   expect(after.waiting.map((w) => w.name)).toEqual(['notes.txt'])
@@ -124,7 +124,7 @@ test('bytes are kept up to a cap; a bigger uploaded file comes back from the hub
 
   const after = setup({ disk: s.disk, hub: s.hub })
   await after.files.restore('draft:a')
-  expect(after.files.list('draft:a').map((u) => [u.name, u.file.size])).toEqual([
+  expect(after.files.list('draft:a').map((u) => [u.name, u.file!.size])).toEqual([
     ['small.png', 10],
     ['big.mov', FILE_KEPT_MAX + 1],
   ])

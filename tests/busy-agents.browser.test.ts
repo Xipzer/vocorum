@@ -283,7 +283,7 @@ const ledgerToday = () => ['## Requests', '9 asks: 3 done, 1 doing, 2 waiting on
   ...LEDGER.flatMap((m) => ['', `## ${m.at < NOW - 12 * HOUR ? 'Yesterday ' : ''}${clockOf(m.at)}`, `> ${m.words}`, fence('table', { columns: ['Ask', 'State', 'Note'], rows: m.asks.map((a) => [a.text, STATE_WORD[a.state]!, 'note' in a ? a.note : null]) })])].join('\n')
 const ledgerBlock = (message: string) => ['## Requests', fence('requests', { id: 'ledger', items: LEDGER.map((m) => ({ ...m, at: iso(m.at), ...(m.id === 'm4' && { message }), ...(m.id === 'm2' && { message: '1234567890123456789' }) })) })].join('\n')
 // At the caps: 40 messages, the first with 12 asks, words of 200 characters and notes of 160,
-// as much of it as one block's 24 KiB holds.
+// trimmed as it was to fit the old 24 KiB block; one block now holds 256 KiB.
 function ledgerAtCaps() {
   const words = 'Please look at the export again: it drops the archived rows when the filter is on, the totals no longer match the report, and the file name should carry the date range the person picked in the dialog.'.slice(0, CAPS.words)
   const note = 'Waits on the nightly import to finish on the other machine, which holds the only copy of the archived rows; it will report the count here once the run has ended.'.slice(0, CAPS.note)

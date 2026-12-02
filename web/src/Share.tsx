@@ -10,7 +10,6 @@ import { Icon } from './icons.tsx'
 import { store } from './store.ts'
 
 const SHARE_CACHE = 'vocorum-share'
-const LIMIT = 2000
 
 export type Shared = { text: string; files: File[] }
 
@@ -53,9 +52,8 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
   const previews = useMemo(() => files.map((f) => (/^image\//.test(f.type) ? URL.createObjectURL(f) : null)), [files])
   useEffect(() => () => previews.forEach((u) => u && URL.revokeObjectURL(u)), [previews])
 
-  const long = text.length > LIMIT
   const send = async () => {
-    if (!target || busy || long || (!text.trim() && !files.length)) return
+    if (!target || busy || (!text.trim() && !files.length)) return
     setBusy(true)
     setError(null)
     try {
@@ -80,7 +78,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button medium primary" disabled={!target || busy || long || (!text.trim() && !files.length)} onClick={() => void send()}>
+          <button type="button" className="button medium primary" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
             {busy ? 'Sending…' : 'Send'}
           </button>
         </>
@@ -124,7 +122,6 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
             void send()
           }
         }} />
-        {long && <span className="share-count num">{LIMIT - text.length}</span>}
       </div>
       {error && <div className="error share-error">{error}</div>}
     </Dialog>

@@ -17,6 +17,9 @@ export class Following {
   // again (the list's own catch-up, or the browser fitting the position to a shorter list,
   // then the typing line taking room): only a move up from here is the reader leaving the end.
   private at = 0
+  // The view was given to the reader while still at the end (a jump about to scroll away from
+  // it). That scroll's first events find it within the end's few px: they are not an arrival there.
+  private leaving = false
   private motion: Glide = { frame: 0, to: 0 }
 
   // Every scroll the list makes itself goes through here.
@@ -29,6 +32,7 @@ export class Following {
   settle(el: HTMLElement, state: 'end' | 'free' = isEnd(el) ? 'end' : 'free') {
     this.state = state
     this.at = el.scrollTop
+    this.leaving = state === 'free' && isEnd(el)
   }
 
   // No longer kept at the end: older history was asked for, a gap opened or is being loaded,
@@ -50,7 +54,8 @@ export class Following {
   scrolled(el: HTMLElement) {
     if (this.state === 'end') {
       if (el.scrollTop < this.at && !isEnd(el)) this.state = 'free'
-    } else if ((this.state === 'free' || this.state.glide === 'end') && isEnd(el)) this.state = 'end'
+    } else if ((this.state === 'free' || this.state.glide === 'end') && isEnd(el) && !(this.leaving && el.scrollTop <= this.at)) this.state = 'end'
+    if (!isEnd(el) || this.state === 'end') this.leaving = false
     this.at = el.scrollTop
   }
 
@@ -58,6 +63,7 @@ export class Following {
   // the end or free by where it was going, not by a later scroll event.
   glide(el: HTMLElement, to: 'end' | number) {
     const end = to === 'end'
+    this.leaving = false
     if (end && isEnd(el)) this.settle(el, 'end')
     else this.state = { glide: end ? 'end' : 'place' }
     glide(el, end ? () => el.scrollHeight - el.clientHeight : () => to, this.motion, () => this.settle(el, end ? 'end' : undefined), (top) => this.scroll(el, top))

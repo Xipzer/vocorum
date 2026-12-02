@@ -15,31 +15,30 @@ const fill = (unit: string, start = '', end = 'x\n'): Shape => (size) => start +
 // A start whose length is a share of the size, then the unit.
 const led = (lead: string, share: number, middle: string, unit: string, end = '\n'): Shape => (size) => fill(unit, lead.repeat(Math.floor((size * share) / lead.length)) + middle, end)(size)
 
-// The fastest of five, in milliseconds.
-function fastest(run: () => void) {
-  let best = Infinity
-  for (let i = 0; i < 5; i++) { const started = performance.now(); run(); best = Math.min(best, performance.now() - started) }
-  return best
-}
+// Time spent running, on this process's own CPU clock (user and system), in milliseconds.
+// Masking is synchronous and runs on one thread: its CPU time is the work itself, and does not
+// grow while other programs have the processor, as the wall clock does.
+const timed = (run: () => void) => { const started = process.cpuUsage(); run(); const { user, system } = process.cpuUsage(started); return (user + system) / 1000 }
 // Well under the 8 of a square, with room for a pattern whose cost is bounded but not flat.
 const NEAR_LINEAR = 3
 // The work at the large size against the same number of characters at an eighth of it: 1 when
-// the time grows with the size, 8 when it grows with its square. A run that looks slow is tried
-// again (another program may have had the processor), for up to three seconds.
+// the time grows with the size, 8 when it grows with its square. A loaded machine still adds
+// a little CPU time (caches emptied by other programs, the collector), only ever more, so each
+// size counts by the fastest of its runs. The two are run in turn, so a busy stretch falls on
+// both: three rounds, then more for as long as it still looks slow, for up to half a minute.
+// A square stays near 8 however often it is run.
 function growth(work: (text: string) => void, shape: Shape, large: number) {
   const small = shape(large / 8), big = shape(large)
   expect(big.length).toBeGreaterThan(large * 0.9)
   expect(big.length).toBeLessThanOrEqual(large)
   work(small)
-  const eighths = fastest(() => { for (let i = 0; i < 8; i++) work(small) })
-  let best = Infinity
-  const until = performance.now() + 3000
-  for (let i = 0; i < 40 && best >= eighths * NEAR_LINEAR && (i === 0 || performance.now() < until); i++) {
-    const started = performance.now()
-    work(big)
-    best = Math.min(best, performance.now() - started)
+  let eighths = Infinity, whole = Infinity
+  const until = performance.now() + 30_000
+  for (let i = 0; i < 3 || (whole >= eighths * NEAR_LINEAR && performance.now() < until); i++) {
+    eighths = Math.min(eighths, timed(() => { for (let k = 0; k < 8; k++) work(small) }))
+    whole = Math.min(whole, timed(() => work(big)))
   }
-  return best / eighths
+  return whole / eighths
 }
 
 const board = (body: string) => { try { safeBoardUpload(Buffer.from(header + body)) } catch (error) { if (!(error instanceof Response)) throw error } }
@@ -222,6 +221,10 @@ const hostile: Record<string, Shape> = {
   'a block of one long string of assignments': fenced('KEY=abc12345 ', '{"lines":["', '"]}'),
   'a block that is one long escaped string': fenced('\\u0041', '{"label":"', '"}', 'step'),
 }
+
+test('the board is measured at its cap: 1 MiB, and a block at 256 KiB', () => {
+  expect([BOARD_BYTES, BLOCK_BYTES]).toEqual([1024 * 1024, 256 * 1024])
+})
 
 test.each(Object.entries(hostile))('masking time grows with the size of the board, not its square: %s', (_, shape) => {
   expect(Buffer.byteLength(header + shape(BOARD_BYTES - header.length))).toBeLessThanOrEqual(BOARD_BYTES)

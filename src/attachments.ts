@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { pipeline } from 'node:stream/promises'
 import type http from 'node:http'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -172,6 +173,37 @@ export class AttachmentStore {
     return { ...row, url: this.url(row.id, row.filename) }
   }
 
+  // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
+  // kept when the request ends early.
+  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string }): Promise<AttachmentRow & { url: string }> {
+    const filename = safeFilename(input.filename)
+    const incoming = path.join(this.dir, '.incoming')
+    await fs.promises.mkdir(incoming, { recursive: true, mode: 0o700 })
+    const temp = path.join(incoming, `${input.id}-${crypto.randomBytes(6).toString('hex')}`)
+    try {
+      await pipeline(req, fs.createWriteStream(temp, { mode: 0o600 }))
+      const size = (await fs.promises.stat(temp)).size
+      const dir = path.join(this.dir, input.id)
+      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+      const file = path.join(dir, filename)
+      await fs.promises.rename(temp, file)
+      const row: AttachmentRow = {
+        id: input.id,
+        filename,
+        contentType: input.contentType || 'application/octet-stream',
+        size,
+        durationSecs: null,
+        waveform: null,
+        ...(await mediaSizeOfFile(file, input.contentType)),
+        uploadedBy: input.uploadedBy,
+      }
+      await this.store.addAttachment(row)
+      return { ...row, url: this.url(row.id, row.filename) }
+    } finally {
+      await fs.promises.rm(temp, { force: true })
+    }
+  }
+
   // Whether this request's URL carries a valid signature for its file.
   signed(req: http.IncomingMessage): boolean {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -201,10 +233,24 @@ export class AttachmentStore {
     }
     // Inline only for media; everything else downloads. Never sniff into HTML.
     const inline = /^(image|audio|video)\//.test(row.contentType) && !row.contentType.includes('svg')
-    res.writeHead(200, {
+    // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
+    const asked = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
+    let range: [number, number] | null = null
+    if (asked && (asked[1] || asked[2])) {
+      const start = asked[1] ? Number(asked[1]) : Math.max(0, stat.size - Number(asked[2]))
+      const end = asked[1] && asked[2] ? Math.min(Number(asked[2]), stat.size - 1) : stat.size - 1
+      if (start > end || start >= stat.size) {
+        res.writeHead(416, { 'content-range': `bytes */${stat.size}` }).end()
+        return
+      }
+      range = [start, end]
+    }
+    res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
       'content-type': preview ? 'image/webp' : inline ? row.contentType : 'application/octet-stream',
-      'content-length': stat.size,
+      'content-length': range ? range[1] - range[0] + 1 : stat.size,
+      'accept-ranges': 'bytes',
+      ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; sandbox",
       'cache-control': cache ? 'private, max-age=31536000, immutable' : 'no-store',
@@ -214,7 +260,7 @@ export class AttachmentStore {
       res.end()
       return
     }
-    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res)
+    fs.createReadStream(file, range ? { start: range[0], end: range[1] } : {}).on('error', () => res.destroy()).pipe(res)
   }
 }
 
@@ -233,6 +279,29 @@ const VIDEO_FORMATS: Record<string, string> = { 'video/mp4': 'mov', 'video/quick
 
 // Images from their header; videos (mp4, mov, webm) through ffprobe when it is
 // installed, limited to that one demuxer. Otherwise no size.
+// The same from a file on disk: the header from its first megabytes, a video asked of ffprobe in place.
+async function mediaSizeOfFile(file: string, contentType: string): Promise<{ width: number | null; height: number | null }> {
+  const handle = await fs.promises.open(file, 'r')
+  let head: Buffer
+  try {
+    const buffer = Buffer.alloc(4 * 1024 * 1024)
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    head = buffer.subarray(0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+  const image = imageSize(head)
+  const format = VIDEO_FORMATS[contentType.split(';')[0]!.trim().toLowerCase()]
+  if (image.width !== null || !format || !(await findFfmpeg())) return image
+  try {
+    const { stdout } = await promisify(execFile)('ffprobe', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', format, '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'json', file], { timeout: 30_000 })
+    const stream = (JSON.parse(stdout) as { streams?: Array<{ width?: number; height?: number }> }).streams?.[0]
+    return stream?.width && stream.height ? { width: stream.width, height: stream.height } : image
+  } catch {
+    return image
+  }
+}
+
 async function mediaSize(data: Buffer, contentType: string): Promise<{ width: number | null; height: number | null }> {
   const image = imageSize(data)
   const format = VIDEO_FORMATS[contentType.split(';')[0]!.trim().toLowerCase()]
@@ -264,7 +333,25 @@ export async function toOggOpus(data: Buffer, contentType: string): Promise<{ da
     const input = path.join(dir, 'in')
     const output = path.join(dir, 'out.ogg')
     await fs.promises.writeFile(input, data)
-    await promisify(execFile)(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input, '-vn', '-c:a', 'libopus', '-b:a', '32k', output], { timeout: 20_000 })
+    const read = ['-hide_banner', '-loglevel', 'error', '-y', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input, '-vn']
+    // A recording that is already Opus (Chrome and the Windows and Linux apps record webm/opus) is
+    // moved into ogg as it is: no encoding, a few milliseconds. Anything else (an iPhone records
+    // AAC) is encoded, at half of libopus's effort: a third of the time, and speech at 32 kbit/s
+    // sounds the same. Either way the note must not hold its own upload up.
+    const copied =
+      /codecs\s*=\s*"?[^";]*opus/i.test(contentType) &&
+      (await promisify(execFile)(ffmpeg, [...read, '-c:a', 'copy', output], { timeout: 20_000 }).then(async () => {
+        // Ogg takes other codecs too: only a first page that says OpusHead is what was asked for.
+        const handle = await fs.promises.open(output, 'r')
+        try {
+          const head = Buffer.alloc(128)
+          await handle.read(head, 0, head.length, 0)
+          return head.includes('OpusHead')
+        } finally {
+          await handle.close()
+        }
+      }, () => false))
+    if (!copied) await promisify(execFile)(ffmpeg, [...read, '-c:a', 'libopus', '-b:a', '32k', '-compression_level', '5', output], { timeout: 20_000 })
     return { data: await fs.promises.readFile(output), contentType: 'audio/ogg', ext: '.ogg' }
   } catch {
     return null

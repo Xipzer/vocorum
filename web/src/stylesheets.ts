@@ -81,6 +81,7 @@ import './styles/60-compact-messages.css'
 // 2. Surfaces.
 import './media.css'
 import './composer.css'
+import './attach-sheet.css'
 import './settings.css'
 // 3. Components.
 import './threads-panel.css'

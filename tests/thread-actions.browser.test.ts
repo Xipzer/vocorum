@@ -20,8 +20,8 @@ let demo: Awaited<ReturnType<typeof startDemoBot>>
 let owner: TestDevice
 let browser: Browser
 
-async function open(hash: string): Promise<Page> {
-  const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+async function open(hash: string, phone = false): Promise<Page> {
+  const c = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1584, height: 991 }, ...(phone && { hasTouch: true, isMobile: true, deviceScaleFactor: 3 }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
   const k = owner.cookie!.indexOf('=')
   await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const p = await c.newPage()
@@ -55,12 +55,12 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   const row = p.locator(`.sidebar [data-nav="${id}"]`)
   const menu = async () => {
     await row.click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Notification settings' }).waitFor()
+    await p.getByRole('menuitem', { name: /^Notification settings/ }).waitFor()
   }
 
   await menu()
   await p.getByRole('menuitem', { name: 'Mute thread' }).click()
-  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['For 15 minutes', 'For 1 hour', 'For 3 hours', 'For 8 hours', 'For 24 hours', 'Until I turn it back on'])
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['For 15 minutes', 'For 1 hour', 'For 3 hours', 'For 8 hours', 'For 24 hours', 'Until I turn it back on'])
   const before = Date.now()
   await p.getByRole('menuitem', { name: 'For 15 minutes' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.muted_until ?? 0).toBeGreaterThan(0)
@@ -74,8 +74,8 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.muted_until ?? null).toBeNull()
 
   await menu()
-  await p.getByRole('menuitem', { name: 'Notification settings' }).click()
-  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['All messages', 'Only @mentions', 'Nothing'])
+  await p.getByRole('menuitem', { name: /^Notification settings/ }).click()
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual(['All messages', 'Only @mentions', 'Nothing'])
   await p.getByRole('menuitemradio', { name: 'All messages' }).click()
   await expect.poll(async () => (await owner.json('/client/notifications')).settings[id]?.level).toBe('all')
 
@@ -101,3 +101,237 @@ test.skipIf(!ready)('the thread menu mutes for a while, sets the level, and join
   expect((await owner.json('/client/state')).left_threads).toEqual([])
   expect((await owner.fetch(`/client/channels/${demo.kimaki.id}/thread-members/@me`, { method: 'PUT' })).status).toBe(400)
 }, 60_000)
+
+test.skipIf(!ready)('a channel and a category mute and set their level from their own menu, as on Discord', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  const settings = async () => (await owner.json('/client/notifications')).settings
+  const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
+  await channel.click({ button: 'right' })
+  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(expect.arrayContaining(['Mute channel', expect.stringMatching(/^Notification settings/), 'Copy link', 'Copy ID']))
+  await p.getByRole('menuitem', { name: 'Mute channel' }).click()
+  await p.getByRole('menuitem', { name: 'For 1 hour' }).click()
+  await expect.poll(async () => (await settings())[demo.website.id]?.muted_until ?? 0).toBeGreaterThan(Date.now())
+  await channel.click({ button: 'right' })
+  await p.getByRole('menuitem', { name: /Unmute channel/ }).click()
+  await expect.poll(async () => (await settings())[demo.website.id]?.muted_until ?? null).toBeNull()
+  await channel.click({ button: 'right' })
+  // As Discord's, the item says the level in force under its name.
+  expect(await p.getByRole('menuitem', { name: /Notification settings/ }).innerText()).toContain('Only @mentions')
+  await p.getByRole('menuitem', { name: /Notification settings/ }).click()
+  // A channel in a category follows the category until it has its own level.
+  expect(await p.locator('.sheet-fly .sheet-item').allInnerTexts()).toEqual([expect.stringMatching(/^Use category default/), 'All messages', 'Only @mentions', 'Nothing'])
+  await p.getByRole('menuitemradio', { name: 'Nothing' }).click()
+  await expect.poll(async () => (await settings())[demo.website.id]?.level).toBe('nothing')
+
+  const category = p.locator('.sidebar .category-name', { hasText: 'workstation' })
+  await category.click({ button: 'right' })
+  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['Mark as read', 'Collapse category', 'Collapse all categories', 'Mute category', expect.stringMatching(/^Notification settings/), 'Copy ID'])
+  await p.getByRole('menuitem', { name: 'Mute category' }).click()
+  await p.getByRole('menuitem', { name: 'Until I turn it back on' }).click()
+  const id = (await owner.json('/client/state')).channels.find((c: { name: string; type: number }) => c.type === 4 && c.name === 'workstation').id
+  await expect.poll(async () => (await settings())[id]?.muted_until ?? 0).toBeGreaterThan(Date.now() + 365 * 86_400_000)
+  // The left click still folds it.
+  expect(await category.getAttribute('aria-expanded')).toBe('true')
+  await category.click()
+  expect(await category.getAttribute('aria-expanded')).toBe('false')
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on desktop a second menu opens beside its item with a chevron, and the keys walk in and out of it', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
+  const mute = p.getByRole('menuitem', { name: 'Mute channel' })
+  const fly = p.locator('.sheet-fly')
+  await channel.click({ button: 'right' })
+  // A chevron on the items that open a menu, none on the rest.
+  expect(await mute.locator('.sheet-more').count()).toBe(1)
+  expect(await p.getByRole('menuitem', { name: 'Copy ID' }).locator('.sheet-more').count()).toBe(0)
+  expect(await mute.getAttribute('aria-haspopup')).toBe('menu')
+  // Hover opens it beside the menu, which stays open, its first item level with the item.
+  await mute.hover()
+  await fly.getByRole('menuitem', { name: 'For 1 hour' }).waitFor()
+  const parent = (await p.locator('.sheet:not(.sheet-fly)').boundingBox())!
+  const item = (await mute.boundingBox())!
+  const box = (await fly.boundingBox())!
+  const first = (await fly.locator('.sheet-item').first().boundingBox())!
+  expect(Math.round(box.x - (parent.x + parent.width))).toBe(4)
+  expect(Math.round(first.y)).toBe(Math.round(item.y))
+  expect(await mute.getAttribute('aria-expanded')).toBe('true')
+  // Another item closes it; the next one with a menu swaps it.
+  await p.getByRole('menuitem', { name: 'Copy ID' }).hover()
+  await fly.waitFor({ state: 'detached' })
+  await p.getByRole('menuitem', { name: /^Notification settings/ }).hover()
+  await fly.getByRole('menuitemradio', { name: 'Nothing' }).waitFor()
+  await p.keyboard.press('Escape')
+  await p.getByRole('menu').first().waitFor({ state: 'detached' })
+
+  // Keys: right or Enter goes in on its first item, up and down stay in it, left and Esc come back.
+  await channel.click({ button: 'right' })
+  await mute.focus()
+  await p.keyboard.press('ArrowRight')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 minutes')
+  await p.keyboard.press('ArrowDown')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 1 hour')
+  await p.keyboard.press('ArrowLeft')
+  await fly.waitFor({ state: 'detached' })
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('Mute channel')
+  await p.keyboard.press('Enter')
+  await expect.poll(() => p.evaluate(() => document.activeElement?.textContent)).toBe('For 15 minutes')
+  await p.keyboard.press('Escape')
+  await fly.waitFor({ state: 'detached' })
+  expect(await mute.isVisible()).toBe(true)
+  await p.keyboard.press('ArrowDown')
+  await p.keyboard.press('Escape')
+  await p.getByRole('menu').first().waitFor({ state: 'detached' })
+
+  // Near the right edge it opens on the left, and near the bottom it moves up to stay in.
+  await p.setViewportSize({ width: 1000, height: 600 })
+  await channel.click({ button: 'right', position: { x: 5, y: 5 } })
+  await p.evaluate(() => { const m = document.querySelector('.sheet') as HTMLElement; m.style.left = `${innerWidth - m.offsetWidth - 8}px`; m.style.top = `${innerHeight - m.offsetHeight - 8}px` })
+  await p.getByRole('menuitem', { name: /^Notification settings/ }).hover()
+  await fly.waitFor()
+  const left = (await fly.boundingBox())!, host = (await p.locator('.sheet:not(.sheet-fly)').boundingBox())!
+  expect(Math.round(left.x + left.width)).toBe(Math.round(host.x - 4))
+  expect(left.y + left.height).toBeLessThanOrEqual(600 - 8 + 0.5)
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on desktop the message menu starts with four quick reactions, the ones used last first', async () => {
+  const p = await open(`#/c/${demo.thread.id}`)
+  await demo.thread.send('zz-quick-row')
+  const msg = p.locator('.message').filter({ has: p.getByText('zz-quick-row', { exact: true }) })
+  await msg.click({ button: 'right' })
+  const tiles = p.locator('.sheet-lead .sheet-quick')
+  // None used yet: the toolbar's own and a heart.
+  expect(await tiles.evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')))).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️'])
+  expect(Math.round((await p.locator('.sheet').boundingBox())!.width)).toBe(222)
+  const first = (await tiles.first().boundingBox())!
+  expect([Math.round(first.width), Math.round(first.height)]).toEqual([44, 44])
+  await p.keyboard.press('Escape')
+  await p.evaluate(() => localStorage.setItem('emoji:recent', JSON.stringify(['🎉', '<:x:1>', '👀', '🔥'])))
+  await msg.click({ button: 'right' })
+  expect(await tiles.evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')))).toEqual(['React 🎉', 'React 👀', 'React 🔥', 'React 👍'])
+  await tiles.first().click()
+  await p.getByRole('menu').first().waitFor({ state: 'detached' })
+  await msg.locator('.reaction.me').first().waitFor()
+  expect(await msg.locator('.reaction.me').first().getAttribute('aria-label')).toMatch(/^🎉/)
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on desktop the quick switcher sits at the window middle under its heading, as on Discord', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.setViewportSize({ width: 1600, height: 1000 })
+  await p.keyboard.press('Control+k')
+  const card = (await p.locator('.switcher').boundingBox())!
+  expect([Math.round(card.width), Math.round(card.y)]).toEqual([680, 297])
+  const title = p.getByRole('heading', { name: 'Search for servers, channels or DMs' })
+  const head = (await title.boundingBox())!
+  expect(Math.round(card.y - (head.y + head.height))).toBe(12)
+  expect(Math.abs(head.x + head.width / 2 - (card.x + card.width / 2))).toBeLessThan(1)
+  await p.keyboard.press('Escape')
+  await p.context().close()
+})
+
+test.skipIf(!ready)('the hover toolbar has Forward as on Discord: Reply on another person message, Edit on your own', async () => {
+  const p = await open(`#/c/${demo.website.id}`)
+  const theirs = await demo.website.send('zz-their-toolbar')
+  const mine = await owner.json(`/client/channels/${demo.website.id}/messages`, { method: 'POST', json: { content: 'zz-my-toolbar' } })
+  const labels = async (id: string) => {
+    await p.locator(`#m-${id}`).hover()
+    const bar = p.locator(`#m-${id} .message-actions`)
+    await bar.waitFor()
+    return (await bar.getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')))).filter((l) => !l?.startsWith('React '))
+  }
+  expect(await labels(theirs.id)).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
+  expect(await labels(mine.id)).toEqual(['Add reaction', 'Edit', 'Forward', 'More'])
+  await p.locator(`#m-${mine.id} .message-actions`).getByRole('button', { name: 'Forward' }).click()
+  await p.getByRole('dialog', { name: /Forward/ }).waitFor()
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on desktop User Settings grows in over 270 ms and out over 100 ms as on Discord, at once with reduced motion', async () => {
+  for (const reduced of [false, true]) {
+    const p = await open(`#/c/${demo.kimaki.id}`)
+    if (!reduced) await p.emulateMedia({ reducedMotion: 'no-preference' })
+    await p.getByRole('button', { name: 'Settings', exact: true }).click()
+    await p.getByRole('button', { name: 'User settings' }).or(p.getByRole('menuitem', { name: 'User settings' })).first().click()
+    const card = p.locator('.settings-layer.dialog')
+    await card.waitFor()
+    const timing = () => card.evaluate((el) => [getComputedStyle(el).animationName, Math.round(parseFloat(getComputedStyle(el).animationDuration) * 1000)])
+    expect(await timing()).toEqual(['card-in', reduced ? 0 : 270])
+    await card.evaluate((el) => el.closest('.settings-scrim')!.setAttribute('data-leaving', ''))
+    expect(await timing()).toEqual(['card-out', reduced ? 0 : 100])
+    await p.context().close()
+  }
+})
+
+test.skipIf(!ready)('at 3840 a User Settings page with fewer blocks than columns is centred, not left with empty columns', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.setViewportSize({ width: 3840, height: 2160 })
+  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await p.getByRole('button', { name: 'User settings' }).or(p.getByRole('menuitem', { name: 'User settings' })).first().click()
+  const card = p.locator('.settings-layer.dialog')
+  const page = async (name: string) => {
+    await card.locator('.settings-nav-item', { hasText: name }).click()
+    await expect.poll(() => card.locator('.settings-head h2').innerText()).toBe(name)
+    return card.evaluate((el) => {
+      const body = el.querySelector('.settings-body')!.getBoundingClientRect()
+      const c = el.querySelector('.settings-content')!
+      const r = c.getBoundingClientRect()
+      return { cols: getComputedStyle(c).columnCount, width: Math.round(r.width), off: Math.round(r.left - body.left - (body.right - r.right)) }
+    })
+  }
+  expect(await page('Updates')).toEqual({ cols: '1', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
+  expect(await page('Devices')).toEqual({ cols: '2', width: 1368, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
+  expect((await page('Notifications')).cols).toBe('3')
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on a phone a second menu still takes the place of the sheet, with no chevron', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`, true)
+  await p.getByRole('button', { name: 'Channels' }).first().tap().catch(() => {})
+  const channel = p.locator(`.sidebar [data-nav="${demo.website.id}"]`)
+  await channel.click({ button: 'right' })
+  const mute = p.getByRole('menuitem', { name: 'Mute channel' })
+  expect(await mute.locator('.sheet-more').count()).toBe(0)
+  await mute.click()
+  await p.getByRole('menuitem', { name: 'For 1 hour' }).waitFor()
+  expect(await p.locator('.sheet-fly').count()).toBe(0)
+  expect(await p.getByRole('menuitem', { name: 'Copy ID' }).count()).toBe(0)
+  await p.context().close()
+})
+
+test.skipIf(!ready)('on a touch phone the user menu and the message box suggestions are rows a finger can pick', async () => {
+  const p = await open(`#/c/${demo.thread.id}`, true)
+  const box = p.locator('.composer textarea').first()
+  const heights = (sel: string) => p.locator(sel).evaluateAll((rows) => rows.filter((r) => (r as HTMLElement).offsetParent).map((r) => Math.round(r.getBoundingClientRect().height)))
+  for (const start of ['/', '@']) {
+    await box.fill(start)
+    await p.locator('.slash-item').first().waitFor()
+    expect(Math.min(...(await heights('.slash-item')))).toBeGreaterThanOrEqual(44)
+  }
+  await box.fill('')
+  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.locator('.user-panel-me').tap()
+  await p.locator('.menu-pop .menu-item').first().waitFor()
+  // Measured once it has grown out of the panel.
+  await p.locator('.menu-pop').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  expect(Math.min(...(await heights('.menu-pop .menu-item')))).toBeGreaterThanOrEqual(44)
+  await p.context().close()
+})
+
+test.skipIf(!ready)('the server menu creates a channel or a category, as on Discord, opening Channels with its form', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.locator('.side-title').click()
+  const items = await p.locator('.sheet-item').allInnerTexts()
+  expect(items.slice(0, 4)).toEqual(['Invite people', 'Server settings', 'Create channel', 'Create category'])
+  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  const form = p.getByRole('form', { name: 'Create channel' })
+  await form.waitFor()
+  await p.keyboard.press('Escape')
+  await form.waitFor({ state: 'detached' })
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitem', { name: 'Create category' }).click()
+  await p.getByRole('form', { name: 'Create category' }).waitFor()
+  await p.context().close()
+})

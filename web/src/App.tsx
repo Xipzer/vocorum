@@ -15,14 +15,14 @@ import { ActivityPane, Overview } from './Overview.tsx'
 import { extensions, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
 import { can, P } from './perms.ts'
-import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, SearchPanel, ServicesPanel, ThreadsPanel } from './Panels.tsx'
+import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, SearchPanel, ServicesPanel, ThreadsPanel, panelShut } from './Panels.tsx'
 import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
-import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore } from './store.ts'
-import { bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
+import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore, mentionTotal, sessionCounts } from './store.ts'
+import { alertActions, bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, type PlaceMark } from './TitleBar.tsx'
 import { NativeLogin } from './NativeLogin.tsx'
@@ -321,8 +321,8 @@ function SystemLight({ status }: { status: PresenceStatus }) {
 
 // Everything waiting on you across every server, as one count.
 function useInboxCount() {
-  const mentions = useStore((d) => Object.values(d.mentions).reduce((a, b) => a + b, 0))
-  const waiting = useStore((d) => Object.values(d.sessions).filter((s) => s.state === 'waiting' || s.state === 'failed').length)
+  const mentions = useStore((d) => mentionTotal(d.mentions))
+  const waiting = useStore((d) => { const c = sessionCounts(d.sessions); return c.waiting + c.failed })
   const requests = useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length)
   const due = useStore((d) => (d.reminders ?? []).filter((r) => r.due).length)
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
@@ -362,13 +362,135 @@ function ServicesButton() {
   )
 }
 
+// Phones: the list and a conversation move as iOS's navigation stack does. At 0 the conversation
+// fills the screen; at 1 it has gone off to the right and the list, 30% to the left and dimmed
+// beneath it until then, is back in place. A tap, Back and the end of a swipe all run through here.
+const navFrame = (p: number) => ({
+  list: { transform: `translateX(${(p - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * p})` },
+  page: { transform: `translateX(${p * 100}%)` },
+})
+// The --nav token in ms (the build may write it in seconds).
+const navMs = () => {
+  const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
+  return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
+}
+let navRun: { to: number; from: number; anims: Animation[]; end?: () => void } | null = null
+// Where a running slide is now; it stops there and hands its place back.
+function navStop(): number | null {
+  const run = navRun
+  if (!run) return null
+  navRun = null
+  const eased = run.anims[0]?.effect?.getComputedTiming().progress
+  run.end?.()
+  for (const a of run.anims) a.cancel()
+  delete document.documentElement.dataset['stack']
+  return run.from + (run.to - run.from) * (eased ?? 1)
+}
+// `end` runs when the slide finishes or is cut short by another one.
+function navSlide(from: number, to: number, end?: () => void) {
+  if (navRun?.to === to && !end) return
+  from = navStop() ?? from
+  const root = document.documentElement
+  const list = document.querySelector<HTMLElement>('.sidebar')
+  const page = document.querySelector<HTMLElement>('.app > .chat')
+  const style = getComputedStyle(root)
+  // The end of a swipe has less of the way to go and takes less time, never under half.
+  const ms = navMs() * Math.max(0.5, Math.abs(to - from))
+  if (!list || !page || !(ms > 0) || from === to) return void end?.()
+  const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
+  const [a, b] = [navFrame(from), navFrame(to)]
+  const run = { from, to, end, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  navRun = run
+  root.dataset['stack'] = ''
+  void Promise.all(run.anims.map((x) => x.finished)).then(() => navRun === run && navStop(), () => {})
+}
+
+// Phones, on the list: swipe left to bring the conversation behind it back in from the right,
+// as Discord's app does; it follows the finger and settles on the navigation curve.
+function useListSwipe(enabled: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!enabled || !isPhone()) return
+    let start: { x: number; y: number } | null = null
+    let dx = 0
+    let on = false
+    let base = 0
+    let fling = { x: 0, t: 0, v: 0 }
+    const root = document.documentElement
+    const parts = () => [document.querySelector<HTMLElement>('.sidebar.open'), document.querySelector<HTMLElement>('.app > .chat')] as const
+    const sideways = (el: Element | null) => {
+      for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
+      return false
+    }
+    const down = (e: TouchEvent) => {
+      const t = e.target instanceof Element ? e.target : null
+      start = e.touches.length === 1 && t?.closest('.sidebar.open') && !t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') && !sideways(t) && parts()[1] ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null
+      dx = 0
+      on = false
+      fling = { x: start?.x ?? 0, t: Date.now(), v: 0 }
+    }
+    const move = (e: TouchEvent) => {
+      if (!start) return
+      const cx = e.touches[0]!.clientX
+      const x = cx - start.x
+      const y = e.touches[0]!.clientY - start.y
+      const now = Date.now()
+      if (now > fling.t) fling = { x: cx, t: now, v: (cx - fling.x) / (now - fling.t) }
+      if (!on) {
+        if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
+        if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
+        if (x > 0) return void (start = null)
+        on = true
+        base = (1 - (navStop() ?? 1)) * window.innerWidth
+      }
+      dx = Math.min(-1, x - base)
+      e.preventDefault()
+      if (motion() === 'auto') return
+      const [list, chat] = parts()
+      if (!list || !chat) return
+      const p = Math.max(0, 1 + dx / window.innerWidth)
+      root.dataset['stack'] = ''
+      list.style.transform = navFrame(p).list.transform
+      list.style.filter = navFrame(p).list.filter
+      chat.style.transform = navFrame(p).page.transform
+    }
+    const up = () => {
+      if (!start || !on) return void (start = null)
+      start = null
+      const done = -dx > window.innerWidth * 0.3 || (Date.now() - fling.t < 100 && fling.v < -0.5)
+      const [list, chat] = parts()
+      const clear = () => {
+        for (const el of [list, chat]) if (el) el.style.transform = el.style.filter = ''
+        delete root.dataset['stack']
+      }
+      if (motion() === 'auto') return void (done && onClose())
+      navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear)
+      if (done) onClose()
+    }
+    document.addEventListener('touchstart', down, { passive: true })
+    document.addEventListener('touchmove', move, { passive: false })
+    document.addEventListener('touchend', up)
+    document.addEventListener('touchcancel', up)
+    return () => {
+      document.removeEventListener('touchstart', down)
+      document.removeEventListener('touchmove', move)
+      document.removeEventListener('touchend', up)
+      document.removeEventListener('touchcancel', up)
+    }
+  }, [enabled, onClose])
+}
+
 // Phones: swipe right on a thread to pull the session list back over it, like iOS back; swipe
 // left to pull the member list in from the right as Discord's app does, and right on it to put it away.
-function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }) {
+// A panel with Back (Search, Pinned, ...) follows a swipe right off to the right, as iOS back does.
+// With the list open (`listed`) only a panel over it takes a swipe.
+function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }) {
   useEffect(() => {
     if (!enabled || !isPhone()) return
     let start: { x: number; y: number; t: number } | null = null
-    let mode: 'back' | 'members' | 'close' | null = null
+    let mode: 'back' | 'members' | 'close' | 'panel' | null = null
+    let side: HTMLElement | null = null
+    // Where a push still on its way in had got to when the finger took it over.
+    let base = 0
     let dx = 0
     let still = false
     let fling = { x: 0, t: 0, v: 0 }
@@ -387,12 +509,16 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       root.style.setProperty('--pull', `${Math.round((1 - open) * w)}px`)
       root.style.setProperty('--pull-open', String(open))
     }
+    // Beneath a panel: the chat, or the list when it is open.
+    const under = () => document.querySelector<HTMLElement>('.sidebar.open') ?? page()
     const down = (e: TouchEvent) => {
-      const side = panel(e.target)
-      if (e.touches.length !== 1 || skip(e.target) || (side && !side.matches('.members-panel'))) return void (start = null)
+      const at = panel(e.target)
+      const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .popout)') && panelShut.has(at)
+      if (e.touches.length !== 1 || skip(e.target) || (at && !at.matches('.members-panel') && !pushed) || (listed && !pushed)) return void (start = null)
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
       fling = { x: start.x, t: start.t, v: 0 }
-      mode = side ? 'close' : null
+      side = at instanceof HTMLElement ? at : null
+      mode = pushed ? 'panel' : side ? 'close' : null
       dx = 0
     }
     const move = (e: TouchEvent) => {
@@ -402,21 +528,35 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       const y = e.touches[0]!.clientY - start.y
       const now = Date.now()
       if (now > fling.t) fling = { x: cx, t: now, v: (cx - fling.x) / (now - fling.t) }
-      if (!mode || (mode === 'close' && !dx)) {
+      if (!mode || ((mode === 'close' || mode === 'panel') && !dx)) {
         if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
         if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
-        if (mode === 'close' ? x < 0 : x < 0 && !pull.current) return void (start = null)
+        if (mode === 'close' || mode === 'panel' ? x < 0 : x < 0 && !pull.current) return void (start = null)
         mode ??= x > 0 ? 'back' : 'members'
         still = motion() === 'auto'
-        if (mode !== 'back' && !still) {
+        // A push still on its way in: the finger takes it from here.
+        base = mode === 'back' ? (navStop() ?? 0) * window.innerWidth : 0
+        if ((mode === 'members' || mode === 'close') && !still) {
           root.dataset['pull'] = ''
           setPull(mode === 'close' ? 1 : 0)
           if (mode === 'members') pull.current!(true)
         }
       }
-      dx = mode === 'back' || mode === 'close' ? Math.max(1, x) : Math.min(-1, x)
+      dx = mode === 'members' ? Math.min(-1, x) : Math.max(1, x + base)
       e.preventDefault()
       if (still) return
+      if (mode === 'panel') {
+        const below = under()
+        side!.style.transition = 'none'
+        side!.style.transform = `translateX(${dx}px)`
+        side!.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
+        if (below) {
+          below.style.transition = 'none'
+          below.style.transform = `translateX(${(Math.min(1, dx / window.innerWidth) - 1) * 30}%)`
+          below.style.filter = `brightness(${0.55 + 0.45 * Math.min(1, dx / window.innerWidth)})`
+        }
+        return
+      }
       if (mode !== 'back') return setPull(mode === 'close' ? Math.max(0, 1 - dx / window.innerWidth) : Math.min(1, -dx / window.innerWidth))
       const el = nav()
       const top = page()
@@ -436,6 +576,26 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       mode = null
       start = null
       if (!was || !dx) return
+      if (was === 'panel') {
+        const done = dx > window.innerWidth * 0.3 || speed > 0.5
+        const el = side!
+        const shut = panelShut.get(el)
+        if (still) return void (done && shut?.())
+        // The rest of the way on the navigation curve, from where the finger let go.
+        const p = Math.min(1, dx / window.innerWidth)
+        const to = done ? 1 : 0
+        const timing = { duration: navMs() * Math.max(0.5, Math.abs(to - p)), easing: getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' as const }
+        const below = under()
+        const moves = [el.animate([{ transform: `translateX(${p * 100}%)` }, { transform: `translateX(${to * 100}%)` }], timing)]
+        if (below) moves.push(below.animate([{ transform: `translateX(${(p - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * p})` }, { transform: `translateX(${(to - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * to})` }], timing))
+        void Promise.all(moves.map((m) => m.finished)).then(() => {
+          // A shut panel stays off screen until it is gone; one let back keeps its place.
+          if (done) shut?.()
+          for (const x of done ? [below] : [el, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.boxShadow = ''
+          for (const m of done ? moves.slice(1) : moves) m.cancel()
+        }, () => {})
+        return
+      }
       if (was === 'members' || was === 'close') {
         // The list settles open past half its width or on a fling, as Discord's.
         const open = was === 'members' ? -dx > window.innerWidth / 2 || speed < -0.5 : !(dx > window.innerWidth / 2 || speed > 0.5)
@@ -447,7 +607,7 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
           root.style.removeProperty('--pull')
           root.style.removeProperty('--pull-open')
           if (!open) pull.current?.(false)
-        }, 240)
+        }, navMs() + 20)
         return
       }
       const done = dx > window.innerWidth * 0.3 || speed > 0.5
@@ -455,15 +615,12 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       const el = nav()
       const top = page()
       if (el && top) {
-        top.style.transition = 'transform var(--move) var(--ease-out)'
-        top.style.transform = done ? 'translateX(100%)' : ''
-        el.style.transition = ''
-        el.style.transform = done ? 'translateX(0)' : ''
-        window.setTimeout(() => {
-          el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = ''
+        // From where the finger let go, on the same curve as a tap on Back.
+        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, () => {
+          el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
           top.classList.remove('swiping')
-          if (done) onOpen()
-        }, done ? 220 : 240)
+        })
+        if (done) onOpen()
       }
     }
     document.addEventListener('touchstart', down, { passive: true })
@@ -476,7 +633,7 @@ function usePhoneSwipes(enabled: boolean, onOpen: () => void, pull: { current: (
       document.removeEventListener('touchend', up)
       document.removeEventListener('touchcancel', up)
     }
-  }, [enabled, onOpen, pull])
+  }, [enabled, listed, onOpen, pull])
 }
 
 function WorkingAge({ session }: { session: SessionSummary }) {
@@ -720,6 +877,11 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
   )
 }
 
+// A button that also opens a menu on right click or a long press.
+function PressButton({ onPress, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { onPress: (at: { x: number; y: number }) => void }) {
+  return <button {...usePress(onPress)} {...props} />
+}
+
 const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', done: 'done', idle: 'idle' }
 
 
@@ -732,9 +894,13 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
       groups: [
         [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
         [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) }],
+        store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
         [{ label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) }],
-        [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(channel.id) }],
+        [
+          { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channel.id}`) },
+          { label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(channel.id) },
+        ],
       ],
     }),
   )
@@ -856,8 +1022,8 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
 // direct messages, as icons like a server's, and not in one server's channel list, between
 // two lines. An edition's own entry (the hub owner's only) comes last, above the second.
 function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | null; scheduled: boolean; railPick: string | null; onOpen: (id: string) => void }) {
-  const waiting = useStore((d) => Object.values(d.sessions).filter((s) => s.state === 'waiting').length)
-  const mentions = useStore((d) => Object.values(d.mentions).reduce((a, b) => a + b, 0))
+  const waiting = useStore((d) => sessionCounts(d.sessions).waiting)
+  const mentions = useStore((d) => mentionTotal(d.mentions))
   const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
@@ -1315,9 +1481,11 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                 [
                   ...(can(P.MANAGE_GUILD, null, guild) ? [{ label: 'Invite people', icon: 'members' as const, run: () => sessionActions.settings?.('members') }] : []),
                   ...(can(P.MANAGE_GUILD, null, guild) || can(P.MANAGE_CHANNELS, null, guild) || can(P.MANAGE_ROLES, null, guild) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => sessionActions.settings?.('server') }] : []),
+                  // As Discord's server menu, for people who can manage channels.
+                  ...(can(P.MANAGE_CHANNELS, null, guild) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => sessionActions.settings?.('create-channel') }, { label: 'Create category', icon: 'menu' as const, run: () => sessionActions.settings?.('create-category') }] : []),
                 ],
                 [
-                  { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text))) },
+                  { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet)), more: () => bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet) },
                   { label: 'Privacy settings', icon: 'eye', run: () => sessionActions.settings?.('server-privacy') },
                   { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
                 ],
@@ -1415,7 +1583,22 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
               onDrop={drag ? place : undefined}
             >
               {category && (
-                <button
+                <PressButton
+                  onPress={(at) =>
+                    setSheet({
+                      at,
+                      title: category.name ?? '',
+                      groups: [
+                        [{ label: 'Mark as read', icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
+                        [
+                          { label: hidden ? 'Expand category' : 'Collapse category', icon: 'down', run: () => toggle(category.id) },
+                          { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
+                        ],
+                        alertActions(state, category, at, setSheet, (text) => store.notice(text)),
+                        [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(category.id) }],
+                      ],
+                    })
+                  }
                   className={`category-name${hidden ? ' collapsed' : ''}${machineOf(category)?.online === false ? ' down' : ''}${drag && !drag.category ? line(category.id) : ''}`}
                   onClick={() => toggle(category.id)}
                   aria-expanded={!hidden}
@@ -1426,7 +1609,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                   <Icon name="down" size={14} />
                   {machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <img className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} alt="" />}
                   {category.name}
-                </button>
+                </PressButton>
               )}
               {rows}
             </div>
@@ -1638,9 +1821,18 @@ function Main() {
   const railFor = (id: string | null) => (owner && id ? extensions.find((e) => e.rail && (id === `x:${e.id}` || (railPick === e.id && e.rail.owns?.(id))))?.id ?? null : null)
   const [railPick, setRailPick] = useState<string | null>(null)
   if (railFor(current) !== railPick) setRailPick(railFor(current))
+  // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
+  const shown = useRef(drawer)
+  useLayoutEffect(() => {
+    if (shown.current === drawer) return
+    shown.current = drawer
+    if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
+  }, [drawer])
   const openDrawer = useCallback(() => setDrawer(true), [])
   const membersSwipe = useRef<((open: boolean) => void) | null>(null)
-  usePhoneSwipes(!drawer && !linkSheet && !modal, openDrawer, membersSwipe)
+  usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, membersSwipe)
+  const closeDrawer = useCallback(() => setDrawer(false), [])
+  useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
   // Wide screens: from 2400px an Activity column can stand beside every conversation, opened with
   // its header button and remembered on this device; width alone opens nothing.
   const wide = useMediaQuery('(min-width: 2400px)')
@@ -1908,9 +2100,11 @@ function Main() {
           const user = live()?.users.find((u) => u.id === id)
           return user ? (user.global_name ?? user.username) : null
         },
-        channelName: (id) => live()?.channels.find((c) => c.id === id)?.name ?? live()?.threads.find((c) => c.id === id)?.name ?? null,
+        // By the index: a long message can mention hundreds of chats, and each search of the
+        // lists was a pass over every channel and thread.
+        channelName: (id) => { const s = live(); return (s && (byId(s.channels, id) ?? byId(s.threads, id))?.name) ?? null },
         openChannel: (id) => setCurrent(id),
-        isThread: (id) => Boolean(live()?.threads.some((c) => c.id === id)),
+        isThread: (id) => { const s = live(); return Boolean(s && byId(s.threads, id)) },
         role: (id) => {
           for (const list of Object.values(live()?.roles ?? {})) {
             const role = list.find((r) => r.id === id)

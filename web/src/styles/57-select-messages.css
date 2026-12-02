@@ -65,3 +65,5 @@
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
+/* A voice note on its way plays from the recording on this device. */
+.message.sending .voice-message { pointer-events: auto; }

@@ -27,7 +27,7 @@ import { CodeCard } from './SettingsPeople.tsx'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
-import { useMediaQuery } from './viewport.ts'
+import { isPhone, useMediaQuery } from './viewport.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -124,15 +124,99 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 
 // Side panel shell: icon and title like Discord's popouts, a count only when there's something.
 // With an anchor (a CSS selector for its trigger) it floats as a popout on desktop.
+// Phones: a panel with Back pushes in from the right over the chat (or the list), which drifts
+// 30% and dims beneath it, as a chat does over the list; one with a close X (a modal) rises from the bottom.
+// Back plays it the other way. None of it with reduced motion.
+function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<void> | null {
+  const style = getComputedStyle(document.documentElement)
+  const token = style.getPropertyValue('--nav').trim()
+  const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
+  if (!(ms > 0)) return null
+  const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
+  const shadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
+  const away = modal ? { transform: 'translateY(100%)' } : { transform: 'translateX(100%)', boxShadow: shadow }
+  const here = modal ? { transform: 'none' } : { transform: 'none', boxShadow: shadow }
+  const anims = [el.animate(out ? [here, away] : [away, here], timing)]
+  // Beneath it: the list when the panel was opened from there (Scheduled on the rail), else the chat.
+  const chat = document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('.app > .chat')
+  if (chat && !modal) {
+    const front = { transform: 'none', filter: 'none' }
+    const back = { transform: 'translateX(-30%)', filter: 'brightness(0.55)' }
+    anims.push(chat.animate(out ? [back, front] : [front, back], timing))
+  }
+  return Promise.all(anims.map((a) => a.finished)).then(
+    () => anims.forEach((a) => a.cancel()),
+    () => {},
+  )
+}
+
+// How a swipe (App.tsx) shuts a panel it has already moved off screen: straight away, no motion.
+export const panelShut = new WeakMap<Element, () => void>()
+
 function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
+  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, Boolean(action), out) : null)
+  const leaving = useRef(false)
+  const close = () => {
+    if (leaving.current) return
+    const gone = moving(true)
+    if (!gone) return onClose()
+    leaving.current = true
+    void gone.then(onClose)
+  }
+  useLayoutEffect(() => void moving(false), [])
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    panelShut.set(el, onClose)
+    return () => void panelShut.delete(el)
+  }, [onClose])
   // Under every menu and dialog on the layer stack: Escape reaches a panel last.
-  useLayer(true, onClose, { late: true })
+  useLayer(true, close, { late: true })
+  // A modal on a phone (Threads) follows its header down, as an iOS sheet does: past a quarter
+  // of the height or on a fling it goes, short of that it springs back.
+  const drag = useRef<{ y: number; t: number; dy: number; v: number } | null>(null)
+  const pullDown = action && !popout ? {
+    onTouchStart: (e: React.TouchEvent) => {
+      if (e.touches.length !== 1 || !isPhone() || leaving.current || (e.target as Element).closest('button')) return
+      drag.current = { y: e.touches[0]!.clientY, t: Date.now(), dy: 0, v: 0 }
+    },
+    onTouchMove: (e: React.TouchEvent) => {
+      const d = drag.current
+      const el = box.current
+      if (!d || !el) return
+      const dy = Math.max(0, e.touches[0]!.clientY - d.y)
+      const now = Date.now()
+      if (now > d.t) Object.assign(d, { v: (dy - d.dy) / (now - d.t), t: now })
+      d.dy = dy
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      el.style.transition = 'none'
+      el.style.transform = `translateY(${dy}px)`
+    },
+    onTouchEnd: () => {
+      const d = drag.current
+      const el = box.current
+      drag.current = null
+      if (!d || !el || !d.dy) return
+      const done = d.dy > el.offsetHeight / 4 || (Date.now() - d.t < 100 && d.v > 0.5)
+      const style = getComputedStyle(document.documentElement)
+      const token = style.getPropertyValue('--nav').trim()
+      const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000) * (done ? Math.max(0.5, 1 - d.dy / el.offsetHeight) : 0.5)
+      if (!(ms > 0)) return void (done && onClose())
+      leaving.current = done
+      const move = el.animate([{ transform: `translateY(${d.dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
+      void move.finished.then(() => {
+        if (done) return onClose()
+        el.style.transition = el.style.transform = ''
+        move.cancel()
+      }, () => {})
+    },
+  } : {}
   return (
     <aside ref={box} className={`side-panel${kind ? ` ${kind}-panel` : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
-      <header className="panel-head">
-        <button className="icon-button panel-back" onClick={onClose} aria-label="Close panel">
+      <header className="panel-head" {...pullDown}>
+        <button className="icon-button panel-back" onClick={close} aria-label="Close panel">
           <Icon name={action ? 'close' : 'back'} size={22} />
         </button>
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
@@ -141,7 +225,7 @@ function Panel({ title, icon, count, children, onClose, extra, kind, action, anc
           {count ? <span className="panel-count num">{count}</span> : null}
         </div>
         {extra}
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close">
+        <button className="icon-button panel-close" onClick={close} aria-label="Close">
           <Icon name="close" size={18} />
         </button>
         {action && (
@@ -279,6 +363,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   const [error, setError] = useState<string | null>(null)
   const list = useStore((d) => d.messages[channelId]?.list)
   const pinnedKey = (list ?? []).filter((m) => m.pinned).map((m) => m.id).join(',')
+  const desk = useDesk()
   useEffect(() => {
     api.pins(channelId).then((r) => setPins(r.messages), (e: Error) => setError(e.message))
   }, [channelId, pinnedKey])
@@ -311,6 +396,11 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
           </div>
         ))}
       </div>
+      {desk && pins?.length === 0 && (
+        <p className="pins-protip">
+          <b>Protip:</b> Users with the Pin Messages permission can pin a message from its context menu.
+        </p>
+      )}
     </Panel>
   )
 }

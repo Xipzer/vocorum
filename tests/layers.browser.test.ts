@@ -85,7 +85,8 @@ test.skipIf(!ready)('Escape closes the emoji picker and leaves the side panel be
   await page.getByRole('button', { name: 'Emoji', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Pick an emoji' })
   await picker.waitFor()
-  await expect.poll(() => focused(picker.getByLabel('Search emoji'))).toBe(true)
+  // The picker takes focus once it is placed, which a loaded machine can take a while to do.
+  await expect.poll(() => focused(picker.getByLabel('Search emoji')), { timeout: 15_000 }).toBe(true)
   await page.keyboard.press('Escape')
   await picker.waitFor({ state: 'detached' })
   expect(await panel.count()).toBe(1)
@@ -307,7 +308,9 @@ test.skipIf(!ready)('a phone: the tap that dismisses a sheet does not press what
     w.taps = 0
     window.addEventListener('click', () => w.taps++, true)
   })
-  await page.getByRole('button', { name: 'Add to message' }).tap()
+  // A phone's bottom sheet: the options of a file in the message box.
+  await page.locator('.composer > input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
+  await page.locator('.upload-thumb-open').tap()
   const sheet = page.locator('.sheet-layer.phone .sheet')
   await sheet.waitFor()
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && (a.effect as KeyframeEffect).target?.closest('.sheet-layer')).length)).toBe(0)

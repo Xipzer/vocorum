@@ -10,7 +10,7 @@ import { Icon } from './icons.tsx'
 import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
-import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore } from './store.ts'
+import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
 import { drawn } from './perf.ts'
 import { plain } from './text.ts'
 
@@ -302,8 +302,8 @@ export function ActivityPane({ onOpen, onClose }: { onOpen: (id: string) => void
 export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const sessions = useStore((d) => d.sessions)
   const machines = useStore((d) => d.machines)
-  const list = Object.values(sessions)
-  const active = list.filter((s) => s.state === 'waiting' || s.state === 'busy' || s.state === 'failed').length
+  const counts = sessionCounts(sessions)
+  const active = counts.waiting + counts.busy + counts.failed
   const [page, width] = useWidth()
   return (
     <section ref={page} className="chat overview">

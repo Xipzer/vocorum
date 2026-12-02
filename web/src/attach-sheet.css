@@ -1,0 +1,277 @@
+/* The + sheet on a phone (AttachSheet.tsx), measured from Discord on iPhone. It lies under the
+   message box, in the keyboard's place, from edge to edge and down to the bottom of the screen:
+   the box's fill, 22pt top corners, a 31x4pt handle 8pt down. With the photo grid it is as tall
+   as the keyboard: the grid starts 32pt down and 12pt in, four columns 4pt apart with 16pt
+   corners, the camera first; a ticked photo carries a 24pt disc 6pt inside its top right
+   corner. The actions are a 68pt bar with 16pt corners that floats over the grid, each action
+   68pt wide: a 24pt glyph over a 12pt label. Without the grid the sheet is the bar alone. */
+/* Its motion: the iPhone keyboard's 250ms on the app's sheet curve. In the keyboard's place
+   (`swap`) it has the keyboard's room at once and rises inside it; with no keyboard up (`lift`)
+   it rises from below the screen and lifts the box with it, its room growing by a negative
+   margin so the action bar rises with it; going (`leaving`) it lowers the box the same way;
+   when the keyboard is coming back (`yielding`) it keeps the room and slides away under it. */
+.attach-sheet {
+  --attach-h: calc(24px + 68px + max(16px, env(safe-area-inset-bottom) - 9px));
+  --attach-move: 250ms;
+  --attach-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: var(--attach-h);
+  margin: 10px -16px calc(-1 * max(10px, env(safe-area-inset-bottom)));
+  overflow: hidden;
+  border-radius: 22px 22px 0 0;
+  background: var(--composer-fill);
+  box-shadow: inset 0 1px 0 var(--composer-rule);
+  transition: transform var(--attach-move) var(--attach-ease);
+}
+.attach-sheet.swap {
+  animation: attach-rise var(--attach-move) var(--attach-ease), attach-settle var(--attach-move) var(--attach-ease);
+}
+.attach-sheet.lift {
+  animation: attach-lift var(--attach-move) var(--attach-ease);
+}
+.attach-sheet.leaving {
+  animation: attach-lower var(--attach-move) var(--attach-ease) forwards;
+}
+.attach-sheet.yielding {
+  animation: attach-sink var(--attach-move) var(--attach-ease) forwards, attach-unsettle var(--attach-move) var(--attach-ease) forwards;
+}
+@keyframes attach-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+/* Below the screen, with no room: the box where it rests with no sheet. */
+@keyframes attach-lift {
+  from {
+    margin-bottom: calc(-1 * (var(--attach-h) + 10px));
+  }
+}
+@keyframes attach-lower {
+  to {
+    margin-bottom: calc(-1 * (var(--attach-h) + 10px));
+  }
+}
+/* A sheet shorter than the keyboard (no grid): the box comes down from the keyboard's top to the
+   sheet's as the keyboard goes, and back up as it comes, so the keyboard takes the room it left. */
+@keyframes attach-settle {
+  from {
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+  }
+}
+@keyframes attach-unsettle {
+  to {
+    margin-bottom: calc(var(--attach-kb, var(--attach-h)) - var(--attach-h) - max(10px, env(safe-area-inset-bottom)));
+  }
+}
+@keyframes attach-sink {
+  to {
+    transform: translateY(100%);
+  }
+}
+.attach-grab {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  height: 24px;
+  padding-top: 8px;
+  touch-action: none;
+}
+.attach-sheet.grid .attach-grab {
+  height: 32px;
+}
+.attach-grab::before {
+  content: '';
+  width: 31px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text-faint);
+}
+.attach-photos {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* The last row scrolls clear of the bar. On a phone on its side the app itself keeps clear of
+     the notch and the rounded corners (styles/02-rail-sidebar.css), so the sheet does too. */
+  padding: 0 12px calc(96px + max(16px, env(safe-area-inset-bottom) - 9px));
+}
+.attach-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* Wider than a phone held upright (on its side, a narrow tablet window): as many columns as fit
+   at about the upright size, so a short sheet still shows whole rows. */
+@media (min-width: 520px) {
+  .attach-grid {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+}
+.attach-grid {
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attach-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--composer-fill), #fff 6%);
+}
+.attach-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attach-tile:is(.camera, .more) {
+  display: grid;
+  place-items: center;
+  place-content: center;
+  gap: 4px;
+  color: var(--text-muted);
+}
+.attach-tile.more {
+  padding: 0 6px;
+  font: 500 11px/14px var(--font);
+  color: var(--text);
+}
+.attach-tick {
+  animation: attach-tick 160ms var(--pop-ease);
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+@keyframes attach-tick {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.attach-length {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.6);
+  font: 500 11px/14px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.attach-quiet {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 24px 12px 0;
+  text-align: center;
+  font: 400 14px/20px var(--font);
+  color: var(--text-muted);
+}
+.attach-quiet p {
+  margin: 0;
+}
+
+.attach-bar {
+  flex: none;
+  align-self: center;
+  display: flex;
+  max-width: calc(100% - 16px);
+  height: 68px;
+  margin-bottom: max(16px, env(safe-area-inset-bottom) - 9px);
+  padding: 0 7px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--composer-fill), #fff 3%);
+}
+.attach-bar button {
+  flex: none;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 12px;
+  font: 500 12px/16px var(--font);
+  color: var(--text);
+}
+.attach-bar button:active {
+  color: var(--text-strong);
+}
+.attach-bar svg {
+  flex: none;
+}
+/* Five actions on the narrowest phones, and in an iPad's Slide Over (320pt). */
+@media (max-width: 369px) {
+  .attach-bar button {
+    width: 60px;
+  }
+}
+@media (max-width: 339px) {
+  .attach-bar button {
+    width: 56px;
+  }
+}
+/* Over the grid, which dims behind it towards the bottom of the screen. */
+.attach-sheet.grid .attach-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom) - 9px);
+  z-index: 2;
+  margin: 0;
+  translate: -50% 0;
+  width: max-content;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
+}
+.attach-sheet.grid::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  height: 112px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.3));
+  pointer-events: none;
+}
+
+/* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
+@media (max-width: 767px) {
+  .composer .attach > svg {
+    /* Turns as the sheet comes and goes, on its clock. */
+    transition: transform 250ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .composer .attach.on > svg {
+    transform: rotate(45deg) scale(1.1);
+  }
+  /* The X stands alone: no pressed square behind it, as on Discord. */
+  .composer .icon-button.attach.on {
+    background: none;
+    color: var(--text-strong);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .attach-sheet,
+  .attach-sheet:is(.swap, .lift, .leaving, .yielding) {
+    animation: none;
+    transition: none;
+  }
+  .composer .attach > svg {
+    transition: none;
+  }
+  .attach-tick {
+    animation: none;
+  }
+}

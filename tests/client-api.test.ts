@@ -1,5 +1,7 @@
 // The client API drives a real discord.js bot the way Discord would.
 
+import fs from 'node:fs'
+import path from 'node:path'
 import http from 'node:http'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -18,7 +20,6 @@ import {
   type Message,
   type TextChannel,
 } from 'discord.js'
-import { MESSAGE_MAX } from '../src/limits.ts'
 import { botTokenKey } from '../src/store.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
 
@@ -72,6 +73,46 @@ test('state lists the guild, channels, users and the bot', async () => {
     }
   `)
 })
+
+test('a file of any size streams to disk, reaches the bot whole, and is served in byte ranges', async () => {
+  // 60 MB: past the old 25 MB cap and the multipart route's own limit.
+  const big = Buffer.alloc(60 * 1024 * 1024, 7)
+  big.write('START', 0)
+  big.write('END', big.length - 3)
+  const upload = await phone.json('/client/uploads', { method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-filename': encodeURIComponent('big file.bin') }, body: big })
+  expect([upload.size, upload.filename]).toEqual([big.length, 'big file.bin'])
+  await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'a big one', attachmentIds: [upload.id] } })
+  const message = await waitFor(() => received.find((m) => m.content === 'a big one'))
+  const url = message.attachments.first()!.url
+  const whole = Buffer.from(await (await fetch(url)).arrayBuffer())
+  expect([whole.length, whole.subarray(0, 5).toString(), whole.subarray(-3).toString()]).toEqual([big.length, 'START', 'END'])
+  const tail = await fetch(url, { headers: { range: 'bytes=-3' } })
+  expect([tail.status, tail.headers.get('content-range'), await tail.text()]).toEqual([206, `bytes ${big.length - 3}-${big.length - 1}/${big.length}`, 'END'])
+  const head = await fetch(url, { headers: { range: 'bytes=0-4' } })
+  expect([head.status, await head.text()]).toEqual([206, 'START'])
+  expect((await fetch(url, { headers: { range: `bytes=${big.length}-` } })).status).toBe(416)
+  // Sent in pieces with no length announced (chunked), as an app that cannot hold the file sends it.
+  const pieces = await new Promise<{ status: number; body: { size: number; filename: string } }>((resolve, reject) => {
+    const req = http.request(`${t.hub.localUrl}/client/uploads`, { method: 'POST', headers: { cookie: phone.cookie!, origin: phone.origin, 'tailscale-user-login': LOGIN, 'content-type': 'video/mp4', 'x-filename': 'clip.mp4' } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c))
+      res.on('end', () => resolve({ status: res.statusCode!, body: JSON.parse(Buffer.concat(chunks).toString()) }))
+    })
+    req.on('error', reject)
+    expect(req.getHeader('content-length')).toBeUndefined()
+    for (let i = 0; i < 5; i++) req.write(Buffer.alloc(8 * 1024 * 1024, i))
+    req.end()
+  })
+  expect([pieces.status, pieces.body.size, pieces.body.filename]).toEqual([200, 40 * 1024 * 1024, 'clip.mp4'])
+  // An upload cut off half way leaves nothing behind.
+  const cut = http.request(`${t.hub.localUrl}/client/uploads`, { method: 'POST', headers: { cookie: phone.cookie!, origin: phone.origin, 'tailscale-user-login': LOGIN, 'content-type': 'application/octet-stream', 'x-filename': 'cut.bin', 'content-length': String(10 * 1024 * 1024) } })
+  cut.on('error', () => {})
+  cut.write(Buffer.alloc(1024 * 1024))
+  const dir = path.join(t.paths.attachments, '.incoming')
+  await waitFor(() => fs.existsSync(dir) && fs.readdirSync(dir).length === 1)
+  cut.destroy()
+  await waitFor(() => fs.readdirSync(dir).length === 0)
+}, 120_000)
 
 test('a posted message with an upload reaches the bot; the file is served only when signed or signed in', async () => {
   const form = new FormData()
@@ -244,18 +285,31 @@ test('slash commands and autocomplete', async () => {
   expect(run.data.content).toBe('echo: yo')
 })
 
-test('a message over the limit is refused, never cut: posted, edited or scheduled', async () => {
+test('a message has no length limit: a long one is posted, edited and scheduled whole', async () => {
   const messages = `/client/channels/${general}/messages`
-  // A long prompt goes through whole.
-  const whole = await phone.json(messages, { method: 'POST', json: { content: 'y'.repeat(MESSAGE_MAX) } })
-  expect(whole.content.length).toBe(4000)
-  const over = await phone.fetch(messages, { method: 'POST', json: { content: 'y'.repeat(MESSAGE_MAX + 1) } })
-  expect([over.status, ((await over.json()) as { error: string }).error]).toEqual([400, 'A message can be at most 4000 characters'])
-  expect((await phone.fetch(`${messages}/${whole.id}`, { method: 'PATCH', json: { content: 'y'.repeat(MESSAGE_MAX + 1) } })).status).toBe(400)
-  expect((await phone.json(`${messages}/${whole.id}`, { method: 'PATCH', json: { content: 'z' + 'y'.repeat(MESSAGE_MAX - 1) } })).content.length).toBe(4000)
-  expect((await phone.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general, content: 'y'.repeat(MESSAGE_MAX + 1), at: Date.now() + 3_600_000 } })).status).toBe(400)
+  const long = 'y'.repeat(200_000)
+  const whole = await phone.json(messages, { method: 'POST', json: { content: long } })
+  expect(whole.content.length).toBe(200_000)
+  expect((await phone.json(`${messages}/${whole.id}`, { method: 'PATCH', json: { content: 'z' + long } })).content.length).toBe(200_001)
+  expect((await phone.fetch('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general, content: long, at: Date.now() + 3_600_000 } })).status).toBe(200)
   const { messages: kept } = await phone.json(messages)
-  expect(kept.filter((m: { content: string }) => /^z?y+$/.test(m.content)).map((m: { content: string }) => m.content.length)).toEqual([4000])
+  expect(kept.filter((m: { content: string }) => /^z?y+$/.test(m.content)).map((m: { content: string }) => m.content.length)).toEqual([200_001])
+})
+
+test('a message carries any number of files and any length of text, and a discord.js bot gets all of it', async () => {
+  const ids: string[] = []
+  for (let i = 0; i < 30; i++) {
+    const form = new FormData()
+    form.append('file', new Blob([`file ${i}`], { type: 'text/plain' }), `part-${i}.txt`)
+    ids.push((await phone.json('/client/uploads', { method: 'POST', body: form })).id)
+  }
+  const content = `many files ${'x'.repeat(200_000)}`
+  // The same file named twice is attached once.
+  const posted = await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content, attachmentIds: [...ids, ids[0]] } })
+  expect(posted.attachments.map((a: { filename: string }) => a.filename)).toEqual(ids.map((_, i) => `part-${i}.txt`))
+  const message = await waitFor(() => received.find((m) => m.id === posted.id))
+  expect([message.content.length, message.attachments.size]).toEqual([content.length, 30])
+  expect(await (await fetch(message.attachments.last()!.url)).text()).toBe('file 29')
 })
 
 test('reactions, thread rename and archive, own message edit and delete', async () => {

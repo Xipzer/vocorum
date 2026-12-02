@@ -7,13 +7,13 @@
 
 // One cap for every producer and the hub: the whole file, header included, per version, and
 // the sum kept per thread across its retained versions (older versions go first).
-export const BOARD_BYTES = 64 * 1024
-export const BOARD_TOTAL_BYTES = 512 * 1024
+export const BOARD_BYTES = 1024 * 1024
+export const BOARD_TOTAL_BYTES = 16 * 1024 * 1024
 export const BOARD_VERSIONS = 20
 // Typed blocks drawn per board; later ones stay text.
-export const BOARD_BLOCKS = 40
+export const BOARD_BLOCKS = 200
 // A block's JSON body, before parsing, in UTF-8 bytes.
-export const BLOCK_BYTES = 24 * 1024
+export const BLOCK_BYTES = 256 * 1024
 // Over the cap? A UTF-16 unit is one to three bytes, so the length alone often decides and
 // nothing is encoded.
 const overBlock = (body: string) => body.length > BLOCK_BYTES || (body.length * 3 > BLOCK_BYTES && new TextEncoder().encode(body).length > BLOCK_BYTES)

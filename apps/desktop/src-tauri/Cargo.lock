@@ -5320,6 +5320,7 @@ version = "0.2.13"
 dependencies = [
  "apple-native-keyring-store",
  "base64 0.23.1",
+ "bytes",
  "core-foundation 0.10.1",
  "ed25519-dalek",
  "flate2",
@@ -5348,11 +5349,21 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "url",
+ "vocorum-photos",
  "webkit2gtk",
  "webview2-com",
  "windows",
  "windows-native-keyring-store",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "vocorum-photos"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

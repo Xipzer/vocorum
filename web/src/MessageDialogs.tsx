@@ -127,7 +127,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       onSubmit={(close) => void send(close)}
       footer={
         <>
-          <input className="forward-note" value={note} maxLength={2000} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
+          <input className="forward-note" value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
           <button type="submit" className="button medium primary" disabled={!picked.length || busy}>
             {busy ? 'Sending…' : 'Send'}
           </button>

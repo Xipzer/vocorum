@@ -10,7 +10,7 @@ import crypto from 'node:crypto'
 import type http from 'node:http'
 import { MessageFlags } from 'discord-api-types/v10'
 import { HttpError } from './auth.ts'
-import { match, readJson } from './http.ts'
+import { match, readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { messageText, type Viewer } from './client-api.ts'
 import { isDelivery, type Delivery } from './agent-queues.ts'
@@ -279,8 +279,7 @@ export class Schedules {
     const channelId = typeof body['channel_id'] === 'string' && /^\d{1,20}$/.test(body['channel_id']) ? body['channel_id'] : null
     if (!channelId) throw new HttpError(404, 'Unknown channel')
     const channel = await this.hub.access.viewable(v.userId, channelId)
-    // A message to post later is held to the limit now, not refused when its time comes.
-    const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
+    const content = kind === 'message' ? messageText(body['content']) : typeof body['content'] === 'string' ? body['content'] : ''
     const flags = kind === 'message' ? Number(body['flags']) & MessageFlags.SuppressNotifications : 0
     const messageId = typeof body['message_id'] === 'string' && /^\d{1,20}$/.test(body['message_id']) ? body['message_id'] : null
     const delivery = body['delivery'] === undefined || body['delivery'] === null ? null : kind === 'message' && isDelivery(body['delivery']) ? body['delivery'] : null
@@ -360,7 +359,7 @@ export class Schedules {
     if (!pathname.startsWith('/client/schedules')) return undefined
     const method = req.method ?? 'GET'
     if (pathname === '/client/schedules' && method === 'GET') return { schedules: await this.withMessages(v.userId, await this.rows("user_id = ? AND status NOT IN ('cancelled', 'dismissed') ORDER BY COALESCE(next_at, last_run_at)", [v.userId])) }
-    if (pathname === '/client/schedules' && method === 'POST') return this.create(v, await readJson(req))
+    if (pathname === '/client/schedules' && method === 'POST') return this.create(v, await readJson(req, TEXT_LIMIT))
     const params = match('/client/schedules/:id', pathname)
     // Cancels a pending one; a reminder that already fired is dismissed (done on every device).
     if (params && method === 'DELETE') {

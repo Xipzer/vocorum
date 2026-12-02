@@ -5,7 +5,7 @@
 
 import type http from 'node:http'
 import { HttpError } from './auth.ts'
-import { readJson } from './http.ts'
+import { readJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 
 export type Routine = {
@@ -20,7 +20,6 @@ export type Routine = {
   status: string | null
 }
 
-const MAX_ROUTINES = 500
 const id = (value: unknown) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : null)
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
 
@@ -35,15 +34,15 @@ export class Routines {
 
   // PUT /hub/mirror/routines from a machine's bot: replaces that machine's list.
   async put(machine: string, req: http.IncomingMessage) {
-    const body = await readJson(req)
+    // Any number of routines, each prompt whole: only the request has to fit in memory.
+    const body = await readJson(req, TEXT_LIMIT)
     if (!Array.isArray(body['routines'])) throw new HttpError(400, 'routines must be a list')
-    if (body['routines'].length > MAX_ROUTINES) throw new HttpError(400, `At most ${MAX_ROUTINES} routines`)
     const routines: Routine[] = (body['routines'] as Array<Record<string, unknown>>).map((r) => {
       const routineId = text(r?.['id'], 100)
       if (!routineId) throw new HttpError(400, 'Every routine needs an id')
       return {
         id: routineId,
-        prompt: text(r['prompt'], 2000) ?? '',
+        prompt: typeof r['prompt'] === 'string' ? r['prompt'] : '',
         schedule: text(r['schedule'], 200) ?? '',
         channel_id: id(r['channel_id']),
         thread_id: id(r['thread_id']),

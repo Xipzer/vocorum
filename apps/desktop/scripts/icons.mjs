@@ -66,6 +66,21 @@ if (!process.argv.includes('--tray')) {
   // icp4/icp5 16 and 32, ic11-ic14 the 2x sizes, ic07-ic10 128 to 1024.
   await fs.writeFile(path.join(dest, 'icon.icns'), icns([['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024]].map(([t, n]) => [t, at[n]])))
   for (const size of [192, 512]) await paint(svg, size, path.join(web, `icon-${size}.png`))
+  // iPhone and iPad: the mark as the web app's tile has it, the V at half the width on the dark
+  // ground. iOS cuts the corners itself, so the ground fills the square and the default image has
+  // no alpha channel at all (a transparent one is refused). One 1024 image each; Xcode makes every
+  // size. Dark: the V alone, since iOS lays its own dark ground under it. Tinted: grey levels
+  // only, which iOS colours with the person's tint. The build copies this folder into the Xcode
+  // project in place of the default icon that `tauri ios init` puts there.
+  const ground = svg.match(/<rect[^>]*fill="(#[\da-f]+)"/i)[1]
+  const ios = (inner) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="1024" height="1024">${inner}</svg>`)
+  const set = path.join(dest, 'ios/AppIcon.appiconset')
+  await fs.mkdir(set, { recursive: true })
+  await sharp(ios(`<rect width="48" height="48" fill="${ground}"/>${v}`)).flatten({ background: ground }).removeAlpha().png().toFile(path.join(set, 'AppIcon.png'))
+  await sharp(ios(v)).ensureAlpha().png().toFile(path.join(set, 'AppIcon-dark.png'))
+  await sharp(ios(`<rect width="48" height="48" fill="black"/>${v.replace(/stroke="#[\da-f]+"/i, 'stroke="white"')}`)).flatten({ background: 'black' }).removeAlpha().toColourspace('b-w').png().toFile(path.join(set, 'AppIcon-tinted.png'))
+  const image = (filename, value) => ({ ...(value ? { appearances: [{ appearance: 'luminosity', value }] } : {}), filename, idiom: 'universal', platform: 'ios', size: '1024x1024' })
+  await fs.writeFile(path.join(set, 'Contents.json'), JSON.stringify({ images: [image('AppIcon.png'), image('AppIcon-dark.png', 'dark'), image('AppIcon-tinted.png', 'tinted')], info: { author: 'xcode', version: 1 } }, null, 2) + '\n')
 }
 // Windows: a white V. macOS: a template is only an alpha mask, and the system supplies the colour.
 await paint(tray('white'), 44, path.join(dest, 'tray-windows.png'))

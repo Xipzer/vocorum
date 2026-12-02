@@ -50,8 +50,8 @@ function useHubUpdate() {
 const pending = (u: HubUpdate | null) => (u?.checked?.supported && !u.checked.blocked ? u.checked.available : [])
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 // What the updater says it is doing (src/updates.ts), in its order.
-const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
-const ORDER = ['backup', 'download', 'build', 'restart']
+const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub\'s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
+const ORDER = ['backup', 'download', 'build', 'check', 'restart']
 // A long wait lists the newest changes; the rest open on request.
 const SHOWN = 8
 

@@ -104,7 +104,7 @@ export async function launchWindows({ link, env = {} }: { link: string; env?: Re
     async measure(seconds: number) {
       const out = execFileSync(toWsl(node), [`${work}\\measure.mjs`, '--pid', String(pid), '--seconds', String(seconds)], { encoding: 'utf8', cwd: '/mnt/c' })
       const json = JSON.parse(out.slice(out.indexOf('{')))
-      return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number }
+      return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number, byProcess: json.byProcess as { name: string; memoryMB: number }[] }
     },
     async notified(text: string) {
       const history = ps(`[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null; foreach ($t in [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory('dev.xipz.vocorum')) { $t.Content.GetXml() }`)

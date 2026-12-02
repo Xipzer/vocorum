@@ -4,10 +4,12 @@ mod approval;
 mod bundles;
 mod events;
 mod hub;
+mod photos;
 mod protocol;
 mod secrets;
 #[cfg(desktop)]
 mod updates;
+mod uploads;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -25,6 +27,7 @@ pub(crate) const MAIN: &str = "main";
 // its own name and identifier: its own pairing, storage and windows. It stays quiet (no
 // system notifications, the real app shows those) and says when it was built.
 pub(crate) const PREVIEW: bool = option_env!("VOCORUM_PREVIEW").is_some();
+#[cfg(desktop)]
 const BUILD_STAMP: Option<&str> = option_env!("VOCORUM_BUILD_STAMP");
 
 // "Vocorum", or the name the build was given (a preview is "Vocorum Preview").
@@ -44,6 +47,7 @@ pub struct State {
   resume: Mutex<Option<updates::Resume>>,
   show_update_check: std::sync::atomic::AtomicBool,
   bundles: bundles::Bundles,
+  uploads: uploads::Uploads,
 }
 
 impl State {
@@ -112,7 +116,6 @@ async fn download(app: &AppHandle, url: Url) {
   }
   let name = download_name(url.path_segments().and_then(|mut s| s.next_back()).unwrap_or(""));
   let Ok(dir) = app.path().download_dir() else { return };
-  let Ok(bytes) = response.bytes().await else { return };
   let mut target = dir.join(&name);
   let mut n = 1;
   while target.exists() {
@@ -120,10 +123,24 @@ async fn download(app: &AppHandle, url: Url) {
     target = dir.join(format!("{stem} ({n}){ext}"));
     n += 1;
   }
-  if std::fs::write(&target, &bytes).is_ok() {
-    use tauri_plugin_opener::OpenerExt;
-    let _ = app.opener().reveal_item_in_dir(&target);
+  // Written to disk as it arrives, so a file of any size never sits whole in memory; it takes its
+  // name only once complete.
+  let part = target.with_file_name(format!("{}.part", target.file_name().and_then(|n| n.to_str()).unwrap_or("file")));
+  if save(response, &part).await.is_err() || std::fs::rename(&part, &target).is_err() {
+    let _ = std::fs::remove_file(&part);
+    return;
   }
+  use tauri_plugin_opener::OpenerExt;
+  let _ = app.opener().reveal_item_in_dir(&target);
+}
+
+async fn save(mut response: reqwest::Response, to: &std::path::Path) -> std::io::Result<()> {
+  use std::io::Write;
+  let mut file = std::io::BufWriter::new(std::fs::File::create(to)?);
+  while let Some(chunk) = response.chunk().await.map_err(std::io::Error::other)? {
+    file.write_all(&chunk)?;
+  }
+  file.flush()
 }
 
 // A file name that stays inside Downloads, whatever the hub's URL says.
@@ -217,6 +234,18 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
       builder.data_store_identifier(id)
     }
     None => builder,
+  };
+  // iOS lays a bar with two arrows and a tick over the keyboard for a web page's fields. A chat
+  // has one field: the bar took a row and covered the line being typed. No bar, as in Discord.
+  #[cfg(target_os = "ios")]
+  let builder = builder.with_input_accessory_view_builder(|_| None);
+  // Only in a build for the iOS Simulator, which no phone can run: a test launches the app with
+  // a script and the page runs it once loaded (tests/apps-e2e/ios-sim.ts), since the Simulator
+  // has no WebDriver. It reports through POST /app/e2e/report (protocol.rs).
+  #[cfg(all(target_os = "ios", target_abi = "sim"))]
+  let builder = match std::env::var("VOCORUM_E2E_EVAL") {
+    Ok(script) => builder.initialization_script(format!("if (window === window.top) addEventListener('load', () => setTimeout(async () => {{ {script} }}, 500), {{ once: true }})")),
+    Err(_) => builder,
   };
   // A test profile's window opens behind whatever the person is doing.
   #[cfg(desktop)]
@@ -392,6 +421,7 @@ async fn events_unsubscribe(state: tauri::State<'_, State>) -> Result<(), String
 }
 
 // The page's title bar buttons (Windows) and dragging (both).
+#[cfg(desktop)]
 #[tauri::command]
 fn window_control(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
   match action.as_str() {
@@ -408,6 +438,13 @@ fn window_control(window: tauri::WebviewWindow, action: String) -> Result<(), St
     _ => return Err("unknown window action".into()),
   }
   .map_err(|e| e.to_string())
+}
+
+// A phone has no window to move or resize.
+#[cfg(mobile)]
+#[tauri::command]
+fn window_control(_window: tauri::WebviewWindow, _action: String) -> Result<(), String> {
+  Ok(())
 }
 
 // The window's own title follows the page's ("#channel | Server") for the taskbar and Alt+Tab.
@@ -611,6 +648,10 @@ pub fn run() {
       .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
       .plugin(tauri_plugin_updater::Builder::new().build());
   }
+  #[cfg(target_os = "ios")]
+  {
+    builder = builder.plugin(vocorum_photos::init());
+  }
   builder
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_notification::init())
@@ -618,7 +659,7 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_upload, photos::photos_upload_cancel])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -629,6 +670,7 @@ pub fn run() {
         last_alert: Mutex::new(None),
         show_update_check: Default::default(),
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
+        uploads: Default::default(),
         #[cfg(desktop)]
         update: Mutex::new(None),
         #[cfg(desktop)]
@@ -691,8 +733,9 @@ pub fn run() {
       {
         tray(&handle)?;
         updates::start(handle.clone());
-        bundles::start(handle.clone());
       }
+      // On every platform: on a phone it is the only way a new interface arrives without a reinstall.
+      bundles::start(handle.clone());
       // After an update the app comes back as it was (see updates::Resume): the update
       // restarts it with the arguments of its first start, which may no longer hold.
       let hidden = std::env::args().any(|a| a == "--hidden");

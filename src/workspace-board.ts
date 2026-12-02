@@ -315,7 +315,7 @@ function parse(data: Buffer) {
 }
 
 // Scrub the carrier itself before AttachmentStore can make it downloadable. Do not
-// follow paths or URLs supplied in front matter or message metadata. The 64 KiB cap is on the
+// follow paths or URLs supplied in front matter or message metadata. The 1 MiB cap is on the
 // file the producer sent (parse): what is kept can be longer, since blocks are stored with
 // their defaults written out and a masked value can be shorter than "[redacted]".
 export function safeBoardUpload(data: Buffer) {
@@ -371,8 +371,6 @@ export class WorkspaceBoards {
     }
   }
 
-  // Partial updates per thread in the last second, for the rate limit.
-  private ticks = new Map<string, number[]>()
   // Choices sent to the bot and not yet acknowledged, or not acknowledged in time (shown for a
   // few seconds as failed), by thread, version and block. Only an acknowledged choice is stored.
   private choosing = new Map<string, Pending>()
@@ -690,7 +688,6 @@ export class WorkspaceBoards {
     if (!machine || head.machine !== machine || head.author !== authorId) reject(403, 'Board belongs to another bot')
     const channel = await this.thread(thread)
     if (!channel || channel.archived || channel.locked) reject(403, 'Thread is closed')
-    this.limit(thread)
     let sent: unknown
     try { sent = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await read(BLOCK_BYTES + 1024))) } catch (error) { if (error instanceof Response) throw error; reject(400, 'Body must be JSON') }
     const { v, block } = (sent && typeof sent === 'object' ? sent : {}) as { v?: unknown; block?: unknown }
@@ -715,7 +712,7 @@ export class WorkspaceBoards {
       const rows = (await this.db.execute({ sql: 'SELECT id,text,updated_at FROM panel_blocks WHERE thread=? AND v=?', args: [thread, v] })).rows
       const live = Object.fromEntries(rows.map(r => [String(r.id), String(r.text)]))
       live[id] = text
-      // A live block never grows the board's text past 64 KiB as it is kept. A version already
+      // A live block never grows the board's text past 1 MiB as it is kept. A version already
       // longer than that as kept (defaults written out) may change its live blocks, not grow.
       const size = (list: Record<string, string>) => parts.reduce((n, part) => {
         const published = blockOf(part), replaced = published?.id !== undefined ? list[published.id] : undefined
@@ -730,18 +727,6 @@ export class WorkspaceBoards {
       this.hub.events.send('PANEL_BLOCK', d, { channelId: thread, shape: async user => await this.canRead(user, thread) ? d : null })
       return { v, id, updated_at: at, ...(parsed.block.redacted && { redacted: true }) }
     })
-  }
-
-  // Four partial updates per thread per second, as Discord answers: 429 with retry_after.
-  private limit(thread: string) {
-    const now = Date.now(), recent = (this.ticks.get(thread) ?? []).filter(t => now - t < 1000)
-    if (recent.length >= 4) {
-      const retry = (1000 - (now - recent[0]!)) / 1000
-      throw Response.json({ message: 'You are being rate limited.', retry_after: retry, global: false }, { status: 429, headers: { 'retry-after': String(Math.ceil(retry)) } })
-    }
-    recent.push(now)
-    this.ticks.set(thread, recent)
-    if (this.ticks.size > 1000) for (const [k, ts] of this.ticks) if (now - ts[ts.length - 1]! >= 1000) this.ticks.delete(k)
   }
 
   // A person chose an option of an actions block: only the latest version's block and option,

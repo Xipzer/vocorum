@@ -516,9 +516,32 @@
     background: rgb(255 255 255 / 0.16);
   }
 }
+@media (hover: none) {
+  .lightbox-nav:active {
+    background: rgb(255 255 255 / 0.16);
+  }
+  .viewer-action:active {
+    background: var(--fill-hover);
+  }
+}
 @media (max-width: 767px) {
+  /* Clear of the status bar and the home indicator; controls a finger's 44pt. */
+  .lightbox-bar {
+    height: calc(56px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .lightbox-bar .viewer-action {
+    min-height: 44px;
+  }
+  .lightbox-bar .icon-button {
+    width: 44px;
+    height: 44px;
+  }
   .lightbox-stage {
-    inset: 56px 0 72px;
+    inset: calc(56px + env(safe-area-inset-top)) 0 calc(72px + env(safe-area-inset-bottom));
+  }
+  .lightbox-stage.zoomed {
+    inset: calc(56px + env(safe-area-inset-top)) 0 0;
   }
   /* A swipe drags the picture; the backdrop fades with its distance, the bar sooner. */
   .lightbox::before,
@@ -538,7 +561,7 @@
   }
   .lightbox-nav {
     top: auto;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
     translate: none;
   }
 }
@@ -1156,6 +1179,25 @@
   }
   .new-bar-close svg {
     stroke-width: 2.5;
+  }
+}
+/* Phones: Discord iPhone's bar is smaller than its iPad's (a 440pt-wide capture at 3x): 45pt
+   tall, medium 14 starting 16pt in, and a 12pt X of 2.2pt strokes centred 21pt from the right. */
+@media (pointer: coarse) and (max-width: 767px) {
+  .new-bar {
+    height: 45px;
+    font: 500 14px/18px var(--font);
+  }
+  .new-bar .new-bar-jump {
+    padding-left: 16px;
+  }
+  .new-bar .new-bar-close {
+    width: 42px;
+  }
+  .new-bar-close svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 3;
   }
 }
 .present-bar {

@@ -140,6 +140,8 @@ test.skipIf(!ready)('swipe left: the member list follows the finger in from the 
   await page.screenshot({ path: path.join(shots, 'swipe-members-mid.png') })
   await f.to([40, Y], { steps: 4, ms: 400 })
   await f.lift()
+  // It settles on the same curve as a chat pushed over the list.
+  expect(await page.evaluate((sel) => document.querySelector(sel)!.getAnimations().map((a) => [a.effect!.getComputedTiming().duration, a.effect!.getComputedTiming().easing]), members)).toEqual([[350, 'cubic-bezier(0.32, 0.72, 0, 1)']])
   await settled(page)
   expect((await box(page, members))!.x).toBe(0)
   await page.screenshot({ path: path.join(shots, 'swipe-members-open.png') })
@@ -197,6 +199,264 @@ test.skipIf(!ready)('reduced motion: nothing follows the finger, the list just o
   expect((await box(page, members))!.x).toBe(0)
   await drag(page, [40, Y], [300, Y])
   await page.locator(members).waitFor({ state: 'detached' })
+  await page.context().close()
+})
+
+// Per frame while the list and the chat move: [ms since the input, list x, chat x, which is on top at mid-screen].
+async function frames(page: Page, act: () => Promise<unknown>) {
+  await page.evaluate(() => {
+    const w = window as unknown as { nav?: Promise<Array<[number, number, number, string]>> }
+    w.nav = new Promise((resolve) => {
+      const rows: Array<[number, number, number, string]> = []
+      const t0 = performance.now()
+      let still = 0
+      const tick = (now: number) => {
+        const list = document.querySelector('.sidebar')!.getBoundingClientRect().x
+        const chat = document.querySelector('.app > .chat')!.getBoundingClientRect().x
+        const top = document.elementFromPoint(innerWidth - 2, innerHeight / 2)?.closest('.sidebar, .app > .chat')
+        rows.push([now - t0, Math.round(list), Math.round(chat), top?.matches('.sidebar') ? 'list' : 'chat'])
+        const prev = rows.at(-2)
+        still = prev && prev[1] === rows.at(-1)![1] && prev[2] === rows.at(-1)![2] ? still + 1 : 0
+        if ((still > 20 && now - t0 > 200) || now - t0 > 3000) resolve(rows)
+        else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  })
+  await act()
+  return page.evaluate(() => (window as unknown as { nav: Promise<Array<[number, number, number, string]>> }).nav)
+}
+// When the motion ended: the first frame of the final resting place.
+const settledAt = (rows: Array<[number, number, number, string]>) => {
+  const last = rows.at(-1)!
+  return rows.find((r, i) => rows.slice(i).every((s) => s[1] === last[1] && s[2] === last[2]))![0]
+}
+
+test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off, as iOS and the swipe do', async () => {
+  const page = await phone()
+  const w = 390
+  // Back: the chat slides off to the right over the list, which rises from 30% to the left.
+  const pop = await frames(page, () => page.locator('.chat-header .menu').tap())
+  const mid = pop.filter((r) => r[2] > 40 && r[2] < w - 40)
+  expect(mid.length, 'frames with the chat on its way out').toBeGreaterThan(3)
+  for (const [, list, chat, top] of mid) {
+    expect(top).toBe('chat')
+    // The list moves a third as far, from -30% to 0.
+    expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+  }
+  expect(pop.at(-1)!.slice(1, 3)).toEqual([0, 0])
+  expect(settledAt(pop)).toBeGreaterThan(250)
+  expect(settledAt(pop)).toBeLessThan(700)
+  await page.screenshot({ path: path.join(shots, 'nav-popped.png') })
+  // A row: the chat comes in from the right and the list drifts left beneath it.
+  const push = await frames(page, () => page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap())
+  const coming = push.filter((r) => r[2] > 40 && r[2] < w - 40)
+  expect(coming.length, 'frames with the chat on its way in').toBeGreaterThan(3)
+  for (const [, list, chat, top] of coming) {
+    expect(top).toBe('chat')
+    expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+  }
+  expect(settledAt(push)).toBeGreaterThan(250)
+  expect(settledAt(push)).toBeLessThan(700)
+  expect(await page.evaluate(() => [document.querySelector('.sidebar.open'), document.documentElement.dataset['stack'], getComputedStyle(document.querySelector('.app > .chat')!).transform])).toEqual([null, undefined, 'none'])
+  // A swipe back let go half way finishes on the same curve, from where it was.
+  const f = await finger(page, [40, Y])
+  await f.to([235, Y])
+  const finish = await frames(page, () => f.lift())
+  // No jump back to the start: every frame is at or past where the finger let go (195).
+  expect(Math.min(...finish.map((r) => r[2]).filter((x, i) => i < finish.findIndex((r) => r[2] === 0) || finish.every((r) => r[2] !== 0)))).toBeGreaterThanOrEqual(190)
+  await page.locator('.sidebar.open').waitFor()
+  expect(finish.at(-1)!.slice(1, 3)).toEqual([0, 0])
+  expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.sidebar')!.style; return [s.transform, s.filter, s.zIndex, document.querySelector('.chat.swiping')] })).toEqual(['', '', '', null])
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a swipe back caught during a push takes the chat from where it is, with no jump', async () => {
+  const page = await phone()
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.sidebar.open').waitFor()
+  await page.waitForTimeout(500)
+  await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
+  await page.waitForTimeout(60)
+  const at = Math.round((await box(page, '.app > .chat'))!.x)
+  expect(at).toBeGreaterThan(40)
+  // The finger lands and moves 20pt right while the chat is still on its way in: the chat
+  // stays where the push had got it, plus the 20pt (it used to jump back to x = 20).
+  const f = await finger(page, [200, Y])
+  await f.to([220, Y], { steps: 1, ms: 10 })
+  const now = Math.round((await box(page, '.app > .chat'))!.x)
+  expect(now).toBeGreaterThan(30)
+  await f.to([380, Y])
+  await f.lift()
+  await page.locator('.sidebar.open').waitFor()
+  await page.context().close()
+})
+
+test.skipIf(!ready)('reduced motion: a row and Back change screens at once', async () => {
+  const page = await phone(true)
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.sidebar.open').waitFor()
+  expect(await page.evaluate(() => [document.getAnimations().length, Math.round(document.querySelector('.sidebar')!.getBoundingClientRect().x)])).toEqual([0, 0])
+  await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
+  await page.waitForFunction(() => !document.querySelector('.sidebar.open'))
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => a instanceof CSSTransition || !(a instanceof CSSAnimation)).length)).toBe(0)
+  await page.context().close()
+})
+
+// Per frame while a panel comes or goes: [ms, panel x, panel y, chat x] (the panel's null once it is gone).
+async function panelFrames(page: Page, act: () => Promise<unknown>) {
+  await page.evaluate(() => {
+    const w = window as unknown as { moved?: Promise<Array<[number, number | null, number | null, number]>> }
+    w.moved = new Promise((resolve) => {
+      const rows: Array<[number, number | null, number | null, number]> = []
+      const t0 = performance.now()
+      const tick = (now: number) => {
+        const p = document.querySelector('.side-panel')?.getBoundingClientRect()
+        rows.push([now - t0, p ? Math.round(p.x) : null, p ? Math.round(p.y) : null, Math.round(document.querySelector('.app > .chat')!.getBoundingClientRect().x)])
+        if (now - t0 > 900) resolve(rows)
+        else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  })
+  await act()
+  return page.evaluate(() => (window as unknown as { moved: Promise<Array<[number, number | null, number | null, number]>> }).moved)
+}
+
+test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back pops it; Threads rises from the bottom and its X lowers it', async () => {
+  const page = await phone()
+  const w = 390
+  const opening = await panelFrames(page, () => page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap())
+  const sliding = opening.filter((r) => r[1] !== null && r[1] > 20 && r[1] < w - 20)
+  expect(sliding.length, 'frames with Search on its way in').toBeGreaterThan(3)
+  // The chat beneath drifts a third as far the other way.
+  for (const [, x, , chat] of sliding) expect(Math.abs(chat - (x! / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+  expect(opening.at(-1)!.slice(1)).toEqual([0, 0, 0])
+  const closing = await panelFrames(page, () => page.locator('.side-panel .panel-back').tap())
+  expect(closing.filter((r) => r[1] !== null && r[1] > 20 && r[1] < w - 20).length, 'frames with Search on its way out').toBeGreaterThan(3)
+  expect(closing.at(-1)!.slice(1)).toEqual([null, null, 0])
+  // Threads is a modal: up from the bottom, the chat stays put.
+  await page.locator('.chat-header .chat-title').tap()
+  const rising = await panelFrames(page, () => page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap())
+  const up = rising.filter((r) => r[2] !== null && r[2] > 40 && r[2] < 800)
+  expect(up.length, 'frames with Threads on its way up').toBeGreaterThan(3)
+  expect(up.every((r) => r[1] === 0 && r[3] === 0)).toBe(true)
+  const lowering = await panelFrames(page, () => page.locator('.side-panel .panel-back').tap())
+  expect(lowering.filter((r) => r[2] !== null && r[2] > 40 && r[2] < 800).length, 'frames with Threads on its way down').toBeGreaterThan(3)
+  expect(lowering.at(-1)!.slice(1)).toEqual([null, null, 0])
+  await page.context().close()
+})
+
+test.skipIf(!ready)('swipe right on a panel with Back: it follows the finger off to the right, past a third it closes, short of that it springs back', async () => {
+  const page = await phone()
+  await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+  await page.waitForTimeout(500)
+  const f = await finger(page, [60, 600])
+  await f.to([260, 600])
+  await expect.poll(async () => Math.round((await box(page, '.side-panel'))?.x ?? -1)).toBe(200)
+  // The chat comes up from beneath, as it does under the list.
+  expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(Math.round((200 / 390 - 1) * 0.3 * 390))
+  await page.screenshot({ path: path.join(shots, 'swipe-panel-mid.png') })
+  await f.lift()
+  await page.locator('.side-panel').waitFor({ state: 'detached' })
+  await expect.poll(async () => (await box(page, '.app > .chat'))!.x).toBe(0)
+  await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+  await page.waitForTimeout(500)
+  await drag(page, [60, 600], [140, 600])
+  await expect.poll(async () => (await box(page, '.side-panel'))?.x).toBe(0)
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => [document.querySelector<HTMLElement>('.side-panel')!.style.transform, document.querySelector<HTMLElement>('.app > .chat')!.style.transform])).toEqual(['', ''])
+  await page.context().close()
+})
+
+test.skipIf(!ready)('swipe left on the list brings the chat back in from the right; a short one leaves the list, a vertical one scrolls', async () => {
+  const page = await phone()
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.sidebar.open').waitFor()
+  await page.waitForTimeout(500)
+  const f = await finger(page, [340, 500])
+  await f.to([140, 500])
+  await expect.poll(async () => Math.round((await box(page, '.app > .chat'))!.x)).toBe(190)
+  expect(Math.round((await box(page, '.sidebar'))!.x)).toBe(Math.round((190 / 390 - 1) * 0.3 * 390))
+  await page.screenshot({ path: path.join(shots, 'swipe-list-mid.png') })
+  await f.lift()
+  await page.waitForFunction(() => !document.querySelector('.sidebar.open'))
+  await expect.poll(async () => (await box(page, '.app > .chat'))!.x).toBe(0)
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => [document.querySelector<HTMLElement>('.app > .chat')!.style.transform, document.documentElement.dataset['stack']])).toEqual(['', undefined])
+  // Back to the list: a short swipe left and a vertical one leave it where it is.
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.sidebar.open').waitFor()
+  await page.waitForTimeout(500)
+  await drag(page, [340, 500], [290, 500])
+  await drag(page, [300, 600], [250, 300])
+  await page.waitForTimeout(600)
+  expect(await page.locator('.sidebar.open').count()).toBe(1)
+  expect(Math.round((await box(page, '.sidebar'))!.x)).toBe(0)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a panel opened from the list (Scheduled on the rail) pushes over the list, which drifts beneath it, and a swipe takes it off', async () => {
+  const page = await phone()
+  await page.locator('.chat-header .menu').tap()
+  await page.locator('.sidebar.open').waitFor()
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    const w = window as unknown as { moved?: Promise<Array<[number, number]>> }
+    w.moved = new Promise((resolve) => {
+      const rows: Array<[number, number]> = []
+      const t0 = performance.now()
+      const tick = (now: number) => {
+        const p = document.querySelector('.side-panel')?.getBoundingClientRect()
+        if (p) rows.push([Math.round(p.x), Math.round(document.querySelector('.sidebar')!.getBoundingClientRect().x)])
+        if (now - t0 > 700) resolve(rows)
+        else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  })
+  await page.locator('.rail [aria-label^="Scheduled"]').tap()
+  const rows = await page.evaluate(() => (window as unknown as { moved: Promise<Array<[number, number]>> }).moved)
+  const mid = rows.filter(([x]) => x > 20 && x < 370)
+  expect(mid.length).toBeGreaterThan(3)
+  for (const [x, list] of mid) expect(Math.abs(list - (x / 390 - 1) * 0.3 * 390)).toBeLessThanOrEqual(2)
+  expect(rows.at(-1)).toEqual([0, 0])
+  // A swipe right takes it off again, back to the list.
+  await drag(page, [60, 600], [300, 600])
+  await page.locator('.side-panel').waitFor({ state: 'detached' })
+  await page.waitForTimeout(400)
+  expect([await page.locator('.sidebar.open').count(), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([1, 0])
+  await page.context().close()
+})
+
+test.skipIf(!ready)('Threads on a phone follows its header down: far enough and it goes, a short pull springs back', async () => {
+  const page = await phone()
+  const open = async () => {
+    await page.locator('.chat-header .chat-title').tap()
+    await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
+    await page.waitForTimeout(600)
+  }
+  await open()
+  const head = (await box(page, '.side-panel .panel-head'))!
+  const y0 = Math.round(head.y + head.height / 2)
+  const f = await finger(page, [195, y0])
+  await f.to([195, y0 + 300])
+  await expect.poll(async () => Math.round((await box(page, '.side-panel'))!.y)).toBe(300)
+  await f.lift()
+  await page.locator('.side-panel').waitFor({ state: 'detached' })
+  await open()
+  await drag(page, [195, y0], [195, y0 + 60])
+  await expect.poll(async () => (await box(page, '.side-panel'))?.y).toBe(0)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('reduced motion: panels on a phone open and close at once', async () => {
+  const page = await phone(true)
+  await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+  await page.locator('.side-panel').waitFor()
+  expect(await page.evaluate(() => [document.getAnimations().filter((a) => !(a instanceof CSSTransition)).length, document.querySelector('.side-panel')!.getBoundingClientRect().x])).toEqual([0, 0])
+  await page.locator('.side-panel .panel-back').tap()
+  await page.locator('.side-panel').waitFor({ state: 'detached', timeout: 100 })
   await page.context().close()
 })
 

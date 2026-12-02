@@ -10,11 +10,13 @@ import { Switch } from './Switch.tsx'
 import { PHONE, useMediaQuery } from './viewport.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string }
+/** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
+ *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
+export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null) }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean }
+export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** Desktop: a row over the items (the message menu's quick reactions). */ lead?: (finish: (run: () => void) => void) => ReactNode }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -46,13 +48,74 @@ if (typeof window !== 'undefined') {
   })
 }
 
+/** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
+ *  a sheet: one history entry while `open`, taken back with it when it closes any other way. */
+export function useBackCloses(open: boolean, onBack: () => void) {
+  const id = useId()
+  const back = useRef(onBack)
+  back.current = onBack
+  useEffect(() => {
+    if (!open) return
+    const url = location.href
+    live.add(id)
+    if (history.state?.sheet !== id) history.pushState({ sheet: id }, '')
+    const onPop = () => { if (history.state?.sheet !== id) back.current() }
+    window.addEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      live.delete(id)
+      // After this commit: a sheet that opens as this closes (Schedule) has its own entry on top by
+      // then, and this one is left to be stepped over, as a sheet's is.
+      queueMicrotask(() => { if (history.state?.sheet === id && location.href === url) history.back() })
+    }
+  }, [open, id])
+}
+
+const TOUCH = '(hover: none) and (pointer: coarse)'
+
+// A bottom sheet's way down (13-sheets-menus.css, .sheet-layer.phone[data-leaving]).
+const SHEET_OUT = 240
+
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
-export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () => void; picker?: Picker }) {
+type SheetProps = { spec: SheetSpec; onClose: () => void; picker?: Picker }
+
+/** One sheet at a time, but one opened while the last still slides away (a quick second tap)
+ *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
+export function Sheet({ spec, onClose, picker }: SheetProps) {
+  const [key, setKey] = useState(0)
+  const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
+  const current = useRef(key)
+  const latest = useRef({ spec, picker })
+  latest.current = { spec, picker }
+  const closed = useRef(onClose)
+  closed.current = onClose
+  // The open sheet's props from when it started to leave: a new spec after that is a new sheet.
+  const leaving = useRef<{ spec: SheetSpec; picker?: Picker } | null>(null)
+  useLayoutEffect(() => {
+    const was = leaving.current
+    if (!was || was.spec === spec) return
+    leaving.current = null
+    setGone((g) => [...g, { key: current.current, ...was }])
+    setKey(++current.current)
+  }, [spec])
+  const closeOf = (k: number) => () => {
+    if (k !== current.current) return setGone((g) => g.filter((s) => s.key !== k))
+    leaving.current = null
+    closed.current()
+  }
+  const leavingOf = (k: number) => () => { if (k === current.current) leaving.current = latest.current }
+  const shown = leaving.current ?? { spec, picker }
+  // One list, so the one that is leaving keeps its place (and its state) when the new one comes.
+  return [...gone, { key, ...shown }].map((s) => <SheetCard key={s.key} spec={s.spec} picker={s.picker} onClose={closeOf(s.key)} onLeaving={leavingOf(s.key)} />)
+}
+
+function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeaving: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
   const sheetId = useId()
   const closing = useRef(false)
+  const ended = useRef(false)
   const drag = useRef<{ y: number; t: number; dy: number } | null>(null)
   const [offset, setOffset] = useState(0)
   const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
@@ -60,6 +123,30 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
   const isPhone = useMediaQuery(PHONE) && !spec.popover
+  // Desktop: the second menu of a `more` item, open beside it while this one stays.
+  const [fly, setFly] = useState<{ label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean } | null>(null)
+  const flyPanel = useRef<HTMLDivElement>(null)
+  const [flyPos, setFlyPos] = useState<{ left: number; top: number } | null>(null)
+  const flyTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(flyTimer.current), [])
+  const submenu = (action: SheetAction) => (isPhone || picker || typeof action.more !== 'function' ? null : action.more())
+  const openFly = (action: SheetAction, item: HTMLElement, keyed: boolean) => {
+    window.clearTimeout(flyTimer.current)
+    if (fly?.label === action.label) {
+      if (keyed) flyPanel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+      return true
+    }
+    const sub = submenu(action)
+    if (!sub) return false
+    setFlyPos(null)
+    setFly({ label: action.label, spec: sub, item, keyed })
+    return true
+  }
+  const shutFly = (focus = false) => {
+    window.clearTimeout(flyTimer.current)
+    if (focus) fly?.item.focus({ preventScroll: true })
+    setFly(null)
+  }
 
   useEffect(() => {
     const url = location.href
@@ -67,10 +154,12 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     if (history.state?.sheet !== sheetId) history.pushState({ sheet: sheetId }, '')
     const onPop = () => {
       if (history.state?.sheet === sheetId) return
-      onClose()
-      const run = after.current
-      after.current = null
-      if (run) window.setTimeout(run, 0)
+      // The phone's Back: a bottom sheet slides down first. Closed from inside, it already has.
+      const el = layer.current
+      if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
+        onLeaving()
+        leave(el, end, SHEET_OUT, true)
+      } else end()
     }
     window.addEventListener('popstate', onPop)
     return () => {
@@ -88,11 +177,21 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
   // right-clicked message stays focused under its menu and takes the same keys for itself:
   // left to bubble, they never reached the menu. Focus returns to what opened the sheet.
-  const modal = useModal(panel, () => close(), {
+  // Esc in the second menu goes back to the first; from the first it closes both.
+  const modal = useModal(panel, () => (fly && flyPanel.current?.contains(document.activeElement) ? shutFly(true) : close()), {
     opener: picker?.trigger,
     key: (e) => {
+      const inFly = Boolean(fly && flyPanel.current?.contains(document.activeElement))
+      if (inFly && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); return shutFly(true) }
+      if (!inFly && e.key === 'ArrowRight' && fly === null) {
+        const el = document.activeElement as HTMLElement | null
+        const action = el?.dataset.more !== undefined ? spec.groups.flat().find((a) => a.label === el.dataset.more) : undefined
+        if (action && el && openFly(action, el, true)) { e.preventDefault(); e.stopPropagation() }
+        return
+      }
+      if (!inFly && e.key === 'ArrowRight' && fly) { e.preventDefault(); e.stopPropagation(); return void openFly(spec.groups.flat().find((a) => a.label === fly.label)!, fly.item, true) }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-      const items = [...(panel.current?.querySelectorAll<HTMLElement>('.sheet-item:not(:disabled)') ?? [])]
+      const items = [...((inFly ? flyPanel.current : panel.current)?.querySelectorAll<HTMLElement>(inFly ? '.sheet-item:not(:disabled)' : ':scope > .sheet-group > .sheet-item:not(:disabled)') ?? [])]
       if (!items.length) return
       e.preventDefault()
       e.stopPropagation()
@@ -100,6 +199,16 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
       items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]!.focus()
     },
   })
+
+  // A sheet scrolls under the finger (touch-action: pan-y), so a pull down from its top must
+  // hold the scroll for the drag to follow the finger: a move up is left to scroll.
+  useEffect(() => {
+    const el = panel.current
+    if (!isPhone || !el) return
+    const hold = (e: TouchEvent) => { if (drag.current && drag.current.dy > 0 && e.cancelable) e.preventDefault() }
+    el.addEventListener('touchmove', hold, { passive: false })
+    return () => el.removeEventListener('touchmove', hold)
+  }, [isPhone])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.
   // Once placed: a desktop menu is hidden until then, and hidden buttons take no focus.
@@ -109,7 +218,10 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     if (!placed || focused.current) return
     focused.current = true
     if (!picker && (spec.card || lastInput !== 'key')) {
-      if (spec.card) (panel.current?.querySelector<HTMLElement>('[data-autofocus]') ?? panel.current)?.focus({ preventScroll: true })
+      // Opened by a finger, a text field is left for the finger: focused, it raises the keyboard over the card.
+      const start = panel.current?.querySelector<HTMLElement>('[data-autofocus]')
+      const typed = start?.matches('input, textarea') && lastInput !== 'key' && window.matchMedia(TOUCH).matches
+      if (spec.card) (typed ? panel.current : start ?? panel.current)?.focus({ preventScroll: true })
       return
     }
     const current = panel.current?.querySelector<HTMLElement>('[aria-selected=true]')
@@ -129,7 +241,9 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
       const place = () => {
         const r = trigger.getBoundingClientRect()
         el.style.width = `${Math.min(r.width, window.innerWidth - 16)}px`
-        const below = window.innerHeight - r.bottom - 16, above = r.top - 16
+        // In a chat the message box is not room below: the list opens upward rather than cover it.
+        const floor = Math.min(window.innerHeight, trigger.closest('.chat-history')?.getBoundingClientRect().bottom ?? Infinity)
+        const below = floor - r.bottom - 16, above = r.top - 16
         const wants = Math.min(264, (el.querySelector('[role=listbox]')?.scrollHeight ?? 0) + (el.querySelector('.choice-foot')?.clientHeight ?? 0) + el.offsetHeight - el.clientHeight + 2 * parseFloat(getComputedStyle(el).paddingTop))
         const up = below < wants && above > below
         el.style.maxHeight = `${Math.max(0, Math.min(264, up ? above : below))}px`
@@ -154,15 +268,47 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     else setPos({ left: fitX(at.x, width), top: fitY(at.y, height) })
   }, [isPhone, spec.at, trigger])
 
+  // Beside this menu, its first item level with the item; to the left where the right has
+  // no room, and up where the bottom has none.
+  useLayoutEffect(() => {
+    const el = flyPanel.current
+    if (!fly || !el) return
+    const r = fly.item.getBoundingClientRect()
+    const { width, height } = el.getBoundingClientRect()
+    const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).borderTopWidth)
+    const host = panel.current!.getBoundingClientRect()
+    const side = host.right + width + 8 <= window.innerWidth - 8 || host.left - width - 8 < 8 ? 'right' : 'left'
+    setFlyPos({ left: fitX(side === 'right' ? host.right + 4 : host.left - 4 - width, width), top: fitY(r.top - pad, height) })
+  }, [fly])
+  useEffect(() => {
+    if (!fly || !flyPos || !fly.keyed) return
+    flyPanel.current?.querySelector<HTMLElement>('.sheet-item:not(:disabled)')?.focus({ preventScroll: true })
+  }, [fly, flyPos])
+
+  // Once: the Back it takes lands, or a sheet opened over it took the top of history.
+  function end() {
+    if (ended.current) return
+    ended.current = true
+    onClose()
+    const run = after.current
+    after.current = null
+    if (run) window.setTimeout(run, 0)
+  }
   const close = () => {
     if (closing.current) return
     closing.current = true
-    const go = () => history.state?.sheet === sheetId ? history.back() : onClose()
+    const go = () => history.state?.sheet === sheetId ? history.back() : end()
     // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
     // keys and focus are back with what is under it as it starts to.
-    if (spec.confirm) {
+    if (spec.confirm && !isPhone) {
       modal.release()
+      onLeaving()
       leave(layer.current, go, 120)
+    } else if (isPhone) {
+      // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears.
+      modal.release()
+      onLeaving()
+      leave(layer.current, go, SHEET_OUT, true)
     } else go()
   }
   const finish = (run: () => void) => {
@@ -172,6 +318,42 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
     if (history.state?.sheet === sheetId) after.current = run
     else window.setTimeout(run, 0)
     close()
+  }
+
+  const item = (action: SheetAction, inFly: boolean) => {
+    const toggle = Boolean((action.toggle && isPhone) || action.check)
+    const more = Boolean(action.more && !isPhone && !picker && !inFly)
+    return (
+      <button
+        key={action.label}
+        className={`sheet-item${action.red ? ' red' : ''}${action.sub ? ' two-line' : ''}${more && fly?.label === action.label ? ' open' : ''}`}
+        role={action.radio ? 'menuitemradio' : toggle ? 'menuitemcheckbox' : 'menuitem'}
+        aria-checked={action.radio || toggle ? Boolean(action.checked) : undefined}
+        aria-haspopup={more ? 'menu' : undefined}
+        aria-expanded={more ? fly?.label === action.label : undefined}
+        data-more={more ? action.label : undefined}
+        onPointerEnter={inFly || isPhone ? undefined : (e) => {
+          if (e.pointerType !== 'mouse') return
+          window.clearTimeout(flyTimer.current)
+          if (more) openFly(action, e.currentTarget, false)
+          else if (fly) flyTimer.current = window.setTimeout(() => setFly(null), 150)
+        }}
+        onClick={(e) => {
+          if (more && openFly(action, e.currentTarget, lastInput === 'key')) return
+          finish(action.run)
+        }}
+      >
+        {action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} />}
+        <span className="sheet-item-text">
+          {action.label}
+          {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
+        </span>
+        {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
+        {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <Tick />}</i>}
+        {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
+        {more && <Icon name="chevron" size={18} className="sheet-more" />}
+      </button>
+    )
   }
 
   return (
@@ -194,6 +376,8 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
         onPointerDown={(e) => {
           if (!isPhone || (e.target as HTMLElement).closest('button')) return
           if (picker && !(e.target as Element).closest('.grab, .sheet-head')) return
+          // Scrolled down, a drag scrolls the sheet back first.
+          if (e.currentTarget.scrollTop > 0 && !(e.target as Element).closest('.grab, .sheet-head')) return
           drag.current = { y: e.clientY, t: performance.now(), dy: 0 }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
@@ -222,29 +406,23 @@ export function Sheet({ spec, onClose, picker }: { spec: SheetSpec; onClose: () 
           </div>
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}><Icon name="close" size={16} /></button>}
         </div>}
+        {!isPhone && !picker && spec.lead && <div className="sheet-lead">{spec.lead(finish)}</div>}
         {picker ? picker.body(finish, close) : spec.groups
           .map((group, i) => ({ group, heading: isPhone ? spec.headings?.[i] : undefined }))
           .filter(({ group }) => group.length)
           .map(({ group, heading }, i) => [
             heading && <div key={`h${i}`} className="sheet-heading" role="presentation">{heading}</div>,
             <div key={i} className="sheet-group" role={heading ? 'group' : undefined} aria-label={heading}>
-              {group.map((action) => {
-                const toggle = Boolean((action.toggle && isPhone) || action.check)
-                return (
-                <button key={action.label} className={`sheet-item${action.red ? ' red' : ''}${action.sub ? ' two-line' : ''}`} role={action.radio ? 'menuitemradio' : toggle ? 'menuitemcheckbox' : 'menuitem'} aria-checked={action.radio || toggle ? Boolean(action.checked) : undefined} onClick={() => finish(action.run)}>
-                  {action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} />}
-                  <span className="sheet-item-text">
-                    {action.label}
-                    {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
-                  </span>
-                  {action.radio && <i className={`sheet-radio${action.checked ? ' on' : ''}`} />}
-                  {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <Tick />}</i>}
-                  {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
-                </button>
-                )
-              })}
+              {group.map((action) => item(action, false))}
             </div>,
           ])}
+        {fly && (
+          <div ref={flyPanel} className="sheet plain sheet-fly" role="menu" aria-label={fly.spec.title} style={flyPos ?? { visibility: 'hidden' }} onPointerEnter={() => window.clearTimeout(flyTimer.current)}>
+            {fly.spec.groups.filter((group) => group.length).map((group, i) => (
+              <div key={i} className="sheet-group">{group.map((action) => item(action, true))}</div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

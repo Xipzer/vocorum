@@ -59,3 +59,19 @@
   }
 }
 
+/* Discord's footer under an empty Pinned messages popout: a protip on a darker band. */
+.pins-protip {
+  margin: 0;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg-1), transparent 40%);
+  border-top: 1px solid var(--line-card);
+  text-align: center;
+  text-wrap: balance;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+}
+.pins-protip b {
+  display: block;
+  font-weight: 600;
+  color: var(--ok);
+}

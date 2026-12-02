@@ -6,9 +6,11 @@
 // "- " lines are the change log people read.
 //
 // Checking asks the remote for one commit id. Only when that differs is the
-// new history fetched. Installing takes a backup, fast-forwards, installs the
-// packages, builds, restarts the hub and waits for it to answer; if any of
-// that fails the previous version is put back and started again.
+// new history fetched. Installing takes a backup, builds the new version in a
+// folder of its own and starts it once on a copy of the data (update-stage.ts),
+// and only then moves the checkout, puts the new build in place, restarts the
+// hub and waits for it to answer. If the switch fails, the previous version and
+// the databases from the backup are put back and the hub is started again.
 
 import fs from 'node:fs'
 import type http from 'node:http'
@@ -54,7 +56,8 @@ export type UpdateSource = {
   look(repo: string): Promise<Found | string>
   // Puts found.target in place and restarts the hub on it. If that fails it leaves the hub
   // running what it ran before, and throws.
-  install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void): Promise<void>
+  // backup: the folder apply() just backed the hub up to (both databases), for a rollback.
+  install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void, backup: string): Promise<void>
   // How often the running hub looks (default: every six hours).
   every?: number
 }
@@ -101,23 +104,58 @@ const gitCheckout: UpdateSource = {
     return { ...found, target, available: await history(repo, `HEAD..${target}`), blocked }
   },
 
-  // Fast-forwards, installs the packages, builds and restarts.
-  async install(paths, repo, found, step) {
+  // Builds the new version beside the running one and tries it on a copy of the data; only then
+  // fast-forwards, puts that build in place and restarts. A failure before the switch changes
+  // nothing the hub runs.
+  async install(paths, repo, found, step, backup) {
     const { restartHub } = await import('./setup.ts')
+    const { rehearse, restoreOnStart, stageRoot } = await import('./update-stage.ts')
     step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
-    await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+    fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
+    const stage = path.join(stageRoot(paths), `build-${found.target.slice(0, 12)}`)
+    const kept = path.join(stageRoot(paths), 'previous')
+    const outputs = ['dist', path.join('web', 'dist')]
+    await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => {})
+    fs.rmSync(stage, { recursive: true, force: true })
+    await git(repo, ['worktree', 'prune']).catch(() => {})
+    await git(repo, ['worktree', 'add', '--detach', '--quiet', stage, found.target])
+    let switched = false
     try {
-      step('build', 'Installing packages and building')
-      await build(repo)
-      step('restart', 'Restarting the hub')
+      step('build', 'Building the new version beside the running one')
+      await build(stage)
+      step('check', 'Starting the new version on a copy of the hub\'s data')
+      await rehearse(paths, stage, backup)
+      step('restart', 'Switching the hub to it')
+      // The running hub's build is kept until the new one answers.
+      fs.rmSync(kept, { recursive: true, force: true })
+      for (const out of outputs) if (fs.existsSync(path.join(repo, out))) fs.cpSync(path.join(repo, out), path.join(kept, out), { recursive: true })
+      switched = true
+      await git(repo, ['merge', '--ff-only', '--quiet', found.target])
+      await install(repo)
+      for (const out of outputs) {
+        fs.rmSync(path.join(repo, out), { recursive: true, force: true })
+        fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
+      }
       await restartHub(paths, repo)
     } catch (error) {
-      step('rollback', 'Putting the previous version back')
-      // Safe: look() refused hand-changed files, so only our own merge is undone.
-      await git(repo, ['reset', '--hard', '--quiet', found.current.commit]).catch(() => {})
-      await build(repo).catch(() => {})
-      await restartHub(paths, repo).catch((e: Error) => step('rollback', `The previous version did not start either: ${e.message}`))
+      if (switched) {
+        step('rollback', 'Putting the previous version back')
+        // Safe: look() refused hand-changed files, so only our own merge is undone.
+        await git(repo, ['reset', '--hard', '--quiet', found.current.commit]).catch(() => {})
+        await install(repo).catch(() => {})
+        for (const out of outputs) {
+          if (!fs.existsSync(path.join(kept, out))) continue
+          fs.rmSync(path.join(repo, out), { recursive: true, force: true })
+          fs.cpSync(path.join(kept, out), path.join(repo, out), { recursive: true })
+        }
+        // The new version may have changed the databases before it failed.
+        restoreOnStart(paths, backup)
+        await restartHub(paths, repo).catch((e: Error) => step('rollback', `The previous version did not start either: ${e.message}`))
+      }
       throw error
+    } finally {
+      await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => fs.rmSync(stage, { recursive: true, force: true }))
+      fs.rmSync(kept, { recursive: true, force: true })
     }
   },
 }
@@ -146,12 +184,18 @@ export async function staleBuild(repo: string): Promise<boolean> {
   return Number(moved ?? 0) * 1000 > Math.min(...(times as number[]))
 }
 
-// Builds the app and the hub bundle (vocorum setup on a fresh clone, and every update).
-export async function build(repo: string) {
+// The packages the checkout's lockfile names.
+async function install(repo: string) {
   // A service's PATH is often bare: bin/pnpm.mjs finds pnpm the way the first run did.
   const searchPath = pnpmPath(repo)
   if (!searchPath) throw new Error('pnpm is not installed where the hub can find it. Run: npm install -g pnpm')
   await run('pnpm', ['install', '--frozen-lockfile'], repo, 900_000, searchPath)
+  return searchPath
+}
+
+// Builds the app and the hub bundle (vocorum setup on a fresh clone, and every update).
+export async function build(repo: string) {
+  const searchPath = await install(repo)
   await run('pnpm', ['build'], repo, 900_000, searchPath)
 }
 
@@ -177,7 +221,7 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     // This one and two earlier ones are enough to go back with; each holds both databases.
     const older = fs.readdirSync(path.dirname(kept)).filter((d) => d.startsWith('pre-update-')).sort().slice(0, -3)
     for (const d of older) fs.rmSync(path.join(path.dirname(kept), d), { recursive: true, force: true })
-    await source(repo).install(paths, repo, { ...checked, target: checked.target }, step)
+    await source(repo).install(paths, repo, { ...checked, target: checked.target }, step, kept)
     state.status = 'done'
     // What the app shows next: what was just installed, named by its newest listed change, and nothing waiting.
     save(paths, { checked: { ...checked, current: { ...checked.available[0]!, commit: checked.target }, target: null, available: [] } })

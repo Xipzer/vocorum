@@ -174,3 +174,29 @@
   }
 }
 
+/* Desktop: Discord's card sits at the window's middle (its 396px card spans y 297 to 693 at a
+   1000px window), with its heading 12px clear of it. */
+.switcher-title {
+  display: none;
+}
+@media (min-width: 768px) {
+  .switcher-overlay {
+    padding-top: max(56px, calc(50dvh - 203px));
+  }
+  .switcher {
+    position: relative;
+    overflow: visible;
+    max-height: min(560px, calc(100dvh - max(56px, calc(50dvh - 203px)) - 16px));
+  }
+  .switcher-title {
+    display: block;
+    position: absolute;
+    bottom: calc(100% + 13px);
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    color: var(--text-strong);
+    font: 600 16px/20px var(--font);
+  }
+}

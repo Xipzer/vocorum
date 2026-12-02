@@ -146,6 +146,28 @@ function isPath(token: string, before: string) {
   if (token[0] !== '/') return true
   return ROOTS.test(token) || token.endsWith('/') || /\.[A-Za-z][\w-]*$/.test(token) || token.split('/').length > 3
 }
+// A long run with no space in it (a pasted hash, a minified line) gets a break chance every
+// RUN characters: the browser lays out one unbroken run of thousands of characters in
+// time that grows with its square. <wbr> adds no character, so copying is unchanged.
+const RUN = 64
+const LONG_RUN = new RegExp(`\\S{${RUN * 2},}`)
+function breakable(nodes: ReactNode[], key: string): ReactNode[] {
+  if (!nodes.some((node) => typeof node === 'string' && LONG_RUN.test(node))) return nodes
+  return nodes.flatMap((node, i) => {
+    if (typeof node !== 'string' || !LONG_RUN.test(node)) return [node]
+    const out: ReactNode[] = []
+    let run = 0, from = 0
+    for (let at = 0; at < node.length; at++) {
+      run = /\s/.test(node[at]!) ? 0 : run + 1
+      if (run < RUN || at + 1 === node.length) continue
+      out.push(node.slice(from, at + 1), <wbr key={`${key}w${i}-${at}`} />)
+      from = at + 1
+      run = 0
+    }
+    if (from < node.length) out.push(node.slice(from))
+    return out
+  })
+}
 function semantic(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
@@ -157,8 +179,29 @@ function semantic(text: string, key: string): ReactNode[] {
     out.push(<span key={`${key}s${n++}`} className={cls}>{m[0]}</span>)
     last = m.index! + m[0].length
   }
-  if (last === 0) return emojify(text, `${key}e`)
+  if (last === 0) return breakable(emojify(text, `${key}e`), key)
   if (last < text.length) out.push(...emojify(text.slice(last), `${key}e${n}`))
+  return breakable(out, key)
+}
+
+// Text past CHUNK characters is read in pieces of about that size, cut at a line end where
+// there is one: a mark that never closes (a lone _ or **) makes each read run to the end of
+// what it is given, so one piece of a 200 000-character message costs what a whole short one
+// does. A span of emphasis across a cut shows as its plain marks.
+const CHUNK = 8000
+export function pieces(text: string): string[] {
+  if (text.length <= CHUNK) return [text]
+  const out: string[] = []
+  let from = 0
+  while (text.length - from > CHUNK) {
+    const window = text.slice(from, from + CHUNK)
+    const line = window.lastIndexOf('\n')
+    const space = line > CHUNK / 2 ? line : Math.max(window.lastIndexOf(' '), window.lastIndexOf('\t'))
+    const cut = space > CHUNK / 2 ? space + 1 : CHUNK
+    out.push(text.slice(from, from + cut))
+    from += cut
+  }
+  out.push(text.slice(from))
   return out
 }
 
@@ -166,6 +209,7 @@ function semantic(text: string, key: string): ReactNode[] {
 // stays in the text, so copying is unchanged, and no font is needed to show it).
 const TEXT_MARK = /^⬥\s/
 export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode[] {
+  if (text.length > CHUNK) return pieces(text).flatMap((piece, i) => inline(piece, ctx, `${key}p${i}`))
   if (TEXT_MARK.test(text)) return [<span key={`${key}-mark`} className="text-mark">⬥</span>, ' ', ...inline(text.slice(2), ctx, key)]
   const out: ReactNode[] = []
   let rest = text
@@ -295,9 +339,25 @@ const STATUS = /^\s*(?:[-*] )?(✅|☑️|✔️|🟢|⚠️|⚠|🟡|🟠|❌|�
 const TONE: Record<string, Tone> = { '✅': 'ok', '☑️': 'ok', '✔️': 'ok', '🟢': 'ok', '⚠️': 'warn', '⚠': 'warn', '🟡': 'warn', '🟠': 'warn', '❌': 'bad', '🔴': 'bad', '🚨': 'bad', '⛔': 'bad', '🛑': 'bad', '×': 'bad', '✗': 'bad', '🔧': 'tool', '🛠️': 'tool', '🛠': 'tool', '💭': 'think', '🗣️': 'say', '🗣': 'say', '✋': 'info', '🤚': 'info', '↩️': 'info', '⤵️': 'info', '🔁': 'info', '🔄': 'info', '👋': 'info', 'ℹ️': 'info', '🎙️': 'say', '🎙': 'say' }
 const TONE_LABEL: Record<Tone, string> = { ok: 'Done', warn: 'Warning', bad: 'Problem', tool: 'Tool', think: 'Thinking', say: 'Said', info: 'Note' }
 
+// The first line after `i` that passes `test`, or -1. Worked out once per message, from the
+// end: looking ahead from every opening line would take the square of the line count when
+// many never close.
+function nextOf(lines: string[], test: RegExp) {
+  let next: Int32Array | null = null
+  return (i: number) => {
+    if (!next) {
+      next = new Int32Array(lines.length + 1).fill(-1)
+      for (let j = lines.length - 1; j >= 0; j--) next[j] = test.test(lines[j + 1] ?? '') ? j + 1 : next[j + 1]!
+    }
+    return next[i]!
+  }
+}
+
 function blocks(source: string): Block[] {
   const out: Block[] = []
   const lines = source.replace(/\r\n/g, '\n').split('\n')
+  const fenceEnd = nextOf(lines, /```\s*$/)
+  const calloutEnd = nextOf(lines, /^<\/callout>\s*$/)
   let text: string[] = []
   // Discord keeps a blank line between blocks as one empty 22px line; inside a paragraph
   // pre-wrap keeps it already, so only blank lines at a paragraph's edge become gaps.
@@ -319,7 +379,7 @@ function blocks(source: string): Block[] {
         out.push({ kind: 'code', lang: '', code: sameLine[1]! })
         continue
       }
-      const end = lines.findIndex((l, j) => j > i && /```\s*$/.test(l))
+      const end = fenceEnd(i)
       if (end > i) {
         flush()
         const body = lines.slice(i + 1, end + 1)
@@ -369,7 +429,7 @@ function blocks(source: string): Block[] {
     // Raw <callout accent="#hex"> … </callout> that reached the text unconverted.
     const callout = /^<callout\b([^>]*)>\s*$/.exec(line)
     if (callout) {
-      const end = lines.findIndex((l, j) => j > i && /^<\/callout>\s*$/.test(l))
+      const end = calloutEnd(i)
       if (end > i) {
         flush()
         out.push({ kind: 'callout', accent: /#([0-9a-f]{6})\b/i.exec(callout[1]!)?.[1] ?? null, text: lines.slice(i + 1, end).join('\n') })

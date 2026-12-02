@@ -27,7 +27,7 @@ v: 7
 - The body is strict JSON: one object, no comments, no trailing commas. Fields not listed below make the block invalid, so a typo shows up instead of being ignored.
 - Text fields are single lines, trimmed, with no control characters or bidirectional overrides. `patch` and an action's `send` may hold newlines and tabs.
 - Text is drawn as text. Inline Markdown in prose fields (values, details, notes, captions, messages, cells) renders through the normal chat renderer, so `**bold**`, `` `code` `` and links work as in a chat message: `http://` and `https://`, no other scheme. (A preview's own `url` is https only.) HTML, scripts, styles, SVG, iframes and remote images are never drawn.
-- A block that does not validate, an unknown kind, a duplicate `id`, or any block after the first 40 stays the fenced text it was, with a short note saying why. It never stops the board from publishing.
+- A block that does not validate, an unknown kind, a duplicate `id`, or any block after the first 200 stays the fenced text it was, with a short note saying why. It never stops the board from publishing.
 - On Discord the file is still readable Markdown.
 
 Every kind takes two optional fields:
@@ -98,11 +98,11 @@ Keep a board small when the content is large. Upload the full content as a norma
 
 One cap for every producer and the hub:
 
-- **64 KiB per version**, the whole file including its header, as it is sent. A larger file is refused with 413, as before. What the hub keeps can be longer than what was sent (blocks are kept with their defaults written out), and that is not counted.
-- **512 KiB per thread** across the versions kept. The hub keeps up to 20 versions and drops the oldest first once their total would pass 512 KiB, so a run of 64 KiB boards keeps the newest 8, and small boards keep 20.
-- **24 KiB per block body**, in UTF-8 bytes, before parsing. A larger block stays text.
+- **1 MiB per version**, the whole file including its header, as it is sent. A larger file is refused with 413, as before. What the hub keeps can be longer than what was sent (blocks are kept with their defaults written out), and that is not counted.
+- **16 MiB per thread** across the versions kept. The hub keeps up to 20 versions and drops the oldest first once their total would pass 16 MiB, so a run of 1 MiB boards keeps the newest 16, and smaller boards keep 20.
+- **256 KiB per block body**, in UTF-8 bytes, before parsing. A larger block stays text.
 
-64 KiB holds a full status, files and tests summary plus about four 12,000-character patches, which covers a typical change; anything larger belongs in an attached file with the summary form. It keeps a board well under the 25 MB attachment limit and bounds what each client parses and draws: at most 40 blocks of the capped sizes above.
+1 MiB holds about 15,000 lines: a full status, files and tests summary plus dozens of 12,000-character patches. A full transcript belongs in messages, which have no length limit on Vocorum. The caps bound what the hub masks on each publish and what each client parses and draws: at most 200 blocks of the capped sizes above. A 1 MiB board of 200 blocks is masked in well under a second and opens drawn in about half a second.
 
 ## Secrets
 
@@ -158,7 +158,7 @@ A draft kind, for a ledger of what the person asked for in a thread: one item pe
 - Every item and every ask has an `id` (1 to 32 of `A-Z a-z 0-9 - _`), unique among the items and asks of the block. Keep them the same across versions.
 - `state`: `open` (not started), `doing`, `done`, `waiting-you` (it needs the person), `waiting-agent` (it waits on another agent), `not-doing`. `note` is one line saying what proves it is done, what it waits on, or why not; `waiting-you` and `waiting-agent` must have one.
 - Drawn newest message first, under one line that counts the asks by state. A message whose asks are all `done` or `not-doing` folds to one line.
-- The 24 KiB block cap applies as to any block: 40 items of 12 asks fit only with short text. Leave out the oldest settled items first.
+- The 256 KiB block cap applies as to any block; 40 items of 12 asks fit within it even at their longest. Leave out the oldest settled items first if one ever does not.
 
 ## Optional automatic blocks
 
@@ -170,7 +170,7 @@ Discord allows about five message edits per five seconds per channel. Every full
 
 ### Live blocks
 
-Between publishes, the writer replaces one `step`, `steps`, `log` or `progress` block of the latest version by its `id`. The hub keeps it beside that version: no new version, no Discord edit, nothing on the carrier. Readers see it at once.
+Between publishes, the writer replaces one `step`, `steps`, `log` or `progress` block of the latest version by its `id`. The hub keeps it beside that version: no new version, no Discord edit, nothing on the carrier. The hub sets no rate for these: send them as fast as the work changes (live reasoning and tool progress included); readers get each one as it arrives. Readers see it at once.
 
 ```http
 PUT /api/v10/channels/{thread}/board/blocks/{id}
@@ -187,12 +187,11 @@ With discord.js: `client.rest.put(`/channels/${thread}/board/blocks/now`, { body
 | `200 {"v":7,"id":"now","updated_at":"…","redacted":true?}` | Stored and sent to readers. `redacted` when the hub masked a secret in it. |
 | `400` | Not JSON, `block.id` differs from the path, an invalid block (the message says why), or a kind that is not live. |
 | `403` | Not the board's writer (the machine and bot that published the board), or the thread is archived or locked. |
-| `404` | No board in the thread, or no block with that id among the blocks the latest version draws (the first 40, one per id). |
+| `404` | No board in the thread, or no block with that id among the blocks the latest version draws (the first 200, one per id). |
 | `409` | `v` is not the latest version, or the block's kind differs from the published one. The kind is fixed by the publish: publish a new version to change it. |
-| `413` | The block is over 24 KiB, or it would make the board's kept text longer than 64 KiB. (A version already longer than that as kept may change its live blocks, not grow.) |
-| `429 {"retry_after": 0.4, "global": false}` | More than 4 updates a second in this thread, with a `Retry-After` header. Every request of the writer counts. |
+| `413` | The block is over 256 KiB, or it would make the board's kept text longer than 1 MiB. (A version already longer than that as kept may change its live blocks, not grow.) |
 
-The block is validated and masked exactly as in a publish; an invalid one is refused, since there is no text to fall back to. Live blocks belong to their version: the next publish replaces them all, so publish the latest state in it. They take no space in the 20-version history or the 512 KiB budget. Each answer's `updated_at` is later than the one before it in that thread; readers keep the newer block by it.
+The block is validated and masked exactly as in a publish; an invalid one is refused, since there is no text to fall back to. Live blocks belong to their version: the next publish replaces them all, so publish the latest state in it. They take no space in the 20-version history or the 16 MiB budget. Each answer's `updated_at` is later than the one before it in that thread; readers keep the newer block by it.
 
 ## Actions
 
@@ -227,7 +226,7 @@ The choice waits for that acknowledgement. Meanwhile the block shows "Waiting fo
 - Option and block ids are 1 to 32 of `A-Z a-z 0-9 - _`, starting with a letter or a digit, separate from the labels. Keep them stable across versions.
 - An actions block without an `id` cannot be answered; it says so and asks for a reply in the chat.
 - Each actions block takes one acknowledged choice per version. The first acknowledged choice wins; the block then shows who chose what. A new version can ask again.
-- An actions block draws, and takes choices, only among the first 40 blocks of the board and only if no earlier block has its id.
+- An actions block draws, and takes choices, only among the first 200 blocks of the board and only if no earlier block has its id.
 - Choosing needs the same right as clicking a button on a message in the thread. Only the latest version is accepted: a person on an older one gets a refresh.
 
 ## Opening the board

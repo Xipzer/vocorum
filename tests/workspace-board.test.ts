@@ -8,7 +8,7 @@ import { beforeAll, afterAll, expect, test, vi } from 'vitest'
 import { P } from '../src/access.ts'
 import { Hub } from '../src/hub.ts'
 import { BOARD_FILE } from '../src/workspace-board.ts'
-import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BYTES, BOARD_TOTAL_BYTES, actionCustomId, blockOf, parseActionId, parseBlock, readBoard, splitBoard } from '../src/board-blocks.ts'
+import { ACTION_FAILED_MS, BLOCK_BYTES, BOARD_BLOCKS, BOARD_BYTES, BOARD_TOTAL_BYTES, actionCustomId, blockOf, parseActionId, parseBlock, readBoard, splitBoard } from '../src/board-blocks.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Version = { v: number; title: string; markdown: string; updated_at: string }
@@ -309,21 +309,23 @@ test('a board that names many files costs one read of the messages, not one for 
   } finally { lookups.mockRestore(); queries.mockRestore() }
 })
 
-test('64 KiB per version, and the versions kept per thread fit 512 KiB in total', async () => {
+test('1 MiB per version, and the versions kept per thread fit 16 MiB in total', async () => {
+  expect([BOARD_BYTES, BOARD_TOTAL_BYTES]).toEqual([1024 * 1024, 16 * 1024 * 1024])
   const th = await parent.threads.create({ name: 'byte-budget' }), id = th.id
   const big = (v: number) => document(v, '').padEnd(BOARD_BYTES - 64, String(v % 10))
   const msg = await th.send({ files: [file(big(1))] })
-  for (let v = 2; v <= 12; v++) expect((await publish(id, big(v), msg.id)).status).toBe(200)
+  for (let v = 2; v <= 20; v++) expect((await publish(id, big(v), msg.id)).status).toBe(200)
   const kept = (await view(id)).board.versions as Version[]
   const total = kept.reduce((n, r) => n + Buffer.byteLength(r.title) + Buffer.byteLength(r.markdown), 0)
-  expect(total).toBeLessThanOrEqual(BOARD_TOTAL_BYTES); expect(kept.map(r => r.v)).toEqual([5, 6, 7, 8, 9, 10, 11, 12])
+  // Sixteen boards near 1 MiB fit; the oldest four go, though 20 versions would be kept by count.
+  expect(total).toBeLessThanOrEqual(BOARD_TOTAL_BYTES); expect(kept.map(r => r.v)).toEqual(Array.from({ length: 16 }, (_, i) => i + 5))
   const files = await t.hub.store.db.execute({ sql: 'SELECT count(*) AS n FROM panel_versions p JOIN attachments a ON a.id=p.attachment WHERE p.thread=?', args: [id] })
-  expect(files.rows[0]?.n).toBe(8)
+  expect(files.rows[0]?.n).toBe(16)
   const all = await t.hub.store.db.execute({ sql: "SELECT count(*) AS n FROM attachments WHERE uploaded_by='panel:board' AND id NOT IN (SELECT attachment FROM panel_versions)" })
   expect(all.rows[0]?.n).toBe(0)
   // A small version after big ones keeps the count rule too.
-  expect((await publish(id, document(13), msg.id)).status).toBe(200)
-  expect((await view(id)).board.versions.map((r: Version) => r.v)).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13])
+  expect((await publish(id, document(21), msg.id)).status).toBe(200)
+  expect((await view(id)).board.versions.map((r: Version) => r.v)).toEqual(Array.from({ length: 17 }, (_, i) => i + 5))
 })
 
 test('a carrier is not news: no unread, mention, inbox entry or push, and the thread keeps its place', async () => {
@@ -419,7 +421,7 @@ test('a partial update replaces one live block of the latest version: writer onl
   await waitFor(() => memberFrames.some(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log'))
   expect(memberFrames.find(f => f.t === 'PANEL_BLOCK' && f.d.thread_id === id && (f.d as { id?: string }).id === 'log')!.d as unknown).toEqual({ thread_id: id, slot: 'board', v: 1, id: 'log', text: after.board.live.blocks.log, updated_at: logAt })
   expect(botFrames).toEqual([])
-  // Capped as a publish: a body over a block's size, and a board that would pass 64 KiB.
+  // Capped as a publish: a body over a block's size, and a board that would pass 1 MiB.
   expect((await paced(id, 'log', JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: ['x'], pad: 'y'.repeat(BLOCK_BYTES + 2048) } }))).status).toBe(413)
   const full = await parent.threads.create({ name: 'full-board' })
   const pad = document(1, ['## Log', fence('log', { id: 'log', lines: ['short'] }), ''].join('\n')).padEnd(BOARD_BYTES - 200, 'p')
@@ -431,7 +433,7 @@ test('a partial update replaces one live block of the latest version: writer onl
   expect((await view(id)).board.live).toEqual({ v: 2, blocks: {}, updated_at: {} })
 })
 
-test('the caps count bytes of what the producer sent: a file within 64 KiB publishes even when it is kept longer, and a block over 24 KiB of bytes is refused', async () => {
+test('the caps count bytes of what the producer sent: a file within 1 MiB publishes even when it is kept longer, and a block over 256 KiB of bytes is refused', async () => {
   const th = await parent.threads.create({ name: 'caps-in-bytes' }), id = th.id
   // Forty steps blocks, each kept with its default outcome written out: longer as kept than as sent.
   const steps = (n: number) => fence('steps', { id: `s${n}`, items: Array.from({ length: 40 }, () => ({ label: 'a' })) })
@@ -447,42 +449,46 @@ test('the caps count bytes of what the producer sent: a file within 64 KiB publi
   const live = (items: unknown[]) => put(id, 's0', { v: 1, block: { kind: 'steps', id: 's0', items } })
   expect((await live(Array.from({ length: 40 }, () => ({ label: 'b', outcome: 'done' })))).status).toBe(200)
   expect((await live(Array.from({ length: 40 }, () => ({ label: 'a longer label than before', outcome: 'done' })))).status).toBe(413)
-  // One byte over 64 KiB as sent is refused, whatever it is made of.
+  // One byte over 1 MiB as sent is refused, whatever it is made of.
   expect((await publish((await parent.threads.create({ name: 'caps-over' })).id, document(1, '').padEnd(BOARD_BYTES - 1, 'x') + 'é')).status).toBe(413)
-  // 24 KiB per block is bytes: this log is under it in characters and over it in bytes, so it stays text.
-  const wide = fence('log', { lines: Array.from({ length: 69 }, () => 'é'.repeat(297)) })
+  // 256 KiB per block is bytes: this log is under it in characters and over it in bytes, so it stays text.
+  const wide = fence('log', { lines: Array.from({ length: 100 }, () => '€'.repeat(1000)) })
   expect(wide.length).toBeLessThan(BLOCK_BYTES); expect(Buffer.byteLength(wide)).toBeGreaterThan(BLOCK_BYTES)
   const other = await parent.threads.create({ name: 'caps-block' })
   expect((await publish(other.id, document(1, [wide, fence('log', { id: 'log', lines: ['one'] })].join('\n')))).status).toBe(200)
   const parts = splitBoard((await view(other.id)).board.versions[0].markdown).filter(p => p.fence).map(p => parseBlock(p.fence!.kind, p.fence!.body))
-  expect(parts[0]).toEqual({ invalid: 'The log block is larger than 24 KiB' }); expect(parts[1]).toMatchObject({ block: { kind: 'log' } })
-  // A live block over 24 KiB is 413 at any size, also just past the cap.
+  expect(parts[0]).toEqual({ invalid: 'The log block is larger than 256 KiB' }); expect(parts[1]).toMatchObject({ block: { kind: 'log' } })
+  // A live block over 256 KiB is 413 at any size, also one byte past the cap. One at the cap is
+  // read and validated: a line that long is past the log's own line cap, so it is 400.
   const small = await parent.threads.create({ name: 'caps-live' }); await small.send({ files: [file(liveBoard(1))] })
-  for (const count of [82, 83, 90]) {
-    const body = JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: Array.from({ length: count }, () => 'x'.repeat(296)) } })
-    const res = await put(small.id, 'log', body)
-    expect([count, res.status]).toEqual([count, Buffer.byteLength(JSON.stringify({ id: 'log', lines: Array.from({ length: count }, () => 'x'.repeat(296)) })) > BLOCK_BYTES ? 413 : 200])
+  const overhead = Buffer.byteLength(JSON.stringify({ id: 'log', lines: [''] }))
+  for (const [extra, status] of [[0, 400], [1, 413], [4096, 413]] as const) {
+    const line = 'x'.repeat(BLOCK_BYTES - overhead + extra)
+    expect(Buffer.byteLength(JSON.stringify({ id: 'log', lines: [line] }))).toBe(BLOCK_BYTES + extra)
+    expect([extra, (await put(small.id, 'log', JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: [line] } }))).status]).toEqual([extra, status])
   }
+  expect((await put(small.id, 'log', JSON.stringify({ v: 1, block: { kind: 'log', id: 'log', lines: Array.from({ length: 200 }, () => 'x'.repeat(300)) } }))).status).toBe(200)
 })
 
-test('the hub draws what the client draws: forty blocks and one block per id; the rest stay text and take no live update or choice', async () => {
-  const th = await parent.threads.create({ name: 'admitted-blocks' }), id = th.id
+test('the hub draws what the client draws: 200 blocks and one block per id; the rest stay text and take no live update or choice', async () => {
+  expect(BOARD_BLOCKS).toBe(200)
+  const th = await parent.threads.create({ name: 'admitted-blocks' }), id = th.id, last = BOARD_BLOCKS - 1
   const step = (n: number, bid = `s${n}`) => fence('step', { id: bid, label: `Step ${n}` })
   const options = [{ id: 'yes', label: 'Yes', send: 'Yes.' }]
-  const body = [...Array.from({ length: 38 }, (_, n) => step(n)), step(100, 's0'), fence('actions', { id: 's1', options }), fence('actions', { id: 'ask', options }),
-    step(39), step(40), fence('actions', { id: 'late', options })].join('\n')
+  const body = [...Array.from({ length: BOARD_BLOCKS - 2 }, (_, n) => step(n)), step(1000, 's0'), fence('actions', { id: 's1', options }), fence('actions', { id: 'ask', options }),
+    step(last), step(last + 1), fence('actions', { id: 'late', options })].join('\n')
   await th.send({ files: [file(document(1, body))] })
   const kept = readBoard((await view(id)).board.versions[0].markdown).filter(p => p.fence)
-  expect(kept).toHaveLength(44)
-  // All are kept; the first forty with an id of their own draw, decided in order as the client decides.
-  expect(kept.map(p => blockOf(p) !== null)).toEqual([...Array(38).fill(true), false, false, true, true, false, false])
+  expect(kept).toHaveLength(BOARD_BLOCKS + 4)
+  // All are kept; the first 200 with an id of their own draw, decided in order as the client decides.
+  expect(kept.map(p => blockOf(p) !== null)).toEqual([...Array(BOARD_BLOCKS - 2).fill(true), false, false, true, true, false, false])
   const live = (bid: string, label: string) => put(id, bid, { v: 1, block: { kind: 'step', id: bid, label } })
-  expect((await live('s39', 'Fortieth')).status).toBe(200)
-  // The forty-first block, and a second block with an id already used, are text: nothing finds them.
-  expect((await live('s40', 'Forty-first')).status).toBe(404)
+  expect((await live(`s${last}`, 'The last drawn')).status).toBe(200)
+  // The block after the 200th, and a second block with an id already used, are text: nothing finds them.
+  expect((await live(`s${last + 1}`, 'One too many')).status).toBe(404)
   const act = (block: string) => member.fetch(`/client/threads/${id}/panels/board/actions`, { method: 'POST', json: { v: 1, block, option: 'yes' } })
   expect((await act('late')).status).toBe(404); expect((await act('s1')).status).toBe(404)
-  expect(Object.keys((await view(id)).board.live.blocks)).toEqual(['s39'])
+  expect(Object.keys((await view(id)).board.live.blocks)).toEqual([`s${last}`])
 })
 
 test('a live update is refused in an archived or locked thread, and reaches no reader who lost read-history', async () => {
@@ -503,32 +509,16 @@ test('a live update is refused in an archived or locked thread, and reaches no r
   expect(await stored()).toBe(before); expect(blocks(ownerFrames)).toBe(2)
 })
 
-test('partial updates are limited to four a second per thread, with 429 and retry_after', async () => {
-  const th = await parent.threads.create({ name: 'rate-limit' }), id = th.id
+test('partial updates are not rate limited: a burst is taken whole and in order', async () => {
+  const th = await parent.threads.create({ name: 'live-burst' }), id = th.id
   await th.send({ files: [file(liveBoard(1))] })
   const tick = (n: number) => put(id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: `Tick ${n}` } })
   const results = []
-  // The hub's clock stands still for the burst: on a loaded machine six requests in a row can
-  // take longer than the second the limit counts over.
-  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
-  try {
-    for (let n = 0; n < 6; n++) results.push(await tick(n))
-  } finally {
-    vi.useRealTimers()
-  }
-  expect(results.slice(0, 4).map(r => r.status)).toEqual([200, 200, 200, 200])
+  for (let n = 0; n < 40; n++) results.push(await tick(n))
+  expect(results.map(r => r.status)).toEqual(results.map(() => 200))
   // Updates of one block in the same instant still order: each time is later than the last.
-  const times = await Promise.all(results.slice(0, 4).map(async r => Date.parse(((await r.clone().json()) as { updated_at: string }).updated_at)))
+  const times = await Promise.all(results.map(async r => Date.parse(((await r.clone().json()) as { updated_at: string }).updated_at)))
   expect(times).toEqual([...new Set(times)].sort((a, b) => a - b))
-  const limited = results[4]!
-  expect(limited.status).toBe(429); expect(Number(limited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1)
-  const body = await limited.json() as { retry_after: number; global: boolean }
-  expect(body.global).toBe(false); expect(body.retry_after).toBeGreaterThan(0); expect(body.retry_after).toBeLessThanOrEqual(1)
-  await new Promise(r => setTimeout(r, body.retry_after * 1000 + 50))
-  expect((await tick(7)).status).toBe(200)
-  // Another thread has its own allowance.
-  const other = await parent.threads.create({ name: 'rate-other' }); await other.send({ files: [file(liveBoard(1))] })
-  expect((await put(other.id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: 'Mine' } })).status).toBe(200)
 })
 
 test('a board action reaches the writer bot as a button click on the carrier, once per version, and runs nothing on the hub', async () => {

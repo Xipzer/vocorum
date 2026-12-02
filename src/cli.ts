@@ -254,6 +254,10 @@ async function main() {
     }
     case 'start': {
       const config = requireConfig()
+      // An update that failed after switching asked for the databases from before it.
+      const { restorePending } = await import('./update-stage.ts')
+      const restored = restorePending(paths)
+      if (restored) console.log(`vocorum: databases put back from ${restored} (an update was rolled back)`)
       const { Hub } = await import('./hub.ts')
       const hub = new Hub({ paths, config })
       // A bug in one request must not take every bot and device down with it.

@@ -32,6 +32,7 @@ import { MachineIconStore } from './machine-icons.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
+import { LiveRuns } from './live-runs.ts'
 import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
 import { Requests } from './requests.ts'
@@ -131,6 +132,7 @@ export class Hub {
   readonly community: Community
   readonly updates: Updates
   readonly uiBundles: UiBundles
+  readonly liveRuns: LiveRuns
   readonly api: ClientApi
   private readonly adminToken: string
   // Registered token key -> machine.
@@ -264,6 +266,7 @@ export class Hub {
     this.mirror = new Mirror(this)
     this.community = new Community(this)
     this.updates = new Updates(this)
+    this.liveRuns = new LiveRuns(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
@@ -388,6 +391,7 @@ export class Hub {
     })
     this.updates.start()
     this.uiBundles.start()
+    this.liveRuns.start()
     await timed('private listener', () => this.privateListener?.start())
     await timed('schedules', () => this.schedules.start())
     // One that fails to start is left out; the hub runs without it.
@@ -412,6 +416,7 @@ export class Hub {
     }
     this.schedules.stop()
     this.uiBundles.stop()
+    this.liveRuns.stop()
     await this.files.stop()
     await this.privateListener?.stop()
     this.search.stop()
@@ -662,6 +667,7 @@ export class Hub {
         const machine = this.botMachine(req.headers.authorization)
         if (!machine) throw new HttpError(401, 'Bot token required')
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }

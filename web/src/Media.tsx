@@ -58,6 +58,8 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   const onClose = () => leave(layer.current, closed, 130, true)
   const [zoom, setZoom] = useState<{ x: number; y: number; width: number; clientX: number; clientY: number } | null>(null)
   const picture = useRef<HTMLImageElement>(null)
+  const touched = useRef(false)
+  const tapped = useRef<{ t: number; x: number; y: number } | null>(null)
   const stage = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const item = items[index] ?? items[0]!
@@ -92,11 +94,16 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   // Phones: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
+  // A sideways swipe steps to the next or previous picture.
+  const stepBy = useRef<((by: number) => void) | null>(null)
+  stepBy.current = items.length > 1 ? step : null
   useEffect(() => {
     const box = layer.current
     if (!box || !isPhone()) return
     let start: { x: number; y: number } | null = null
     let dy = 0
+    let dx = 0
+    let sideways = false
     let still = false
     let fling = { y: 0, t: 0, v: 0 }
     const show = (y: number) => {
@@ -121,6 +128,8 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }
       fling = { y: start.y, t: Date.now(), v: 0 }
       dy = 0
+      dx = 0
+      sideways = false
     }
     const move = (e: TouchEvent) => {
       if (!start) return
@@ -128,8 +137,21 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
       const y = e.touches[0]!.clientY - start.y
       const now = Date.now()
       if (now > fling.t) fling = { y: e.touches[0]!.clientY, t: now, v: (e.touches[0]!.clientY - fling.y) / (now - fling.t) }
+      if (sideways) {
+        dx = x
+        e.preventDefault()
+        if (!still && stage.current) stage.current.style.translate = `${x}px 0`
+        return
+      }
       if (!dy) {
-        if (Math.abs(x) > 10 && Math.abs(x) > Math.abs(y)) return void (start = null)
+        if (Math.abs(x) > 10 && Math.abs(x) > Math.abs(y)) {
+          if (!stepBy.current) return void (start = null)
+          sideways = true
+          dx = x
+          still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          if (!still) box.dataset['drag'] = ''
+          return e.preventDefault()
+        }
         if (Math.abs(y) < 10 || Math.abs(y) < Math.abs(x) * 1.5) return
         still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
         if (!still) box.dataset['drag'] = ''
@@ -139,6 +161,14 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
       if (!still) show(dy)
     }
     const up = () => {
+      if (start && sideways) {
+        start = null
+        sideways = false
+        delete box.dataset['drag']
+        if (Math.abs(dx) > Math.min(80, window.innerWidth * 0.2)) stepBy.current?.(dx < 0 ? 1 : -1)
+        if (stage.current) stage.current.style.translate = ''
+        return
+      }
       if (!start || !dy) return void (start = null)
       start = null
       const speed = Date.now() - fling.t < 100 ? fling.v : 0
@@ -188,8 +218,15 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
             src={item.url}
             alt={item.alt || item.name}
+            onPointerDown={(e) => (touched.current = e.pointerType === 'touch')}
             onClick={(e) => {
               e.stopPropagation()
+              // A finger zooms with a second tap at the same place; one tap leaves the picture be.
+              if (touched.current) {
+                const now = performance.now(), last = tapped.current
+                tapped.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40 ? null : { t: now, x: e.clientX, y: e.clientY }
+                if (tapped.current) return
+              }
               magnify(e.clientX, e.clientY)
             }}
           />

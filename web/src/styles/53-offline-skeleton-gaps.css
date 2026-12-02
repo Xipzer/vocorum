@@ -19,8 +19,10 @@
 .skeleton-bar { height: 14px; max-width: 480px; border-radius: 7px; }
 .skeleton-bar.name { height: 16px; border-radius: 8px; margin-top: 2px; }
 .skeleton-block { width: min(384px, 70%); height: 200px; border-radius: 8px; }
+/* The whole skeleton breathes as one: each bar with its own animation was sixteen layers to make
+   and fade while the chat was opening. Nothing else is in it, so it looks the same. */
 @media (prefers-reduced-motion: no-preference) {
-  .skeleton-message > i { animation: skeleton-breathe 1.6s ease-in-out infinite; }
+  .history-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; }
   @keyframes skeleton-breathe { 50% { opacity: 0.55; } }
 }
 /* Discord's gap after a wake: the messages between two loaded stretches, loaded on request. */

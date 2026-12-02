@@ -145,16 +145,10 @@
   font-size: var(--chat-font, 16px);
   line-height: calc(var(--chat-font, 16px) * 1.375);
 }
-/* Chat prose and its nested text use the whole lane. Cards and media size themselves. */
-.message > .message-body,
-.message-body > .markdown,
-.message > .reply-preview,
-.message.system > .clip,
-.message > .steps-list,
-.message .steps-list .markdown,
-.message blockquote > .markdown,
-.message .forwarded-body > .markdown,
-.message .section-body > .markdown,
+/* Chat text and its nested text (steps, quotes, code, relays, forwards) use the whole lane at
+   every width, as in Discord. Cards, embeds and media keep their own sizes. */
+.message .markdown,
+.message .codeblock,
 .message .edit-box textarea {
   max-width: none;
 }
@@ -182,12 +176,8 @@
   margin-left: 2px;
   vertical-align: -3px;
 }
-/* Discord holds a quote and a code block to 90% of the text column (quote text 8px inside that). */
+/* A quote's text keeps Discord's 8px inside its right edge. */
 @media (min-width: 768px) {
-  .message-body > .markdown > blockquote,
-  .message-body > .markdown > .codeblock {
-    max-width: 90%;
-  }
   .message-body > .markdown > blockquote {
     padding-right: 8px;
   }

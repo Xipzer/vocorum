@@ -7,8 +7,15 @@ was broken into can withhold a bundle, but cannot make a device run code.
 
 ## The folder
 
-Set `uiBundles` in `config.json` (or `VOCORUM_UI_BUNDLES`) to a folder the signer writes and the hub
-can only read:
+Point the hub at a folder the signer writes and the hub can only read, then restart it:
+
+```sh
+vocorum config set uiBundles /var/lib/vocorum-ui
+vocorum restart
+```
+
+(`VOCORUM_UI_BUNDLES` in the hub's environment does the same and wins over the setting.) The folder
+holds:
 
 ```
 manifests/<seq>.json   the manifest, exactly the bytes that were signed
@@ -21,6 +28,16 @@ signature is not offered yet. Without the setting, no bundle is offered.
 
 The manifest's fields are the app's business (sequence number, commit, shell range, hub API version,
 the bundle's hash and each file's); the hub does not read them.
+
+## Signing
+
+The app takes a bundle only if its manifest is signed with the ed25519 key whose public half was
+built into that app, so this is for a hub whose desktop apps you build yourself. The signer builds the
+UI from a commit, packs `web/dist` as a gzip'd tar (paths relative to it, regular files only), writes
+the manifest (`seq`, `commit`, `built_at`, `shell: {min, max}`, `hub_api`, `bundle_sha256`, `files`
+with each file's sha256), and signs the manifest's exact bytes (`crypto.sign(null, bytes, key)` in
+Node), writing the bundle, then the manifest, then the signature. Keep the private key where the hub
+process cannot read it: a hub that can sign can push code to every device.
 
 ## Routes (any signed-in device)
 

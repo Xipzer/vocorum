@@ -84,13 +84,6 @@
   width: 24px;
   height: 24px;
 }
-.share-count {
-  position: absolute;
-  right: 10px;
-  bottom: 6px;
-  color: var(--danger-text);
-  font-size: 12px;
-}
 .share-error {
   margin: 8px 24px 0;
 }

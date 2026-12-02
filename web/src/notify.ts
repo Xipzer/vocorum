@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { byId, store } from './store.ts'
+import { byId, store, THREAD_TYPES } from './store.ts'
 import { native, setNativeAlerts } from './native.ts'
 
 // The app shows alerts itself from its own connection; the hub needs no push subscription.
@@ -113,7 +113,7 @@ export async function disablePush(): Promise<string> {
   return 'Notifications are off for this device.'
 }
 
-export const LEVEL_TEXT: Record<NotifyLevel, string> = { all: 'All messages', mentions: 'Only mentions', nothing: 'Nothing' }
+export const LEVEL_TEXT: Record<NotifyLevel, string> = { all: 'All messages', mentions: 'Only @mentions', nothing: 'Nothing' }
 const HOUR = 3_600_000
 // How long a mute can last. "Until I turn it back on" is a time far away, told apart by being over a year off.
 export const MUTE_FOR = { '15 minutes': 15 * 60_000, '1 hour': HOUR, '3 hours': 3 * HOUR, '8 hours': 8 * HOUR, '24 hours': 24 * HOUR }
@@ -121,12 +121,37 @@ export const FOREVER = 100 * 365 * 24 * HOUR
 export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
 const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}`
 
-// The bell: this channel's level, mute, and push for this device.
-export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone: (text: string) => void): SheetSpec {
+// A place people set notifications for, in the word the menus use.
+const kindOf = (c: Channel) => (c.type === -1 ? 'server' : c.type === 4 ? 'category' : THREAD_TYPES.has(c.type) ? 'thread' : 'channel')
+const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
+
+type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void
+const setter = (id: string, onDone: (text: string) => void): Setter => (body) => void store.setNotification(id, body).catch((e: Error) => onDone(e.message))
+
+// Discord's Mute item: a submenu of how long, or Unmute while it is muted.
+function muteAction(place: Channel, muted: number | null, at: SheetAt, open: (spec: SheetSpec) => void, set: Setter): SheetAction {
+  const kind = kindOf(place)
+  if (muted && muted > Date.now()) return { label: `Unmute ${kind}`, icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
+  const menu = (): SheetSpec => ({ at, plain: true, title: `Mute ${kind}`, groups: [MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))] })
+  return { label: `Mute ${kind}`, icon: 'silent', run: () => open(menu()), more: menu }
+}
+
+// The levels a place can take. A channel or category can also follow what is above it, as on
+// Discord ("Use Category Default"); a thread's menu offers the three levels alone.
+function levelActions(state: HubState, place: Channel, set: Setter, withDefault: boolean): SheetAction[] {
+  const own = state.notifications?.settings[place.id]?.level ?? null
+  const chosen = withDefault ? own : effective(state, place).level
+  const above = THREAD_TYPES.has(place.type) ? 'channel' : place.type !== 4 && place.type !== -1 && byId(state.channels, place.parent_id ?? '')?.type === 4 ? 'category' : 'server'
+  return [
+    ...(withDefault ? [{ label: place.type === -1 ? 'Use the default' : `Use ${above} default`, sub: LEVEL_TEXT[effective(state, { ...place, id: '__none__' } as Channel).level], radio: true, checked: own === null, run: () => set({ level: null }) }] : []),
+    ...(Object.entries(LEVEL_TEXT) as Array<[NotifyLevel, string]>).map(([l, label]) => ({ label, radio: true, checked: chosen === l, run: () => set({ level: l }) })),
+  ]
+}
+
+// The bell: this channel's mute and level, as Discord's, and push for this device.
+export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone: (text: string) => void, open: (spec: SheetSpec) => void): SheetSpec {
   const now = effective(state, channel)
-  const set = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void store.setNotification(channel.id, body).catch((e: Error) => onDone(e.message))
-  const own = state.notifications?.settings[channel.id]?.level ?? null
-  const level = (l: NotifyLevel): SheetAction => ({ label: LEVEL_TEXT[l], radio: true, checked: own === l, run: () => set({ level: l }) })
+  const set = setter(channel.id, onDone)
   const subscribed = state.notifications?.push_subscribed
   return {
     at,
@@ -134,13 +159,8 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone
     subtitle: `${LEVEL_TEXT[now.level]}${now.inherited ? ' (default)' : ''}`,
     groups: [
       ...(channel.type !== -1 ? [[{ label: 'Mentions in this chat', icon: 'at' as const, run: () => sessionActions.mentions?.(channel.id) }]] : []),
-      now.mutedUntil
-        ? [{ label: 'Unmute', sub: mutedUntil(now.mutedUntil), run: () => set({ muted_until: null }) }]
-        : [
-            ...(['1 hour', '8 hours'] as const).map((d) => ({ label: `Mute for ${d}`, run: () => set({ muted_until: Date.now() + MUTE_FOR[d] }) })),
-            { label: 'Mute until I turn it back on', run: () => set({ muted_until: Date.now() + FOREVER }) },
-          ],
-      [{ label: 'Use the default', sub: LEVEL_TEXT[effective(state, { ...channel, id: '__none__' } as Channel).level], radio: true, checked: own === null, run: () => set({ level: null }) }, level('all'), level('mentions'), level('nothing')],
+      [muteAction(channel, now.mutedUntil, at, open, set)],
+      levelActions(state, channel, set, true),
       subscribed
         ? [
             { label: 'Send a test notification', run: () => void api.pushTest().then((r) => onDone(r.sent ? 'Test sent to this device.' : 'The test could not be delivered.'), (e: Error) => onDone(e.message)) },
@@ -151,24 +171,24 @@ export function bellSheet(state: HubState, channel: Channel, at: SheetAt, onDone
   }
 }
 
-const THREAD_MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
-const THREAD_LEVELS = Object.entries({ ...LEVEL_TEXT, mentions: 'Only @mentions' }) as Array<[NotifyLevel, string]>
+// Discord's two notification items in a place's own menu: Mute (a submenu of how long) and
+// Notification settings (a submenu of levels).
+export function alertActions(state: HubState, place: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[] {
+  const set = setter(place.id, onDone)
+  const levels = (): SheetSpec => ({ at, plain: true, title: 'Notification settings', groups: [levelActions(state, place, set, !THREAD_TYPES.has(place.type))] })
+  return [
+    muteAction(place, state.notifications?.settings[place.id]?.muted_until ?? null, at, open, set),
+    { label: 'Notification settings', icon: 'bell', sub: LEVEL_TEXT[effective(state, place).level], run: () => open(levels()), more: levels },
+  ]
+}
 
-// A thread's menu items as Discord's: Mute thread (a submenu of how long), Notification
-// settings (a submenu of levels), then Leave thread, or Join thread for one the person left.
+// A thread's menu items as Discord's: Mute thread and Notification settings, then Leave
+// thread, or Join thread for one the person left.
 export function threadActions(state: HubState, thread: Channel, at: SheetAt, open: (spec: SheetSpec) => void, onDone: (text: string) => void): SheetAction[][] {
-  const set = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void store.setNotification(thread.id, body).catch((e: Error) => onDone(e.message))
-  const muted = state.notifications?.settings[thread.id]?.muted_until ?? 0
-  const level = effective(state, thread).level
   const left = Boolean(state.left_threads?.includes(thread.id))
   const member = (on: boolean) => void store.setThreadMember(thread.id, on).catch((e: Error) => onDone(e.message))
   return [
-    [
-      muted > Date.now()
-        ? { label: 'Unmute thread', icon: 'bell', sub: mutedUntil(muted), run: () => set({ muted_until: null }) }
-        : { label: 'Mute thread', icon: 'silent', run: () => open({ at, plain: true, title: 'Mute thread', groups: [THREAD_MUTES.map(([label, ms]) => ({ label, run: () => set({ muted_until: Date.now() + ms }) }))] }) },
-      { label: 'Notification settings', icon: 'bell', run: () => open({ at, plain: true, title: 'Notification settings', groups: [THREAD_LEVELS.map(([l, label]) => ({ label, radio: true, checked: level === l, run: () => set({ level: l }) }))] }) },
-    ],
+    alertActions(state, thread, at, open, onDone),
     !left ? [{ label: 'Leave thread', icon: 'leave', red: true, run: () => member(false) }] : thread.thread_metadata?.archived ? [] : [{ label: 'Join thread', icon: 'join', run: () => member(true) }],
   ]
 }

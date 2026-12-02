@@ -37,6 +37,20 @@
     border-color: var(--accent);
   }
 }
+/* A finger has no hover: a pressed pill shows it, as on Discord's phone app. */
+@media (hover: none) {
+  .reaction:active {
+    border-color: var(--line-raised);
+    background: var(--fill-control-hover);
+  }
+  .reaction.me:active {
+    border-color: var(--accent);
+    background: rgb(var(--accent-rgb) / 0.32);
+  }
+  .reactions-tab:not(.on):active {
+    background: var(--fill-press);
+  }
+}
 .reaction.add {
   padding: 0 6px;
   opacity: 0;
@@ -178,6 +192,15 @@
   flex: none;
   border: 1px solid transparent;
   background: var(--fill-hover);
+}
+/* A finger's 44pt: the pill stays 32 tall, its target reaches into the row's padding. */
+.sheet-layer.phone .reactions-tab {
+  position: relative;
+}
+.sheet-layer.phone .reactions-tab::after {
+  content: '';
+  position: absolute;
+  inset: -7px -4px;
 }
 .sheet-layer.phone .reactions-tab.on {
   background: rgb(var(--accent-rgb) / 0.2);

@@ -206,7 +206,7 @@ test.skipIf(!ready)('search: a result that starts with a mention shows the name,
   await page.locator('.side-panel').waitFor({ state: 'detached' })
 })
 
-test.skipIf(!ready)('pins: pin from the toolbar, see it in the panel, unpin', async () => {
+test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   const message = page.locator('.message', { hasText: 'Found it' }).first()
   // It's above the newest page: scroll up until it has loaded.
@@ -215,7 +215,10 @@ test.skipIf(!ready)('pins: pin from the toolbar, see it in the panel, unpin', as
     await page.waitForTimeout(400)
   }
   await message.hover()
-  await message.getByRole('button', { name: 'Pin', exact: true }).click()
+  // As on Discord the toolbar has Forward where Pin was: Pin is under More.
+  expect(await message.locator('.message-actions').getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')).slice(-4))).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
+  await message.locator('.message-actions').getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click()
   await page.locator('.message.system', { hasText: 'pinned' }).waitFor()
   await page.getByRole('button', { name: 'Pinned messages' }).click()
   const pin = page.locator('.pin', { hasText: 'Found it' })
@@ -224,6 +227,8 @@ test.skipIf(!ready)('pins: pin from the toolbar, see it in the panel, unpin', as
   await pin.getByRole('button', { name: 'Unpin' }).click()
   await pin.waitFor({ state: 'detached' })
   await page.getByText('No pinned messages').waitFor()
+  // Under it, as Discord's, the protip on how to pin.
+  expect(await page.locator('.pins-protip').innerText()).toBe('Protip:\nUsers with the Pin Messages permission can pin a message from its context menu.')
   // A popout on desktop: no close button, Esc closes it.
   await page.keyboard.press('Escape')
   await page.locator('.side-panel').waitFor({ state: 'detached' })
@@ -486,10 +491,11 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Notification settings' }).click()
-  await page.getByText('Mute for 1 hour').click()
+  await page.getByRole('menuitem', { name: 'Mute thread' }).click()
+  await page.getByRole('menuitem', { name: 'For 1 hour' }).click()
   await page.locator('.icon-button.muted-bell').waitFor()
   await page.getByRole('button', { name: 'Notification settings' }).click()
-  await page.getByText('Unmute').click()
+  await page.getByRole('menuitem', { name: /Unmute thread/ }).click()
   await page.locator('.icon-button.muted-bell').waitFor({ state: 'detached' })
   const header = page.locator('.app > .chat > .chat-header')
   const before = (await header.boundingBox())!
@@ -596,6 +602,9 @@ test.skipIf(!ready)('reactions: add from the toolbar, it lights up as yours; cli
   await picker.waitFor({ state: 'detached' })
 })
 
+// The picker draws some hundred images from the hub as it opens, and each step here waits for
+// the page: about 2 s in all on a quiet machine, and on a loaded one a single step (typing the
+// search) has taken 9 s. The waits and the test's own limit are for that.
 test.skipIf(!ready)("emoji picker: Discord's 498 x 486 with nine 48px columns and a category rail that jumps and follows the scroll", async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.composer .emoji-button').click()
@@ -611,7 +620,7 @@ test.skipIf(!ready)("emoji picker: Discord's 498 x 486 with nine 48px columns an
   expect(await current()).toBe(labels[0])
   // A click scrolls its group to the top; the last group, too short to reach the top, keeps the marker.
   await rail.getByRole('button', { name: 'Food & Drink' }).click()
-  await expect.poll(current, { timeout: 5000 }).toBe('Food & Drink')
+  await expect.poll(current, { timeout: 15_000 }).toBe('Food & Drink')
   const top = () => picker.evaluate((el) => {
     const s = el.querySelector('.emoji-scroll')!
     const h = [...s.querySelectorAll('h4')].find((h) => h.textContent === 'Food & Drink')!
@@ -619,22 +628,22 @@ test.skipIf(!ready)("emoji picker: Discord's 498 x 486 with nine 48px columns an
   })
   expect(await top()).toBe(0)
   await rail.getByRole('button', { name: 'Flags' }).click()
-  await expect.poll(current, { timeout: 5000 }).toBe('Flags')
+  await expect.poll(current, { timeout: 15_000 }).toBe('Flags')
   // Scrolling by hand moves the marker.
   await picker.locator('.emoji-scroll').evaluate((s) => {
     const h = [...s.querySelectorAll('section')].find((x) => x.querySelector('h4')!.textContent === 'Animals & Nature')!
     s.scrollTop = h.offsetTop + 60
   })
-  await expect.poll(current, { timeout: 5000 }).toBe('Animals & Nature')
+  await expect.poll(current, { timeout: 15_000 }).toBe('Animals & Nature')
   // Searching drops the marker; a rail click clears the search.
   await picker.getByRole('textbox').fill('rocket')
-  await expect.poll(() => rail.locator('[aria-current]').count(), { timeout: 5000 }).toBe(0)
+  await expect.poll(() => rail.locator('[aria-current]').count(), { timeout: 15_000 }).toBe(0)
   await rail.getByRole('button', { name: 'Objects' }).click()
   expect(await picker.getByRole('textbox').inputValue()).toBe('')
-  await expect.poll(current, { timeout: 5000 }).toBe('Objects')
+  await expect.poll(current, { timeout: 15_000 }).toBe('Objects')
   await page.keyboard.press('Escape')
   await picker.waitFor({ state: 'detached' })
-})
+}, 120_000)
 
 // In the page, for the emoji picker's list: the heights in view where a group shows neither a
 // cell nor its heading (a blank band), and the full list laid out by the stylesheet alone.
@@ -1454,7 +1463,8 @@ test.skipIf(!ready)('multi-select: cancellation discards the draft and Done subm
     await dialog.getByRole('option', { name: /North/ }).click()
     expect(await dialog.getByRole('option', { name: /East/ }).isDisabled()).toBe(true)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
-    await dialog.waitFor({ state: 'detached' }); await trigger.click()
+    // On a phone the sheet slides down for 240 ms before it is gone; the select opens again after.
+    await screen.locator('.sheet-layer').waitFor({ state: 'detached' }); await trigger.click()
     expect(await dialog.getByRole('option', { name: /North/ }).getAttribute('aria-selected')).toBe('false')
     expect(posted).toBe(0)
     await dialog.getByRole('option', { name: /East/ }).click()
@@ -1463,6 +1473,36 @@ test.skipIf(!ready)('multi-select: cancellation discards the draft and Done subm
     expect(posted).toBe(1)
   } finally { await context.close() }
 })
+
+test.skipIf(!ready)('select: opened again while its last sheet still slides away, the new one stays open, on a phone and on desktop', async () => {
+  const msg = await demo.website.send({ content: 'Pick a queue again', components: [{ type: 1, components: [{ type: 3, custom_id: 'again', placeholder: 'Pick again', min_values: 1, max_values: 2, options: ['North', 'East'].map((label) => ({ label, value: label })) }] }] } as never)
+  for (const phone of [true, false]) {
+    const context = await browser.newContext({ storageState: { cookies: await page.context().cookies(), origins: [] }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: phone ? { width: 320, height: 700 } : { width: 1280, height: 800 }, hasTouch: phone, serviceWorkers: 'block' })
+    const screen = await context.newPage()
+    try {
+      await visit(screen, `${origin}/#/c/${demo.website.id}`)
+      const trigger = screen.locator(`[id="m-${msg.id}"]`).getByRole('button', { name: 'Pick again' })
+      const dialog = screen.getByRole('dialog', { name: 'Pick again' })
+      await trigger.click()
+      await dialog.getByRole('option', { name: /North/ }).click()
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await screen.waitForTimeout(50)
+      // A finger is quicker than the 240 ms slide: the tap lands, and the sheet it opens stays.
+      await trigger.click({ force: true })
+      await dialog.getByRole('option', { name: /North/ }).waitFor()
+      await screen.waitForTimeout(600)
+      expect(await screen.locator('.sheet-layer:not([data-leaving])').count(), phone ? 'phone' : 'desktop').toBe(1)
+      expect(await screen.locator('.sheet-layer').count()).toBe(1)
+      expect(await dialog.getByRole('option', { name: /North/ }).getAttribute('aria-selected')).toBe('false')
+      expect(await trigger.getAttribute('aria-expanded')).toBe('true')
+      // And it closes as any sheet does, by its Cancel, its history entry with it.
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await screen.locator('.sheet-layer').waitFor({ state: 'detached' })
+      expect(await trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(await screen.evaluate(() => history.state?.sheet)).toBeUndefined()
+    } finally { await context.close() }
+  }
+}, 60_000)
 
 // Discord's block spacing, measured from the desktop app in CSS px.
 // gap = block's visible top minus the bottom of the 22px name line; after = between blocks.
@@ -2577,9 +2617,18 @@ test.skipIf(!ready)('a menu opened from the channel list closes on a click in th
   // Its backdrop is the whole window, so a click anywhere outside the menu lands on it.
   const { width, height } = page.viewportSize()!
   await expect(page.locator('.sheet-layer').boundingBox()).resolves.toEqual({ x: 0, y: 0, width, height })
-  // No label wraps: the menu is as wide as its longest row.
-  const rows = await sheet.locator('.sheet-item-text').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
-  expect(rows.every((h) => h <= 20)).toBe(true)
+  // No label wraps: the menu is as wide as its longest row. Each line is measured on its own, the
+  // label and, where a row has one, the line under it (Notification settings names the level in force).
+  const rows = await sheet.locator('.sheet-item-text').evaluateAll((els) =>
+    els.flatMap((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el.firstChild!)
+      const sub = el.querySelector('.sheet-sub-label')
+      return [range.getBoundingClientRect().height, ...(sub ? [sub.getBoundingClientRect().height] : [])]
+    }),
+  )
+  expect(rows.length).toBeGreaterThan(3)
+  expect(rows.every((h) => h > 0 && h <= 20), String(rows)).toBe(true)
   await page.mouse.click(width - 320, height / 2)
   await sheet.waitFor({ state: 'detached' })
   await page.locator('.chat-title', { hasText: 'kimaki' }).waitFor()

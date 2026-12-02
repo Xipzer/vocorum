@@ -69,9 +69,9 @@ test.skipIf(!ready)('from 2400px an Activity column sits beside the conversation
     await pane.locator('.ov-item', { hasText: 'Pick the release train' }).waitFor()
     // Below 3200px the Workspace stays closed until asked for.
     expect(await p.getByRole('complementary', { name: 'Workspace' }).count()).toBe(0)
-    // Side columns grow with the screen (22vw here) and message text keeps a reading measure.
+    // Side columns grow with the screen (22vw here) and message text runs the whole lane.
     expect(Math.round((await pane.boundingBox())!.width)).toBe(Math.round(2560 * 0.22))
-    expect(await p.locator('.message > .message-body').first().evaluate((el) => getComputedStyle(el).maxWidth)).toBe('960px')
+    expect(await p.locator('.message > .message-body').first().evaluate((el) => getComputedStyle(el).maxWidth)).toBe('none')
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], 'wide-activity-2560.png') })
 
     // The column's title opens the Overview, which then has no Activity column of its own.

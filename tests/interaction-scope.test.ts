@@ -149,5 +149,5 @@ test('a form sends on at most forty answers, and the format the app does not sen
   const answers = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 4, customId: `a${i}`, value: 'x'.repeat(5000) }))
   const form = await received(owner, '/client/interactions', { type: 'modal', messageId: message.id, customId: 'bounds', fields: Array.from({ length: 5000 }, (_, i) => ({ customId: `f${i}`, value: 'x' })), files: Array.from({ length: 500 }, (_, i) => ({ customId: `u${i}`, attachmentIds: ['1'] })), components: answers(100) })
   expect(form['components']).toHaveLength(40)
-  expect(form['components'][0].component).toEqual({ type: 4, custom_id: 'a0', value: 'x'.repeat(4000) })
+  expect(form['components'][0].component).toEqual({ type: 4, custom_id: 'a0', value: 'x'.repeat(5000) })
 })

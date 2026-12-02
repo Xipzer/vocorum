@@ -1,0 +1,416 @@
+// The photo library for the attach sheet. Called only from the app's Rust commands.
+//
+// An item's id is its PhotoKit identifier in URL-safe base64: the same after a relaunch and a
+// restart of the phone. Nothing here reads a photo the person has not let the app see: with
+// "limited" access PhotoKit itself only returns the photos they picked.
+
+import ImageIO
+import Photos
+import PhotosUI
+import Tauri
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+struct RecentArgs: Decodable {
+  let limit: Int?
+  let before: Double?
+}
+
+struct IdsArgs: Decodable {
+  let ids: [String]
+}
+
+struct ThumbArgs: Decodable {
+  let id: String
+  let size: Int?
+}
+
+struct ExportArgs: Decodable {
+  let id: String
+  let token: String
+}
+
+struct TokenArgs: Decodable {
+  let token: String
+}
+
+struct Item: Encodable {
+  let id: String
+  let kind: String
+  let width: Int
+  let height: Int
+  let durationSecs: Double?
+  let created: Double
+  let name: String
+}
+
+struct Items: Encodable {
+  let items: [Item]
+}
+
+struct Status: Encodable {
+  let status: String
+}
+
+struct Thumb: Encodable {
+  let jpeg: String
+}
+
+struct Export: Encodable {
+  let path: String
+  let size: Int
+  let contentType: String
+  let name: String
+}
+
+let gone = "That photo is no longer in your library."
+
+class PhotosPlugin: Plugin {
+  private let work = DispatchQueue(label: "dev.xipz.vocorum.photos", qos: .userInitiated, attributes: .concurrent)
+  private let lock = NSLock()
+  private var requests = [String: PHAssetResourceDataRequestID]()
+  private var imageRequests = [String: PHImageRequestID]()
+  private var cancelled = Set<String>()
+
+  // A file left by an upload that was cut off (the app closed, a cancel that came late).
+  private var keyboard: Keyboard?
+  private var statusTap: StatusTap?
+
+  @objc public override func load(webview: WKWebView) {
+    // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
+    DispatchQueue.main.async {
+      self.keyboard = Keyboard(webview: webview)
+      self.statusTap = StatusTap(webview: webview)
+    }
+    try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))
+  }
+
+  // MARK: access
+
+  private func status() -> String {
+    switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
+    case .authorized: return "granted"
+    case .limited: return "limited"
+    case .notDetermined: return "undetermined"
+    default: return "denied"
+    }
+  }
+
+  private var readable: Bool {
+    let s = status()
+    return s == "granted" || s == "limited"
+  }
+
+  @objc public func status(_ invoke: Invoke) {
+    invoke.resolve(Status(status: status()))
+  }
+
+  @objc public func request(_ invoke: Invoke) {
+    PHPhotoLibrary.requestAuthorization(for: .readWrite) { _ in
+      invoke.resolve(Status(status: self.status()))
+    }
+  }
+
+  // iOS's own "select more photos" sheet, for limited access.
+  @objc public func manage(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let controller = self.manager.viewController else {
+        invoke.resolve(Status(status: self.status()))
+        return
+      }
+      PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: controller) { _ in
+        invoke.resolve(Status(status: self.status()))
+      }
+    }
+  }
+
+  @objc public func settings(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
+      invoke.resolve()
+    }
+  }
+
+  // MARK: listing
+
+  private func encode(_ local: String) -> String {
+    Data(local.utf8).base64EncodedString()
+      .replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_")
+      .replacingOccurrences(of: "=", with: "")
+  }
+
+  private func decode(_ id: String) -> String? {
+    var s = id.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    while s.count % 4 != 0 { s += "=" }
+    return Data(base64Encoded: s).flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  private func asset(_ id: String) -> PHAsset? {
+    guard readable, let local = decode(id) else { return nil }
+    return PHAsset.fetchAssets(withLocalIdentifiers: [local], options: nil).firstObject
+  }
+
+  // What is sent: the photo or video as the person sees it (their edit if they made one).
+  private func resource(_ asset: PHAsset) -> PHAssetResource? {
+    let all = PHAssetResource.assetResources(for: asset)
+    let wanted: [PHAssetResourceType] = asset.mediaType == .video ? [.fullSizeVideo, .video] : [.fullSizePhoto, .photo]
+    for type in wanted {
+      if let found = all.first(where: { $0.type == type }) { return found }
+    }
+    return all.first
+  }
+
+  // PNG and GIF stay as they are; every other still (HEIC, RAW, TIFF) is sent as JPEG.
+  private func stillExtension(_ uti: String?) -> String {
+    guard let uti = uti, let type = UTType(uti) else { return "jpg" }
+    if type.conforms(to: .png) { return "png" }
+    if type.conforms(to: .gif) { return "gif" }
+    return "jpg"
+  }
+
+  // The name it had on the camera roll (an edit's file is "FullSizeRender"), with the extension
+  // of what is really sent.
+  private func name(_ asset: PHAsset, _ sent: PHAssetResource?) -> String {
+    let all = PHAssetResource.assetResources(for: asset)
+    let original = all.first(where: { $0.type == (asset.mediaType == .video ? .video : .photo) }) ?? sent
+    let stem = ((original?.originalFilename ?? "") as NSString).deletingPathExtension
+    let base = stem.isEmpty ? (asset.mediaType == .video ? "video" : "photo") : stem
+    if asset.mediaType == .video {
+      let ext = ((sent?.originalFilename ?? "") as NSString).pathExtension.lowercased()
+      return base + "." + (ext.isEmpty ? "mov" : ext)
+    }
+    return base + "." + stillExtension(sent?.uniformTypeIdentifier)
+  }
+
+  private func item(_ asset: PHAsset) -> Item {
+    Item(
+      id: encode(asset.localIdentifier),
+      kind: asset.mediaType == .video ? "video" : "image",
+      width: asset.pixelWidth,
+      height: asset.pixelHeight,
+      durationSecs: asset.mediaType == .video ? asset.duration : nil,
+      // Whole milliseconds, so the page can hand one back as `before` without it drifting.
+      created: ((asset.creationDate ?? Date(timeIntervalSince1970: 0)).timeIntervalSince1970 * 1000).rounded(.down),
+      name: name(asset, resource(asset)))
+  }
+
+  @objc public func recent(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(RecentArgs.self)
+    guard readable else {
+      invoke.resolve(Items(items: []))
+      return
+    }
+    work.async {
+      let options = PHFetchOptions()
+      let kinds = NSPredicate(format: "mediaType == %d OR mediaType == %d", PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+      if let before = args.before {
+        // Up to and including that millisecond: items that share it are listed again rather than
+        // skipped, and the page drops the ones it has by id.
+        let earlier = NSPredicate(format: "creationDate < %@", Date(timeIntervalSince1970: (before.rounded(.down) + 1) / 1000) as NSDate)
+        options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [kinds, earlier])
+      } else {
+        options.predicate = kinds
+      }
+      options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+      options.fetchLimit = min(max(args.limit ?? 60, 1), 500)
+      var items = [Item]()
+      PHAsset.fetchAssets(with: options).enumerateObjects { asset, _, _ in
+        items.append(self.item(asset))
+      }
+      invoke.resolve(Items(items: items))
+    }
+  }
+
+  // Of the ids a draft kept, those still in the library and still allowed.
+  @objc public func get(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(IdsArgs.self)
+    guard readable else {
+      invoke.resolve(Items(items: []))
+      return
+    }
+    work.async {
+      let locals = args.ids.compactMap { self.decode($0) }
+      var found = [String: Item]()
+      PHAsset.fetchAssets(withLocalIdentifiers: locals, options: nil).enumerateObjects { asset, _, _ in
+        let item = self.item(asset)
+        found[item.id] = item
+      }
+      invoke.resolve(Items(items: args.ids.compactMap { found[$0] }))
+    }
+  }
+
+  // MARK: thumbnail
+
+  // A JPEG whose shorter side is `size` pixels (at most 512), not cropped.
+  @objc public func thumb(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ThumbArgs.self)
+    guard let asset = asset(args.id) else {
+      invoke.reject(gone)
+      return
+    }
+    // The whole picture at its own shape: asked to fill a square, PhotoKit may trim an edge.
+    let side = CGFloat(min(max(args.size ?? 256, 32), 512))
+    let shorter = CGFloat(max(min(asset.pixelWidth, asset.pixelHeight), 1))
+    let scale = min(side / shorter, 1)
+    let target = CGSize(width: (CGFloat(asset.pixelWidth) * scale).rounded(), height: (CGFloat(asset.pixelHeight) * scale).rounded())
+    let options = PHImageRequestOptions()
+    options.deliveryMode = .highQualityFormat
+    options.resizeMode = .exact
+    options.isNetworkAccessAllowed = true
+    PHImageManager.default().requestImage(for: asset, targetSize: target, contentMode: .aspectFit, options: options) { image, _ in
+      guard let data = image?.jpegData(compressionQuality: 0.8) else {
+        invoke.reject(gone)
+        return
+      }
+      invoke.resolve(Thumb(jpeg: data.base64EncodedString()))
+    }
+  }
+
+  // MARK: the file to upload
+
+  private func temporaryFile() -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir.appendingPathComponent(UUID().uuidString)
+  }
+
+  private func finish(_ token: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    requests[token] = nil
+    imageRequests[token] = nil
+    return cancelled.remove(token) != nil
+  }
+
+  private func jpeg(_ data: Data) -> Data? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    let out = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+    // The picture with what it carries (orientation, date, place), as the system picker's copy has.
+    CGImageDestinationAddImageFromSource(destination, source, 0, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+    return CGImageDestinationFinalize(destination) ? out as Data : nil
+  }
+
+  // Writes what will be sent to a temporary file (fetching it from iCloud if it is not on the
+  // phone) and says where. The Rust side streams that file to the hub and deletes it.
+  @objc public func export(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ExportArgs.self)
+    guard let asset = asset(args.id), let sent = resource(asset) else {
+      invoke.reject(gone)
+      return
+    }
+    let file = temporaryFile()
+    let name = self.name(asset, sent)
+
+    if asset.mediaType == .image {
+      let options = PHImageRequestOptions()
+      options.version = .current
+      options.deliveryMode = .highQualityFormat
+      options.isNetworkAccessAllowed = true
+      let request = PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, _ in
+        self.work.async {
+          if self.finish(args.token) {
+            invoke.reject("cancelled")
+            return
+          }
+          guard let data = data else {
+            invoke.reject(gone)
+            return
+          }
+          let ext = self.stillExtension(uti)
+          let bytes: Data?
+          if ext == "jpg", let type = uti.flatMap({ UTType($0) }), !type.conforms(to: .jpeg) {
+            bytes = self.jpeg(data)
+          } else {
+            bytes = data
+          }
+          guard let bytes = bytes, (try? bytes.write(to: file)) != nil else {
+            invoke.reject("This photo could not be read.")
+            return
+          }
+          let stem = (name as NSString).deletingPathExtension
+          invoke.resolve(Export(path: file.path, size: bytes.count, contentType: ext == "png" ? "image/png" : ext == "gif" ? "image/gif" : "image/jpeg", name: stem + "." + ext))
+        }
+      }
+      lock.lock()
+      imageRequests[args.token] = request
+      lock.unlock()
+      return
+    }
+
+    FileManager.default.createFile(atPath: file.path, contents: nil)
+    guard let handle = try? FileHandle(forWritingTo: file) else {
+      invoke.reject("This video could not be read.")
+      return
+    }
+    let options = PHAssetResourceRequestOptions()
+    options.isNetworkAccessAllowed = true
+    var written = 0
+    var failed = false
+    let request = PHAssetResourceManager.default().requestData(for: sent, options: options, dataReceivedHandler: { data in
+      do {
+        try handle.write(contentsOf: data)
+        written += data.count
+      } catch {
+        failed = true
+      }
+    }, completionHandler: { error in
+      try? handle.close()
+      let stopped = self.finish(args.token)
+      if stopped || failed || error != nil {
+        try? FileManager.default.removeItem(at: file)
+        invoke.reject(stopped ? "cancelled" : failed ? "The phone has no room to prepare this video." : "This video could not be read.")
+        return
+      }
+      let ext = (name as NSString).pathExtension
+      let type = UTType(filenameExtension: ext)?.preferredMIMEType ?? "video/quicktime"
+      invoke.resolve(Export(path: file.path, size: written, contentType: type, name: name))
+    })
+    lock.lock()
+    requests[args.token] = request
+    lock.unlock()
+  }
+
+  // Asks iOS for time to finish an upload when the app goes to the background (about 30 seconds;
+  // iOS decides). Without it the app is suspended at once and the upload is cut off.
+  @objc public func holdBegin(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      var task = UIBackgroundTaskIdentifier.invalid
+      task = UIApplication.shared.beginBackgroundTask(withName: "Vocorum upload") {
+        UIApplication.shared.endBackgroundTask(task)
+      }
+      invoke.resolve(["hold": task.rawValue])
+    }
+  }
+
+  @objc public func holdEnd(_ invoke: Invoke) throws {
+    let hold = (try invoke.getArgs())["hold"] as? Int ?? UIBackgroundTaskIdentifier.invalid.rawValue
+    DispatchQueue.main.async {
+      if hold != UIBackgroundTaskIdentifier.invalid.rawValue {
+        UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: hold))
+      }
+      invoke.resolve()
+    }
+  }
+
+  @objc public func cancel(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(TokenArgs.self)
+    lock.lock()
+    let request = requests[args.token]
+    let imageRequest = imageRequests[args.token]
+    if request != nil || imageRequest != nil { cancelled.insert(args.token) }
+    lock.unlock()
+    if let request = request { PHAssetResourceManager.default().cancelDataRequest(request) }
+    if let imageRequest = imageRequest { PHImageManager.default().cancelImageRequest(imageRequest) }
+    invoke.resolve()
+  }
+}
+
+@_cdecl("init_plugin_vocorum_photos")
+func initPlugin() -> Plugin {
+  return PhotosPlugin()
+}

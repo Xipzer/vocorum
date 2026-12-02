@@ -1,7 +1,7 @@
 // Client API + event socket. Cookies carry the device session (same origin).
 // In the app the same paths are served by Rust, which signs in with the device key.
 
-import { connectNativeEvents, native, sendNativeFocus } from './native.ts'
+import { appCan, connectNativeEvents, native, sendNativeFocus } from './native.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean }
@@ -61,6 +61,7 @@ export type Message = {
   reactions_summary?: Reaction[]
   pending?: boolean
   local?: boolean // shown the moment it was sent, until the hub's copy replaces it
+  local_voice?: { url: string; duration_secs?: number; waveform?: string } // a voice note shown sending: its recording on this device
   private_reply?: boolean // received on the viewer-only path
   pinned?: boolean
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
@@ -211,6 +212,9 @@ export class ApiError extends Error {
   }
 }
 
+/** How much of a big file the app is handed at a time (see `upload`). */
+const UPLOAD_PIECE = 8 * 1024 * 1024
+
 export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const headers = new Headers(init.headers)
   let body = init.body
@@ -283,6 +287,23 @@ export const api = {
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   patchThread: (channelId: string, body: { name?: string; archived?: boolean }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
   upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }) => {
+    // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
+    // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
+    const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
+    // The app's web view hands a body to the app whole, so there a big file goes in pieces, which
+    // the app passes to the hub as one request as they arrive: a video of any size never sits in
+    // memory, on a phone least of all. A piece that fails ends the upload; the hub keeps nothing.
+    if (!voice && file.size > 2 * UPLOAD_PIECE && appCan('upload-pieces')) {
+      const { id } = await call<{ id: string }>('/app/upload', { method: 'POST', headers })
+      try {
+        for (let at = 0; at < file.size; at += UPLOAD_PIECE) await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer() })
+      } catch (e) {
+        void fetch(`/app/upload/${id}`, { method: 'DELETE' }).catch(() => {})
+        throw e
+      }
+      return call<Attachment>(`/app/upload/${id}/done`, { method: 'POST' })
+    }
+    if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: native ? await file.arrayBuffer() : file })
     const form = new FormData()
     form.append('file', file, filename)
     if (voice) {

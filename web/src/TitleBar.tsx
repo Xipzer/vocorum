@@ -8,7 +8,11 @@ import { Icon, type IconName } from './icons.tsx'
 import { invoke, native } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
 
-export const chrome: 'mac' | 'windows' | null = !native ? null : /Mac OS X|Macintosh/.test(navigator.userAgent) ? 'mac' : /Windows/.test(navigator.userAgent) ? 'windows' : null
+// An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told apart by
+// touch, and get no title bar (a phone has no window to drag, and the bar pushed the page down).
+const ua = navigator.userAgent
+const handheld = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+export const chrome: 'mac' | 'windows' | null = !native || handheld ? null : /Mac OS X|Macintosh/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
 
 // Where you are (the server, Direct messages, Overview), set by the app as you move, with its

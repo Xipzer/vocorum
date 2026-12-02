@@ -29,7 +29,7 @@ function findPid(dataDir: string): number | null {
 function measure(pid: number, seconds: number) {
   const out = execFileSync('node', [MEASURE, '--pid', String(pid), '--seconds', String(seconds)], { encoding: 'utf8' })
   const json = JSON.parse(out.slice(out.indexOf('{')))
-  return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number }
+  return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number, byProcess: json.byProcess as { name: string; memoryMB: number }[] }
 }
 
 const free = (port: number) =>

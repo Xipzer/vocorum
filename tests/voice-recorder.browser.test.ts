@@ -98,12 +98,16 @@ beforeAll(async () => {
 afterAll(async () => { await browser?.close() })
 
 const read = () => page.evaluate(() => window.rig.read())
-const reaches = (phase: string) => expect.poll(async () => (await read()).phase).toBe(phase)
+// Each wait is for the page's own state, for as long as a busy machine may need. The recorder
+// hands its sound over about every 310 ms and is past 2 kB on the third time: 0.9 s in on a
+// quiet machine, which the default wait of one second only just allowed.
+const WAIT = { timeout: 15_000 }
+const reaches = (phase: string) => expect.poll(async () => (await read()).phase, WAIT).toBe(phase)
 // Recording, with enough of it to be a note.
 const record = async () => {
   await page.evaluate(() => window.rig.start())
   await reaches('locked')
-  await expect.poll(async () => (await read()).bytes).toBeGreaterThan(2048)
+  await expect.poll(async () => (await read()).bytes, WAIT).toBeGreaterThan(2048)
   expect(await read()).toMatchObject({ busy: ['recording'], live: 1 })
 }
 const FREE = { phase: 'idle', busy: [], live: 0 }
@@ -114,10 +118,10 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
 
   // Busy at once, with the microphone still opening; cancelled there, the late microphone is closed.
   expect(await page.evaluate(() => { window.rig.hold(); window.rig.start(); return window.rig.read() })).toMatchObject({ phase: 'starting', busy: ['recording'] })
-  await expect.poll(async () => (await read()).live).toBe(1)
+  await expect.poll(async () => (await read()).live, WAIT).toBe(1)
   expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: [] })
   await page.evaluate(() => window.rig.open())
-  await expect.poll(read).toMatchObject(FREE)
+  await expect.poll(read, WAIT).toMatchObject(FREE)
 
   // Cancel.
   await record()
@@ -136,7 +140,7 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
   expect(await read()).toMatchObject({ phase: 'starting', busy: ['recording'] })
   expect(await page.evaluate(() => { window.rig.unmount(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: [] })
   await page.evaluate(() => window.rig.open())
-  await expect.poll(read).toMatchObject(FREE)
+  await expect.poll(read, WAIT).toMatchObject(FREE)
 
   // The microphone goes away: not a send, and not busy once the partial note is handed back.
   await page.evaluate(() => window.rig.mount())
@@ -148,7 +152,7 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
   // Two chats recording at once: busy until both have ended.
   await record()
   await page.evaluate(() => window.rig.other.start())
-  await expect.poll(async () => (await read()).live).toBe(2)
+  await expect.poll(async () => (await read()).live, WAIT).toBe(2)
   expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: ['recording'], live: 1 })
   expect(await page.evaluate(() => { window.rig.other.cancel(); return window.rig.read() })).toMatchObject(FREE)
 }, 60_000)

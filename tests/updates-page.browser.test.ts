@@ -171,12 +171,14 @@ async function layout(page: Page) {
     const logs = [...document.querySelectorAll('.changelog')]
     const gaps = (items: Element[]) => items.slice(1).map((el, i) => box(el).top - box(items[i]!).bottom)
     const controls = [...document.querySelectorAll('.settings-item-control')]
-    // Not clipped, and its text (if any) on one line.
+    // Not clipped, and its text (if any) on one line. A switch's 44pt touch area reaches past
+    // it unseen under a finger, so a switch counts as unclipped when its own box fits its row.
     const oneLine = (el: Element) => {
       const range = document.createRange()
       range.selectNodeContents(el)
       const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
-      return el.scrollWidth <= el.clientWidth && tops.size <= 1
+      const fits = el.getAttribute('role') === 'switch' ? Math.round(box(el).right) <= Math.round(box(el.closest('.settings-item')!).right) : el.scrollWidth <= el.clientWidth
+      return fits && tops.size <= 1
     }
     return {
       items: lefts('.settings-group .settings-item'),

@@ -391,9 +391,21 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
     const dir = path.join(os.homedir(), '.local/bin')
     fs.mkdirSync(dir, { recursive: true })
     const link = path.join(dir, 'vocorum')
-    if (!fs.existsSync(link)) fs.symlinkSync(path.join(options.repo, 'bin/vocorum.js'), link)
+    // This Node by its path, as on Windows: one the install script fetched is on no PATH.
+    // Ours to replace: an earlier one of these, or the symlink setup used to make.
+    const ours = (() => {
+      try {
+        return fs.lstatSync(link).isSymbolicLink() ? fs.readlinkSync(link).endsWith('vocorum.js') : fs.readFileSync(link, 'utf8').includes('# Written by vocorum setup.')
+      } catch {
+        return true
+      }
+    })()
+    if (ours) {
+      fs.rmSync(link, { force: true })
+      fs.writeFileSync(link, `#!/bin/sh\n# Written by vocorum setup.\nnode='${process.execPath.replaceAll("'", "'\\''")}'\n[ -x "$node" ] || node=node\nexec "$node" '${path.join(options.repo, 'bin/vocorum.js').replaceAll("'", "'\\''")}' "$@"\n`, { mode: 0o755 })
+    }
     const inPath = (process.env['PATH'] ?? '').split(':').includes(dir)
-    log({ step: 'command', status: 'done', detail: `${link}${inPath ? '' : ', not on your PATH'}`, ...(!inPath && { fix: `add ${dir} to your PATH` }) })
+    log({ step: 'command', status: ours ? 'done' : 'skipped', detail: ours ? `${link}${inPath ? '' : ', not on your PATH'}` : `${link} is someone else's, left as it is`, ...(ours && !inPath && { fix: `add ${dir} to your PATH` }) })
   }
 
   // 8. checks, and a first device when there is none

@@ -1,5 +1,6 @@
 /* Pending uploads in the composer: Discord's attachment tiles. A row above the text,
-   inside the same box, each tile a preview, its name and a floating action bar. */
+   inside the same box, each tile a preview, its name and a floating action bar. Phones
+   show them as thumbnails above the box instead (.upload-row, below). */
 
 .upload-tiles {
   --tile: 216px;
@@ -13,12 +14,6 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
-}
-@media (max-width: 767px) {
-  .upload-tiles {
-    --tile: 168px;
-    padding: 12px 8px 4px;
-  }
 }
 .upload-tile {
   position: relative;
@@ -103,6 +98,27 @@
   padding: 0 12px;
   font-size: 13px;
 }
+/* Why it failed: a tooltip where there is a pointer to hover with, written out where there is none. */
+.upload-error > .upload-reason {
+  display: none;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: inherit;
+  color: var(--text-muted);
+}
+@media (hover: none), (pointer: coarse) {
+  .upload-error > .upload-reason {
+    display: -webkit-box;
+  }
+  /* The taller block starts below the tile's buttons, and leaves its mark to the red words and edge. */
+  .upload-error {
+    padding-top: 40px;
+  }
+  .upload-error > svg {
+    display: none;
+  }
+}
 .upload-progress {
   position: absolute;
   inset: auto 0 0;
@@ -132,6 +148,14 @@
     animation: none;
     opacity: 0.6;
   }
+}
+/* A photo from the phone's library says how far it has gone: the bar fills. */
+.upload-progress.known::after {
+  width: calc(var(--done, 0) * 100%);
+  animation: none;
+  opacity: 1;
+  translate: none;
+  transition: width 120ms linear;
 }
 .upload-tile-name {
   flex: none;
@@ -171,6 +195,184 @@
     background: rgb(255 77 94 / 0.14);
     color: var(--danger);
   }
+}
+
+/* Phones: Discord's row of thumbnails, on the chat above the box (measured on iPhone). 60pt
+   squares with 16pt corners, 8pt apart, the first 20pt from the screen's edge and the row 11pt
+   above the box. The remove mark is a 20pt disc 6pt above the corner and 2pt past it. The row
+   runs to both edges of the screen and scrolls sideways. A file with no picture is a tile of the
+   same height with its name. */
+.upload-row {
+  display: flex;
+  gap: 8px;
+  /* 18pt more above than it shows, given back by the margin: room for the remove mark's full
+     touch target, which the scroller would otherwise cut. The row's own empty space lets touches
+     through to the chat. */
+  margin: -18px -16px 0;
+  padding: 24px 20px 11px;
+  pointer-events: none;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.upload-thumb {
+  position: relative;
+  flex: none;
+  pointer-events: auto;
+  width: 60px;
+  height: 60px;
+  animation: thumb-in 200ms var(--pop-ease);
+}
+/* Coming, it grows in; going, it shrinks away and the row closes over its place. */
+.upload-thumb.leaving {
+  overflow: hidden;
+  animation: thumb-out 180ms var(--ease-out) forwards;
+}
+@keyframes thumb-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes thumb-out {
+  to {
+    width: 0;
+    margin-right: -8px;
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .upload-thumb,
+  .upload-thumb.leaving {
+    animation: none;
+  }
+}
+.upload-thumb.file {
+  width: 148px;
+}
+.upload-thumb-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bg-4);
+}
+.upload-thumb-open img,
+.upload-thumb-open video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter var(--t-fast), opacity var(--t-fast);
+}
+.upload-thumb.busy :is(img, video) {
+  opacity: 0.55;
+}
+.upload-thumb.spoilered :is(img, video) {
+  filter: blur(10px) brightness(0.7);
+  transform: scale(1.2);
+}
+.upload-thumb.file .upload-thumb-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 10px;
+  text-align: left;
+  color: var(--text-muted);
+}
+.upload-thumb.file svg {
+  flex: none;
+}
+.upload-thumb-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 500 13px/16px var(--font);
+  color: var(--text);
+}
+.upload-thumb-mark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  place-content: center;
+  color: #fff;
+}
+/* Failed: the error's edge and mark over a dimmed picture, and the word for what a tap does. */
+.upload-thumb.failed .upload-thumb-open {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+.upload-thumb.failed :is(img, video) {
+  opacity: 0.3;
+}
+.upload-thumb.failed .upload-thumb-mark {
+  gap: 2px;
+  color: var(--danger-text);
+}
+.upload-thumb.file.failed .upload-thumb-mark {
+  inset: 0 auto 0 0;
+  width: 56px;
+  background: var(--bg-4);
+}
+.upload-thumb.file.failed .upload-thumb-name {
+  padding-left: 22px;
+}
+.upload-thumb-retry {
+  font: 600 12px/14px var(--font);
+  color: var(--text-strong);
+}
+/* Under the row, one line for each file that failed: its name and the hub's reason. */
+.upload-reasons {
+  display: grid;
+  gap: 2px;
+  margin: -3px 0 8px;
+  padding: 0 4px;
+  list-style: none;
+  font: 400 12px/16px var(--font);
+  color: var(--danger-text);
+}
+.upload-reasons li {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.upload-reasons svg {
+  flex: none;
+  margin-top: 1px;
+}
+.upload-reasons span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.upload-reasons strong {
+  font-weight: 600;
+}
+.upload-thumb-remove {
+  position: absolute;
+  /* Its target reaches over the next thumbnail's edge: the mark answers there. */
+  z-index: 1;
+  top: -6px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  color: var(--bg-2);
+}
+/* A finger's target: 44pt around the 20pt mark, reaching up into the row's room rather than
+   down over the picture, so a tap on the thumbnail's middle stays the thumbnail's. */
+.upload-thumb-remove::before {
+  content: '';
+  position: absolute;
+  inset: -18px -12px -6px;
 }
 
 .upload-editor .modal-header h2 {
@@ -237,6 +439,41 @@
     padding: 0 12px 4px 16px;
   }
 }
+/* A touch phone sizes the box from the room it has (Composer.tsx), not from the window, which
+   the keyboard does not shrink: past that the text scrolls inside the box. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .composer textarea {
+    max-height: none;
+    overscroll-behavior: contain;
+  }
+  .composer-box .palette {
+    max-height: min(340px, var(--above-box, 340px));
+  }
+}
+/* Discord's iPhone app dims the chat as it nears the message box (a 440pt-wide capture at 3x):
+   untouched 22pt above the box, then a straight ramp to 42% of the background at its edge, where
+   the chat is cut. The same here in the chat's own colour, starting 22pt above the working line,
+   or above the box when that line is empty. The line has no fill of its own: it floats on the
+   chat, and the ramp carries on behind it, steeper, to the full colour 10pt into it, so the chat
+   fades out under the line instead of being cut at its top, and nothing shows through the line's
+   text to clash with it. The send choice keeps its own track. The jump button stays over it. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .footer > .status-line {
+    background: none;
+  }
+  .footer > .status-line::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    left: -16px;
+    right: -16px;
+    top: -22px;
+    bottom: 0;
+    background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--backdrop, var(--bg-2)) 42%, transparent) 22px, color-mix(in srgb, var(--backdrop, var(--bg-2)) 100%, transparent) 32px);
+    pointer-events: none;
+    visibility: visible;
+  }
+}
 
 /* Send: Discord's rounded square in the theme's accent (blurple in OG), a filled arrow on
    it. Phones: 36pt in the 44pt slot, as on iPhone; desktop keeps the 32px control. */
@@ -266,6 +503,13 @@
     width: 22px;
     height: 22px;
   }
+}
+/* Sending photos from the phone's library: the arrow gives way to a ring that fills as they go up. */
+.composer .send.posting {
+  cursor: default;
+}
+.composer .send-ring circle {
+  transition: stroke-dasharray 120ms linear;
 }
 /* Over the lock the arrow stands alone, as in Discord. */
 .composer .send.plain,

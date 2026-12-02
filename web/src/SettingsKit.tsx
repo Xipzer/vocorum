@@ -143,7 +143,7 @@ export function Slider({ label, value, stops, unit = 'px', onChange }: { label: 
         <span key={s} className={`settings-slider-mark${s === value ? ' on' : ''}`} style={{ left: at(s) }} aria-hidden="true">
           <span>
             {s}
-            {unit}
+            <span className="settings-slider-unit">{unit}</span>
           </span>
         </span>
       ))}

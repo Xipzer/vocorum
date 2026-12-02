@@ -6,7 +6,7 @@ import { memo, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { profileSheet } from './Profile.tsx'
-import { EmojiPicker } from './EmojiPicker.tsx'
+import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { Components, unshown, type Interact } from './components.tsx'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
@@ -18,7 +18,7 @@ import { deliveryOf } from './busy-contract.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap, mentionTotal, sessionCounts } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -283,6 +283,8 @@ function systemLine(message: Message, name: string, place: 'thread' | 'group', g
 
 // Quick reactions on the hover toolbar, as in Discord.
 const QUICK = ['👍', '✅', '👀']
+// The message menu's row: the four emoji used last, made up from the toolbar's own when there are fewer.
+const menuQuick = () => [...new Set([...recentEmoji().filter((e) => !customName(e)), ...QUICK, '❤️'])].slice(0, 4)
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
@@ -442,10 +444,15 @@ const MessageItem = memo(function MessageItem({
     onSheet({
       at,
       title: name,
+      lead: (finish) => menuQuick().map((emoji) => (
+        <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
+          <Emoji emoji={emoji} />
+        </button>
+      )),
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
         [
-          { label: 'Add reaction', icon: 'smile', run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
+          { label: 'Add reaction', icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
           ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
@@ -454,7 +461,7 @@ const MessageItem = memo(function MessageItem({
         ],
         [
           ...(message.content ? [{ label: 'Copy text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
-          ...(store.data.reminders ? [{ label: 'Remind me', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))) }] : []),
+          ...(store.data.reminders ? [{ label: 'Remind me', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
           { label: 'Mark unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
           { label: 'Copy message link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
           { label: 'Copy message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) },
@@ -607,6 +614,7 @@ const MessageItem = memo(function MessageItem({
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} />
         {recording && <VoiceMessage key={recording.url} url={recording.url} duration={recording.duration_secs ?? message.voice_note?.duration_secs} waveform={recording.waveform} />}
+        {!recording && message.local_voice && <VoiceMessage key={message.local_voice.url} url={message.local_voice.url} duration={message.local_voice.duration_secs} waveform={message.local_voice.waveform} />}
         <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard poll={message.poll} />}
@@ -642,17 +650,19 @@ const MessageItem = memo(function MessageItem({
         <button onClick={(e) => setPicker(e.currentTarget.getBoundingClientRect())} aria-label="Add reaction" title="Add reaction">
           <Icon name="smile" size={20} />
         </button>
-        <button onClick={(e) => onReply(message, !e.shiftKey)} aria-label="Reply" title="Reply">
-          <Icon name="reply" size={20} />
-        </button>
-        {mine && message.content && (
+        {/* As Discord's: Reply on another person's message, Edit on your own, then Forward; Pin is under More. */}
+        {mine && message.content ? (
           <button onClick={() => setEditing(message.content)} aria-label="Edit" title="Edit">
             <Icon name="pencil" size={20} />
           </button>
+        ) : (
+          <button onClick={(e) => onReply(message, !e.shiftKey)} aria-label="Reply" title="Reply">
+            <Icon name="reply" size={20} />
+          </button>
         )}
-        {pinOk && (
-          <button onClick={() => void api.pin(channelId, message.id, !message.pinned).catch((e: Error) => onError(e.message))} aria-label={message.pinned ? 'Unpin' : 'Pin'} title={message.pinned ? 'Unpin' : 'Pin'}>
-            <Icon name="pin" size={20} />
+        {!message.local && (
+          <button onClick={() => setDialog('forward')} aria-label="Forward" title="Forward">
+            <Icon name="forward" size={20} />
           </button>
         )}
         {bookmarked && (
@@ -1115,6 +1125,13 @@ export function Chat({
   // Who places the list: the reader, the list keeping them at the newest message, or a glide.
   const [follow] = useState(() => new Following())
   const lastSent = useRef(entry?.sent)
+  // The interactions started from this window (his commands, his clicks on components), and each
+  // of their replies as last shown: a reply that arrives or changes while the bot may still answer
+  // brings him to the end, as his own send does, whichever of the reply and the hub's answer to
+  // the POST came first.
+  const started = useRef(new Set<string>())
+  const [startedCount, setStartedCount] = useState(0)
+  const answered = useRef(new Map<string, string>())
   const jumping = useRef(0)
   useEffect(() => () => {
     follow.stop(null)
@@ -1148,7 +1165,7 @@ export function Chat({
         (isPhone()
           ? [
               { label: 'Threads', icon: 'threads', run: onThreads },
-              { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast)) },
+              { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast, setSheet)), more: () => bellSheet(state, channel, at, setToast, setSheet) },
               { label: 'Pinned messages', icon: 'pin', run: onPins },
               { label: 'Members', icon: 'members', run: onMembers },
               { label: 'Search', icon: 'search', run: onSearch },
@@ -1178,8 +1195,9 @@ export function Chat({
   // With the channel list folded (or behind the back button on a phone) the bell is out of sight
   // too, so the count is what the bell counts outside this chat: mentions, sessions waiting on
   // him or failed, requests and due reminders.
-  const mentionsElsewhere = useStore((d) => Object.entries(d.mentions).reduce((sum, [id, n]) => (id === channel.id ? sum : sum + n), 0))
-  const needsElsewhere = useStore((d) => Object.values(d.sessions).filter((s) => s.id !== channel.id && (s.state === 'waiting' || s.state === 'failed')).length + d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
+  const mentionsElsewhere = useStore((d) => mentionTotal(d.mentions) - (d.mentions[channel.id] ?? 0))
+  const sessionsElsewhere = useStore((d) => { const c = sessionCounts(d.sessions); return c.needs.size - (c.needs.has(channel.id) ? 1 : 0) })
+  const needsElsewhere = sessionsElsewhere + useStore((d) => d.requests.filter((r) => r.status === 'pending' && r.expires_at > Date.now()).length + (d.reminders ?? []).filter((r) => r.due).length)
   const elsewhere = mentionsElsewhere + needsElsewhere + extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
   const output = useStore((d) => d.output[channel.id] ?? Boolean(channel.thread_metadata?.locked))
   const [panel, removePins] = usePanel(channel.id, output)
@@ -1219,7 +1237,7 @@ export function Chat({
     if (keep.length !== receipts.length) setReceipts(keep)
   }, [list, receipts])
   const category = state.channels.find((c) => c.id === project.parent_id)
-  const botName = machineOf(state, channel)
+  const botName = useStore((d) => machineOf(d.state, channel))
 
   // The sheet's Rename lands here: an inline field in the header, like message edit.
   useEffect(() => {
@@ -1286,9 +1304,16 @@ export function Chat({
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
     const el = scroller.current
     if (!el) return
-    // As Discord, new messages land on one frame. Sending from this window also brings a
-    // reader who scrolled up straight to the bottom.
-    if (entry?.sent && entry.sent !== lastSent.current) {
+    let answer = false
+    if (started.current.size) for (const m of list) {
+      const id = (m.interaction_metadata ?? m.interaction)?.id
+      if (!id || !started.current.has(id) || Date.now() - new Date(snowflakeDate(id)).getTime() > DEFER_TTL_MS) continue
+      const shown = JSON.stringify([m.content, m.flags, m.edited_timestamp, m.embeds.length, m.components, m.attachments.length])
+      if (answered.current.get(m.id) !== shown) { answered.current.set(m.id, shown); answer = true }
+    }
+    // As Discord, new messages land on one frame. Sending from this window, and a reply to
+    // a command or click from it, also bring a reader who scrolled up straight to the bottom.
+    if ((entry?.sent && entry.sent !== lastSent.current) || answer) {
       place.current = undefined
       follow.stop(el)
       follow.settle(el, 'end')
@@ -1298,7 +1323,7 @@ export function Chat({
     follow.keep(el)
     measure(el)
     readVisibleEnd()
-  }, [list, entry?.list, entry?.sent, readVisibleEnd])
+  }, [list, entry?.list, entry?.sent, startedCount, readVisibleEnd])
   // Back where the reader left it, while that message is still loaded (far back history is let go
   // on leaving): held there while the list catches up, until it is settled or the reader moves the view.
   useLayoutEffect(() => {
@@ -1361,11 +1386,32 @@ export function Chat({
     const el = scroller.current
     const inner = content.current
     if (!el || !inner) return
-    const observer = new ResizeObserver(() => follow.keep(el))
+    heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+    const observer = new ResizeObserver(() => {
+      if (!resized(el)) follow.keep(el)
+      heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+    })
     observer.observe(inner)
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
+  // The pane's height changed (the keyboard or the + sheet came or went, the box grew): what he was
+  // reading stays in view, as on Discord. At the end it stays at the end; scrolled up, the same
+  // message stays as far above the message box as it was. WebKit has no scroll anchoring, and
+  // can report the change as a scroll up before the pane's new size is observed: that is not him
+  // leaving the end. A computer's window keeps its top, as before; only a touch screen keeps the bottom.
+  const heldView = useRef({ height: 0, fromEnd: 0 })
+  const resized = (el: HTMLDivElement) => {
+    const was = heldView.current
+    if (!was.height || el.clientHeight === was.height || typeof follow.state === 'object') return false
+    if (follow.state === 'end' || was.fromEnd <= 3) {
+      follow.scroll(el, el.scrollHeight)
+      follow.settle(el, 'end')
+    } else if (window.matchMedia('(pointer: coarse)').matches) follow.scroll(el, el.scrollHeight - el.clientHeight - was.fromEnd)
+    else return false
+    heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
+    return true
+  }
 
   useEffect(() => {
     if (!toast) return
@@ -1374,6 +1420,10 @@ export function Chat({
   }, [toast])
 
   const onResult = (result: InteractionResult, messageId?: string) => {
+    if (result.acknowledged && !started.current.has(result.interactionId)) {
+      started.current.add(result.interactionId)
+      setStartedCount((n) => n + 1)
+    }
     if (result.type === 9 && result.data) onModal({ channelId: channel.id, messageId, data: result.data })
     else if (!result.acknowledged) setToast("The bot didn't answer. Try again, or type your reply.")
   }
@@ -1572,7 +1622,7 @@ export function Chat({
         </div>
         {split ? (
           <span className="chat-actions">
-            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
             <button className="icon-button" onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
@@ -1600,7 +1650,7 @@ export function Chat({
                 <Icon name="threads" />
               </button>
             )}
-            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast))} aria-label="Notification settings" title="Notification settings">
+            <button className={`icon-button desk-only${muted ? ' muted-bell' : ''}`} onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), setToast, setSheet))} aria-label="Notification settings" title="Notification settings">
               <Icon name="bell" />
             </button>
             <button className="icon-button desk-only" onClick={onPins} aria-pressed={open === 'pins'} aria-label="Pinned messages" title="Pinned messages">
@@ -1694,8 +1744,10 @@ export function Chat({
         }}
         onScroll={(e) => {
           const el = e.currentTarget
+          resized(el)
           const was = follow.state
           follow.scrolled(el)
+          heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
           const end = follow.state === 'end'
           if (end && was !== 'end' && document.hasFocus()) setCaughtUp(true)
           if (end) readVisibleEnd()

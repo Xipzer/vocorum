@@ -72,6 +72,7 @@ async function open(viewport: { width: number; height: number }, touch: boolean,
   return page
 }
 // A channel read up to its third message, then 26 more: "26 new messages since <the fourth's time>".
+// The two tests of the bar each make two of these and open three pages: they get 60 s.
 async function unreadChannel() {
   const ch = await demo.kimaki.guild.channels.create({ name: `catch-up-${channel++}`, parent: demo.kimaki.parentId })
   const sent = []
@@ -90,6 +91,7 @@ const gone = (page: Page, selector: string) => page.waitForFunction(s => !docume
 const inView = (page: Page, id: string) => page.waitForFunction(id => { const r = document.getElementById(`m-${id}`)?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight }, id, { polling: 'raf' })
 const hubPoll = { timeout: 15_000 }
 // A number of the page's own animation frames: a settle that scales with how fast the page runs.
+// Not for an unfocused window: behind another one it draws about a frame a second.
 const frames = (page: Page, n: number) => page.evaluate(n => new Promise<void>(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
 // Time on the page's own timers (the app batches its read receipts on these).
 const pageWait = (page: Page, ms: number) => page.evaluate(ms => new Promise<void>(done => setTimeout(done, ms)), ms)
@@ -147,8 +149,8 @@ test.skipIf(!ready)('phone: the message box floats on the chat as Discord iOS dr
   expect(await lastBottom()).toBeLessThanOrEqual(one.top)
   // Keyboard open: the box rides 10pt above it and the newest message still clears it.
   await page.locator('.composer textarea').focus()
+  // The window itself ends at the keyboard (an app that resizes its web view): the app is that size already.
   await page.setViewportSize({ width: 390, height: 844 - 336 })
-  await page.waitForFunction(() => document.documentElement.dataset['keyboard'] === 'open', null, { polling: 'raf' })
   await page.waitForFunction(() => 508 - document.querySelector('.composer-box')!.getBoundingClientRect().bottom === 10, null, { polling: 'raf' })
   await atBottom(page)
   const open1 = await shape()
@@ -203,7 +205,7 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
   const page = await open({ width: 390, height: 844 }, true, id)
   await scrollDown(page)
   const { bar, box, list } = await newBar(page, first)
-  expect([box.x, box.width, box.height]).toEqual([list.x, list.width, 58])
+  expect([box.x, box.width, box.height]).toEqual([list.x, list.width, 45])
   expect(await page.locator('.new-bar-read').isVisible()).toBe(false)
 
   await page.locator('.new-bar-jump').tap()
@@ -224,11 +226,14 @@ test.skipIf(!ready)('touch: the new-messages bar spans the chat under the header
   await next.getByRole('button', { name: 'Mark as read' }).dispatchEvent('click')
   await gone(next, '.new-bar')
   await expect.poll(() => readTo(again.id), hubPoll).toBe(again.last.id)
+  // Scrolled away from the end, the app has handled the scroll once its square button is up
+  // (the same render would bring the bar back). No count of frames here: this window is behind
+  // another one, and draws about one a second.
   await scrollUp(next)
-  await frames(next, 20)
-  expect(await next.locator('.new-bar').count()).toBe(0)
+  await next.getByRole('button', { name: 'Jump to present' }).waitFor()
+  expect(await next.locator('.new-bar, .new-divider').count()).toBe(0)
   await next.context().close()
-})
+}, 60_000)
 
 test.skipIf(!ready)('desktop: the new-messages bar reads "Mark as read" at its right', async () => {
   const { id, first } = await unreadChannel()
@@ -254,7 +259,46 @@ test.skipIf(!ready)('desktop: the new-messages bar reads "Mark as read" at its r
   await gone(next, '.new-bar')
   await expect.poll(() => readTo(again.id), hubPoll).toBe(again.last.id)
   await next.context().close()
-})
+}, 60_000)
+
+// With motion allowed the browser eases the list up to the first new message. The first step of
+// that scroll is still within a few px of the end, and is not the reader arriving there: the
+// New messages line stays, the list is not put back, and the message keeps its highlight.
+test.skipIf(!ready)('with motion allowed, the bar\'s jump keeps the New messages line and the first new message highlighted', async () => {
+  const { id, first } = await unreadChannel()
+  const page = await open({ width: 1584, height: 991 }, false, id, { glide: true })
+  try {
+    await scrollDown(page)
+    await page.locator('.new-bar').waitFor()
+    // The row as it is before the jump, and each change of its highlight from here on.
+    await page.evaluate(id => {
+      const row = document.getElementById(`m-${id}`)!
+      const seen = { row, on: 0, off: 0, back: 0 }
+      Object.assign(window, { jumped: seen })
+      new MutationObserver(() => { if (row.classList.contains('highlight')) seen.on ||= performance.now(); else if (seen.on) seen.off ||= performance.now() }).observe(row, { attributes: true, attributeFilter: ['class'] })
+      const list = document.querySelector('.messages')!
+      let away = false
+      list.addEventListener('scroll', () => { const gap = list.scrollHeight - list.clientHeight - list.scrollTop; if (gap > 3) away = true; else if (away) seen.back++ })
+    }, first.id)
+    await page.locator('.new-bar-jump').click()
+    await inView(page, first.id)
+    // Until the list has stopped.
+    await page.locator('.messages').evaluate(el => new Promise<void>(done => {
+      let last = el.scrollTop, n = 0
+      const tick = () => { n = el.scrollTop === last ? n + 1 : 0; last = el.scrollTop; if (n > 20) done(); else requestAnimationFrame(tick) }
+      requestAnimationFrame(tick)
+    }))
+    const after = await page.evaluate(id => {
+      const seen = (window as unknown as { jumped: { row: HTMLElement; on: number; off: number; back: number } }).jumped
+      const row = document.getElementById(`m-${id}`), r = row?.getBoundingClientRect()
+      return { same: row === seen.row, lit: seen.on > 0, shown: seen.off ? seen.off - seen.on : Infinity, back: seen.back, inView: !!r && r.top >= 0 && r.bottom <= innerHeight, lines: document.querySelectorAll('.new-divider').length }
+    }, first.id)
+    // The same row, lit for its whole 1.8 s (or still lit), in view, under its New messages line.
+    expect(after).toMatchObject({ same: true, lit: true, back: 0, inView: true, lines: 1 })
+    expect(after.shown).toBeGreaterThanOrEqual(1800)
+    expect(await fromBottom(page)).toBeGreaterThan(3)
+  } finally { await page.context().close() }
+}, 60_000)
 
 // A link to a message that is already in view near the end (a board's source link to the
 // latest message) cannot scroll the list, so no scroll event says the reader is still there.

@@ -3,8 +3,12 @@
 
 import type { Component, Message } from './api.ts'
 
+// Only the first PLAIN_MAX characters are read, as the hub does: every use is a line or a
+// snippet, and the mark patterns take the square of the length on a long run of * or _.
+const PLAIN_MAX = 16_000
 export function plain(text: string, userName: (id: string) => string | null = () => null, channelName: (id: string) => string | null = () => null): string {
   return text
+    .slice(0, PLAIN_MAX)
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
     .replace(/<#(\d+)>/g, (_, id: string) => `#${channelName(id) ?? 'channel'}`)
     .replace(/<a?:(\w+):\d+>/g, ':$1:')
@@ -136,11 +140,26 @@ export const pageStep = (el: HTMLElement) => el.clientHeight * 0.875
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
   if (!el || motion() === 'auto' || (!phones && !window.matchMedia('(min-width: 768px)').matches)) return done()
   if (el.dataset['leaving'] !== undefined) return
+  const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a) ?? []
+  const before = new Set(running())
   // On its way out it is already gone for clicks, keys and assistive tech.
   el.dataset['leaving'] = ''
   el.inert = true
   el.setAttribute('aria-hidden', 'true')
-  window.setTimeout(done, ms)
+  // The exit is over when the animations it started are. They run on the page's frames, which
+  // come late on a busy device: `ms` from the click would cut them short. The timer is for a
+  // layer with no exit animation, and for a page that draws no frames (a hidden tab), where
+  // they never end.
+  const started = running().filter((a) => !before.has(a))
+  let over = false
+  const end = () => {
+    if (over) return
+    over = true
+    window.clearTimeout(timer)
+    done()
+  }
+  const timer = window.setTimeout(end, started.length ? ms + 1000 : ms)
+  if (started.length) void Promise.allSettled(started.map((a) => a.finished)).then(end)
 }
 
 // Kimaki keeps a project channel's folder in the topic as <kimaki><directory>…</directory><app>…</app></kimaki>.

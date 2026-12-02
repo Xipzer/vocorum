@@ -6,12 +6,21 @@ hub serves, so every screen looks the same as in the browser.
 
 ## How it works
 
-- **The UI is built into the app.** Nothing is loaded from the network to run
-  it. The page lives on the app's own origin (`hub://localhost`, or
-  `https://hub.localhost` on Windows) under a strict Content Security Policy:
-  scripts only from the app, no frames, no service worker, and no navigation
-  to any other origin. Web links open in your browser; files from the hub are
-  saved to Downloads.
+- **The UI is built into the app, or comes signed.** The page lives on the
+  app's own origin (`hub://localhost`, or `https://hub.localhost` on Windows)
+  under a strict Content Security Policy: scripts only from that origin, no
+  frames, no service worker, and no navigation to any other origin. Its files
+  are the ones built into the app, unless the hub offers a newer UI bundle
+  signed with the key compiled into the app (`src-tauri/src/bundles.rs`,
+  `docs/ui-bundles.md`): the app checks the signature, the app versions it is
+  for and every file's hash before serving it from that same origin, and goes
+  back to the last good UI if a new one does not start. A build without that
+  key takes no bundles. Web links open in your browser; files from the hub are
+  saved to Downloads, written as they arrive.
+- **Vocorum Live is the exception, on purpose.** A separate developer build
+  (`VOCORUM_LIVE_URL` at build time, its own name and data) takes its page from
+  a hot-reload dev server on the same computer, so UI edits show in seconds.
+  Ordinary builds have no such path.
 - **Rust talks to the hub, the page never does.** Requests to `/client/*` and
   `/attachments/*` are passed to the hub by the app, which drops cookies and
   adds its own token. The page holds no credential.
@@ -46,6 +55,17 @@ vocorum pair laptop --app
 It prints a `vocorum://pair?...` link and a QR code. Open the link on the device
 (or paste it into the app's sign in card, or scan the QR with the iPhone camera)
 and choose **Pair this device**. The app never pairs without that click.
+
+For the app on the hub's own computer, including the Windows side of a PC whose
+hub runs in WSL, add `--here`:
+
+```bash
+vocorum pair desktop --app --here
+```
+
+That link points the app at the hub over this computer's loopback, so it needs
+no network at all. Any program on the computer can reach that port; the paired
+device's key is what keeps them out.
 
 ## Building
 
@@ -100,8 +120,9 @@ XWIN_ACCEPT_LICENSE=1 cargo tauri build --runner cargo-xwin --target x86_64-pc-w
 The app asks its hub for a newer version when it starts and every hour. When a
 signed update is ready, a green button appears in the title bar (Windows and
 macOS) and the tray menu offers **Restart to update**; either installs it and
-restarts. **Check for Updates** in the tray menu, the Mac app menu or Settings
-asks the hub now and shows what changed. With **Update automatically** on, an
+restarts. **Check for Updates…** in the tray menu or the Mac app menu, or
+**Check now** under Updates > This app in Settings, asks the hub now and shows
+what changed. With **Update automatically** on, an
 update installs while the window is closed, or once nobody has touched the app
 for five minutes (never during a call or a recording). The app comes back as it
 was: in the tray, or with its window at the same place, without taking focus.

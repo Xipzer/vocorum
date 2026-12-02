@@ -234,12 +234,12 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
       await visit(page, `${owner.origin}/#/c/${th.id}`)
       await page.reload()
       await page.locator(`#${mark}`).waitFor()
-      await expect.poll(gap).toBeLessThanOrEqual(1)
+      await expect.poll(gap, { timeout: 15_000 }).toBeLessThanOrEqual(1)
       await page.evaluate(l => { (window as { landing?: Landing }).landing = l }, landing)
       // Asked for from the bottom (a click would scroll the button into view first), then back
       // at the bottom, following it, while the page is still on its way.
       await list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
-      await expect.poll(() => page.evaluate(() => (window as { fetched?: boolean }).fetched ?? false)).toBe(true)
+      await expect.poll(() => page.evaluate(() => (window as { fetched?: boolean }).fetched ?? false), { timeout: 15_000 }).toBe(true)
       await list.evaluate(el => { el.scrollTop -= 40 })
       await frame()
       await list.evaluate(el => { el.scrollTop = el.scrollHeight })
@@ -250,7 +250,9 @@ test.skipIf(!ready)('a page landing at any point of a Page Up glide moves the gl
       const step = await list.evaluate(el => el.clientHeight * 0.875)
       const tall = await list.evaluate(el => el.scrollHeight)
       await box.press('PageUp')
-      await expect.poll(() => list.evaluate(el => el.dataset.prepending ?? null), { message: where }).toBeNull()
+      // The page is held for up to 800 ms of the page's clock, then lands: 0.85 s after the key
+      // on a quiet machine, and not within the default wait of one second on a busy one.
+      await expect.poll(() => list.evaluate(el => el.dataset.prepending ?? null), { message: where, timeout: 15_000 }).toBeNull()
       expect(await list.evaluate(el => el.scrollHeight), where).toBeGreaterThan(tall)
       await still()
       const landed = await page.evaluate(() => (window as { landed?: number }).landed)

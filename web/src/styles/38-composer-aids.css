@@ -67,16 +67,6 @@
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);
 }
-.char-count {
-  align-self: center;
-  flex: none;
-  padding: 0 4px;
-  font: 500 12px/16px var(--font);
-  color: var(--text-faint);
-}
-.char-count.over {
-  color: var(--danger-text, #ff6b6b);
-}
 /* Phones have the keyboard's emoji; tablets keep the button, as in Discord. */
 @media (pointer: coarse) and (max-width: 767px) {
   .composer .emoji-button {

@@ -34,6 +34,8 @@ const RETRY_MS = [2000, 30_000] as const
 
 // Messages a channel keeps once no view shows it, and once its reader is back at the newest.
 const KEEP_HIDDEN = 100
+// Discord's IS_VOICE_MESSAGE flag.
+const IS_VOICE = 1 << 13
 export const KEEP_AT_BOTTOM = 200
 
 type Data = {
@@ -497,7 +499,8 @@ class Store {
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
   // replaces it when it comes back (the reply to the send or its live event, whichever is first).
-  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery) {
+  // A voice note (`voice`: its recording here, its length and waveform) shows the same way.
+  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice']) {
     const page = this.data.messages[channelId], state = this.data.state
     // The owner's name and picture come from their own last message here, else the user list.
     const me = state && (page?.list.findLast((m) => m.author.id === state.me.id && !m.local)?.author ?? state.users.find((u) => u.id === state.me.id))
@@ -505,7 +508,7 @@ class Store {
     const now = (BigInt(Date.now()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...(flags && { flags }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true }, delivery)
+    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }) }, delivery)
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
   }
@@ -535,7 +538,7 @@ class Store {
     // (its live event after the reply to the send) is not the copy of a later message with the
     // same words.
     const known = page.list.some((row) => row.id === m.id)
-    const local = !known && m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content) : undefined
+    const local = !known && m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content && Boolean(row.local_voice) === Boolean((m.flags ?? 0) & IS_VOICE)) : undefined
     // Back from a sleep, other people's messages wait for the newest page: shown now, one
     // would stand right under what was loaded, as if nothing had been missed in between.
     // For a bounded time: once the catch-up is overdue they are shown, behind a gap.
@@ -1243,6 +1246,37 @@ export function nameVersion(state: HubState | null): number {
   return named.version
 }
 
+// Counts over every session and every mention, which the rail, the inbox button and the open chat
+// ask on each change of the store: worked out once for each map (the maps are replaced, never
+// changed in place). Asked from each of them, a pass over his 900 sessions ran several times an
+// event, and on his Mac one of those passes showed in a stall.
+// `needs` holds the sessions waiting on him or failed.
+type Counts = { waiting: number; failed: number; busy: number; needs: Set<string> }
+const sessionCounted = new WeakMap<Record<string, SessionSummary>, Counts>()
+export function sessionCounts(sessions: Record<string, SessionSummary>): Counts {
+  let c = sessionCounted.get(sessions)
+  if (!c) {
+    c = { waiting: 0, failed: 0, busy: 0, needs: new Set() }
+    for (const id in sessions) {
+      const state = sessions[id]!.state
+      if (state === 'waiting' || state === 'failed') { c[state]++; c.needs.add(id) }
+      else if (state === 'busy') c.busy++
+    }
+    sessionCounted.set(sessions, c)
+  }
+  return c
+}
+const mentionCounted = new WeakMap<Record<string, number>, number>()
+export function mentionTotal(mentions: Record<string, number>): number {
+  let n = mentionCounted.get(mentions)
+  if (n === undefined) {
+    n = 0
+    for (const id in mentions) n += mentions[id]!
+    mentionCounted.set(mentions, n)
+  }
+  return n
+}
+
 // A channel or thread by id. A workspace has hundreds, and rows ask on every event: each list
 // is indexed once, when first asked (the lists are replaced, never changed in place).
 const indexes = new WeakMap<Channel[], Map<string, Channel>>()
@@ -1286,12 +1320,14 @@ export function sameValues<T>(a: Record<string, T>, b: Record<string, T>) {
 }
 
 // The machine whose agent posts in a channel: its project's category names it (Discord's
-// "Kimaki <machine>" categories). Bots there are shown by that name everywhere.
+// "Kimaki <machine>" categories). Bots there are shown by that name everywhere. A thread under
+// no machine's category (a server several machines share) is its session's machine, as the hub knows it.
 export function machineOf(state: HubState | null | undefined, channel: Channel | null | undefined): string | null {
   if (!state || !channel) return null
-  const project = THREAD_TYPES.has(channel.type) ? (state.channels.find((c) => c.id === channel.parent_id) ?? channel) : channel
-  const category = state.channels.find((c) => c.id === project.parent_id)
-  return category ? machineNamed(state, category.name ?? '') : null
+  const thread = THREAD_TYPES.has(channel.type)
+  const project = thread ? ((channel.parent_id ? byId(state.channels, channel.parent_id) : undefined) ?? channel) : channel
+  const category = project.parent_id ? byId(state.channels, project.parent_id) : undefined
+  return (category ? machineNamed(state, category.name ?? '') : null) ?? (thread ? (store.data.sessions[channel.id]?.machine ?? null) : null)
 }
 
 // The machine a category stands for: "<machine>" or "Kimaki <machine>", where a mirrored

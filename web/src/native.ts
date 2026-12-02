@@ -4,7 +4,7 @@
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
 type Frame = { t: string; d: any }
-type Info = { version: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; update?: string | null }
+type Info = { version: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; update?: string | null; features?: string[] }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -25,6 +25,9 @@ export async function appInfo(): Promise<Info> {
   return info
 }
 if (native) void appInfo().catch(() => {})
+
+/** Whether the app around this page can do something an older app could not (see /app/info). */
+export const appCan = (feature: string) => Boolean(native && info?.features?.includes(feature))
 
 // Links people share point at the hub's own address, not the app's internal one.
 export function shareOrigin(): string {

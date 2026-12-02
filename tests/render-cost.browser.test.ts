@@ -191,8 +191,13 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
   await other.send('Starting on the other task')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
+  // As it opens the panel asks the hub for the thread's linked sessions, and is drawn again when
+  // the answer is in. That draw is its own: counting starts after it, however late a busy hub answers.
+  const links = page.waitForResponse((r) => new URL(r.url()).pathname === `/client/channels/${demo.thread.id}/links`)
   await page.getByLabel('Workspace', { exact: true }).click()
   await page.locator('.side-panel', { hasText: 'Workspace' }).waitFor()
+  await (await links).finished()
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   await page.waitForTimeout(600)
   const before = await draws('workspace')
   expect(before).toBeGreaterThan(0)

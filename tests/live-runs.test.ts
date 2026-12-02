@@ -1,0 +1,119 @@
+// Live runs (src/live-runs.ts): a thread's reasoning and tools as they happen, from its machine's
+// hub bot to the thread's readers, kept for the run only; and the hello's message limit.
+import os from 'node:os'
+import path from 'node:path'
+import { once } from 'node:events'
+import { ChannelType, Client, GatewayIntentBits, type CategoryChannel, type TextChannel, type ThreadChannel } from 'discord.js'
+import WebSocket from 'ws'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+
+type Frame = { t: string; d: { thread_id?: string; run?: string | null; seq?: number; reasoning?: { block: string; offset: number; text: string } | null; tools?: Array<{ id: string; status: string; progress: string | null }> } }
+const machine = 'fixture-runner'
+let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice
+let bot: Client<true>, token: string, peer: string, parent: TextChannel, socket: WebSocket
+const frames: Frame[] = []
+
+const hub = (pathname: string, method: string, body: unknown, credential = token) =>
+  fetch(`${t.hub.localUrl}${pathname}`, { method, headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const live = (thread: string, body: unknown, credential = token) => hub(`/hub/live/${thread}`, 'PUT', body, credential)
+const events = (thread: string) => frames.filter((f) => f.t === 'THREAD_LIVE' && f.d.thread_id === thread).map((f) => f.d)
+// What a reader holds after applying every event in order.
+const replay = (thread: string) => {
+  let text = ''
+  for (const d of events(thread)) {
+    if (!d.reasoning) text = ''
+    else text = text.slice(0, d.reasoning.offset) + d.reasoning.text
+  }
+  return text
+}
+
+async function session(name: string) {
+  const project = (await bot.channels.fetch(parent.id)) as TextChannel
+  const thread = (await project.threads.create({ name })) as ThreadChannel
+  await thread.send('Working on it')
+  await waitFor(() => t.hub.sessions.summaryOf(thread.id)?.machine === machine)
+  return thread
+}
+
+beforeAll(async () => {
+  vi.stubEnv('VOCORUM_KIMAKI_DIRS', path.join(os.tmpdir(), 'no-workspace-peers-fixture'))
+  vi.stubEnv('VOCORUM_SYSTEMCTL', '/bin/false')
+  t = await startTestHub({ extensions: [] })
+  owner = await pairedDevice(t.hub)
+  const one = await t.hub.store.addBot(machine), two = await t.hub.store.addBot('fixture-peer')
+  token = `${one.clientId}:${one.secret}`
+  peer = `${two.clientId}:${two.secret}`
+  await t.hub.reload()
+  socket = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  socket.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+  await waitFor(() => frames.some((f) => f.t === 'HELLO'))
+  bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${t.hub.localUrl}/api` } }) as Client<true>
+  const ready = once(bot, 'clientReady')
+  await bot.login(token)
+  await ready
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const category = (await guild.channels.create({ name: `Kimaki ${machine}`, type: ChannelType.GuildCategory })) as CategoryChannel
+  parent = (await guild.channels.create({ name: 'sample-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
+})
+
+afterAll(async () => {
+  socket?.close()
+  await bot?.destroy()
+  if (t) await t.cleanup()
+  vi.unstubAllEnvs()
+})
+
+test('the hello says a hub bot may send a message of any length, and a long reply arrives whole', async () => {
+  const answer = await (await hub('/hub/hello', 'POST', { features: ['delivery', 'live'] })).json()
+  expect(answer).toEqual({ features: ['delivery', 'live'], limits: { message: null } })
+  const thread = await session('long reply')
+  const long = 'word '.repeat(20_000)
+  const sent = await thread.send(long)
+  expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: sent.id } })).content.length).toBe(long.length)
+})
+
+test('reasoning streams to readers as deltas at full rate, tools with it, and the run is gone when it ends', async () => {
+  const thread = await session('live run')
+  let seq = 0
+  let length = 0
+  const words = Array.from({ length: 200 }, (_, i) => `thought ${i} `)
+  for (const word of words) {
+    const answer = (await (await live(thread.id, { seq: ++seq, run: 'exec_1', reasoning: { block: 'r1', offset: length, text: word }, tools: [{ id: 't1', name: 'bash', title: 'pnpm test', status: 'running', progress: `${seq} of 200` }] })).json()) as { length: number }
+    length = answer.length
+  }
+  const whole = words.join('')
+  await waitFor(() => events(thread.id).length === 200)
+  expect(replay(thread.id)).toBe(whole)
+  expect(events(thread.id).at(-1)!.tools).toEqual([{ id: 't1', name: 'bash', title: 'pnpm test', status: 'running', progress: '200 of 200' }])
+  // A reader that opens the thread now gets the whole state at once.
+  expect(await owner.json(`/client/threads/${thread.id}/live`)).toMatchObject({ run: 'exec_1', seq: 200, reasoning: { block: 'r1', offset: 0, text: whole } })
+  // Late and out of order: ignored. A delta past what the hub has: sent whole again.
+  expect(await (await live(thread.id, { seq: 150, run: 'exec_1', reasoning: { block: 'r1', offset: 0, text: 'old' } })).json()).toMatchObject({ stale: true })
+  expect((await live(thread.id, { seq: ++seq, run: 'exec_1', reasoning: { block: 'r1', offset: length + 50, text: 'gap' } })).status).toBe(409)
+  // The run ends.
+  expect((await live(thread.id, { seq: ++seq, run: 'exec_1', reasoning: null, tools: [] })).status).toBe(200)
+  await waitFor(() => events(thread.id).at(-1)?.run === null)
+  expect(await owner.json(`/client/threads/${thread.id}/live`)).toEqual({ thread_id: thread.id, run: null })
+})
+
+test('a secret is masked even when it arrives split across two deltas', async () => {
+  const thread = await session('live secret')
+  const first = (await (await live(thread.id, { seq: 1, run: 'exec_2', reasoning: { block: 'r', offset: 0, text: 'Setting OPENAI_API_KEY=sk-proj-abcdef' } })).json()) as { length: number }
+  await live(thread.id, { seq: 2, run: 'exec_2', reasoning: { block: 'r', offset: first.length, text: '0123456789abcdef0123 and moving on' } })
+  await waitFor(() => events(thread.id).length === 2)
+  const seen = replay(thread.id)
+  expect(seen).not.toContain('sk-proj-abcdef0123456789')
+  expect(seen).toContain('[redacted]')
+  expect(seen).toContain('and moving on')
+})
+
+test('only the thread\'s machine may report it, and a machine that disconnects ends its live runs', async () => {
+  const thread = await session('live owner')
+  expect((await live(thread.id, { seq: 1, run: 'exec_3', reasoning: null, tools: [{ id: 'x', name: 'read', status: 'running' }] }, peer)).status).toBe(403)
+  expect((await live(thread.id, { seq: 1, run: 'exec_3', reasoning: null, tools: [{ id: 'x', name: 'read', status: 'sleeping' }] })).status).toBe(400)
+  expect((await live(thread.id, { seq: 1, run: 'exec_3', reasoning: null, tools: [{ id: 'x', name: 'read', status: 'running' }] })).status).toBe(200)
+  await hub('/hub/hello', 'POST', { features: ['live'] })
+  await bot.destroy()
+  await waitFor(async () => (await owner.json(`/client/threads/${thread.id}/live`)).run === null)
+})

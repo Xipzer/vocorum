@@ -31,7 +31,7 @@ import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
   { id: 'all', label: 'All messages', note: 'Every new message notifies you.' },
-  { id: 'mentions', label: 'Only mentions', note: 'Only messages that mention you.' },
+  { id: 'mentions', label: 'Only @mentions', note: 'Only messages that mention you.' },
   { id: 'nothing', label: 'Nothing', note: 'No notifications.' },
 ]
 const CHANNEL_TYPES: Array<{ id: 0 | 2 | 5 | 15; label: string }> = [
@@ -775,9 +775,9 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
   )
 }
 
-function ChannelsPage({ state }: { state: HubState }) {
+function ChannelsPage({ state, create = null }: { state: HubState; create?: 'channel' | 'category' | null }) {
   const guild = currentGuild(state)
-  const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
+  const [creating, setCreating] = useState<'channel' | 'category' | null>(create)
   const feedback = useFeedback()
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild.id
   const byPosition = (a: Channel, b: Channel) => (a.position ?? 0) - (b.position ?? 0)
@@ -900,7 +900,7 @@ const SERVER_SECTIONS: NavItem[] = [
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
 ]
-const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account' }
+const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', 'create-channel': 'channels', 'create-category': 'channels' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
   return s && [...USER_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
@@ -910,6 +910,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const state = useStore((d) => d.state)
   const phone = usePhone()
   const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (isPhone() ? null : 'account'))
+  // The server menu's Create Channel and Create Category open Channels with the form open.
+  const create = initial === 'create-channel' ? 'channel' : initial === 'create-category' ? 'category' : null
   if (!state) return null
   const section = picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
@@ -933,7 +935,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
     : section === 'server' ? <ServerPage state={state} />
-    : section === 'channels' ? <ChannelsPage state={state} />
+    : section === 'channels' ? <ChannelsPage state={state} create={create} />
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />
     : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
     : section === 'roles' ? <RolesPage state={state} />

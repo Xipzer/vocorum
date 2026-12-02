@@ -299,21 +299,31 @@ test('a deferral still thinking when the hub starts is known again, for as long 
   try {
     // Deferrals earlier tests left unanswered are put aside: a few seconds old, they would be inside the short token life used below.
     await t.hub.twin.prisma.interactionResponse.deleteMany({ where: { type: 5 } })
+    // How long a start takes right now sets the margins below: about 50 ms idle, seconds on a busy machine.
+    const before = Date.now()
     restarted.push(await started())
+    const pace = Date.now() - before
     const others = restarted[0]!.unanswered
     await phone.json('/client/commands', { method: 'POST', json: { channelId: general.id, name: 'stuck' } })
     await waitFor(() => deferred.length === 1)
-    // Start well after the deferral, so expiry from the deferral (about 3 s later) and from the start (5 s later) are far apart.
-    // The short-lived one starts first and has 3 s to do it: on a busy machine a start can take a second.
-    await new Promise((resolve) => setTimeout(resolve, 2000))
-    const brief = await started(5000)
+    const stored = () => t.hub.twin.prisma.interactionResponse.findFirst({ where: { type: 5, messageId: { not: null } } })
+    await waitFor(async () => (await stored()) !== null)
+    // The deferral is made 57 s old or less, so a hub with a 60 s token life finds it with `left` to go:
+    // long enough for a start at this pace, and far from the 60 s a count from the start would give.
+    const life = 60_000
+    const left = 3000 + 5 * pace
+    const made = new Date(Date.now() - (life - left))
+    await t.hub.twin.prisma.interactionResponse.updateMany({ where: { type: 5, messageId: { not: null } }, data: { createdAt: made } })
+    await t.hub.twin.prisma.message.update({ where: { id: (await stored())!.messageId! }, data: { timestamp: made } })
+    const brief = await started(life)
     const briefAt = Date.now()
     restarted.push(await started(), brief)
     expect(restarted.map((notes) => notes.unanswered)).toEqual([others + 1, others + 1, 1])
-    // The token's time counts from the deferral, not from the start: gone before 5 s from the start have passed.
-    await waitFor(() => brief.unanswered === 0, { timeout: 4200 - (Date.now() - briefAt) })
+    // The token's time counts from the deferral, not from the start: gone long before 60 s from the start have passed.
+    await waitFor(() => brief.unanswered === 0, { timeout: left + 15_000 })
+    expect(Date.now() - briefAt).toBeLessThan(life / 2)
     await deferred[0]!.editReply('answered after the restart')
-    await waitFor(() => restarted[1]!.unanswered === others, { timeout: 2000 })
+    await waitFor(() => restarted[1]!.unanswered === others, { timeout: 15_000 })
     // Answered: nothing to know of at the next start.
     restarted.push(await started())
     expect(restarted[3]!.unanswered).toBe(others)

@@ -10,7 +10,6 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
-import { MESSAGE_MAX } from '../src/limits.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -175,29 +174,18 @@ test.skipIf(!ready)('forward with a note: when the note fails after the forward 
   }
 })
 
-test.skipIf(!ready)('a long message sends whole up to the limit and not at all past it: the count shows for the last 200 and Send is off', async () => {
+test.skipIf(!ready)('a long message has no limit: 200 000 characters send whole from the box, with no count and Send on', async () => {
   const p = await open(`#/c/${demo.website.id}`)
   try {
     const box = p.locator('.composer textarea')
-    const count = p.locator('.composer .char-count')
     const send = p.getByRole('button', { name: 'Send', exact: true })
-    await box.fill('b'.repeat(MESSAGE_MAX - 200))
-    await expect.poll(() => count.innerText()).toBe('200')
-    await box.fill('b'.repeat(MESSAGE_MAX - 201))
-    await expect.poll(() => count.count()).toBe(0)
+    const long = 'b'.repeat(199_999) + 'c'
+    await box.fill(long)
+    expect(await p.locator('.composer .char-count').count()).toBe(0)
     expect(await send.isEnabled()).toBe(true)
-
-    await box.fill('b'.repeat(MESSAGE_MAX + 1))
-    await expect.poll(() => count.innerText()).toBe('-1')
     await box.press('Enter')
-    await expect.poll(() => send.isDisabled()).toBe(true)
-    // One character fewer and it goes, every character of it.
-    await box.press('End')
-    await box.press('Backspace')
-    await expect.poll(() => count.innerText()).toBe('0')
-    await send.click()
     await expect.poll(() => box.inputValue()).toBe('')
-    await expect.poll(async () => ((await owner.json(`/client/channels/${demo.website.id}/messages`)).messages as Array<{ content: string }>).filter((m) => /^b+$/.test(m.content)).map((m) => m.content.length)).toEqual([4000])
+    await expect.poll(async () => ((await owner.json(`/client/channels/${demo.website.id}/messages`)).messages as Array<{ content: string }>).filter((m) => /^b+c$/.test(m.content)).map((m) => m.content.length)).toEqual([200_000])
   } finally {
     await p.context().close()
   }

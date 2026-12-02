@@ -65,6 +65,12 @@ async function until<T>(what: string, fn: () => Promise<T>, timeoutMs = 30_000):
 
 type Result = { check: string; ok: boolean; skipped?: true; ms: number; detail: string }
 const results: Result[] = []
+// A reading over its budget names the processes that held the memory, so one high run explains itself.
+function largest(m: { byProcess?: { name: string; memoryMB: number }[] }) {
+  const top = [...(m.byProcess ?? [])].sort((a, b) => b.memoryMB - a.memoryMB).slice(0, 6)
+  return top.length ? ` (${m.byProcess!.length} processes: ${top.map((p) => `${p.name} ${p.memoryMB}`).join(', ')})` : ''
+}
+
 function skip(name: string, why: string) {
   results.push({ check: name, ok: true, skipped: true, ms: 0, detail: why })
   console.log(`skip  ${name}: ${why}`)
@@ -137,7 +143,7 @@ try {
       await page.eval(`location.hash = '#/c/${channel.id}'`)
       await sleep(15_000)
       const m = await page.measure(30)
-      if (m.memoryMB > budget.open) throw new Error(`${m.memoryMB} MB, ${m.cpuPercent}% CPU`)
+      if (m.memoryMB > budget.open) throw new Error(`${m.memoryMB} MB, ${m.cpuPercent}% CPU${largest(m)}`)
       return `${m.memoryMB} MB, ${m.cpuPercent}% CPU`
     })
     if (win) {
@@ -145,10 +151,33 @@ try {
         await page.eval(`window.__TAURI_INTERNALS__.invoke('window_control', { action: 'minimize' })`)
         await sleep(40_000)
         const m = await page.measure(20)
-        if (m.memoryMB > budget.background) throw new Error(`${m.memoryMB} MB`)
+        if (m.memoryMB > budget.background) throw new Error(`${m.memoryMB} MB${largest(m)}`)
         return `${m.memoryMB} MB`
       })
     }
+    // After the memory checks: 40 MB pass through the page here.
+    await check('sends a 40 MB file to the hub in pieces', async () => {
+      const result = await page.eval<{ status: number; body: string; kept: boolean }>(`(async () => {
+        const info = await fetch('/app/info').then((r) => r.json())
+        if (!(info.features ?? []).includes('upload-pieces')) return { status: 0, body: 'this app does not say it takes pieces', kept: false }
+        const begin = await fetch('/app/upload', { method: 'POST', headers: { 'content-type': 'video/mp4', 'x-filename': encodeURIComponent('app test ${tag}.mp4') } }).then((r) => r.json())
+        const piece = new Uint8Array(8 * 1024 * 1024)
+        for (let n = 0; n < 5; n++) {
+          piece[0] = n + 1
+          const r = await fetch('/app/upload/' + begin.id, { method: 'PUT', body: piece.buffer.slice(0) })
+          if (r.status !== 204) return { status: r.status, body: await r.text(), kept: false }
+        }
+        const done = await fetch('/app/upload/' + begin.id + '/done', { method: 'POST' })
+        const body = await done.text()
+        if (!done.ok) return { status: done.status, body, kept: false }
+        // The last piece's first byte, read back from the hub.
+        const back = await fetch(JSON.parse(body).url, { headers: { range: 'bytes=' + 4 * 8 * 1024 * 1024 + '-' + 4 * 8 * 1024 * 1024 } })
+        return { status: done.status, body, kept: new Uint8Array(await back.arrayBuffer())[0] === 5 }
+      })()`)
+      if (result.status !== 200) throw new Error(`the hub answered ${result.status}: ${result.body.slice(0, 200)}`)
+      const file = JSON.parse(result.body) as { size: number; filename: string }
+      if (file.size !== 40 * 1024 * 1024 || file.filename !== `app test ${tag}.mp4` || !result.kept) throw new Error(`stored ${file.size} bytes as ${file.filename}, last piece ${result.kept ? 'right' : 'wrong'}`)
+    })
     // Last: the browser it opens can count as the app's own process in the memory checks.
     if (win) await check('a click on a link opens it in the browser', async () => {
       // A page only the browser will ask for: the click must leave the app.

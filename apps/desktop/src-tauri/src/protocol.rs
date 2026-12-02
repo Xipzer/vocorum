@@ -20,7 +20,7 @@ pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob: https://cd
 pub(crate) const LIVE_URL: Option<&str> = option_env!("VOCORUM_LIVE_URL");
 
 // Request headers the hub may see; everything else (cookies included) is dropped.
-const FORWARD: [&str; 6] = ["content-type", "range", "if-none-match", "if-modified-since", "accept", "accept-language"];
+const FORWARD: [&str; 7] = ["content-type", "range", "if-none-match", "if-modified-since", "accept", "accept-language", "x-filename"];
 // Response headers the page may see; Set-Cookie never reaches it.
 const RETURN: [&str; 11] = [
   "content-type",
@@ -39,7 +39,6 @@ const RETURN: [&str; 11] = [
 // Open-ended media ranges ("bytes=N-") are capped so a long video is never held
 // in memory whole; players ask for the next piece themselves.
 const RANGE_CAP: u64 = 4 * 1024 * 1024;
-const BODY_LIMIT: usize = 64 * 1024 * 1024;
 
 fn reply(status: StatusCode, content_type: &str, body: impl Into<Cow<'static, [u8]>>) -> Response<Cow<'static, [u8]>> {
   Response::builder()
@@ -64,6 +63,22 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
   }
   if path == "/app/info" {
     return responder.respond(info(app));
+  }
+  // The Simulator test's result, where the test reads it (see lib.rs).
+  #[cfg(all(target_os = "ios", target_abi = "sim"))]
+  if path == "/app/e2e/report" {
+    let written = std::fs::write(std::env::temp_dir().join("e2e-report.json"), request.body()).is_ok();
+    return responder.respond(reply(if written { StatusCode::NO_CONTENT } else { StatusCode::INSUFFICIENT_STORAGE }, "text/plain", Vec::new()));
+  }
+  if path.starts_with("/app/photos/thumb/") {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::thumbnail(&app, request).await) });
+    return;
+  }
+  if path == "/app/upload" || path.starts_with("/app/upload/") {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { responder.respond(crate::uploads::handle(&app, request).await) });
+    return;
   }
   if let Some(base) = LIVE_URL.filter(|_| path != "/sw.js" && path != "/manifest.webmanifest") {
     tauri::async_runtime::spawn(async move { responder.respond(live(base, request).await) });
@@ -197,6 +212,14 @@ fn mime(path: &str) -> &'static str {
   }
 }
 
+// What this shell can do that an older one could not ("photos": the attach sheet's library, src/photos.rs).
+#[cfg(target_os = "ios")]
+// "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
+// "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap"];
+#[cfg(not(target_os = "ios"))]
+const FEATURES: &[&str] = &["upload-pieces"];
+
 fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
   let state = app.state::<State>();
   let hub = state.hub();
@@ -215,6 +238,8 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "pendingLink": pending,
     "update": update,
     "ui": { "running": state.bundles.running(), "ready": state.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
+    // What this shell can do that an older one could not, for a page that may be newer or older than it.
+    "features": FEATURES,
   });
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }
@@ -286,11 +311,10 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
       out = out.header(name, value.as_bytes());
     }
   }
-  if response.content_length().unwrap_or(0) as usize > BODY_LIMIT {
-    return json_error(StatusCode::PAYLOAD_TOO_LARGE, "This file is too large to show here.");
-  }
+  // No size limit (his rule): the web view takes a response whole, so a large file asked for
+  // without a range is held once in memory while it passes. Media asks in ranges, capped above.
   match response.bytes().await {
-    Ok(bytes) => out.body(Cow::Owned(bytes.to_vec())).unwrap(),
+    Ok(bytes) => out.body(Cow::Owned(Vec::from(bytes))).unwrap(),
     Err(_) => json_error(StatusCode::BAD_GATEWAY, "The hub closed the connection."),
   }
 }

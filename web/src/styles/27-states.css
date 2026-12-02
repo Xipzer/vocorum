@@ -3,6 +3,15 @@
   --t-fast: 120ms var(--ease-out);
   --t-move: 220ms var(--ease-out);
 }
+/* A finger has no hover: a pressed row or button takes its colour at once, as in Discord's phone
+   app. A colour fade is redrawn by the page on every frame (the browser cannot hand it to the
+   compositor), and one started by the tap that opens a thread, the list or a sheet ran through
+   the whole of that slide. */
+@media (hover: none) {
+  :root {
+    --t-fast: 0s;
+  }
+}
 /* Icon button: 32px, 8px corners; hover fill, pressed/open stronger, open panel = bright glyph. */
 .icon-button {
   transition: background-color var(--t-fast), color var(--t-fast);
@@ -44,6 +53,15 @@
   .chat-actions .icon-button > svg {
     width: 20px;
     height: 20px;
+  }
+}
+/* And smaller still on its iPhone app: the search glass is 16.3pt across there (a 440pt-wide
+   capture at 3x), which is this icon at 19px. The button keeps its 44px target. A phone only:
+   a narrow window on a computer keeps the 22px it had. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .chat-actions .icon-button > svg {
+    width: 19px;
+    height: 19px;
   }
 }
 .message-actions > button > svg,
@@ -151,6 +169,12 @@
 }
 .menu-pop .menu-item {
   gap: 8px;
+}
+/* Touch: the user menu's rows are as tall as every other row a finger picks. */
+@media (pointer: coarse) {
+  .menu-pop .menu-item {
+    min-height: 44px;
+  }
 }
 /* Fields: darker than their surface with a 1px rule; the rule brightens on hover and turns accent on focus. */
 .search {

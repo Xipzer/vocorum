@@ -126,7 +126,6 @@ function NewPost({ forum, onOpen }: { forum: Channel; onOpen: (id: string) => vo
       <textarea
         className="settings-input"
         rows={4}
-        maxLength={2000}
         placeholder="Write the first message"
         aria-label="First message"
         value={content}

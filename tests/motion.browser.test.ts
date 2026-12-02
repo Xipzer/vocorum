@@ -397,6 +397,9 @@ test.skipIf(!ready)('the delete confirmation opens and leaves as Discord\'s; the
   const leaving = flip(frames, 'leaving')
   expect(leaving).toBeGreaterThan(0)
   expect(frames[flip(frames, 'layer')]!.t - frames[leaving - 1]!.t).toBeGreaterThanOrEqual(120)
+  // And drawn for all of them, however late its first frame came: the last frame it is on is
+  // 120 ms or more after the first frame it was leaving on.
+  expect(frames[flip(frames, 'layer') - 1]!.t - frames[leaving]!.t).toBeGreaterThanOrEqual(120)
   const gone = flip(frames, 'row')
   expect(gone).toBeGreaterThan(0)
   // No collapse: the row is there at full height or not at all, and the bottom stays in place.
@@ -488,6 +491,8 @@ test.skipIf(!ready)('the image viewer opens centred and closes as Discord\'s doe
   expect(leaving).toBeGreaterThan(0)
   expect(gone).toBeGreaterThan(leaving)
   expect(frames[gone]!.t - frames[leaving - 1]!.t).toBeGreaterThanOrEqual(130)
+  // Drawn for all of them: its last frame is 130 ms or more after the first one it was leaving on.
+  expect(frames[gone - 1]!.t - frames[leaving]!.t).toBeGreaterThanOrEqual(130)
   await page.locator('.lightbox').waitFor({ state: 'detached' })
 })
 

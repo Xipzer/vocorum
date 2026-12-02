@@ -103,7 +103,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
     const selection = window.getSelection()
     const quote = selection?.rangeCount && el.contains(selection.anchorNode) && el.contains(selection.focusNode) && selection.toString().trim() ? selection.toString() : block
     const accepted = !window.dispatchEvent(new CustomEvent<BoardCorrection>(BOARD_CORRECT, { cancelable: true, detail: { thread, v: selected.v, quote } }))
-    setNotice(accepted ? 'Correction added to your draft.' : 'The draft was not changed. Select a shorter quote or finish the current edit.')
+    setNotice(accepted ? 'Correction added to your draft.' : 'The draft was not changed. Finish the current edit first.')
     if (accepted) onCorrect()
   }, [thread, selected.v, onCorrect])
   const choices = useMemo(() => Object.fromEntries((selected.choices ?? []).map(c => [c.block, c])), [selected.choices])

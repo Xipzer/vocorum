@@ -108,7 +108,8 @@ const released = (page: Page) => expect.poll(async () => {
   return [...m.tracks.filter((s) => s !== 'ended'), ...m.recorders.filter((s) => s !== 'inactive'), ...m.contexts.filter((s) => s !== 'closed')]
 }, SLOW).toEqual([])
 
-const voiceNotes = (page: Page) => page.locator('.message .voice-message')
+// The hub's voice notes: a note still on its way shows sending in the chat, and is not counted.
+const voiceNotes = (page: Page) => page.locator('.message:not(.sending) .voice-message')
 // Waits are on the page's own state and clock, so they hold however busy the machine is.
 const SLOW = { timeout: 30_000 }
 // Until the n-th voice note (0-based) is in the chat.

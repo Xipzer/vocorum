@@ -190,7 +190,7 @@ export class Community {
     if (!forum || !FORUMS.has(forum.type) || !(await this.hub.access.can(v.userId, forumId, P.VIEW_CHANNEL))) throw new HttpError(404, 'Unknown forum')
     if (!(await this.hub.access.can(v.userId, forumId, P.SEND_MESSAGES))) throw new HttpError(403, 'You cannot post in this forum')
     const name = typeof body['name'] === 'string' ? body['name'].trim().slice(0, 100) : ''
-    const content = typeof body['content'] === 'string' ? body['content'].slice(0, 4000) : ''
+    const content = typeof body['content'] === 'string' ? body['content'] : ''
     if (!name) throw new HttpError(400, 'A post needs a title (name)')
     if (!content.trim()) throw new HttpError(400, 'A post needs a first message (content)')
     const id = generateSnowflake()

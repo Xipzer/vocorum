@@ -63,9 +63,7 @@ export function boardTask(line: string) {
   return { state, text }
 }
 
-// Respect the normal chat limit and the person's existing unsent text. The
-// receiver either takes the whole quote or leaves the existing draft untouched.
+// The whole quote goes after the person's existing unsent text: a message has no length limit.
 export function correctedDraft(existing: string, { v, quote }: BoardCorrection) {
-  const next = `${existing}${existing ? '\n\n' : ''}Board v${v}:\n${quote.trim().split('\n').map(line => `> ${line}`).join('\n')}\n\nCorrection: `
-  return next.length <= 2000 ? next : null
+  return `${existing}${existing ? '\n\n' : ''}Board v${v}:\n${quote.trim().split('\n').map(line => `> ${line}`).join('\n')}\n\nCorrection: `
 }

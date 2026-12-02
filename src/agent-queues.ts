@@ -20,6 +20,7 @@ import { JSON_LIMIT, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
 import { botTokenKey } from './store.ts'
 import { maskSecrets } from './workspace-board.ts'
+import { LIVE_FEATURE } from './live-runs.ts'
 
 export const FEATURE = 'delivery'
 export const DELIVERIES = ['queue', 'fork'] as const
@@ -107,6 +108,8 @@ export class AgentQueues {
   }
 
   private forget(machine: string) {
+    // Its live runs end with the connection, said hello or not.
+    this.hub.liveRuns.machineGone(machine)
     if (!this.hellos.delete(machine)) return
     this.changed(this.threadsOf(machine))
   }
@@ -218,7 +221,9 @@ export class AgentQueues {
     const before = this.hellos.get(machine)
     this.hellos.set(machine, { features: new Set(features), at: before?.key === key ? before.at : Date.now(), key })
     this.changed(this.threadsOf(machine))
-    return { features: [FEATURE].filter((f) => features.includes(f)) }
+    // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
+    // reply goes whole instead of in Discord-sized pieces.
+    return { features: [FEATURE, LIVE_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
   }
 
   // A thread of the hub in one of the machine's servers.

@@ -5,6 +5,9 @@ import zlib from 'node:zlib'
 import { HttpError } from './auth.ts'
 
 export const JSON_LIMIT = 1024 * 1024
+// What a person writes (a message, a post, a scheduled message) has no length limit on Vocorum;
+// this only bounds one request's memory: 64 MiB of text.
+export const TEXT_LIMIT = 64 * 1024 * 1024
 export const UPLOAD_LIMIT = 25 * 1024 * 1024
 
 export async function readBody(req: http.IncomingMessage, limit: number): Promise<Buffer> {
@@ -20,8 +23,8 @@ export async function readBody(req: http.IncomingMessage, limit: number): Promis
   return Buffer.concat(chunks)
 }
 
-export async function readJson<T = Record<string, unknown>>(req: http.IncomingMessage): Promise<T> {
-  const body = await readBody(req, JSON_LIMIT)
+export async function readJson<T = Record<string, unknown>>(req: http.IncomingMessage, limit = JSON_LIMIT): Promise<T> {
+  const body = await readBody(req, limit)
   if (body.length === 0) return {} as T
   let value: unknown
   try {

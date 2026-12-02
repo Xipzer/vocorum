@@ -109,6 +109,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
 
   return (
     <Dialog title="Quick switcher" bare className="switcher" layer="switcher-overlay" exit={0} onClose={onClose}>
+      <h2 className="switcher-title">Search for servers, channels or DMs</h2>
       <div className="switcher-field">
         <input
           ref={input}

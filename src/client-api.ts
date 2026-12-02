@@ -17,13 +17,12 @@ import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/serve
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import { sendDownload } from './app-releases.ts'
-import { endJson, match, readBody, readJson, sendJson, UPLOAD_LIMIT } from './http.ts'
+import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT, UPLOAD_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import { traceInteraction } from './interaction-trace.ts'
-import { MESSAGE_MAX } from './limits.ts'
 import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
@@ -44,11 +43,9 @@ const badDelivery = (): never => {
   throw new HttpError(400, 'delivery must be queue or fork')
 }
 
-// A message's text, whole. One longer than the limit is refused: it is never cut short.
+// A message's text, whole: Vocorum sets no length limit and never cuts it short.
 export function messageText(value: unknown): string {
-  const content = typeof value === 'string' ? value : ''
-  if (content.length > MESSAGE_MAX) throw new HttpError(400, `A message can be at most ${MESSAGE_MAX} characters`)
-  return content
+  return typeof value === 'string' ? value : ''
 }
 
 function selectedIds(body: unknown): string[] {
@@ -115,6 +112,11 @@ export class ClientApi {
         if (error instanceof ChoiceRefused) return send(error.status, { error: error.message, reason: error.reason })
         throw error
       }
+    }
+    // What the thread's agent is doing right now (live-runs.ts): its reasoning and tools, whole.
+    if (method === 'GET' && (params = match('/client/threads/:id/live', pathname))) {
+      await this.channel(v, params['id']!)
+      return send(200, this.hub.liveRuns.read(params['id']!))
     }
     // What the thread's agent holds back, as its machine's bot last reported it (agent-queues.ts).
     if (method === 'GET' && (params = match('/client/threads/:id/queue', pathname))) {
@@ -187,13 +189,13 @@ export class ClientApi {
       return this.hub.settings.serveImage(res, path.join(this.hub.options.paths.media, `avatar-${id}.png`))
     }
     // Forum posts and welcoming imported people (community.ts).
-    if ((params = match('/client/channels/:id/threads', pathname)) && method === 'POST') return send(200, await this.hub.community.forumPost(v, params['id']!, await readJson(req)))
+    if ((params = match('/client/channels/:id/threads', pathname)) && method === 'POST') return send(200, await this.hub.community.forumPost(v, params['id']!, await readJson(req, TEXT_LIMIT)))
     if ((params = match('/client/users/:id/welcome', pathname)) && method === 'POST') return send(200, await this.hub.community.welcome(v, params['id']!))
     if ((params = match('/client/channels/:id/messages', pathname))) {
       if (method === 'GET') return send(200, await this.messages(v, params['id']!, new URL(req.url ?? '/', 'http://x').searchParams))
-      if (method === 'POST') return send(200, await this.postMessage(v, params['id']!, await readJson(req)))
+      if (method === 'POST') return send(200, await this.postMessage(v, params['id']!, await readJson(req, TEXT_LIMIT)))
     }
-    if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req)))
+    if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
     if (method === 'POST' && (params = match('/client/channels/:id/messages/bulk-delete', pathname))) {
       return send(200, await this.deleteSelectedMessages(v, params['id']!, selectedIds(await readJson(req))))
     }
@@ -205,7 +207,7 @@ export class ClientApi {
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id/messages/:mid', pathname))) {
-      if (method === 'PATCH') return send(200, await this.editMessage(v, params['id']!, params['mid']!, await readJson(req)))
+      if (method === 'PATCH') return send(200, await this.editMessage(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
       if (method === 'DELETE') return send(204, await this.deleteMessage(v, params['id']!, params['mid']!))
     }
     // Who reacted with an emoji, as Discord's GET .../reactions/{emoji}: users by ID, after= and limit= (1-100, default 25).
@@ -316,7 +318,9 @@ export class ClientApi {
       if (added) this.hub.events.send('SAVED_MESSAGE_CREATE', entry, { userId: v.userId })
       return send(200, entry)
     }
-    if (method === 'POST' && pathname === '/client/uploads') return send(200, await this.upload(req, device))
+    // A file of any size as the raw body (x-filename: its name, URI-encoded), or a multipart form.
+    if (method === 'POST' && pathname === '/client/uploads')
+      return send(200, String(req.headers['content-type'] ?? '').startsWith('multipart/form-data') ? await this.upload(req, device) : await this.uploadStream(req, device))
     if (method === 'POST' && pathname === '/client/interactions') return send(200, await this.interaction(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/commands') return send(200, await this.command(v, await readJson(req)))
     if (method === 'POST' && pathname === '/client/autocomplete') return send(200, await this.autocomplete(v, await readJson(req)))
@@ -774,10 +778,11 @@ export class ClientApi {
     return sent(message)
   }
 
-  // Files this device uploaded, as Discord attachment objects with signed URLs.
+  // Files this device uploaded, as Discord attachment objects with signed URLs. Any number:
+  // Discord's 10 per message does not hold on Vocorum, and none is ever left out.
   // descriptions: optional alt text per attachment id, as Discord's `description`.
   private async attachmentsFor(v: Viewer, value: unknown, descriptions?: unknown): Promise<APIAttachment[]> {
-    const ids = Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string').slice(0, 10) : []
+    const ids = Array.isArray(value) ? [...new Set(value.filter((id): id is string => typeof id === 'string'))] : []
     const alt = descriptions && typeof descriptions === 'object' ? (descriptions as Record<string, unknown>) : {}
     const attachments: APIAttachment[] = []
     for (const id of ids) {
@@ -794,7 +799,7 @@ export class ClientApi {
         ...(row.width != null && row.height != null && { width: row.width, height: row.height }),
         ...(row.durationSecs != null && { duration_secs: row.durationSecs }),
         ...(row.waveform && { waveform: row.waveform }),
-        ...(typeof alt[row.id] === 'string' && (alt[row.id] as string).trim() && { description: (alt[row.id] as string).trim().slice(0, 1024) }),
+        ...(typeof alt[row.id] === 'string' && (alt[row.id] as string).trim() && { description: (alt[row.id] as string).trim() }),
       })
     }
     return attachments
@@ -876,6 +881,19 @@ export class ClientApi {
     return channelToAPI(await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } }))
   }
 
+  async uploadStream(req: http.IncomingMessage, device: DeviceRow) {
+    let filename = 'file'
+    try {
+      filename = decodeURIComponent(String(req.headers['x-filename'] ?? '')) || 'file'
+    } catch {
+      throw new HttpError(400, 'x-filename is not URI-encoded')
+    }
+    const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim() || 'application/octet-stream'
+    const saved = await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename, contentType: type, uploadedBy: `device:${device.id}` })
+    return { id: saved.id, filename: saved.filename, size: saved.size, content_type: saved.contentType, url: saved.url, width: saved.width, height: saved.height }
+  }
+
+  // Multipart: voice notes (converted here) and older apps. A plain file comes as the raw body.
   async upload(req: http.IncomingMessage, device: DeviceRow) {
     const contentType = req.headers['content-type'] ?? ''
     if (!contentType.startsWith('multipart/form-data')) throw new HttpError(400, 'Expected multipart/form-data')
@@ -1066,7 +1084,7 @@ export class ClientApi {
       }
       if (typeof item.customId !== 'string') continue
       const base = { customId: item.customId.slice(0, 100), id: int(item.id), parentId: int(item.parentId), row: item.row === true }
-      if (type === 4) out.push({ ...base, type, value: typeof item.value === 'string' ? item.value.slice(0, 4000) : '' })
+      if (type === 4) out.push({ ...base, type, value: typeof item.value === 'string' ? item.value : '' })
       else if (type === 19) out.push({ ...base, type, attachments: await this.attachmentsFor(v, item.attachmentIds) })
       else if (type === 3 || type === 22) out.push({ ...base, type, values: strings(item.values) })
       // A user, role or channel menu can only pick what the person may name in this server.

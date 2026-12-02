@@ -2,13 +2,13 @@
 // Components V2 layout (Container with accent, TextDisplay, Section,
 // Separator, MediaGallery, File, Thumbnail).
 
-import { useRef, useState, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { Markdown, inline, keyValueBlock, type MarkdownContext } from './markdown.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
-import { below, Sheet } from './Sheet.tsx'
+import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { Attachments, Gallery, kindOf, type GalleryItem } from './Media.tsx'
 
 export type Interact = (body: { type: 'button' | 'select'; customId: string; values?: string[] }) => Promise<void | false>
@@ -82,18 +82,22 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   const [at, setAt] = useState<ReturnType<typeof below> | null>(null)
   const [draft, setDraft] = useState<string[]>([])
   const title = placeholder || 'Make a selection'
+  // One spec for each opening: a tap that opens it again is a new sheet (Sheet).
+  const spec = useMemo<SheetSpec | null>(() => at && { title, groups: [], at, plain: true }, [title, at])
   const shown = options.filter((o) => picked.includes(o.value)).map((o) => o.label).join(', ')
   return (
     <div className={`select${at ? ' open' : ''}`}>
       <button type="button" ref={trigger} className="select-trigger" aria-haspopup="dialog" aria-expanded={Boolean(at)} aria-busy={busy} aria-label={label && `${label}: ${shown || title}`} disabled={disabled} onClick={(e) => {
         if (busy) return
+        // A field partly out of the chat's view (under the message box) comes into it first.
+        if (e.currentTarget.closest('.chat-history')) e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         setDraft(picked)
         setAt(below(e.currentTarget, 'start'))
       }}>
         <span className={shown ? '' : 'muted'}>{shown || title}</span>
         <Icon name="down" size={16} />
       </button>
-      {at && trigger.current && createPortal(<Sheet spec={{ title, groups: [], at, plain: true }} onClose={() => setAt(null)} picker={{ trigger: trigger.current, body: (finish, cancel) => <>
+      {spec && trigger.current && createPortal(<Sheet spec={spec} onClose={() => setAt(null)} picker={{ trigger: trigger.current, body: (finish, cancel) => <>
         <div className="sheet-group choice-options" role="listbox" aria-label={title} aria-multiselectable={max > 1 || undefined}>
           {options.map((option) => {
             const on = draft.includes(option.value)

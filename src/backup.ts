@@ -16,7 +16,7 @@ import type { HubPaths } from './config.ts'
 
 // Never part of a backup: older backups, logs, pid files, SQLite's side files (the databases
 // are copied by SQLite itself), and Kimaki's lock files (they belong to a running process).
-const SKIP = /^(backups|.*\.log|.*\.pid|.*\.db-(wal|shm|journal)|lock-port|lock-token)$/
+const SKIP = /^(backups|updates|restore-on-start\.json|.*\.db\.failed|.*\.db-(wal|shm)\.failed|.*\.log|.*\.pid|.*\.db-(wal|shm|journal)|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
 // The hub's own Kimaki and the admin agent's: their databases go through SQLite as well.
 const KIMAKI_DIRS = ['kimaki-data', 'admin-kimaki']

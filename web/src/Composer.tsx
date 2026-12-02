@@ -3,26 +3,30 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { store, useStore } from './store.ts'
 import { loadFiles, loadVoice, saveFiles, saveVoice, type VoiceDraft } from './voiceDraft.ts'
-import { createDraftFiles, readDraft, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
+import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
-import { below, Sheet, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
-import { MESSAGE_MAX } from '../../src/limits.ts'
 import { SEND_AGAIN, useDeliveryOffered, useSendChoice, useWay, wayInfo, WayGlyph, WAY_STICKS, type SendAgain } from './SendWay.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
+import { PHONE, useMediaQuery } from './viewport.ts'
+import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
+import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
+import { keyboardHeight, settleKeyboard } from './keyboard.ts'
+import { useLayer } from './layers.ts'
 
 type Upload = DraftFile
 
@@ -35,8 +39,9 @@ const reply = (id: string, ping: boolean) => ({ message_reference: { message_id:
 const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? '').toUpperCase()
 
 function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
-  const busy = !upload.attachment && !upload.error
-  const kind = upload.file.type.split('/')[0]
+  const busy = uploading(upload)
+  // A library item's picture is the library's thumbnail, a still for a video too.
+  const kind = upload.library ? 'image' : fileKind(upload)
   return (
     <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
       <div className="upload-preview">
@@ -47,6 +52,10 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
             <span title={upload.error} aria-label={`Upload failed: ${upload.error}`}>
               Upload failed
             </span>
+            {/* A touch screen has no hover: there the reason is written out (composer.css). */}
+            <small className="upload-reason" aria-hidden>
+              {upload.error}
+            </small>
             <button className="button" onClick={onRetry}>
               Retry
             </button>
@@ -78,6 +87,82 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
           <Icon name="trash" size={18} />
         </button>
       </div>
+    </li>
+  )
+}
+
+// The thumbnails in the row, and for a moment those just removed, so they can shrink away.
+const THUMB_OUT = 180
+const NO_UPLOADS: Upload[] = []
+function useLeaving(uploads: Upload[]) {
+  const [gone, setGone] = useState<Array<{ u: Upload; at: number }>>([])
+  // Worked out while rendering, so a thumbnail on its way out is never taken off the page and
+  // put back: its picture stays the one already drawn (a removed file's preview is let go).
+  const [last, setLast] = useState(uploads)
+  if (last !== uploads) {
+    setLast(uploads)
+    const now = new Set(uploads.map((u) => u.key))
+    const left = last.flatMap((u, at) => (now.has(u.key) ? [] : [{ u, at }]))
+    if (left.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) setGone((g) => [...g.filter((x) => !now.has(x.u.key)), ...left])
+  }
+  useEffect(() => {
+    if (!gone.length) return
+    const id = window.setTimeout(() => setGone((g) => g.filter((x) => !gone.includes(x))), THUMB_OUT)
+    return () => window.clearTimeout(id)
+  }, [gone])
+  const shown: Array<{ u: Upload; leaving: boolean }> = uploads.map((u) => ({ u, leaving: false }))
+  for (const { u, at } of gone) if (!uploads.some((x) => x.key === u.key)) shown.splice(Math.min(at, shown.length), 0, { u, leaving: true })
+  return shown
+}
+
+// Phones: Discord's thumbnail above the box. A tap opens the file's options; the round mark removes it.
+// One that failed to upload is marked, and a tap tries again; why it failed is written under the row.
+function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: () => void; onRetry: () => void; onRemove: () => void }) {
+  const busy = uploading(upload)
+  const kind = fileKind(upload)
+  const seen = upload.preview && (kind === 'image' || kind === 'video')
+  // A library item's picture is the library's thumbnail, a still for a video too.
+  const still = upload.preview && (kind === 'image' || upload.library)
+  return (
+    <li inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
+      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : `${upload.name}: attachment options`} aria-haspopup={upload.error ? undefined : 'menu'} onClick={upload.error ? onRetry : onOpen} onContextMenu={(e) => { e.preventDefault(); onOpen() }}>
+        {still ? (
+          <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
+        ) : upload.preview && kind === 'video' ? (
+          <video src={upload.preview} muted playsInline preload="metadata" />
+        ) : (
+          <>
+            <Icon name="file" size={24} />
+            <span className="upload-thumb-name">{upload.name}</span>
+          </>
+        )}
+        {upload.error ? (
+          <span className="upload-thumb-mark">
+            <Icon name="warn" size={20} />
+            <span className="upload-thumb-retry">Retry</span>
+          </span>
+        ) : upload.spoiler ? (
+          <span className="upload-thumb-mark" aria-label="Spoiler">
+            <Icon name="eyeOff" size={22} />
+          </span>
+        ) : (
+          seen && kind === 'video' && (
+            <span className="upload-thumb-mark" aria-hidden>
+              <Icon name="play" size={22} />
+            </span>
+          )
+        )}
+        {busy && (upload.progress === undefined ? (
+          <span className="upload-progress" role="progressbar" aria-label="Uploading" />
+        ) : (
+          <span className="upload-progress known" role="progressbar" aria-label="Uploading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(upload.progress * 100)} style={{ '--done': upload.progress } as React.CSSProperties} />
+        ))}
+      </button>
+      <button className="upload-thumb-remove" aria-label={`Remove ${upload.name}`} onClick={onRemove}>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+          <path d="m6 6 8 8M14 6l-8 8" />
+        </svg>
+      </button>
     </li>
   )
 }
@@ -126,7 +211,7 @@ function UploadEditor({ upload, onSave, onClose }: { upload: Upload; onSave: (na
       <label className="field">
         <span className="field-label">Description</span>
         <span className="field-description">Alt text for people using screen readers.</span>
-        <input value={description} maxLength={1024} placeholder="Add a description" onChange={(e) => setDescription(e.target.value)} />
+        <input value={description} placeholder="Add a description" onChange={(e) => setDescription(e.target.value)} />
       </label>
     </Dialog>
   )
@@ -165,6 +250,23 @@ function caretPoint(el: HTMLTextAreaElement, offset: number) {
   const y = r.top + mark.offsetTop - el.scrollTop
   mirror.remove()
   return { x, y }
+}
+
+// The message box's line height (styles/08-composer.css).
+const LINE = 22
+// Scroll a box that has stopped growing so the caret's line is in view, with its padding below.
+function showCaret(el: HTMLTextAreaElement) {
+  if (el.scrollHeight <= el.clientHeight) return
+  const end = el.selectionEnd
+  if (end >= el.value.length) {
+    el.scrollTop = el.scrollHeight
+    return
+  }
+  const box = el.getBoundingClientRect(), style = getComputedStyle(el)
+  const top = caretPoint(el, end).y - box.top
+  const above = parseFloat(style.paddingTop), below = parseFloat(style.paddingBottom)
+  if (top < above) el.scrollTop += top - above
+  else if (top + LINE > el.clientHeight - below) el.scrollTop += top + LINE - (el.clientHeight - below)
 }
 
 const FORMATS: Array<{ key: string; label: string; wrap: [string, string]; glyph: React.ReactNode; line?: boolean }> = [
@@ -532,6 +634,9 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
   }
 }
 
+/** How long the + sheet takes to come and go: the iPhone keyboard's own 250ms (attach-sheet.css). */
+const ATTACH_MOVE = 250
+
 const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'}`
 
 // Every chat's files, for the page's life and across reloads: shared by every message box
@@ -552,6 +657,10 @@ const draftFiles = createDraftFiles({
   // A file on its way up would be lost by a restart for an update or a move to a new build.
   hold: () => hold('upload'),
   onLost: (_draft, name) => store.notice(`${name} could not be restored to your draft.`),
+  library: async () => {
+    const library = await photoLibrary()
+    return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
+  },
 })
 
 export function Composer({
@@ -602,6 +711,8 @@ export function Composer({
   const hub = useStore((d) => d.state)
   const voiceKey = `${hub?.guild.id}:${hub?.me.id}:${channelId}`
   const [draft, setDraft] = useState<VoiceDraft>(), [voiceBusy, setVoiceBusy] = useState(false)
+  // The note on its way shows in the chat, sending: the box does not show it as well.
+  const [voiceShown, setVoiceShown] = useState(false)
   const voiceSending = useRef(false)
   useEffect(() => { let live = true; void loadVoice(voiceKey).then(d => { if (live) setDraft(d) }, () => {}); return () => { live = false } }, [voiceKey])
   const retained = draft?.key === voiceKey ? draft : undefined
@@ -615,22 +726,33 @@ export function Composer({
     if (voiceSending.current) return
     voiceSending.current = true; setVoiceBusy(true); setDraft(d); setSaid('Sending the voice message.')
     let durable = false
+    let local: string | undefined, url = ''
     try {
       await saveVoice(d.key,d).then(() => { durable = true }, () => {})
+      const meta = await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' }))
+      // As a typed message: the note shows in the chat at once, sending, played from this device,
+      // while the hub converts it; the hub's message takes its place. The way it goes shows on it too.
+      url = URL.createObjectURL(d.blob)
+      const replied = d.reply ? store.data.messages[channelId]?.list.find((m) => m.id === d.reply) : undefined
+      local = store.sendLocal(channelId, '', replied, d.ping ?? true, undefined, d.delivery, { url, duration_secs: meta.durationSecs || undefined, waveform: meta.waveform || undefined })
+      setVoiceShown(Boolean(local))
       if (!d.attachment) {
-        const meta = await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' }))
         d.attachment = (await api.upload(d.blob,d.name,meta)).id
         await saveVoice(d.key,d).catch(() => {})
       }
       // The way it was sent with, kept with the note: a retry goes the same way.
       const posted = await api.send(channelId,{ content:'', attachmentIds:[d.attachment], voice:true, ...(d.reply && reply(d.reply, d.ping ?? true)), ...deliveryFields(d.delivery) })
       if (d.delivery === 'fork') followFork(channelId, posted.id)
-      store.confirmSent(posted)
+      store.confirmSent(posted, local)
       await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
       // The reply it answered is done; one chosen since belongs to the next message.
       if (d.reply && replyNow.current?.id === d.reply) onCancelReply()
-    } catch { setSaid(''); onError(durable ? 'Voice note not confirmed. Your recording is saved on this device.' : 'Keep this window open. Save a copy of your recording before closing.') }
-    finally { voiceSending.current = false; setVoiceBusy(false) }
+    } catch {
+      // Not sent: the row goes, and the note waits in the box with Retry.
+      if (local) store.dropLocal(channelId, local)
+      setSaid(''); onError(durable ? 'Voice note not confirmed. Your recording is saved on this device.' : 'Keep this window open. Save a copy of your recording before closing.')
+    }
+    finally { voiceSending.current = false; setVoiceBusy(false); setVoiceShown(false); if (url) URL.revokeObjectURL(url) }
   }
   // Voice notes, as Discord's. Touch: hold the mic to record and release to send; slide up
   // onto the lock to keep recording hands-free, or onto the bin to drop it. A quick tap only
@@ -691,6 +813,10 @@ export function Composer({
 
   const [editing, setEditing] = useState<string | null>(null)
   const sending = useRef(false)
+  // Sending, with photos from the phone's library still on their way to the hub.
+  const [posting, setPosting] = useState(false)
+  const phone = useMediaQuery(PHONE)
+  const thumbs = useLeaving(phone ? uploads : NO_UPLOADS)
 
   useEffect(() => {
     setText(readDraft(draftKey))
@@ -703,7 +829,6 @@ export function Composer({
       const e = event as CustomEvent<BoardCorrection>, el = textarea.current
       if (e.defaultPrevented || e.detail?.thread !== channelId || !el || el.disabled || command || recording || editing || sending.current) return
       const next = correctedDraft(el.value, e.detail)
-      if (!next) return
       e.preventDefault(); setText(next); setCaret({ start: next.length, end: next.length })
       requestAnimationFrame(() => { if (textarea.current === el && el.value === next) { el.focus(); el.setSelectionRange(next.length, next.length) } })
     }
@@ -721,12 +846,54 @@ export function Composer({
     window.addEventListener(SEND_AGAIN, again)
     return () => window.removeEventListener(SEND_AGAIN, again)
   }, [channelId, command, recording])
-  useEffect(() => {
+  // A touch phone: the box, with what lies above it (the working line, the files), takes at most
+  // 45% of the app's height, keyboard up or down, so the chat always shows above it and the box
+  // never reaches the header. Past that the text scrolls inside the box, kept on the caret.
+  const touchPhone = phone && window.matchMedia('(pointer: coarse)').matches
+  const fit = useRef(() => {})
+  fit.current = () => {
     const el = textarea.current
     if (!el) return
+    if (!touchPhone) {
+      el.style.height = 'auto'
+      el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight / 3))}px`
+      return
+    }
+    const footer = el.closest<HTMLElement>('.footer'), app = el.closest<HTMLElement>('.app'), box = el.closest<HTMLElement>('.composer-box')
+    const scroll = el.scrollTop, had = el.offsetHeight
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight / 3))}px`
-  }, [text])
+    const full = el.scrollHeight
+    let room = Math.round(window.innerHeight / 3)
+    if (footer && app && box) {
+      // What the + sheet takes is the keyboard's room, not the box's.
+      const sheet = footer.querySelector<HTMLElement>(':scope > .attach-sheet')
+      const line = footer.querySelector<HTMLElement>(':scope > .status-line')
+      const top = footer.getBoundingClientRect().top - (line?.offsetHeight ?? 0), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
+      const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height
+      const under = sheet ? 0 : footer.getBoundingClientRect().bottom - bottom
+      room = Math.floor(visible * 0.45 - (bottom - top - el.offsetHeight) - under)
+    }
+    const height = Math.max(Math.min(full, room), Math.min(full, LINE + parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom)))
+    el.style.height = `${height}px`
+    el.scrollTop = scroll
+    if (document.activeElement === el && (height !== had || full > height)) showCaret(el)
+    // The suggestions open above the box, and stop 8pt short of the header.
+    const header = el.closest('.chat')?.querySelector('.chat-header')
+    if (box && header) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(box.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 16))}px`)
+  }
+  useLayoutEffect(() => fit.current(), [text, uploads.length, touchPhone])
+  // The room changes with the keyboard and the + sheet, and with the working line.
+  useEffect(() => {
+    const app = textarea.current?.closest('.app'), footer = textarea.current?.closest('.footer')
+    if (!touchPhone || !app || !footer) return
+    const observer = new ResizeObserver(() => fit.current())
+    observer.observe(app)
+    observer.observe(footer)
+    const line = new MutationObserver(() => fit.current())
+    const status = footer?.querySelector(':scope > .status-line')
+    if (status) line.observe(status, { childList: true })
+    return () => { observer.disconnect(); line.disconnect() }
+  }, [touchPhone, recording, command])
   useEffect(() => {
     if (replyTo) textarea.current?.focus()
   }, [replyTo])
@@ -852,6 +1019,19 @@ export function Composer({
 
   // Right-click or hold Send: post it later instead (text only; the hub posts it as you).
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  // Phones: what the desktop tile's three buttons do, from a tap on the thumbnail.
+  const fileSheet = (u: Upload): SheetSpec => ({
+    title: u.name,
+    subtitle: u.error ? `Upload failed: ${u.error}` : u.description || undefined,
+    groups: [
+      u.error ? [{ label: 'Retry upload', icon: 'retry', run: () => draftFiles.retry(draftKey, u.key) }] : [],
+      [
+        { label: 'Modify attachment', sub: 'File name and description', icon: 'pencil', run: () => setEditing(u.key) },
+        { label: 'Mark as spoiler', icon: 'eyeOff', toggle: true, checked: u.spoiler, run: () => changeUpload(u, { spoiler: !u.spoiler }) },
+      ],
+      [{ label: 'Remove attachment', icon: 'trash', red: true, run: () => removeUpload(u) }],
+    ],
+  })
   const canSchedule = useStore((d) => d.reminders !== null)
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
@@ -890,6 +1070,11 @@ export function Composer({
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
   const [plusMenu, setPlusMenu] = useState<SheetSpec | null>(null)
+  const scheduleTyped = (at: SheetAt) => {
+    if (!text.trim()) { onError('Write the message first, then schedule it.'); return textarea.current?.focus() }
+    if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
+    setSheet(scheduleSheet(at))
+  }
   const openPlusMenu = () => {
     const at = below(attach.current!, 'start')
     setPlusMenu({
@@ -898,15 +1083,90 @@ export function Composer({
       plain: true,
       groups: [[
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
-        ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => {
-          if (!text.trim()) { onError('Write the message first, then schedule it.'); return textarea.current?.focus() }
-          if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
-          setSheet(scheduleSheet(at))
-        } }] : []),
+        ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
         ...(!recording && !retained ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
   }
+  // Phones: + opens Discord's sheet under the box, where the keyboard was, and turns to an X.
+  // The X or a tap in the box puts the keyboard back; the files stay above the box either way.
+  const attachId = useId()
+  const [library, setLibrary] = useState<PhotoLibrary | null>(null)
+  useEffect(() => {
+    let live = true
+    void photoLibrary().then((found) => { if (live) setLibrary(found) })
+    return () => { live = false }
+  }, [])
+  // How the sheet comes and goes, so the box never jumps. In the keyboard's place it takes the
+  // keyboard's room at once and rises inside it (`swap`); with no keyboard up it lifts the box
+  // with it as it rises (`lift`). Going, it lowers the box with it (`leaving`), or, when the
+  // keyboard is coming, keeps its room and slides away under it until the keyboard is up
+  // (`yielding`): then it goes in the same frame as the keyboard takes the room.
+  const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding' } | null>(null)
+  const addingNow = phone && !command && !recording ? adding : null
+  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const openAdding = () => {
+    const keyboard = document.documentElement.dataset['keyboard'] === 'open'
+    // As tall as the keyboard it takes over from, so the box does not move. On a short screen (a
+    // phone on its side) never so tall that the header, the box and the row of files a pick will
+    // add would be pushed off the screen; at least the handle and the bar.
+    const chat = textarea.current?.closest('.chat')?.querySelector<HTMLElement>('.messages')?.clientHeight
+    const room = chat === undefined ? Infinity : chat + (keyboard ? keyboardHeight() : 0) - 10 - (uploads.length ? 0 : 77) - 24
+    const height = Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
+    textarea.current?.blur()
+    settleKeyboard()
+    setAdding({ height, phase: keyboard ? 'swap' : 'lift' })
+  }
+  const closeAdding = (keyboard = false) => {
+    if (keyboard) return void textarea.current?.focus()
+    setAdding((a) => (!a || still() ? null : { ...a, phase: 'leaving' }))
+  }
+  // A tap in the box: the keyboard is on its way.
+  const yieldAdding = () => setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: 'yielding' }))
+  useEffect(() => {
+    if (adding?.phase === 'leaving') {
+      const id = window.setTimeout(() => setAdding(null), ATTACH_MOVE)
+      return () => window.clearTimeout(id)
+    }
+    if (adding?.phase !== 'yielding') return
+    const root = document.documentElement
+    const up = () => root.dataset['keyboard'] === 'open'
+    if (up()) return void setAdding(null)
+    const watch = new MutationObserver(() => { if (up()) flushSync(() => setAdding(null)) })
+    watch.observe(root, { attributes: true, attributeFilter: ['data-keyboard'] })
+    // No keyboard came (a hardware keyboard, a computer): the sheet goes, lowering the box.
+    const id = window.setTimeout(() => setAdding((a) => (a?.phase === 'yielding' ? { ...a, phase: 'leaving' } : a)), 700)
+    return () => { watch.disconnect(); window.clearTimeout(id) }
+  }, [adding?.phase])
+  useEffect(() => setAdding(null), [draftKey, phone])
+  // Open, and not on its way out.
+  const opened = Boolean(addingNow && addingNow.phase !== 'leaving' && addingNow.phase !== 'yielding')
+  useBackCloses(opened, () => closeAdding())
+  // A touch anywhere above the box (the chat, the header) puts the sheet away, as Discord's does;
+  // the touch goes on to what it landed on.
+  useEffect(() => {
+    if (!opened) return
+    const away = (e: PointerEvent) => {
+      if (e.target instanceof Element && !e.target.closest('.footer, .sheet-layer, .modal-layer, [role=dialog]')) closeAdding()
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened])
+  useLayer(Boolean(addingNow), () => closeAdding(), { late: true })
+  // A photo ticked in the sheet's grid is in the draft by its id (draft.ts): the grid shows the
+  // tick for as long as it is there, however it is removed, and it goes up when the message is sent.
+  const picked = useMemo(() => new Set(uploads.flatMap((u) => (u.library ? [u.library.id] : []))), [uploads])
+  const togglePhoto = (photo: Photo) => {
+    const have = uploads.find((u) => u.library?.id === photo.id)
+    if (have) removeUpload(have)
+    else if (library) draftFiles.addLibrary(draftKey, photo, library.thumb(photo.id, THUMB))
+  }
+  const addActions: AttachAction[] = [
+    { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
+    ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
+    ...(!retained ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
+  ]
   // `once`: this message alone goes that way (Alt+Enter queues one), the choice stays as it is.
   const send = async (once?: Delivery) => {
     const delivery = deliveryNow(once)
@@ -917,13 +1177,14 @@ export function Composer({
     const files = uploads
     const { body, flags } = quiet(text)
     if (!body.trim() && files.length === 0) return
-    // Past the limit nothing is sent, and nothing is cut: the count beside Send says by how much.
-    if (body.length > MESSAGE_MAX) return
     if (sending.current) return
     if (files.some((u) => u.error)) return onError('An attachment failed to upload. Retry or remove it first.')
     sending.current = true
     const content = text
     try {
+      // Photos ticked in the library go up now, and the message goes when they are all there.
+      if (files.some((u) => u.library && !u.attachment)) setPosting(true)
+      draftFiles.begin(draftKey)
       // Wait for uploads still in flight (a rename or spoiler toggle just before sending).
       const ids: string[] = []
       const descriptions: Record<string, string> = {}
@@ -959,8 +1220,12 @@ export function Composer({
       }
     } finally {
       sending.current = false
+      setPosting(false)
     }
   }
+  // While they go up, Send shows how far along they are, all together.
+  const going = uploads.filter((u) => u.library)
+  const posted = posting && going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
 
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault()
@@ -982,14 +1247,33 @@ export function Composer({
       confirm: true,
       groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => void saveVoice(voiceKey).then(() => setDraft(undefined), () => onError('Could not discard the draft.')) }]],
     })
-  // Characters left before the limit, counted on what is sent ("@silent " is not). Shown for the last 200.
-  const left = MESSAGE_MAX - quiet(text).body.length
   const heard = !recording ? said : rec.phase === 'locked' ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
 
   return (
     <>
+      {phone && thumbs.length > 0 && (
+        // A sideways drag here is the row's own, never the way back to the list.
+        <ul className="upload-row" aria-label="Attachments" data-swipe="off">
+          {thumbs.map(({ u, leaving }) => (
+            <UploadThumb key={u.key} upload={u} leaving={leaving} onOpen={() => setSheet(fileSheet(u))} onRetry={() => draftFiles.retry(draftKey, u.key)} onRemove={() => removeUpload(u)} />
+          ))}
+        </ul>
+      )}
+      {/* Why each failed file failed, in the hub's words: a finger has no hover to read it from. */}
+      {phone && uploads.some((u) => u.error) && (
+        <ul className="upload-reasons" role="alert" aria-label="Uploads that failed">
+          {uploads.filter((u) => u.error).map((u) => (
+            <li key={u.key}>
+              <Icon name="warn" size={14} />
+              <span>
+                <strong>{u.name}</strong>: {u.error}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="composer-box">
-        {retained && (
+        {retained && !voiceShown && (
           <div className="footer-line" role="group" aria-label="Voice recording">
             <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
             {!voiceBusy && (
@@ -1064,7 +1348,7 @@ export function Composer({
             onClose={() => setEmojiAt(null)}
           />
         )}
-        {uploads.length > 0 && (
+        {!phone && uploads.length > 0 && (
           <ul className="upload-tiles" aria-label="Attachments">
             {uploads.map((u) => (
               <UploadTile
@@ -1115,9 +1399,16 @@ export function Composer({
                 <TrashGlyph />
               </button>
             ) : (
-              <button ref={attach} className="icon-button attach" onClick={() => (plusMenu ? setPlusMenu(null) : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
-                <Icon name="attach" size={20} />
-              </button>
+              phone ? (
+                // The box keeps the keyboard until the sheet takes its place in the same frame.
+                <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${opened ? ' on' : ''}`} onClick={() => (opened ? closeAdding(true) : openAdding())} aria-label="Add to message" aria-controls={opened ? attachId : undefined} aria-expanded={opened}>
+                  <Icon name="attach" size={20} />
+                </button>
+              ) : (
+                <button ref={attach} className="icon-button attach" onClick={() => (plusMenu ? setPlusMenu(null) : openPlusMenu())} aria-label="Add to message" aria-haspopup="menu" aria-expanded={Boolean(plusMenu)}>
+                  <Icon name="attach" size={20} />
+                </button>
+              )
             )}
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
                 if (e.target.files) addFiles(e.target.files)
@@ -1144,7 +1435,11 @@ export function Composer({
                 }}
                 onSelect={trackCaret}
                 onBlur={() => setBar(null)}
-                onFocus={trackCaret}
+                onFocus={() => {
+                  trackCaret()
+                  // The keyboard takes the sheet's place back.
+                  yieldAdding()
+                }}
                 onPaste={(e) => {
                   if (e.clipboardData.files.length) {
                     e.preventDefault()
@@ -1203,7 +1498,6 @@ export function Composer({
                 }}
               />
             )}
-            {!recording && left <= 200 && <span className={`char-count num${left < 0 ? ' over' : ''}`}>{left}</span>}
             {!recording && (
               <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" onMouseDown={(e) => e.preventDefault()} onClick={() => {
                   if (emojiAt) return setEmojiAt(null)
@@ -1221,9 +1515,18 @@ export function Composer({
                 <SendGlyph />
               </button>
             ) : text.trim() || uploads.length ? (
-              <button className="icon-button send" {...sendPress} onClick={() => void send()} disabled={left < 0} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen, busy).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+              posting ? (
+                <button className="icon-button send posting" aria-busy aria-label={`Sending, ${Math.round(posted * 100)}%`} aria-disabled>
+                  <svg className="send-ring" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(posted * 100)}>
+                    <circle cx="12" cy="12" r="9" opacity="0.3" />
+                    <circle cx="12" cy="12" r="9" pathLength="1" strokeDasharray={`${Math.max(0.02, posted)} 1`} strokeLinecap="round" transform="rotate(-90 12 12)" />
+                  </svg>
+                </button>
+              ) : (
+              <button className="icon-button send" {...sendPress} onClick={() => void send()} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen, busy).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 {chosen ? <WayGlyph way={chosen} /> : <SendGlyph />}
               </button>
+              )
             ) : (
               <button className="icon-button mic" {...held} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />
@@ -1248,6 +1551,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
+      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onFiles={addFiles} onClose={() => closeAdding()} />}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>
