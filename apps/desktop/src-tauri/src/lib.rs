@@ -659,7 +659,7 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_upload, photos::photos_upload_cancel])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),

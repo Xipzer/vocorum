@@ -36,21 +36,6 @@
 .chat:has(> .footer > .status-line) > .jump-dock.bottom {
   top: -24px;
 }
-/* With the send choice, a desktop keeps the line inside the message box's panel, which always has
-   it (the choice shows whether or not the agent works), so the chat keeps no room for it. Elsewhere
-   the panel stays one bar with the user panel beside it, and the line lies over the chat's room. */
-@media (min-width: 768px) {
-  .footer[data-choice] > .status-line {
-    position: static;
-    background: none;
-  }
-  .chat:has(> .footer[data-choice]) .status-room {
-    display: none;
-  }
-  .chat:has(> .footer[data-choice] > .status-line) > .jump-dock.bottom {
-    top: 0;
-  }
-}
 .footer-line strong {
   color: var(--text);
   font-weight: 500;

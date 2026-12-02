@@ -35,6 +35,11 @@ struct TokenArgs: Decodable {
   let token: String
 }
 
+struct HapticArgs: Decodable {
+  let kind: String
+  let intensity: Double?
+}
+
 struct Item: Encodable {
   let id: String
   let kind: String
@@ -76,12 +81,14 @@ class PhotosPlugin: Plugin {
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
   private var keyboard: Keyboard?
   private var statusTap: StatusTap?
+  private lazy var haptics = Haptics()
 
   @objc public override func load(webview: WKWebView) {
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
     DispatchQueue.main.async {
       self.keyboard = Keyboard(webview: webview)
       self.statusTap = StatusTap(webview: webview)
+      _ = self.haptics
     }
     try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))
   }
@@ -393,6 +400,29 @@ class PhotosPlugin: Plugin {
       if hold != UIBackgroundTaskIdentifier.invalid.rawValue {
         UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: hold))
       }
+      invoke.resolve()
+    }
+  }
+
+  // MARK: haptics
+
+  @objc public func haptic(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(HapticArgs.self)
+    // Never an error to the page: an unknown kind plays nothing.
+    guard Haptics.kinds.contains(args.kind) else {
+      invoke.resolve()
+      return
+    }
+    DispatchQueue.main.async {
+      _ = self.haptics.play(args.kind, intensity: args.intensity)
+      invoke.resolve()
+    }
+  }
+
+  @objc public func hapticPrepare(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(HapticArgs.self)
+    DispatchQueue.main.async {
+      self.haptics.prepare(args.kind)
       invoke.resolve()
     }
   }

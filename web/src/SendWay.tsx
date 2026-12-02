@@ -24,6 +24,15 @@ export const FORK = true
 // `false`: the choice goes back to Interrupt after each send. `true`: it stays until the run ends.
 export const WAY_STICKS = false
 
+// Where the line above the message box sits across a desktop's lane (send-way.css).
+// 'lane': as wide as the box, the choice at its right end, as on a phone. 'beside': the choice
+// straight after the text. 'capped': no wider than the box is in a 1440 window, from the box's left
+// edge. 'centred': that width, in the middle of the lane.
+export const ROW_PLACE: 'lane' | 'beside' | 'capped' | 'centred' = 'lane'
+// 'always': an idle thread that takes the choice shows it. 'quiet': the line shows only with
+// something to say (an agent working, asleep, or messages waiting); its room is kept either way.
+export const ROW_IDLE: 'always' | 'quiet' = 'always'
+
 export type Way = 'interrupt' | Delivery
 
 // The way chosen for each thread, shared by the line that offers it and the message box that
@@ -131,10 +140,9 @@ function useSecond(on: boolean) {
 
 const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent runner restarted.' } as const
 
-// The line above the message box (inside the dock on a desktop), where the working dots are: the
-// caller's own text at its left as it always was, and the choice, its hint and the count at its
-// right end. With no agent working, the same line holds the count or the sleep, so the box never
-// moves between those states.
+// The line above the message box, where the working dots are: the caller's own text at its left
+// as it always was, and the choice, its hint and the count at its right end. With no agent
+// working, the same line holds the count or the sleep, so the box never moves between those states.
 export function SendStrip({ channelId, left, onJump }: { channelId: string; left?: ReactNode; onJump?: (messageId: string) => void }) {
   const [way, onWay] = useWay(channelId)
   const session = useStore((d) => d.sessions[channelId])
@@ -147,10 +155,15 @@ export function SendStrip({ channelId, left, onJump }: { channelId: string; left
   const [list, setList] = useState<SheetSpec | null>(null)
   const isPhone = useMediaQuery(PHONE)
   const count = queue?.total ?? strip?.queued ?? 0
-  // Above the message box, its right edge on the box's, as wide as the box up to 560px.
+  // As wide as the box up to 560px. On a phone it is a sheet; on a desktop it opens above the line,
+  // its right edge on the choice's, and never left of the box.
+  const boxRect = () => (root.current?.closest('.footer') ?? root.current)!.getBoundingClientRect()
   const anchor = () => {
-    const box = (root.current?.closest('.footer') ?? root.current)!.getBoundingClientRect()
-    return { rect: box, above: 'end' as const }
+    const box = boxRect()
+    const line = root.current!.getBoundingClientRect()
+    const choice = root.current!.querySelector('.segmented')?.getBoundingClientRect().right ?? box.right
+    const right = Math.max(choice, box.left + Math.min(560, box.width))
+    return { rect: new DOMRect(box.left, line.top, right - box.left, box.bottom - line.top), above: 'end' as const }
   }
   const spec = (): SheetSpec => ({
     title: 'Waiting for the agent',
@@ -158,7 +171,7 @@ export function SendStrip({ channelId, left, onJump }: { channelId: string; left
     at: anchor(),
     cardClass: 'queue-sheet',
     // The menu's own 1px rule on each side is part of that width.
-    card: (finish) => <QueueList channelId={channelId} width={isPhone ? undefined : Math.min(560, anchor().rect.width) - 2} onJump={onJump && ((id) => finish(() => onJump(id)))} />,
+    card: (finish) => <QueueList channelId={channelId} width={isPhone ? undefined : Math.min(560, boxRect().width) - 2} onJump={onJump && ((id) => finish(() => onJump(id)))} />,
   })
   if (!strip) return null
   const info = wayInfo(way, strip.busy)

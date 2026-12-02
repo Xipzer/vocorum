@@ -53,6 +53,14 @@ const pageScript = (bigVideoName: string) => `
     // A script cannot raise the keyboard on iOS (that needs a tap), so this only shows whether it came.
     const box = document.querySelector('textarea, [contenteditable=true]')
     if (box) { box.focus(); await new Promise((r) => setTimeout(r, 1500)); out.focused = { inner: innerHeight, visual: Math.round(visualViewport.height), kb: document.documentElement.dataset.kb ?? null, duration: getComputedStyle(document.documentElement).getPropertyValue('--kb-duration'), curve: getComputedStyle(document.documentElement).getPropertyValue('--kb-curve') }; box.blur(); await new Promise((r) => setTimeout(r, 1000)) }
+    out.haptics = []
+    for (const kind of ['selection', 'light', 'medium', 'heavy', 'soft', 'rigid', 'success', 'warning', 'error']) {
+      const t = performance.now()
+      out.haptics.push(await inv('haptic', { kind }).then(() => ({ kind, ms: performance.now() - t }), (e) => ({ kind, error: String(e) })))
+    }
+    out.hapticIntensity = await inv('haptic', { kind: 'medium', intensity: 0.4 }).then(() => 'ok', (e) => String(e))
+    out.hapticPrepare = await inv('haptic_prepare', { kind: 'selection' }).then(() => 'ok', (e) => String(e))
+    out.hapticBad = await inv('haptic', { kind: 'thump' }).then(() => 'played', (e) => String(e))
     out.status = await inv('photos_status')
     out.requested = await inv('photos_request')
     out.recent = await inv('photos_recent', { limit: 100 })
@@ -171,6 +179,9 @@ try {
   check('says it has the photo bridge', (report.info?.features ?? []).includes('photos') && report.info?.platform === 'ios', JSON.stringify(report.info?.features))
   check('the page fills the screen with the keyboard down', report.screen?.inner === report.screen?.screen && report.screen?.visual === report.screen?.inner, JSON.stringify(report.screen))
   console.log(`      after focusing the message box from a script: ${JSON.stringify(report.focused)}`)
+  const played = (report.haptics ?? []).filter((h: any) => !h.error)
+  check('every haptic kind plays, prepared ahead', played.length === 9 && report.hapticIntensity === 'ok' && report.hapticPrepare === 'ok', `${played.length} of 9, slowest call ${Math.round(Math.max(...played.map((h: any) => h.ms)))} ms${(report.haptics ?? []).filter((h: any) => h.error).map((h: any) => `; ${h.kind}: ${h.error}`).join('')}`)
+  check('an unknown haptic plays nothing and is no error', report.hapticBad === 'played', report.hapticBad)
   check('access is granted', report.status === 'granted' && report.requested === 'granted', `${report.status}, ${report.requested}`)
   check('lists the library newest first', names.length >= 3 && report.recent.every((i: any, n: number) => n === 0 || report.recent[n - 1].created >= i.created), `${names.length} items: ${names.slice(0, 6).join(', ')}`)
   check('ids are safe in an address', (report.recent ?? []).every((i: any) => /^[A-Za-z0-9_-]+$/.test(i.id)))

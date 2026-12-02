@@ -216,7 +216,8 @@ fn mime(path: &str) -> &'static str {
 #[cfg(target_os = "ios")]
 // "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
 // "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap"];
+// "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics"];
 #[cfg(not(target_os = "ios"))]
 const FEATURES: &[&str] = &["upload-pieces"];
 

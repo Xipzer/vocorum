@@ -91,6 +91,10 @@ mod ios {
     Ok(call::<Status>(app, command, json!({})).await?.status)
   }
 
+  pub async fn haptic(app: &AppHandle, command: &str, kind: String, intensity: Option<f64>) -> Result<(), String> {
+    call::<Value>(app, command, json!({ "kind": kind, "intensity": intensity })).await.map(|_| ())
+  }
+
   pub async fn settings(app: &AppHandle) -> Result<(), String> {
     call::<Value>(app, "settings", json!({})).await.map(|_| ())
   }
@@ -288,6 +292,27 @@ pub async fn photos_upload(app: AppHandle, id: String, filename: Option<String>,
   return ios::upload(&app, id, filename, token, progress).await;
   #[cfg(not(target_os = "ios"))]
   Err((app, id, filename, token, progress, ELSEWHERE).5.into())
+}
+
+/// A tap the person feels (iPhone only; Haptics.swift): "selection", "light", "medium", "heavy",
+/// "soft", "rigid", "success", "warning" or "error"; `intensity` 0 to 1 for the impacts.
+/// It never fails: an unknown kind, or any system without haptics, plays nothing.
+#[tauri::command]
+pub async fn haptic(app: AppHandle, kind: String, intensity: Option<f64>) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  return Ok(drop(ios::haptic(&app, "haptic", kind, intensity).await));
+  #[cfg(not(target_os = "ios"))]
+  Ok(drop((app, kind, intensity)))
+}
+
+/// Readies a generator just before it is likely needed (on touchstart, say); iOS keeps it ready
+/// for a few seconds.
+#[tauri::command]
+pub async fn haptic_prepare(app: AppHandle, kind: String) -> Result<(), String> {
+  #[cfg(target_os = "ios")]
+  return Ok(drop(ios::haptic(&app, "hapticPrepare", kind, None).await));
+  #[cfg(not(target_os = "ios"))]
+  Ok(drop((app, kind)))
 }
 
 #[tauri::command]

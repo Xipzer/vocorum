@@ -238,7 +238,7 @@ let device: TestDevice
 let origin: string
 let alice: string
 let project: TextChannel
-type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked' | 'spoken'
+type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked' | 'spoken' | 'retrying'
 const ids = {} as Record<Key, string>
 const sent: Record<string, string> = {}
 
@@ -327,7 +327,9 @@ beforeAll(async () => {
   await hub.twin.mirrorUser({ id: alice, username: 'alice', globalName: 'alice' })
   const minted = await hub.store.addBot('studio')
   await hub.reload()
-  bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${hub.localUrl}/api`, version: '10' } })
+  // The clock is held at one moment, and discord.js counts its 50 requests a second by the clock:
+  // without this the bot's 51st request at that moment (a typing, a message) would wait for ever.
+  bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${hub.localUrl}/api`, version: '10', globalRequestsPerSecond: Infinity } })
   const up = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
   await bot.login(`${minted.clientId}:${minted.secret}`)
   await up
@@ -371,6 +373,19 @@ beforeAll(async () => {
   await thread('forked', 90 * SEC, 'Fork: which badge is stale', 'Which of the two badges is stale?', (th) => th.send(`The coverage badge: it still points at the old pipeline.\n${FOOTER}`))
   await thread('asleep', 5 * HOUR, 'Review the nightly dependency bumps', 'Go through the dependency bumps every morning and tell me which ones are safe to merge', async (th) => {
     await th.send(`Three of last night's five bumps are safe. The other two change a public type.\n${FOOTER}`)
+  })
+  // A run waiting to retry: the bot's waiting line, with Retry now and Switch model on it.
+  await thread('retrying', 12 * MIN, 'Write the release notes', 'Write the release notes from the hub commits', async (th) => {
+    await th.send('-# ┣ shell _List the hub commits since the last tag_')
+    at(9 * MIN)
+    const retryAt = Math.round((NOW + 23 * MIN) / MIN) * 60
+    await th.send({
+      content: `-# retrying <t:${retryAt}:R>, at <t:${retryAt}:f> (attempt 2): This request would exceed your account's rate limit. Please try again later.\n-# It retries by itself at that time. Retry now, or carry on with another model.`,
+      components: [
+        { type: 1, components: [{ type: 2, style: 1, label: 'Retry now', custom_id: 'run-resume:w1:wait' }] },
+        { type: 1, components: [{ type: 3, custom_id: 'run-resume:w1:wait', placeholder: 'Switch model', options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }, { label: 'Gemini 3 Pro', value: 'google/gemini-3-pro' }] }] },
+      ],
+    })
   })
   await thread('legacy', 50 * MIN, 'Rename the workspace panel', 'Rename the workspace panel to Board everywhere it is shown', (th) =>
     working(th, 'Renamed in the header and the tooltip.', 'Now the shortcut sheet and the docs too.', [[3 * MIN, 'grep -rn "Workspace" docs'], [35 * SEC, 'edit docs/shortcuts.md']], 4 * MIN + 51 * SEC))
@@ -425,7 +440,7 @@ beforeAll(async () => {
 
   vi.setSystemTime(NOW)
   // Which threads take a queued send, what waits in them, and who sleeps.
-  for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking', 'spoken'] as const) fields.support(ids[key])
+  for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking', 'spoken', 'retrying'] as const) fields.support(ids[key])
   await fields.report(ids.queue, queueItems())
   await fields.report(ids.tags, [
     { id: 'r-41c', messageId: sent['tagUndelivered']!, queuedAt: NOW - 6 * MIN, undelivered: 'the machine was offline' },
@@ -465,9 +480,9 @@ function queueItems(): QueueItem[] {
   ]
 }
 
-type View = 'desktop' | 'wide' | 'phone'
+type View = 'desktop' | 'wide' | 'uhd' | 'phone'
 async function open(view: View, width?: number, features = true): Promise<{ context: BrowserContext; page: Page }> {
-  const size = view === 'phone' ? { width: width ?? 390, height: 844 } : view === 'wide' ? { width: 2560, height: 1300 } : { width: 1440, height: 900 }
+  const size = view === 'phone' ? { width: width ?? 390, height: 844 } : view === 'wide' ? { width: 2560, height: 1300 } : view === 'uhd' ? { width: 3840, height: 2160 } : { width: 1440, height: 900 }
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: view === 'phone' ? 2 : 1, ...(view === 'phone' && { hasTouch: true, isMobile: true }), serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-GB', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   const split = device.cookie!.indexOf('=')
   await context.addCookies([{ name: device.cookie!.slice(0, split), value: device.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
@@ -489,7 +504,7 @@ async function go(page: Page, key: Key, query = '') {
   await ((await bot.channels.fetch(ids[key])) as ThreadChannel).sendTyping()
   await working(page).waitFor()
 }
-// The working line as main has it: the dots and "<agent> is working", above the box (inside its panel on a desktop where the choice shows).
+// The working line as main has it: the dots and "<agent> is working", above the box.
 const working = (page: Page) => page.locator('.footer .footer-line', { has: page.locator('.working-dots') })
 // The run clocks, sampled again at the held moment: a clock then reads what it read last time.
 function resample() {
@@ -519,6 +534,141 @@ const way = (page: Page, name: string) => strip(page).getByRole('radio', { name,
 const pick = async (page: Page, name: string, phone: boolean) => (phone ? way(page, name).tap() : way(page, name).click())
 const WORKING = '2m 14s'
 const QUEUE = '6m 02s'
+
+// On a desktop the line is above the message box in every thread, as on a phone: who works or
+// sleeps at its left, the choice at its right, and the box under it one bar with the user panel.
+// The chat keeps the line's room, so neither the chat nor the box changes height from one state to
+// the next. With stills it also takes the other placements the line was built with (ROW_PLACE and
+// ROW_IDLE in SendWay.tsx), set here by their attributes on the page as it stands.
+const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null]> = [
+  ['calm', 'idle', true, null],
+  ['working', 'working', true, /^Studio is working · \d+s$/],
+  ['asleep', 'asleep', true, /^Asleep until 09:00 · Waiting for the nightly build$/],
+  ['retrying', 'retrying', true, null],
+  ['queue', 'queue', true, /^Studio is working · \d+s$/],
+  ['leftover', 'idle-count', true, null],
+  ['legacy', 'no-choice-typing', false, /^Studio is working · \d+s$/],
+  ['idle', 'no-choice-idle', false, null],
+]
+const PLACES = ['beside', 'capped', 'centred'] as const
+test.skipIf(!full)('row: on a desktop the line is above the message box in every thread, and the box stays one bar with the user panel', async () => {
+  for (const view of ['desktop', 'uhd'] as const) {
+    const { context, page } = await open(view)
+    const set = (name: 'place' | 'idle', to: string) => page.locator('.footer > .status-line').evaluate((el, [name, to]) => el.setAttribute(`data-${name}`, to!), [name, to])
+    const variants = after && Boolean(shots)
+    const list = page.locator('.queue-list')
+    const openList = async () => {
+      await strip(page).locator('.strip-count').click()
+      await list.waitFor()
+      await page.waitForTimeout(350)
+      await page.mouse.move(0, 0)
+    }
+    // Nothing keeps the focus, so the next still shows the box at rest.
+    const rest = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    const closeList = async () => {
+      await page.keyboard.press('Escape')
+      await list.waitFor({ state: 'detached' })
+      await rest()
+    }
+    try {
+      const seen: Array<{ chat: number; top: number; height: number }> = []
+      for (const [key, name, choice, says] of ROW) {
+        await go(page, key)
+        // The session's summary comes after the chat: the choice, the count and the sleep with it.
+        if (choice) await strip(page).locator('.segmented').waitFor()
+        if (name === 'queue' || name === 'idle-count') await strip(page).locator('.strip-count').waitFor()
+        if (name === 'asleep') await strip(page).locator('.strip-moon').waitFor()
+        await page.mouse.move(0, 0)
+        await still(page, `row-${name}-${view}`)
+        if (after) {
+          const at = await page.evaluate(() => {
+            const r = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
+            const [panel, footer, chat, line, track, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .segmented'), r('.footer > .status-line > .footer-line > :first-child')]
+            return {
+              panel: [panel.y, panel.height], footer: [footer.y, footer.height], chat: chat.height, room: r('.app > .chat .status-room')!.height,
+              line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
+              left: first ? first.left - footer.left : null,
+              track: track ? { right: footer.right - track.right, below: footer.y - track.bottom, height: track.height } : null,
+              text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line > :is(.num, .strip-status, .strip-step):not(.strip-count)')].map((el) => el.innerText).join(' ').replace(/\s+/g, ' ').trim(),
+              wide: document.documentElement.scrollWidth <= innerWidth,
+            }
+          })
+          // One bar: the box is as tall as the user panel beside it, their tops level.
+          expect(at.footer, name).toEqual(at.panel)
+          expect(at.room, name).toBe(24)
+          seen.push({ chat: at.chat, top: at.footer[0]!, height: at.footer[1]! })
+          // The line lies over the chat's kept room: above the box, and no taller than the room. With
+          // the choice it ends on the box's top edge; without, where it always has (a pixel lower).
+          if (choice) expect(at.line, name).toEqual({ top: 24, bottom: 0 })
+          else if (says) expect(at.line, name).toEqual({ top: 23, bottom: 1 })
+          else expect(at.line, name).toBeNull()
+          // The choice ends on the box's right edge, 2px clear of its top; what the line says starts
+          // where the working line always has, on the box's + glyph.
+          if (choice) expect(at.track, name).toEqual({ right: 0, below: 2, height: 22 })
+          else expect(at.track, name).toBeNull()
+          if (says) expect([at.left, at.text], name).toEqual([17, expect.stringMatching(says)])
+          if (choice) expect(await fits(page), name).toBe(true)
+          expect(at.wide, name).toBe(true)
+        }
+
+        // What opens above the box opens above the line: the queue, its right edge on the choice's.
+        if (name === 'queue') {
+          await openList()
+          await still(page, `row-queue-list-${view}`)
+          if (after) {
+            const [card, line, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(strip(page)), await box(page.locator('.footer'))]
+            expect(Math.abs(card.bottom - (line.y - 8))).toBeLessThanOrEqual(1)
+            expect(Math.abs(card.right - footer.right)).toBeLessThanOrEqual(1)
+          }
+          await closeList()
+        }
+        // And the @ suggestions, the line still in view under them.
+        if (name === 'working') {
+          await page.locator('.composer textarea').fill('@al')
+          await page.locator('.palette.suggest').waitFor()
+          await page.mouse.move(0, 0)
+          await still(page, `row-suggest-${view}`)
+          if (after) expect((await box(page.locator('.palette.suggest'))).bottom).toBeLessThanOrEqual((await box(strip(page))).y - 7)
+          await page.locator('.composer textarea').fill('')
+          await page.locator('.palette.suggest').waitFor({ state: 'detached' })
+          await rest()
+        }
+        if (!variants) continue
+
+        // The other placements across the lane, on the same page.
+        if (['idle', 'working', 'asleep', 'queue', 'no-choice-typing'].includes(name)) {
+          for (const to of PLACES) {
+            await set('place', to)
+            await page.mouse.move(0, 0)
+            await still(page, `row-${name}-${to}-${view}`)
+            if (choice) expect(await fits(page), `${name} ${to}`).toBe(true)
+            if (name !== 'queue') continue
+            await openList()
+            await still(page, `row-queue-list-${to}-${view}`)
+            // The list keeps inside the box's sides wherever the choice is.
+            const [card, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(page.locator('.footer'))]
+            expect(card.x).toBeGreaterThanOrEqual(footer.x - 1)
+            expect(card.right).toBeLessThanOrEqual(footer.right + 1)
+            await closeList()
+          }
+          await set('place', 'lane')
+        }
+        // The line shown only with something to say: an idle thread's is hidden, its room kept.
+        if (['idle', 'working', 'asleep', 'idle-count'].includes(name)) {
+          await set('idle', 'quiet')
+          await page.mouse.move(0, 0)
+          await still(page, `row-${name}-quiet-${view}`)
+          expect(await strip(page).isVisible(), name).toBe(name !== 'idle')
+          expect(await page.evaluate(() => [document.querySelector('.app > .chat .footer')!.getBoundingClientRect().y, document.querySelector('.app > .chat .messages')!.getBoundingClientRect().height]), name).toEqual([seen.at(-1)!.top, seen.at(-1)!.chat])
+        }
+      }
+      // Idle, working, asleep, waiting to retry, with a queue, without the choice: the same chat and the same box.
+      if (after) expect(new Set(seen.map((s) => JSON.stringify(s))).size).toBe(1)
+    } finally {
+      await context.close()
+    }
+  }
+}, 300_000)
 
 test.skipIf(!on)('V1: the send choice on the message box while the agent works', async () => {
   const text = 'When that passes, write the numbers into docs/performance.md'
@@ -581,16 +731,17 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Interrupt', 'true'], ['Queue', 'false'], ['Fork', 'false']])
       // The choice is on the app's own working line, at its right end: the line says who is
       // working and for how long, and the line is no taller than in a thread that cannot queue.
-      // On a desktop the line is inside the message box's panel here, and lies over the chat's
-      // kept room there: the panel is the line's height taller, with the same sides and bottom.
+      // On a desktop as on a phone the line lies over the chat's kept room, above the message box,
+      // which is the box of a thread that cannot queue: the same sides, top and bottom.
       expect(await line.evaluate((el) => el.querySelector('.working-dots') !== null)).toBe(true)
       expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · \d+s$/)
       expect(await line.locator('[role=timer], .busy-dot').count()).toBe(0)
       expect(await fits(page)).toBe(true)
       const [offer, track, busyBox] = [await box(line), await box(line.locator('.segmented')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
-      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y - (phone ? 0 : legacyLine.height), legacyBox.right, legacyBox.bottom] })
-      expect(Math.abs(track.y + track.height / 2 - (offer.y + offer.height / 2 + (phone ? -1 : 1)))).toBeLessThanOrEqual(1.5)
-      expect(Math.abs(track.right - (offer.right - (phone ? 0 : 7)))).toBeLessThanOrEqual(1)
+      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
+      expect(offer.bottom).toBeLessThanOrEqual(busyBox.y)
+      expect(Math.abs(track.y + track.height / 2 - (offer.y + offer.height / 2 - 1))).toBeLessThanOrEqual(1.5)
+      expect(Math.abs(track.right - (phone ? offer.right : busyBox.right))).toBeLessThanOrEqual(1)
 
       // Things that open above the box open above the strip: the @ suggestions.
       await page.locator('.composer textarea').fill('@al')
@@ -763,10 +914,10 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
         // Always there, at a finger's size.
         for (const b of await row('When the migration').locator('.queue-actions button').all()) expect(await box(b)).toMatchObject({ width: 44, height: 44 })
       } else {
-        // Above the message box, right edges together, as wide as the box up to 560px.
+        // Above the line over the message box, right edges together, as wide as the box up to 560px.
         expect(listBox.width).toBe(Math.min(560, footer.width))
         expect(Math.abs(listBox.right - footer.right)).toBeLessThanOrEqual(1)
-        expect(Math.abs(listBox.bottom - (footer.y - 8))).toBeLessThanOrEqual(1)
+        expect(Math.abs(listBox.bottom - ((await box(strip(page))).y - 8))).toBeLessThanOrEqual(1)
         expect(await row('Rebase onto').locator('.queue-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
       }
       await page.mouse.move(0, 0)
@@ -1120,8 +1271,8 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place 
         expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Interrupt', 'true', null], ['Queue', 'false', null], ['Fork', 'false', null]])
         expect(await boxOf()).toEqual(idleBox)
         expect(await lineOf()).toEqual(idleLine)
-        // On a desktop the line is inside the message box's panel, as before the agent started.
-        if (!phone) expect(idleLine!.y).toBeGreaterThanOrEqual(idleBox!.y)
+        // The line is above the message box, as before the agent started.
+        expect(idleLine!.bottom).toBeLessThanOrEqual(idleBox!.y)
       }
       // The run ends again, for the next view.
       await th.send(`Done: the 1024 icon was soft, now redrawn.\n${FOOTER}`)

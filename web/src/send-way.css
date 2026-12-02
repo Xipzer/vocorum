@@ -1,8 +1,8 @@
 /* Messages to a busy agent (SendWay.tsx). Nothing gets its own row: while an agent
    works, the choice, its hint and the count sit at the right end of the app's working line
-   ("••• Studio is working"), inside the dock on a desktop and above the floating box on a phone,
-   centred on it and sized to its height (a 22px track in the line's 22px), so the line keeps
-   main's 24px. With no agent working, the count or the sleep use the same line in the same place.
+   ("••• Studio is working"), above the message box on a desktop and on a phone, centred on it and
+   sized to its height (a 22px track in the line's 22px), so the line keeps its 24px. With no agent
+   working, the count or the sleep use the same line in the same place.
    Colours are the app's own: the accent for what is chosen, the muted steps for the rest. */
 .footer-line.send-strip {
   min-width: 0;
@@ -11,9 +11,20 @@
 /* The working text as main has it; on a line too short for both, it gives way first. */
 .send-strip > .working-dots, .send-strip > .busy-dot { flex: none; }
 .send-strip > .num:not(.strip-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* The choice ends on Send's right edge. */
+/* A desktop: the line ends on the box's top edge, its rule left showing, with the choice 2px clear
+   of it and ending on the box's right edge, as on a phone. Where the line sits across a wide lane,
+   and whether an idle thread shows it, are ROW_PLACE and ROW_IDLE in SendWay.tsx. */
 @media (min-width: 768px) {
-  .footer-line.send-strip { padding-right: 7px; }
+  .footer > .status-line:has(> .send-strip) { bottom: calc(100% + 1px); }
+  .footer-line.send-strip { padding: 0 0 2px 8px; margin-right: -9px; }
+  /* What opens above the box (the suggestions, a notice) opens above the line that holds the choice. */
+  .footer:has(> .status-line > .send-strip) :is(.footer > .snackbar, .composer-box > .palette) { bottom: calc(100% + 32px); }
+  .footer:has(> .status-line[data-idle='quiet'] > .send-strip[data-state='idle']:not([data-queued])) :is(.footer > .snackbar, .composer-box > .palette) { bottom: calc(100% + 8px); }
+  .status-line { --row-cap: 1088px; }
+  .status-line[data-place='beside'] .strip-gap { flex: 0 0 4px; }
+  .status-line[data-place='capped'] > .footer-line { max-width: calc(var(--row-cap) - 9px); }
+  .status-line[data-place='centred'] > .footer-line { margin-left: max(0px, (100% - var(--row-cap)) / 2); margin-right: max(-9px, (100% - var(--row-cap)) / 2); }
+  .status-line[data-idle='quiet'] > .send-strip[data-state='idle']:not([data-queued]) { display: none; }
 }
 .strip-status { flex: none; color: var(--text-muted); }
 .strip-step { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }

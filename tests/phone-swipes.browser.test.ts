@@ -61,6 +61,7 @@ async function phone(reduced = false) {
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await ctx.newPage()
   page.setDefaultTimeout(10_000)
+  await page.addInitScript(recordSlides)
   await visit(page, `${owner.origin}/#/c/${chat}`)
   await page.locator('.chat-history .message').first().waitFor()
   await page.locator('.md-table-wrap').waitFor()
@@ -69,8 +70,58 @@ async function phone(reduced = false) {
   return page
 }
 
+// The slides the app starts (each element.animate in one task is one slide), and where its parts
+// are at each frame a 60 fps screen paints during it. A slide is checked at those points, not at
+// the frames a busy machine happens to paint: there a 350 ms slide can show one frame or none.
+// Each point is read in the task that started the slide, from a paused copy of each of its
+// animations at that point over the live one, removed again before anything is painted.
+type Point = { p: number; list: number; chat: number; panelX: number | null; panelY: number | null; top: string }
+type Slide = { duration: number; easing: string; parts: string[]; points: Point[] }
+function recordSlides() {
+  const w = window as unknown as { slides: Slide[] }
+  w.slides = []
+  const animate = Element.prototype.animate
+  let group: Array<{ el: Element; keyframes: Keyframe[] | PropertyIndexedKeyframes | null; timing: KeyframeAnimationOptions }> | null = null
+  Element.prototype.animate = function (this: Element, keyframes: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) {
+    const live = animate.call(this, keyframes, options)
+    const timing = (typeof options === 'number' ? { duration: options } : { ...options }) as KeyframeAnimationOptions
+    if (!this.matches('.sidebar, .app > .chat, .side-panel, .app > .members-panel')) return live
+    if (!group) {
+      group = []
+      queueMicrotask(() => {
+        const parts = group!
+        group = null
+        const x = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
+        const points: Point[] = []
+        const duration = Number(parts[0]!.timing.duration)
+        for (let at = 1000 / 60; at < duration; at += 1000 / 60) {
+          const copies = parts.map(({ el, keyframes, timing }) => { const a = animate.call(el, keyframes, { ...timing, fill: 'both' }); a.pause(); a.currentTime = at; return a })
+          const panel = x('.side-panel')
+          const top = document.elementFromPoint(innerWidth - 2, innerHeight / 2)?.closest('.sidebar, .app > .chat, .side-panel')
+          points.push({ p: at / duration, list: Math.round(x('.sidebar')?.x ?? NaN), chat: Math.round(x('.app > .chat')?.x ?? NaN), panelX: panel ? Math.round(panel.x) : null, panelY: panel ? Math.round(panel.y) : null, top: top?.matches('.sidebar') ? 'list' : top?.matches('.side-panel') ? 'panel' : 'chat' })
+          for (const a of copies) a.cancel()
+        }
+        w.slides.push({ duration: Number(parts[0]!.timing.duration), easing: String(parts[0]!.timing.easing), parts: parts.map(({ el }) => (el.matches('.sidebar') ? 'list' : el.matches('.side-panel') ? 'panel' : el.matches('.app > .chat') ? 'chat' : 'members')), points })
+      })
+    }
+    group.push({ el: this, keyframes, timing })
+    return live
+  }
+}
+// At rest: no slide running on the list, the chat or a panel, for two frames running.
+const rest = (page: Page) => page.evaluate(() => new Promise<void>((done) => {
+  const moving = () => document.getAnimations().some((a) => a.playState === 'running' && Boolean((a.effect as KeyframeEffect | null)?.target?.matches('.sidebar, .app > .chat, .side-panel')))
+  let quiet = 0
+  const tick = () => { quiet = moving() ? 0 : quiet + 1; if (quiet >= 2) done(); else requestAnimationFrame(tick) }
+  requestAnimationFrame(tick)
+}))
+// The one slide of the list and the chat, or of a panel, among those just started.
+const slideOf = (all: Slide[], part: string) => { const found = all.filter((x) => x.parts.includes(part)); expect(found.length, `slides of the ${part}`).toBe(1); return found[0]! }
+// The slides started since the last call.
+const slides = (page: Page) => page.evaluate(() => { const w = window as unknown as { slides: Slide[] }; return w.slides.splice(0) })
+
 // One finger, as touch events dispatched where it lands; `ms` paces the moves (a fling is fast).
-async function finger(page: Page, from: [number, number]) {
+async function finger(page: Page, from: [number, number], { landed = false } = {}) {
   const send = (type: string, x: number, y: number) =>
     page.evaluate(([type, x, y]) => {
       const w = window as unknown as { finger?: Element }
@@ -80,7 +131,7 @@ async function finger(page: Page, from: [number, number]) {
       w.finger!.dispatchEvent(new TouchEvent(type as string, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
     }, [type, x, y] as const)
   let at = from
-  await send('touchstart', ...at)
+  if (!landed) await send('touchstart', ...at)
   return {
     async to(next: [number, number], { steps = 12, ms = 600 } = {}) {
       const [x0, y0] = at
@@ -205,7 +256,8 @@ test.skipIf(!ready)('reduced motion: nothing follows the finger, the list just o
 // Per frame while the list and the chat move: [ms since the input, list x, chat x, which is on top at mid-screen].
 async function frames(page: Page, act: () => Promise<unknown>) {
   await page.evaluate(() => {
-    const w = window as unknown as { nav?: Promise<Array<[number, number, number, string]>> }
+    const w = window as unknown as { nav?: Promise<Array<[number, number, number, string]>>; acted?: boolean }
+    w.acted = false
     w.nav = new Promise((resolve) => {
       const rows: Array<[number, number, number, string]> = []
       const t0 = performance.now()
@@ -217,47 +269,49 @@ async function frames(page: Page, act: () => Promise<unknown>) {
         rows.push([now - t0, Math.round(list), Math.round(chat), top?.matches('.sidebar') ? 'list' : 'chat'])
         const prev = rows.at(-2)
         still = prev && prev[1] === rows.at(-1)![1] && prev[2] === rows.at(-1)![2] ? still + 1 : 0
-        if ((still > 20 && now - t0 > 200) || now - t0 > 3000) resolve(rows)
+        // At rest once the input is in and nothing has moved for 20 frames.
+        if ((w.acted && still > 20 && now - t0 > 200) || now - t0 > 10_000) resolve(rows)
         else requestAnimationFrame(tick)
       }
       requestAnimationFrame(tick)
     })
   })
   await act()
+  await page.evaluate(() => { (window as unknown as { acted: boolean }).acted = true })
   return page.evaluate(() => (window as unknown as { nav: Promise<Array<[number, number, number, string]>> }).nav)
 }
-// When the motion ended: the first frame of the final resting place.
-const settledAt = (rows: Array<[number, number, number, string]>) => {
-  const last = rows.at(-1)!
-  return rows.find((r, i) => rows.slice(i).every((s) => s[1] === last[1] && s[2] === last[2]))![0]
-}
-
 test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off, as iOS and the swipe do', async () => {
   const page = await phone()
   const w = 390
   // Back: the chat slides off to the right over the list, which rises from 30% to the left.
-  const pop = await frames(page, () => page.locator('.chat-header .menu').tap())
-  const mid = pop.filter((r) => r[2] > 40 && r[2] < w - 40)
-  expect(mid.length, 'frames with the chat on its way out').toBeGreaterThan(3)
-  for (const [, list, chat, top] of mid) {
+  await slides(page)
+  await page.locator('.chat-header .menu').tap()
+  await rest(page)
+  const pop = slideOf(await slides(page), 'chat')
+  const mid = pop.points.filter((r) => r.chat > 40 && r.chat < w - 40)
+  expect(mid.length, 'points with the chat on its way out').toBeGreaterThan(3)
+  for (const { list, chat, top } of mid) {
     expect(top).toBe('chat')
     // The list moves a third as far, from -30% to 0.
     expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
   }
-  expect(pop.at(-1)!.slice(1, 3)).toEqual([0, 0])
-  expect(settledAt(pop)).toBeGreaterThan(250)
-  expect(settledAt(pop)).toBeLessThan(700)
+  expect([Math.round((await box(page, '.sidebar'))!.x), Math.round((await box(page, '.app > .chat'))!.x)]).toEqual([0, 0])
+  expect(pop.duration).toBeGreaterThan(250)
+  expect(pop.duration).toBeLessThan(700)
   await page.screenshot({ path: path.join(shots, 'nav-popped.png') })
   // A row: the chat comes in from the right and the list drifts left beneath it.
-  const push = await frames(page, () => page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap())
-  const coming = push.filter((r) => r[2] > 40 && r[2] < w - 40)
-  expect(coming.length, 'frames with the chat on its way in').toBeGreaterThan(3)
-  for (const [, list, chat, top] of coming) {
+  await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
+  await page.waitForFunction(() => !document.querySelector('.sidebar.open'))
+  await rest(page)
+  const push = slideOf(await slides(page), 'chat')
+  const coming = push.points.filter((r) => r.chat > 40 && r.chat < w - 40)
+  expect(coming.length, 'points with the chat on its way in').toBeGreaterThan(3)
+  for (const { list, chat, top } of coming) {
     expect(top).toBe('chat')
     expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
   }
-  expect(settledAt(push)).toBeGreaterThan(250)
-  expect(settledAt(push)).toBeLessThan(700)
+  expect(push.duration).toBeGreaterThan(250)
+  expect(push.duration).toBeLessThan(700)
   expect(await page.evaluate(() => [document.querySelector('.sidebar.open'), document.documentElement.dataset['stack'], getComputedStyle(document.querySelector('.app > .chat')!).transform])).toEqual([null, undefined, 'none'])
   // A swipe back let go half way finishes on the same curve, from where it was.
   const f = await finger(page, [40, Y])
@@ -277,15 +331,30 @@ test.skipIf(!ready)('a swipe back caught during a push takes the chat from where
   await page.locator('.sidebar.open').waitFor()
   await page.waitForTimeout(500)
   await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
-  await page.waitForTimeout(60)
-  const at = Math.round((await box(page, '.app > .chat'))!.x)
-  expect(at).toBeGreaterThan(40)
   // The finger lands and moves 20pt right while the chat is still on its way in: the chat
-  // stays where the push had got it, plus the 20pt (it used to jump back to x = 20).
-  const f = await finger(page, [200, Y])
-  await f.to([220, Y], { steps: 1, ms: 10 })
-  const now = Math.round((await box(page, '.app > .chat'))!.x)
+  // stays where the push had got it, plus the 20pt (it used to jump back to x = 20). The finger
+  // lands on the first frame the chat is past 40, in that frame's own task, so however late
+  // frames come the push is still under way when it does.
+  const [at, now] = await page.evaluate((y) => new Promise<[number, number]>((done) => {
+    const chat = () => document.querySelector('.app > .chat')!.getBoundingClientRect().x
+    const send = (type: string, target: Element, x: number) => {
+      const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y })
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }))
+    }
+    const tick = () => {
+      const x = chat()
+      if (x <= 40) return requestAnimationFrame(tick)
+      const target = document.elementFromPoint(200, y)!
+      ;(window as unknown as { finger?: Element }).finger = target
+      send('touchstart', target, 200)
+      send('touchmove', target, 220)
+      done([Math.round(x), Math.round(chat())])
+    }
+    requestAnimationFrame(tick)
+  }), Y)
+  expect(at).toBeGreaterThan(40)
   expect(now).toBeGreaterThan(30)
+  const f = await finger(page, [220, Y], { landed: true })
   await f.to([380, Y])
   await f.lift()
   await page.locator('.sidebar.open').waitFor()
@@ -303,47 +372,36 @@ test.skipIf(!ready)('reduced motion: a row and Back change screens at once', asy
   await page.context().close()
 })
 
-// Per frame while a panel comes or goes: [ms, panel x, panel y, chat x] (the panel's null once it is gone).
-async function panelFrames(page: Page, act: () => Promise<unknown>) {
-  await page.evaluate(() => {
-    const w = window as unknown as { moved?: Promise<Array<[number, number | null, number | null, number]>> }
-    w.moved = new Promise((resolve) => {
-      const rows: Array<[number, number | null, number | null, number]> = []
-      const t0 = performance.now()
-      const tick = (now: number) => {
-        const p = document.querySelector('.side-panel')?.getBoundingClientRect()
-        rows.push([now - t0, p ? Math.round(p.x) : null, p ? Math.round(p.y) : null, Math.round(document.querySelector('.app > .chat')!.getBoundingClientRect().x)])
-        if (now - t0 > 900) resolve(rows)
-        else requestAnimationFrame(tick)
-      }
-      requestAnimationFrame(tick)
-    })
-  })
-  await act()
-  return page.evaluate(() => (window as unknown as { moved: Promise<Array<[number, number | null, number | null, number]>> }).moved)
-}
-
 test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back pops it; Threads rises from the bottom and its X lowers it', async () => {
   const page = await phone()
   const w = 390
-  const opening = await panelFrames(page, () => page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap())
-  const sliding = opening.filter((r) => r[1] !== null && r[1] > 20 && r[1] < w - 20)
-  expect(sliding.length, 'frames with Search on its way in').toBeGreaterThan(3)
+  // Where the panel and the chat are once nothing moves: [panel x, panel y, chat x].
+  const still = async () => { await rest(page); const p = await page.locator('.side-panel').count() ? await box(page, '.side-panel') : null; return [p ? Math.round(p.x) : null, p ? Math.round(p.y) : null, Math.round((await box(page, '.app > .chat'))!.x)] }
+  await slides(page)
+  await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
+  await page.locator('.side-panel').waitFor()
+  expect(await still()).toEqual([0, 0, 0])
+  const sliding = slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
+  expect(sliding.length, 'points with Search on its way in').toBeGreaterThan(3)
   // The chat beneath drifts a third as far the other way.
-  for (const [, x, , chat] of sliding) expect(Math.abs(chat - (x! / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
-  expect(opening.at(-1)!.slice(1)).toEqual([0, 0, 0])
-  const closing = await panelFrames(page, () => page.locator('.side-panel .panel-back').tap())
-  expect(closing.filter((r) => r[1] !== null && r[1] > 20 && r[1] < w - 20).length, 'frames with Search on its way out').toBeGreaterThan(3)
-  expect(closing.at(-1)!.slice(1)).toEqual([null, null, 0])
+  for (const { panelX, chat } of sliding) expect(Math.abs(chat - (panelX! / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+  await page.locator('.side-panel .panel-back').tap()
+  await page.locator('.side-panel').waitFor({ state: 'detached' })
+  expect(await still()).toEqual([null, null, 0])
+  expect(slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
   // Threads is a modal: up from the bottom, the chat stays put.
   await page.locator('.chat-header .chat-title').tap()
-  const rising = await panelFrames(page, () => page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap())
-  const up = rising.filter((r) => r[2] !== null && r[2] > 40 && r[2] < 800)
-  expect(up.length, 'frames with Threads on its way up').toBeGreaterThan(3)
-  expect(up.every((r) => r[1] === 0 && r[3] === 0)).toBe(true)
-  const lowering = await panelFrames(page, () => page.locator('.side-panel .panel-back').tap())
-  expect(lowering.filter((r) => r[2] !== null && r[2] > 40 && r[2] < 800).length, 'frames with Threads on its way down').toBeGreaterThan(3)
-  expect(lowering.at(-1)!.slice(1)).toEqual([null, null, 0])
+  await slides(page)
+  await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
+  await page.locator('.side-panel').waitFor()
+  expect(await still()).toEqual([0, 0, 0])
+  const up = slideOf(await slides(page), 'panel').points.filter((r) => r.panelY !== null && r.panelY > 40 && r.panelY < 800)
+  expect(up.length, 'points with Threads on its way up').toBeGreaterThan(3)
+  expect(up.every((r) => r.panelX === 0 && r.chat === 0)).toBe(true)
+  await page.locator('.side-panel .panel-back').tap()
+  await page.locator('.side-panel').waitFor({ state: 'detached' })
+  expect(await still()).toEqual([null, null, 0])
+  expect(slideOf(await slides(page), 'panel').points.filter((r) => r.panelY !== null && r.panelY > 40 && r.panelY < 800).length, 'points with Threads on its way down').toBeGreaterThan(3)
   await page.context().close()
 })
 
@@ -401,26 +459,14 @@ test.skipIf(!ready)('a panel opened from the list (Scheduled on the rail) pushes
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.waitForTimeout(500)
-  await page.evaluate(() => {
-    const w = window as unknown as { moved?: Promise<Array<[number, number]>> }
-    w.moved = new Promise((resolve) => {
-      const rows: Array<[number, number]> = []
-      const t0 = performance.now()
-      const tick = (now: number) => {
-        const p = document.querySelector('.side-panel')?.getBoundingClientRect()
-        if (p) rows.push([Math.round(p.x), Math.round(document.querySelector('.sidebar')!.getBoundingClientRect().x)])
-        if (now - t0 > 700) resolve(rows)
-        else requestAnimationFrame(tick)
-      }
-      requestAnimationFrame(tick)
-    })
-  })
+  await slides(page)
   await page.locator('.rail [aria-label^="Scheduled"]').tap()
-  const rows = await page.evaluate(() => (window as unknown as { moved: Promise<Array<[number, number]>> }).moved)
-  const mid = rows.filter(([x]) => x > 20 && x < 370)
-  expect(mid.length).toBeGreaterThan(3)
-  for (const [x, list] of mid) expect(Math.abs(list - (x / 390 - 1) * 0.3 * 390)).toBeLessThanOrEqual(2)
-  expect(rows.at(-1)).toEqual([0, 0])
+  await page.locator('.side-panel').waitFor()
+  await rest(page)
+  expect([Math.round((await box(page, '.side-panel'))!.x), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([0, 0])
+  const mid = slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < 370)
+  expect(mid.length, 'points with the panel on its way in').toBeGreaterThan(3)
+  for (const { panelX, list } of mid) expect(Math.abs(list - (panelX! / 390 - 1) * 0.3 * 390)).toBeLessThanOrEqual(2)
   // A swipe right takes it off again, back to the list.
   await drag(page, [60, 600], [300, 600])
   await page.locator('.side-panel').waitFor({ state: 'detached' })
