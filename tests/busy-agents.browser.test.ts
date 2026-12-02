@@ -238,7 +238,7 @@ let device: TestDevice
 let origin: string
 let alice: string
 let project: TextChannel
-type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked'
+type Key = 'idle' | 'working' | 'queue' | 'asleep' | 'legacy' | 'tags' | 'fork' | 'leftover' | 'ledger' | 'long' | 'scratch' | 'calm' | 'calm2' | 'waking' | 'forked' | 'spoken'
 const ids = {} as Record<Key, string>
 const sent: Record<string, string> = {}
 
@@ -408,6 +408,10 @@ beforeAll(async () => {
     at(8 * MIN)
     await th.send('-# ┣ read src/thread-reducer.ts')
   })
+  await thread('spoken', 7 * MIN, 'Check the onboarding copy', 'Check the onboarding copy for the old product name', async (th) => {
+    at(6 * MIN)
+    await th.send('-# ┣ grep -rn "Studio" src/onboarding')
+  })
   // The ledger's thread: his newest ask is a message here, so the ledger can open it.
   await thread('ledger', 25 * HOUR, 'Ship the desktop app', 'Get the desktop app ready to ship this week.', async (th) => {
     await th.send(`Here is where it stands.\n${FOOTER}`)
@@ -421,7 +425,7 @@ beforeAll(async () => {
 
   vi.setSystemTime(NOW)
   // Which threads take a queued send, what waits in them, and who sleeps.
-  for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking'] as const) fields.support(ids[key])
+  for (const key of ['asleep', 'working', 'queue', 'tags', 'scratch', 'calm', 'calm2', 'waking', 'spoken'] as const) fields.support(ids[key])
   await fields.report(ids.queue, queueItems())
   await fields.report(ids.tags, [
     { id: 'r-41c', messageId: sent['tagUndelivered']!, queuedAt: NOW - 6 * MIN, undelivered: 'the machine was offline' },
@@ -439,7 +443,7 @@ beforeAll(async () => {
   await hub.store.markRead(alice, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))
 
   device = await pairedDevice(hub, 'chromium')
-  browser = await chromium.launch({ executablePath })
+  browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
   origin = `http://localhost:${hub.port}`
 }, 180_000)
 
@@ -476,7 +480,7 @@ async function open(view: View, width?: number, features = true): Promise<{ cont
 }
 // Threads whose agent is working: it types, as a running agent does, so the app's own working
 // line shows above the message box (it stays up while the page's clock is held).
-const TYPING: Key[] = ['working', 'queue', 'tags', 'scratch', 'legacy']
+const TYPING: Key[] = ['working', 'queue', 'tags', 'scratch', 'legacy', 'spoken']
 async function go(page: Page, key: Key, query = '') {
   await visit(page, `${origin}/#/c/${ids[key]}${query}`)
   await page.locator('.composer textarea').waitFor()
@@ -1297,3 +1301,75 @@ test.skipIf(!after || !shots)('pairs: before and after side by side', async () =
     expect((await sharp(path.join(shots!, `${out}.png`)).metadata()).width).toBeLessThanOrEqual(2000)
   }
 })
+
+// Last, as it sends into a thread the pictures above show. A voice note goes the way a typed
+// message would: the way chosen as it is sent, and a note kept unsent keeps that way.
+test.skipIf(!after)('voice notes: queued and forked as chosen, a retried note keeps its way, none where it is not offered', async () => {
+  const { context, page } = await open('desktop')
+  try {
+    const bodies: Array<Record<string, unknown>> = []
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/channels\/\d+\/messages$/.test(r.url())) bodies.push(r.postDataJSON() as Record<string, unknown>) })
+    // A second and a half of the fake microphone, then Enter sends it; the hub's answer to the send.
+    const speak = async (key: Key) => {
+      const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids[key]}/messages`))
+      await page.getByRole('button', { name: 'Record a voice message' }).click()
+      await page.locator('.recording-label').waitFor()
+      await page.waitForTimeout(2500)
+      await page.keyboard.press('Enter')
+      return ((await (await posted).json()) as { id: string }).id
+    }
+    await go(page, 'spoken')
+    // Queue: sent to wait, tagged as a typed one is; the choice goes back to Interrupt.
+    await way(page, 'Queue').click()
+    const queued = await speak('spoken')
+    expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'queue' })
+    await page.locator(`#m-${queued} .queue-tag`, { hasText: 'Queued' }).waitFor()
+    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
+    // Fork: starting, then its thread opens once it is made.
+    await way(page, 'Fork').click()
+    const forked = await speak('spoken')
+    expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'fork' })
+    await page.locator(`#m-${forked} .queue-tag`, { hasText: 'Starting a fork' }).waitFor()
+    await fields.queued(ids.spoken, forked)
+    await fields.leave(ids.spoken, `q${forked}`, 'delivered', ids.forked)
+    await page.waitForURL(new RegExp(`#/c/${ids.forked}$`))
+
+    // The upload fails with Queue chosen: kept unsent, and after a reload, when the choice is
+    // Interrupt again, Retry still queues it.
+    await go(page, 'spoken')
+    await page.route('**/client/uploads', (r) => r.fulfill({ status: 400, body: 'Bad multipart body' }))
+    await way(page, 'Queue').click()
+    await page.getByRole('button', { name: 'Record a voice message' }).click()
+    await page.locator('.recording-label').waitFor()
+    await page.waitForTimeout(2500)
+    await page.keyboard.press('Enter')
+    await page.getByText('Unsent voice note', { exact: true }).waitFor()
+    await page.reload()
+    await page.locator('.composer textarea').waitFor()
+    await page.getByText('Unsent voice note', { exact: true }).waitFor()
+    await ((await bot.channels.fetch(ids.spoken)) as ThreadChannel).sendTyping()
+    await way(page, 'Interrupt').waitFor()
+    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
+    await page.unroute('**/client/uploads')
+    const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
+    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    const retried = ((await (await again).json()) as { id: string }).id
+    expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'queue' })
+    // Reports have come since the clock was held: the bot's next one lists it.
+    await page.locator(`#m-${retried} .queue-tag`).waitFor()
+    await fields.queued(ids.spoken, retried)
+    await page.locator(`#m-${retried} .queue-tag`, { hasText: 'Queued' }).waitFor()
+    await page.getByText('Unsent voice note', { exact: true }).waitFor({ state: 'detached' })
+
+    // A thread whose bot does not take it: no choice, and no delivery on the note.
+    await go(page, 'legacy')
+    expect(await strip(page).count()).toBe(0)
+    const plainNote = await speak('legacy')
+    expect(bodies.at(-1)).toMatchObject({ voice: true })
+    expect(bodies.at(-1)).not.toHaveProperty('delivery')
+    await page.locator(`#m-${plainNote}`).waitFor()
+    expect(await page.locator(`#m-${plainNote} .queue-tag`).count()).toBe(0)
+  } finally {
+    await context.close()
+  }
+}, 120_000)

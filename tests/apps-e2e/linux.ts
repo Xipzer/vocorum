@@ -5,6 +5,7 @@
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import type { AppRun, Launch } from './types.ts'
@@ -31,11 +32,26 @@ function measure(pid: number, seconds: number) {
   return { memoryMB: json.memoryMB as number, cpuPercent: json.cpuPercent as number }
 }
 
+const free = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const server = net.createServer().once('error', () => resolve(false)).listen(port, '127.0.0.1', () => server.close(() => resolve(true)))
+  })
+
+async function freePair() {
+  for (let i = 0; i < 50; i++) {
+    const port = 20_000 + Math.floor(Math.random() * 20_000)
+    if ((await free(port)) && (await free(port + 1))) return port
+  }
+  throw new Error('no two free ports next to each other')
+}
+
 export async function launchLinux({ app, link, env = {} }: Launch): Promise<AppRun> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-e2e-'))
   const dataDir = path.join(dir, 'profile')
   const monitor = path.join(dir, 'notifications.log')
-  const port = 4444 + Math.floor(Math.random() * 1000)
+  // Two free ports next to each other (tauri-driver and WebKitWebDriver); a random pick sometimes
+  // landed on a port in use, and the app never started.
+  const port = await freePair()
   const driver = process.env['VOCORUM_E2E_WEBDRIVER'] ?? 'WebKitWebDriver'
   const script = `dbus-monitor --session "interface='org.freedesktop.Notifications'" > '${monitor}' 2>&1 & exec tauri-driver --port ${port} --native-port ${port + 1} --native-driver '${driver}'`
   const child: ChildProcess = spawn(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', 'sh', '-c', script], {

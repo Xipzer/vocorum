@@ -593,6 +593,10 @@ export function Composer({
   // The agent starts or stops: the choice goes back to the first way (Send or Interrupt).
   useEffect(() => { setWay('interrupt') }, [choice, busy, channelId])
   const chosen = choice && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined
+  // How a message sent now goes, typed or spoken; `once`: that message alone goes that way.
+  const deliveryNow = (once?: Delivery) => (choice ? (once ?? chosen) : undefined)
+  // After a send the choice goes back to the first way, unless it was for that message alone.
+  const usedWay = (once?: Delivery) => { if (!once && !WAY_STICKS) setWay('interrupt') }
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -618,7 +622,9 @@ export function Composer({
         d.attachment = (await api.upload(d.blob,d.name,meta)).id
         await saveVoice(d.key,d).catch(() => {})
       }
-      const posted = await api.send(channelId,{ content:'', attachmentIds:[d.attachment], voice:true, ...(d.reply && reply(d.reply, d.ping ?? true)) })
+      // The way it was sent with, kept with the note: a retry goes the same way.
+      const posted = await api.send(channelId,{ content:'', attachmentIds:[d.attachment], voice:true, ...(d.reply && reply(d.reply, d.ping ?? true)), ...deliveryFields(d.delivery) })
+      if (d.delivery === 'fork') followFork(channelId, posted.id)
       store.confirmSent(posted)
       await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
       // The reply it answered is done; one chosen since belongs to the next message.
@@ -638,11 +644,16 @@ export function Composer({
     return () => window.clearTimeout(id)
   }, [tip])
   const [recorder, rec] = useRecorder({
-    // The reply and its @ are whatever the reply bar shows now, as the note is sent.
-    onNote: (audio) => void deliverVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing }),
+    // The reply and its @, and the way it goes, are whatever the box shows now, as the note is sent.
+    onNote: (audio) => {
+      const delivery = deliveryNow()
+      usedWay()
+      void deliverVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...(delivery && { delivery }) })
+    },
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason) => {
-      const kept: VoiceDraft = { key: voiceKey, blob: audio, name: voiceFile(audio), reason }
+      const delivery = deliveryNow()
+      const kept: VoiceDraft = { key: voiceKey, blob: audio, name: voiceFile(audio), reason, ...(delivery && { delivery }) }
       setDraft(kept)
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
       void saveVoice(kept.key, kept).catch(() => {})
@@ -898,7 +909,7 @@ export function Composer({
   }
   // `once`: this message alone goes that way (Alt+Enter queues one), the choice stays as it is.
   const send = async (once?: Delivery) => {
-    const delivery = choice ? (once ?? chosen) : undefined
+    const delivery = deliveryNow(once)
     if (matches.length && slashQuery !== '') {
       chooseCommand(matches[pick] ?? matches[0]!)
       return
@@ -931,7 +942,7 @@ export function Composer({
         onCancelReply()
       }
       if (local) clear()
-      if (!once && !WAY_STICKS) setWay('interrupt')
+      usedWay(once)
       try {
         const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
         // A fork from this thread: when its thread is made, it opens, if he stays and waits for it.
@@ -984,8 +995,8 @@ export function Composer({
             {!voiceBusy && (
               <>
                 {retained.reason && <span>{retained.reason}</span>}
-                {/* A note the microphone cut short was never sent: it takes the reply as it stands now. */}
-                <button className="button" onClick={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, reply: replyTo?.id, ping: replyPing } : retained)}>Retry</button>
+                {/* A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way. */}
+                <button className="button" onClick={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
                 {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
                 <button className="button" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
               </>

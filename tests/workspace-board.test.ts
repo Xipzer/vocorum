@@ -508,7 +508,14 @@ test('partial updates are limited to four a second per thread, with 429 and retr
   await th.send({ files: [file(liveBoard(1))] })
   const tick = (n: number) => put(id, 'now', { v: 1, block: { kind: 'step', id: 'now', label: `Tick ${n}` } })
   const results = []
-  for (let n = 0; n < 6; n++) results.push(await tick(n))
+  // The hub's clock stands still for the burst: on a loaded machine six requests in a row can
+  // take longer than the second the limit counts over.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+  try {
+    for (let n = 0; n < 6; n++) results.push(await tick(n))
+  } finally {
+    vi.useRealTimers()
+  }
   expect(results.slice(0, 4).map(r => r.status)).toEqual([200, 200, 200, 200])
   // Updates of one block in the same instant still order: each time is later than the last.
   const times = await Promise.all(results.slice(0, 4).map(async r => Date.parse(((await r.clone().json()) as { updated_at: string }).updated_at)))

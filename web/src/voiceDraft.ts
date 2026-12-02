@@ -1,8 +1,9 @@
 // Keep the original bytes until the hub acknowledges the message, not just the upload.
+import type { Delivery } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 
-/** `reason`: the microphone cut the recording short, so it was never sent. */
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string }
+/** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send. */
+export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery }
 const memory = new Map<string, VoiceDraft>()
 let opened: Promise<IDBDatabase> | undefined
 function database() {

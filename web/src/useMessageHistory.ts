@@ -10,6 +10,10 @@ type Anchor = { first: string; node: HTMLElement | null; y: number; height: numb
 // does), so a page is usually in before they reach the edge: no stop and bounce at the top,
 // then a jump of the scroll bar when the page lands.
 const nearTop = (el: HTMLElement) => el.scrollTop <= Math.max(96, el.clientHeight * 2)
+// Filling the pane on opening: the list is to be this much of a pane taller than the pane, in at
+// most this many pages (2 * KEEP_AT_BOTTOM messages, which reaching the end does not trim).
+const FILL_MARGIN = 0.5
+const FILL_PAGES = 7
 // It alone switches the browser's scroll anchoring off (data-prepending) while a page it asked
 // for is on its way: the list holds the view itself then.
 export function useMessageHistory(channel: string, entry: ChannelMessages | undefined, scroller: RefObject<HTMLDivElement | null>, follow: Following) {
@@ -22,9 +26,15 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // While the scroll bar is held, no page is added: the thumb follows the pointer only.
   const dragging = useRef(false)
 
+  // Opening a chat fills its pane at the window's real height: older pages load, without the
+  // reader asking, until the list overflows the pane by a margin or history ends.
+  const [filling, setFilling] = useState(true)
+  const filled = useRef(0)
+
   useLayoutEffect(() => {
     const el = scroller.current
     anchor.current = null; armed.current = 0; dragging.current = false; setState('ready')
+    filled.current = 0; setFilling(true)
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
   }, [channel, scroller])
 
@@ -35,11 +45,12 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     clearTimeout(fade.current)
     fade.current = window.setTimeout(() => { delete el.dataset.scrolling }, 700)
   }
-  const older = async () => {
+  // A page that fills the pane on opening leaves a reader at the newest message there.
+  const older = async (fill = false) => {
     const el = scroller.current, first = entry?.list[0]?.id
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     armed.current = 0
-    follow.release()
+    if (!fill) follow.release()
     // Use a message's position *in the content*. Someone can keep scrolling
     // during the request without being put back at their old screen position.
     // Not the oldest loaded message: once older ones land above it, it can lose its
@@ -75,6 +86,26 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     anchor.current = null; delete el.dataset.prepending; setState('ready')
   }, [entry, scroller, follow])
 
+  const topUp = useRef(() => {})
+  topUp.current = () => {
+    const el = scroller.current
+    if (!filling || !el?.clientHeight || !entry || entry.loading || anchor.current) return
+    // What the messages take, without the skeleton that stands in for the page on its way.
+    const tall = el.scrollHeight - (el.querySelector<HTMLElement>('.history-skeleton')?.offsetHeight ?? 0)
+    if (tall >= el.clientHeight * (1 + FILL_MARGIN) || state === 'error' || !entry.hasMore || !entry.list.length || filled.current >= FILL_PAGES) return setFilling(false)
+    filled.current++
+    void older(true)
+  }
+  useLayoutEffect(() => topUp.current(), [entry, state, filling])
+  // The pane can get its height after the chat opens (a panel beside it, the window restored).
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el || !filling) return
+    const observer = new ResizeObserver(() => topUp.current())
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [scroller, filling])
+
   // A gap's messages go in below its bar; what is above it, and on screen, stays put. One load
   // at a time: while another is on its way this does nothing, and is there to be asked again.
   const fill = async (after: string) => {
@@ -93,6 +124,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   }
   return {
     state, older, fill,
+    // The pane is still being filled: no "Load earlier messages" yet.
+    filling: filling && Boolean(entry?.hasMore),
     onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0) },
     onTouchStart: (e: React.TouchEvent) => { touchY.current = e.touches[0]?.clientY ?? 0 },
     onTouchMove: (e: React.TouchEvent) => {

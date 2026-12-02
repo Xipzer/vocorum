@@ -22,6 +22,8 @@ export function useMessageToolbar() {
   useEffect(() => () => { if (owner?.set === set) owner = null }, [])
   return { hot, warm: {
     onPointerEnter: (e: React.PointerEvent) => { if (e.pointerType !== 'touch' && !e.buttons && matchMedia('(any-hover: hover)').matches) take('pointer') },
+    // A menu that closed over the row leaves the pointer on it without an enter: moving it there takes the bar.
+    onPointerMove: (e: React.PointerEvent) => { if (owner?.set !== set && e.pointerType !== 'touch' && !e.buttons && matchMedia('(any-hover: hover)').matches) take('pointer') },
     onPointerDownCapture: (e: React.PointerEvent) => {
       pointer.current = e.pointerType
       if (e.pointerType !== 'touch') take('pointer')

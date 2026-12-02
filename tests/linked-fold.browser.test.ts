@@ -176,6 +176,17 @@ const places = (p: Page) =>
       return `${el.textContent} @ ${[r.left - from.left, r.top - from.top + list.scrollTop, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ')}`
     })
   })
+// The places once the list has settled: two readings in a row the same.
+async function settled(p: Page) {
+  let last = await places(p)
+  for (let i = 0; i < 40; i++) {
+    await p.waitForTimeout(150)
+    const now = await places(p)
+    if (now.join('\n') === last.join('\n')) return now
+    last = now
+  }
+  return last
+}
 // The rows that are not where they were.
 const moved = async (p: Page, before: string[]) => (await places(p)).filter((place, i) => place !== before[i])
 async function open(p: Page, title: string) {
@@ -197,7 +208,9 @@ test.skipIf(!behaviour)('opening ten threads in turn moves no row of the channel
   await visit(page, `${origin}/#/c/${ids[ROWS[0]!]}`)
   await row(page, ROWS[0]!).first().waitFor()
   await page.locator('.chat-title', { hasText: ROWS[0]! }).first().waitFor()
-  const before = await places(page)
+  // The working thread's run clock comes with the sessions, which can land after the list.
+  await row(page, WORKING).first().locator('.meta').waitFor()
+  const before = await settled(page)
   expect(before.length).toBeGreaterThan(20)
   // The third liaises with seven sessions and each of those with it; the others have no links.
   const counts: Record<string, string> = { [ROWS[2]!]: '7', ...Object.fromEntries(LINKED.map((title) => [title, '1'])) }
@@ -207,7 +220,9 @@ test.skipIf(!behaviour)('opening ten threads in turn moves no row of the channel
     // Its links have arrived by now, and they changed nothing either.
     await page.waitForTimeout(250)
     expect(await linked(page).count()).toBe(0)
-    expect(await moved(page, before), title).toEqual([])
+    const now = await settled(page)
+    const changed = Array.from({ length: Math.max(now.length, before.length) }, (_, i) => i).filter((i) => now[i] !== before[i])
+    expect(changed.map((i) => `${before[i]} => ${now[i]}`), title).toEqual([])
   }
 }, 120_000)
 

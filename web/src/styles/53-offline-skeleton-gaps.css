@@ -2,6 +2,11 @@
 .chat-history { scrollbar-gutter: stable; scrollbar-color: transparent transparent; }
 .chat-history[data-scrolling] { scrollbar-color: var(--scrollbar-active, #44444c) transparent; }
 .chat-history[data-prepending] { overflow-anchor: none; }
+/* Bottom-anchored, as in Discord: a history shorter than the pane stacks up from the message
+   box, the empty room above its start. */
+.chat-history { display: flex; flex-direction: column; }
+.chat-history > * { flex-shrink: 0; }
+.chat-history > :first-child { margin-top: auto; }
 .history-edge { display: flex; justify-content: center; }
 .history-edge button { display: inline-flex; align-items: center; gap: 4px; min-height: var(--control); color: var(--text-muted); font: 500 13px/18px var(--font); }
 .history-edge svg { transform: rotate(90deg); }

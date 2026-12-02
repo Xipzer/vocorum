@@ -206,3 +206,16 @@ test.skipIf(!ready)('history read far back is let go when the channel is left', 
   await scrollToTop()
   await expect.poll(shown).toBeGreaterThan(kept)
 })
+
+test.skipIf(!ready)('a chat that is not shown keeps only its newest messages while more keep arriving', async () => {
+  await visit(page, `${origin}/#/c/${demo.website.id}`)
+  await page.locator('.composer textarea').waitFor()
+  // Same page, so the store stays: only the route changes.
+  await page.evaluate(() => (location.hash = '#/overview'))
+  await page.waitForTimeout(300)
+  for (let i = 0; i < 130; i += 10) await Promise.all(Array.from({ length: 10 }, (_, k) => demo.website.send(`arriving while away ${i + k}`)))
+  await page.waitForTimeout(800)
+  await page.evaluate((id) => (location.hash = `#/c/${id}`), demo.website.id)
+  await page.locator('.messages .message', { hasText: 'arriving while away 129' }).waitFor()
+  expect(await shown()).toBeLessThanOrEqual(100)
+})

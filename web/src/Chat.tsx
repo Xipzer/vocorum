@@ -136,6 +136,10 @@ const SKELETON = [
   { name: 80, lines: [70, 56, 30] },
   { name: 104, lines: [48] },
 ]
+// Where a reader who had scrolled up left each chat: the first message at the top of the
+// view, and how far below the top it was. A reader at the newest message comes back there.
+const places = new Map<string, { id: string; y: number }>()
+
 function HistorySkeleton() {
   return (
     <div className="history-skeleton" role="status" aria-label="Loading earlier messages">
@@ -1116,6 +1120,8 @@ export function Chat({
     follow.stop(null)
     jumping.current++
   }, [])
+  // The place the reader left this chat at, until it is restored or given up.
+  const place = useRef(jumpTo ? undefined : places.get(channel.id))
   const history = useMessageHistory(channel.id, entry, scroller, follow)
   const isThread = THREAD_TYPES.has(channel.type)
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
@@ -1283,6 +1289,7 @@ export function Chat({
     // As Discord, new messages land on one frame. Sending from this window also brings a
     // reader who scrolled up straight to the bottom.
     if (entry?.sent && entry.sent !== lastSent.current) {
+      place.current = undefined
       follow.stop(el)
       follow.settle(el, 'end')
       setCaughtUp(true)
@@ -1292,6 +1299,28 @@ export function Chat({
     measure(el)
     readVisibleEnd()
   }, [list, entry?.list, entry?.sent, readVisibleEnd])
+  // Back where the reader left it, while that message is still loaded (far back history is let go
+  // on leaving): held there while the list catches up, until it is settled or the reader moves the view.
+  useLayoutEffect(() => {
+    const at = place.current, el = scroller.current
+    if (!at || !el || !entry) return
+    const row = document.getElementById(`m-${at.id}`)
+    const settled = !entry.loading && !history.filling
+    if (row && el.contains(row)) {
+      follow.scroll(el, el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - at.y)
+      follow.settle(el)
+      measure(el)
+    }
+    if (settled) place.current = undefined
+  }, [entry, history.filling])
+  useLayoutEffect(() => () => {
+    const el = scroller.current
+    places.delete(channel.id)
+    if (!el || follow.state === 'end' || glidingToEnd() || isEnd(el)) return
+    const view = el.getBoundingClientRect().top
+    const row = [...el.querySelectorAll<HTMLElement>('[id^="m-"]')].find((n) => n.getBoundingClientRect().top >= view)
+    if (row) places.set(channel.id, { id: row.id.slice(2), y: row.getBoundingClientRect().top - view })
+  }, [])
 
   const glidingToEnd = () => typeof follow.state === 'object' && follow.state.glide === 'end'
   const measure = (el: HTMLDivElement) => {
@@ -1303,17 +1332,20 @@ export function Chat({
   const toPresent = () => {
     const el = scroller.current
     if (!el) return
+    place.current = undefined
     setCaughtUp(true)
     setAway(false)
     follow.glide(el, 'end')
   }
   // Input stops a glide. One that was going to the end leaves the reader short of it: the bar is back.
   const stopGlide = () => {
+    place.current = undefined
     const el = scroller.current, toEnd = glidingToEnd()
     follow.stop(el)
     if (toEnd && el) measure(el)
   }
   const page = (el: HTMLDivElement, key: string) => {
+    place.current = undefined
     const max = el.scrollHeight - el.clientHeight
     const to = Math.min(max, Math.max(0, follow.heading(el) + (key === 'PageUp' ? -1 : 1) * pageStep(el)))
     // A step that reaches the end lands on the end as it is then, and is kept there. One that
@@ -1674,7 +1706,7 @@ export function Chat({
         }}
       >
         <div ref={content}>
-          {entry?.hasMore && entry.list.length > 0 && (history.state === 'loading' && entry.loading ? <HistorySkeleton /> : <div className="history-edge" aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
+          {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className="history-edge" aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
             <Icon name="back" size={14} /><span>{history.state === 'error' ? 'Could not load history. Try again' : 'Load earlier messages'}</span>
           </button></div>)}
           {entry && !entry.hasMore && dm && (

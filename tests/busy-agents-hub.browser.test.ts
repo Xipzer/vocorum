@@ -78,7 +78,7 @@ beforeAll(async () => {
   await waitFor(() => hub.sessions.summaryOf(thread.id)?.sendChoice === true && hub.sessions.summaryOf(thread.id)?.state === 'busy')
   await report([{ id: 'r-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
   owner = await pairedDevice(hub, 'chromium')
-  browser = await chromium.launch({ executablePath })
+  browser = await chromium.launch({ executablePath, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
 }, 120_000)
 
 afterAll(async () => {
@@ -157,3 +157,18 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
   await tag.filter({ hasText: 'Removed from the queue' }).waitFor()
   await line.getByRole('button', { name: /waiting/ }).waitFor({ state: 'detached' })
 }, 90_000)
+
+test.skipIf(!ready)('a voice note sent with Queue chosen reaches the bot queued, and is tagged so', async () => {
+  const page = await open()
+  const line = page.locator('.send-strip')
+  await line.getByRole('radio', { name: 'Queue' }).click()
+  const before = delivered.length
+  await page.getByRole('button', { name: 'Record a voice message' }).click()
+  await page.locator('.recording-label').waitFor()
+  await page.waitForTimeout(2500)
+  await page.keyboard.press('Enter')
+  const note = await waitFor(() => delivered.slice(before).find((m) => m.content === ''))
+  expect(note.delivery).toBe('queue')
+  await page.locator(`#m-${note.id} .queue-tag`, { hasText: 'Queued' }).waitFor()
+  expect(await line.getByRole('radio', { name: 'Interrupt' }).getAttribute('aria-checked')).toBe('true')
+}, 60_000)

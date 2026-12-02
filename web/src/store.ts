@@ -543,8 +543,12 @@ class Store {
       this.setMessages(m.channel_id, { ...page, waiting: mergeById(page.waiting ?? [], [m]) })
       return this.holdBack(m.channel_id)
     }
-    const list = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
-    this.setMessages(m.channel_id, { ...page, list, ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, list, page.gaps) }) })
+    const merged = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
+    // A chat nobody shows keeps only its newest messages, as when it was left: one an agent keeps
+    // posting to grew without end, and every message re-sorted the whole list.
+    const hidden = !this.shown.has(m.channel_id) && !page.loading && merged.length > KEEP_HIDDEN
+    const list = hidden ? merged.slice(-KEEP_HIDDEN) : merged
+    this.setMessages(m.channel_id, { ...page, list, ...(hidden && { hasMore: true, gaps: openGaps(list, page.gaps) }), ...(page.staleFrom && page.overdue && { gaps: hole(page.staleFrom, list, hidden ? openGaps(list, page.gaps) : page.gaps) }) })
   }
 
   dismissPrivateReply(channelId: string, id: string) {
