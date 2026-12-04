@@ -1,0 +1,53 @@
+// What each column of a markdown table holds, so the table can lay it out: numbers line up on
+// the right in even figures, short values and headers stay on one line, long text wraps.
+
+// A cell's text without its markdown marks: "**4.2%**" reads as "4.2%".
+export function cellText(cell: string): string {
+  return cell
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/\*\*|__|~~|\|\||`/g, '')
+    .replace(/(^|\s)[*_]|[*_](?=\s|$)/g, '$1')
+    .trim()
+}
+
+// A number with an optional sign, currency and unit ("1m 13s" counts as one), or two of them as a
+// range or pair ("93 / 62 Mbps", "£180–£420", "3–10 s"), optionally with a short note in brackets
+// ("(peak 135)"). Dates and times are not numbers here: they read left to right.
+const NUMBER = String.raw`[~≈<>≤≥±+\-−]?\s?[$£€¥]?(?:\d{1,3}(?:[,\u202f]\d{3})+|\d+)(?:[.,]\d+)?`
+const UNIT = String.raw`(?:\s?(?:%|‰|×|°[CF]?|[A-Za-zµμ]{1,9}(?:\/[A-Za-z]{1,4})?))?`
+const VALUE = String.raw`${NUMBER}${UNIT}(?:\s\d+(?:[.,]\d+)?\s?[A-Za-zµμ]{1,4}){0,2}`
+const NUMERIC = new RegExp(String.raw`^${VALUE}(?:\s?(?:[-–—/]|to|of|vs)\s?${VALUE})?(?:\s\([^()]{1,24}\))?$`, 'i')
+// Cells that say "nothing here" do not count either way.
+const BLANK = /^(?:|[-–—?]|n\/?a|none|tbd)$/i
+
+export function isNumericCell(cell: string): boolean {
+  return NUMERIC.test(cellText(cell))
+}
+
+// Most of the column's filled cells are numbers.
+export function isNumericColumn(cells: string[]): boolean {
+  const filled = cells.map(cellText).filter((c) => !BLANK.test(c))
+  const numbers = filled.filter((c) => NUMERIC.test(c)).length
+  return numbers > 0 && numbers * 2 > filled.length
+}
+
+// Headers up to this long stay on one line; longer ones wrap, balanced.
+export const SHORT_HEADER = 28
+
+export const SHORT_CELL = 20
+export const PROSE_CELL = 32
+
+export type ColumnKind = 'num' | 'short' | 'prose' | 'text'
+
+// Numbers, short values (none longer than 20 characters), prose (a cell longer than 32) or text
+// between. The first column holds the row labels, so it is never treated as numbers.
+export function columnKinds(head: string[], rows: string[][]): ColumnKind[] {
+  return head.map((_, j) => {
+    const cells = rows.map((r) => r[j] ?? '')
+    const longest = Math.max(0, ...cells.map((c) => cellText(c).length))
+    if (j > 0 && isNumericColumn(cells)) return 'num'
+    if (longest > PROSE_CELL) return 'prose'
+    if (longest <= SHORT_CELL) return 'short'
+    return 'text'
+  })
+}

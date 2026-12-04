@@ -10,6 +10,7 @@ mod secrets;
 #[cfg(desktop)]
 mod updates;
 mod uploads;
+mod voice;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -48,6 +49,7 @@ pub struct State {
   show_update_check: std::sync::atomic::AtomicBool,
   bundles: bundles::Bundles,
   uploads: uploads::Uploads,
+  voice: voice::Voice,
 }
 
 impl State {
@@ -274,6 +276,22 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   }
   #[cfg(target_os = "linux")]
   linux_media(&window);
+  // "He came back to the app": the page applies a new UI only then (see resumed()).
+  #[cfg(desktop)]
+  {
+    let target = window.clone();
+    let away: Arc<Mutex<Option<std::time::Instant>>> = Default::default();
+    window.on_window_event(move |event| {
+      if let tauri::WindowEvent::Focused(focused) = event {
+        let mut away = away.lock().unwrap();
+        if !focused {
+          away.get_or_insert_with(std::time::Instant::now);
+        } else if let Some(since) = away.take() {
+          resumed(&target, since.elapsed());
+        }
+      }
+    });
+  }
   #[cfg(windows)]
   {
     let target = window.clone();
@@ -291,6 +309,13 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
   tauri::async_runtime::spawn(async move { events.set_hidden(false).await });
   let _ = window;
   Ok(())
+}
+
+// Tells the page the app is in front again after `away` (window event "vocorum:resumed",
+// detail { hiddenMs }). On iOS the Swift side sends the same event (Resumed.swift).
+#[cfg(desktop)]
+fn resumed(window: &tauri::WebviewWindow, away: std::time::Duration) {
+  let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('vocorum:resumed', {{ detail: {{ hiddenMs: {} }} }}))", away.as_millis()));
 }
 
 // A window left in the background for half a minute asks WebView2 to give memory
@@ -411,6 +436,30 @@ async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<V
 #[tauri::command]
 async fn events_subscribe(state: tauri::State<'_, State>, channel: Channel<Value>) -> Result<(), String> {
   state.events.subscribe(channel).await;
+  Ok(())
+}
+
+#[tauri::command]
+async fn voice_open(state: tauri::State<'_, State>, query: String, channel: Channel<tauri::ipc::InvokeResponseBody>) -> Result<(), String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  state.voice.open(hub, query, channel).await;
+  Ok(())
+}
+
+// One frame to the hub: raw bytes are audio, {"text": ...} is one of the page's JSON ops.
+#[tauri::command]
+async fn voice_send(state: tauri::State<'_, State>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+  use tokio_tungstenite::tungstenite::Message;
+  let message = match request.body() {
+    tauri::ipc::InvokeBody::Raw(bytes) => Message::Binary(bytes.clone().into()),
+    tauri::ipc::InvokeBody::Json(value) => Message::Text(value.get("text").and_then(Value::as_str).ok_or("no text")?.to_string().into()),
+  };
+  state.voice.send(message).await
+}
+
+#[tauri::command]
+async fn voice_close(state: tauri::State<'_, State>) -> Result<(), String> {
+  state.voice.close().await;
   Ok(())
 }
 
@@ -659,7 +708,7 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -671,6 +720,7 @@ pub fn run() {
         show_update_check: Default::default(),
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
         uploads: Default::default(),
+        voice: Default::default(),
         #[cfg(desktop)]
         update: Mutex::new(None),
         #[cfg(desktop)]

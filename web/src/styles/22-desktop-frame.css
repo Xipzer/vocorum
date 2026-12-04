@@ -73,8 +73,7 @@
     justify-content: center;
     background: transparent;
   }
-  .search-field span,
-  .search-field kbd {
+  .search-field span {
     display: none;
   }
 }

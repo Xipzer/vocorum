@@ -69,3 +69,106 @@
     width: 100%;
   }
 }
+
+/* A run waiting a minute or more to retry: it does no work until then, so it reads red as a
+   failure. When it retries, and which attempt, are compact badges beside "Retrying". */
+.resume-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: var(--danger-text);
+  font: 600 14px/20px var(--font);
+}
+.resume-when > svg {
+  flex: none;
+}
+/* The badges wrap one by one beside "Retrying", not as a block under it. */
+.resume-when .wait-badges {
+  display: contents;
+}
+.wait-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.wait-badge {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-inline);
+  background: rgb(255 255 255 / 0.06);
+  color: var(--text-strong);
+  font: 500 12px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.wait-badge.strong {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+  color: var(--danger-text);
+  font-weight: 600;
+}
+.wait-badge.quiet {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-muted);
+}
+.resume-wait-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: 22px;
+  color: var(--text);
+  font: 400 14px/20px var(--font);
+}
+.resume-wait-why {
+  padding-left: 22px;
+}
+/* The controls: buttons side by side, a select on its own line under them. */
+.resume-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-left: 22px;
+}
+.resume-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.resume-buttons .button {
+  padding: 0 14px;
+}
+.resume-select .select {
+  margin: 0;
+}
+@media (max-width: 767px) {
+  .resume-wait-error .resume-error-text {
+    -webkit-line-clamp: 2;
+  }
+  /* On a phone the controls take the message's full width, as every bot button does there. */
+  .resume-actions {
+    padding-left: 0;
+  }
+  .resume-buttons {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .resume-select .select {
+    max-width: none;
+  }
+}
+
+/* A waiting line once handled: "Retry set for [Fri 4 Dec 12:05] [attempt 2]: …", as quiet subtext. */
+.settled-wait {
+  color: var(--text-muted);
+}
+.settled-wait .wait-badges {
+  vertical-align: top;
+}
+.settled-wait .wait-badge {
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+}

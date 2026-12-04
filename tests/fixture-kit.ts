@@ -1,0 +1,109 @@
+// Browser-test kit: a hub with the demo workstation, signed-in windows, stills for pairs, and a copy
+// of the app built with a stand-in client extension, for what an edition can add:
+// a rename suggester whose answers the page's localStorage sets.
+//   fixture.suggest   "name:<text>" | "none" | "note:<text>" | "error:<text>" | "hang" (default a name)
+//   fixture.suggestMs how long the answer takes
+//   fixture.apply     "1": the edition renames, recording `window.fixtureApplied`
+// `window.fixtureAsked` and `window.fixtureAborted` count the suggestions asked for and aborted.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { build, type Plugin } from 'vite'
+
+const root = path.resolve(import.meta.dirname, '..')
+
+const FIXTURE = `
+const get = (k) => localStorage.getItem(k)
+export const fixture = {
+  id: 'fixture',
+  renamer: {
+    name: 'Assistant',
+    suggestName(threadId, signal) {
+      window.fixtureAsked = (window.fixtureAsked || 0) + 1
+      signal.addEventListener('abort', () => { window.fixtureAborted = (window.fixtureAborted || 0) + 1 })
+      const mode = get('fixture.suggest') || 'name:Footbridge survey notes'
+      return new Promise((resolve, reject) => {
+        if (mode === 'hang') return
+        setTimeout(() => {
+          if (mode.startsWith('name:')) resolve({ name: mode.slice(5) })
+          else if (mode === 'none') resolve({ name: null })
+          else if (mode.startsWith('note:')) resolve({ name: null, note: mode.slice(5) })
+          else reject(new Error(mode.slice(6)))
+        }, Number(get('fixture.suggestMs') || 0))
+      })
+    },
+    ...(get('fixture.apply') === '1' ? { applyName: async (id, name) => { window.fixtureApplied = [id, name] } } : {}),
+  },
+}
+`
+
+const plugin: Plugin = {
+  name: 'vocorum-test-fixture',
+  enforce: 'pre',
+  resolveId: (id) => (id === 'virtual:fixture' ? '\0virtual:fixture' : null),
+  load: (id) => (id === '\0virtual:fixture' ? FIXTURE : null),
+  transform: (code, id) => (id.endsWith('/web/src/extensions.tsx') ? `${code}\nimport { fixture } from 'virtual:fixture'\nextensions.push(fixture as never)\n` : null),
+}
+
+let built: Promise<string> | null = null
+// The fixture app's folder, built once per test file.
+export function fixtureWeb(): Promise<string> {
+  built ??= (async () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-fixture-web-'))
+    await build({ configFile: path.join(root, 'web/vite.config.ts'), logLevel: 'error', plugins: [plugin], build: { outDir, emptyOutDir: true } })
+    return outDir
+  })()
+  return built
+}
+
+export type Size = { width: number; height: number; phone?: boolean }
+export const SIZES = { uhd: { width: 3840, height: 2160 }, laptop: { width: 1440, height: 900 }, phone: { width: 390, height: 844, phone: true } } satisfies Record<string, Size>
+export const shotName = (size: Size) => (size.phone ? 'phone' : String(size.width))
+
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+export const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((d) => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
+
+// A hub serving `webDir`, the demo bot's workstation, and signed-in windows of the owner.
+export async function startScene(webDir: string) {
+  const { chromium } = await import('playwright-core')
+  const { Hub } = await import('../src/hub.ts')
+  const { LOGIN, pairedDevice, startTestHub } = await import('./helpers.ts')
+  const { startDemoBot } = await import('./demo-bot.ts')
+  const t = await startTestHub({ extensions: [] })
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] })
+  await t.hub.start()
+  const owner = await pairedDevice(t.hub)
+  const demo = await startDemoBot(t.hub)
+  const browser = await chromium.launch({ executablePath: chrome })
+  const page = async (size: Size, storage: Record<string, string> = {}) => {
+    const c = await browser.newContext({ viewport: { width: size.width, height: size.height }, ...(size.phone && { isMobile: true, hasTouch: true }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+    const k = owner.cookie!.indexOf('=')
+    await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    await c.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
+    const p = await c.newPage()
+    p.setDefaultTimeout(10_000)
+    return p
+  }
+  const go = async (p: Awaited<ReturnType<typeof page>>, hash: string) => {
+    await p.goto(`${owner.origin}/${hash}`)
+    await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+    await p.evaluate("document.fonts.ready")
+  }
+  return {
+    t, owner, demo, browser, page, go,
+    async stop() {
+      await browser.close()
+      await demo.stop()
+      await t.cleanup()
+    },
+  }
+}
+
+// One still of a pair: <shots>/<row>-<size>-<stage>.png.
+export async function still(p: { waitForTimeout(ms: number): Promise<void>; screenshot(o: object): Promise<unknown> }, dir: string, row: string, size: Size, stage: string) {
+  fs.mkdirSync(dir, { recursive: true })
+  await p.waitForTimeout(250)
+  await p.screenshot({ path: path.join(dir, `${row}-${shotName(size)}-${stage}.png`), animations: 'disabled', caret: 'hide' })
+}

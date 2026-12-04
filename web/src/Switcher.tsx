@@ -173,6 +173,8 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} F`, 'Search'],
   [`${mod} /`, 'This list'],
   ['Shift Enter', 'New line'],
+  ['Alt Enter in an agent thread', 'Queue until its run ends'],
+  [`${mod} Shift Enter in an agent thread`, 'Ask in a fork'],
   [`${mod} B / I / U`, 'Bold, italic, underline in the message box'],
 ]
 

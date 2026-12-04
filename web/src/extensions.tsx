@@ -11,6 +11,17 @@ import type { Channel, HubState, SessionSummary } from './api.ts'
 // follows the label in its tooltip and accessible name.
 export type RailEntry = { label: string; image: string; presence?: 'down' | 'call' | null; count?: number; working?: boolean; status?: string }
 
+// Names for a thread, from an assistant the edition runs. `suggestName` reads the thread and
+// answers with a short name, or with `name: null` and a `note` saying why not ("model offline");
+// the Rename dialog waits about 50 s for it and aborts `signal` when it closes or gives up.
+// `applyName`, when given, renames in place of the hub's own rename. `name` is who suggests,
+// shown as "<name> is thinking…". Only the hub owner sees any of it.
+export type RenameSuggester = {
+  name: string
+  suggestName: (threadId: string, signal: AbortSignal) => Promise<{ name: string | null; note?: string }>
+  applyName?: (threadId: string, name: string) => Promise<void>
+}
+
 export type ClientExtension = {
   id: string
   title?: string
@@ -35,6 +46,8 @@ export type ClientExtension = {
     Column?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode
     owns?: (id: string) => boolean
   }
+  // With it, Rename on a thread opens a dialog with a Suggest button; without, it renames in the header.
+  renamer?: RenameSuggester
 }
 
 export const extensions: ClientExtension[] = []

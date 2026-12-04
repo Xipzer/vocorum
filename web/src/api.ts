@@ -61,6 +61,7 @@ export type Message = {
   reactions_summary?: Reaction[]
   pending?: boolean
   local?: boolean // shown the moment it was sent, until the hub's copy replaces it
+  nonce?: string // Discord's: the sender's own id for a send, so a send repeated is known as the same one
   local_voice?: { url: string; duration_secs?: number; waveform?: string } // a voice note shown sending: its recording on this device
   private_reply?: boolean // received on the viewer-only path
   pinned?: boolean
@@ -78,6 +79,9 @@ export type Channel = {
   thread_metadata?: { archived: boolean; locked?: boolean; archive_timestamp?: string; auto_archive_duration?: number }
   message_count?: number
   owner_id?: string
+  // Forums: their tags; posts in a forum: the ids of the tags applied.
+  available_tags?: ForumTag[]
+  applied_tags?: string[]
   // Who may do what here (type 0 role, 1 member), and what the viewer may do (decimal bits).
   permission_overwrites?: Overwrite[]
   permissions?: string
@@ -87,6 +91,7 @@ export type Channel = {
   // Why this channel takes no messages (a DM with a machine: agents work in project channels).
   note?: string | null
 }
+export type ForumTag = { id: string; name: string; moderated: boolean; emoji_id: string | null; emoji_name: string | null }
 export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string }
 export type Role = { id: string; name: string; color: number; hoist: boolean; position: number; permissions: string; managed?: boolean; mentionable: boolean }
 export type GuildMember = { user_id: string; roles: string[]; nick: string | null; joined_at: string }
@@ -118,6 +123,8 @@ export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.
 // Who is in which voice channel (Discord's voice state); channel_id null once they leave.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
 export type HubState = {
+  // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
+  features?: string[]
   voice_states?: VoiceState[]
   machine_icons?: Record<string, MachineIcon>
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.
@@ -189,6 +196,11 @@ export type SessionSummary = {
   lastStep?: string
   error?: string
 }
+// What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
+// text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
+export type ThreadLive =
+  | { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Array<{ id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }> }
+  | { thread_id: string; run: null }
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number }
 export type InteractionResult = { interactionId: string; acknowledged: boolean; type: number | null; data: any }
 
@@ -272,7 +284,7 @@ export const api = {
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
-  send: (channelId: string, body: { content: string; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number }) =>
+  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body }),
   edit: (channelId: string, messageId: string, content: string) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
@@ -285,6 +297,7 @@ export const api = {
     call(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`, { method: on ? 'PUT' : 'DELETE' }),
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
+  threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   patchThread: (channelId: string, body: { name?: string; archived?: boolean }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
   upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }) => {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
@@ -353,13 +366,13 @@ export const api = {
   devices: () => call<{ devices: DeviceInfo[] }>('/client/devices'),
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
-  newPost: (forumId: string, body: { name: string; content: string }) => call<{ thread: Channel; message: Message }>(`/client/channels/${forumId}/threads`, { method: 'POST', json: body }),
+  newPost: (forumId: string, body: { name: string; content: string; applied_tags?: string[] }) => call<{ thread: Channel; message: Message }>(`/client/channels/${forumId}/threads`, { method: 'POST', json: body }),
   welcome: (userId: string) => call<{ code: string; expires_at: number }>(`/client/users/${userId}/welcome`, { method: 'POST', json: {} }),
   guildEmojis: (id: string) => call<CustomEmojiInfo[]>(`/client/guilds/${id}/emojis`),
   patchGuild: (id: string, body: { name: string }) => call<Guild>(`/client/guilds/${id}`, { method: 'PATCH', json: body }),
   setGuildIcon: (id: string, image: Blob | null) => call<Guild>(`/client/guilds/${id}/icon`, image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
   createChannel: (guildId: string, body: { name: string; type?: 0 | 2 | 4 | 5 | 15; topic?: string | null; parent_id?: string | null; position?: number; permission_overwrites?: Overwrite[] }) => call<Channel>(`/client/guilds/${guildId}/channels`, { method: 'POST', json: body }),
-  patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
+  patchChannel: (id: string, body: { name?: string; topic?: string | null; parent_id?: string | null; position?: number; available_tags?: Array<Partial<ForumTag> & { name: string }>; applied_tags?: string[] }) => call<Channel>(`/client/channels/${id}/settings`, { method: 'PATCH', json: body }),
   reorderChannels: (guildId: string, moves: Array<{ id: string; position?: number; parent_id?: string | null }>) => call<{ channels: Channel[] }>(`/client/guilds/${guildId}/channels`, { method: 'PATCH', json: moves }),
   deleteChannel: (id: string) => call<{ deleted: string }>(`/client/channels/${id}`, { method: 'DELETE' }),
   requests: () => call<{ requests: HubRequest[] }>('/client/requests'),

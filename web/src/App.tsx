@@ -30,12 +30,14 @@ import { HubUpdateBadge } from './HubUpdate.tsx'
 import { loginError } from './login.ts'
 import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
+import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePanel } from './Workspace.tsx'
 import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
 import { boardAsks, clearAsked, markAsked } from './board-asks.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { isPhone, useMediaQuery } from './viewport.ts'
+import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
@@ -165,11 +167,18 @@ function navigate(next: string) {
   location.hash = next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`
 }
 
+// Runs as the route changes, before anything renders for the new one (the chat stack's copy).
+const beforeRoute: { current: ((next: string | null) => void) | null } = { current: null }
+
 function useRoute(): [string | null, (id: string) => void] {
   const read = () => (location.hash === '#/overview' ? 'overview' : location.hash === '#/inbox' ? 'inbox' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
   const [id, setId] = useState(read)
   useEffect(() => {
-    const onHash = () => setId(read())
+    const onHash = () => {
+      const next = read()
+      beforeRoute.current?.(next)
+      setId(next)
+    }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -386,13 +395,14 @@ function navStop(): number | null {
   delete document.documentElement.dataset['stack']
   return run.from + (run.to - run.from) * (eased ?? 1)
 }
-// `end` runs when the slide finishes or is cut short by another one.
-function navSlide(from: number, to: number, end?: () => void) {
+// `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
+// the same way: a chat over the one before it (chat-stack.ts).
+function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }) {
   if (navRun?.to === to && !end) return
   from = navStop() ?? from
   const root = document.documentElement
-  const list = document.querySelector<HTMLElement>('.sidebar')
-  const page = document.querySelector<HTMLElement>('.app > .chat')
+  const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
+  const page = pair?.top ?? document.querySelector<HTMLElement>('.app > .chat')
   const style = getComputedStyle(root)
   // The end of a swipe has less of the way to go and takes less time, never under half.
   const ms = navMs() * Math.max(0.5, Math.abs(to - from))
@@ -483,12 +493,16 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
 // left to pull the member list in from the right as Discord's app does, and right on it to put it away.
 // A panel with Back (Search, Pinned, ...) follows a swipe right off to the right, as iOS back does.
 // With the list open (`listed`) only a panel over it takes a swipe.
-function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }) {
+// `stacked`: with chats on the stack (chat-stack.ts) the one before shows beneath instead of the
+// list, and letting go past the mark goes back to it.
+type Stacked = { under: () => HTMLElement | null; back: (under: HTMLElement) => void }
+function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, pull: { current: ((open: boolean) => void) | null }, stacked: { current: Stacked | null }) {
   useEffect(() => {
     if (!enabled || !isPhone()) return
     let start: { x: number; y: number; t: number } | null = null
     let mode: 'back' | 'members' | 'close' | 'panel' | null = null
     let side: HTMLElement | null = null
+    let behind: HTMLElement | null = null
     // Where a push still on its way in had got to when the finger took it over.
     let base = 0
     let dx = 0
@@ -536,6 +550,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         still = motion() === 'auto'
         // A push still on its way in: the finger takes it from here.
         base = mode === 'back' ? (navStop() ?? 0) * window.innerWidth : 0
+        behind = mode === 'back' && !still ? (stacked.current?.under() ?? null) : null
         if ((mode === 'members' || mode === 'close') && !still) {
           root.dataset['pull'] = ''
           setPull(mode === 'close' ? 1 : 0)
@@ -558,10 +573,10 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         return
       }
       if (mode !== 'back') return setPull(mode === 'close' ? Math.max(0, 1 - dx / window.innerWidth) : Math.min(1, -dx / window.innerWidth))
-      const el = nav()
+      const el = behind ?? nav()
       const top = page()
       if (el && top) {
-        // iOS back: the thread slides off to the right, the list comes up from underneath.
+        // iOS back: the thread slides off to the right, the list (or the chat before) comes up from underneath.
         el.style.transition = top.style.transition = 'none'
         el.style.zIndex = '0'
         el.style.transform = `translateX(${(dx / window.innerWidth - 1) * 30}%)`
@@ -612,14 +627,28 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       }
       const done = dx > window.innerWidth * 0.3 || speed > 0.5
       if (still) return done ? onOpen() : undefined
-      const el = nav()
+      const el = behind ?? nav()
       const top = page()
+      const prior = behind
+      behind = null
       if (el && top) {
-        // From where the finger let go, on the same curve as a tap on Back.
-        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, () => {
+        const clear = () => {
           el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
           top.classList.remove('swiping')
-        })
+        }
+        // From where the finger let go, on the same curve as a tap on Back. The chat before
+        // takes over once this one is off screen.
+        if (prior) return navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, () => {
+          if (done) {
+            // Held where the slide ended until the chat before replaces both.
+            top.style.transform = 'translateX(100%)'
+            prior.style.transform = prior.style.filter = ''
+            return stacked.current?.back(prior)
+          }
+          clear()
+          prior.remove()
+        }, { top, under: prior })
+        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear)
         if (done) onOpen()
       }
     }
@@ -683,7 +712,7 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
         [
-          ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => sessionActions.rename?.(thread.id) }] : []),
+          ...(manage ? [{ label: 'Rename', icon: 'pencil' as const, run: () => renameThread(thread.id, title) }] : []),
           { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: 'Edit thread', icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
           { label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(thread.id) },
@@ -1805,7 +1834,7 @@ function Main() {
   const [linkSheet, setLinkSheet] = useState<SheetSpec | null>(null)
   useColumnKeys()
   // The header's back/list button: the drawer on phones, unfolds the channel list on desktop.
-  const showChannels = () => (isPhone() ? setDrawer(true) : toggleColumn('side', false))
+  const showChannels = () => (isPhone() ? backRef.current() : toggleColumn('side', false))
   const [guildPick, setGuildPick] = useState(() => localStorage.getItem('guild') ?? '')
   // Opening a channel moves the sidebar to its server and remembers it as that server's last.
   // A page (#/x/<id>) is in no server: the sidebar stays where it is.
@@ -1832,10 +1861,97 @@ function Main() {
     shown.current = drawer
     if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
   }, [drawer])
-  const openDrawer = useCallback(() => setDrawer(true), [])
+  // Phones: from one chat straight to another (a thread from its channel, a session from
+  // Overview or Mentions, a notification, a link) the new one pushes over the old, and Back pops
+  // back to it; with nothing left on the stack Back shows the list (chat-stack.ts).
+  const route = useRef(current)
+  const listed = useRef(drawer)
+  const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
+  const coming = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!location.hash) chatStack.clear()
+    // The chat being left, copied before it goes, to lie beneath the one coming in.
+    beforeRoute.current = (next) => {
+      coming.current?.remove()
+      coming.current = null
+      const chat = document.querySelector<HTMLElement>('.app > .chat')
+      if (!isPhone() || next === route.current || listed.current || popping.current || !chat || motion() === 'auto') return
+      coming.current = ghost(chat)
+      show(coming.current, 30)
+    }
+    return () => void (beforeRoute.current = null)
+  }, [])
+  useLayoutEffect(() => {
+    const from = route.current
+    const wasListed = listed.current
+    // The list shown counts until the next chat: a row tapped closes the list a render before
+    // its chat comes; the list swiped away back to the same chat says so itself (closeDrawer).
+    if (from === current) return void (drawer && (listed.current = true))
+    route.current = current
+    listed.current = drawer
+    const pop = popping.current
+    const left = coming.current
+    popping.current = coming.current = null
+    const page = document.querySelector<HTMLElement>('.app > .chat')
+    if (pop?.to === current) {
+      // Back: the chat leaves to the right over the one before, which comes up from beneath.
+      pop.under?.remove()
+      if (pop.over && page) navSlide(0, 1, () => pop.over!.remove(), { top: pop.over, under: page })
+      else pop.over?.remove()
+      return
+    }
+    if (!isPhone() || wasListed || !from || !current) {
+      left?.remove()
+      return chatStack.clear()
+    }
+    chatStack.moved(from, current)
+    if (!left || !page) return void left?.remove()
+    navSlide(1, 0, () => {
+      left.remove()
+      // Kept for a swipe back to show beneath; the last three only.
+      if (chatStack.top() === from) snapshots.set(from, left)
+      for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
+    }, { top: page, under: left })
+  }, [current, drawer])
+  const back = () => {
+    let to = chatStack.pop()
+    while (to && to === current) to = chatStack.pop()
+    if (!to) return setDrawer(true)
+    const chat = document.querySelector<HTMLElement>('.app > .chat')
+    const over = chat && motion() !== 'auto' ? ghost(chat) : undefined
+    if (over) show(over, 40)
+    popping.current = { to, over }
+    navigate(to)
+  }
+  const backRef = useRef(back)
+  backRef.current = back
+  const openDrawer = useCallback(() => backRef.current(), [])
+  const stacked = useRef<Stacked | null>(null)
+  stacked.current = {
+    under: () => {
+      const top = chatStack.top()
+      if (!top || top === current) return null
+      const copy = snapshots.get(top) ?? ghost(null)
+      show(copy, 30)
+      return copy
+    },
+    back: (under) => {
+      let to = chatStack.pop()
+      while (to && to === current) to = chatStack.pop()
+      if (!to) {
+        under.remove()
+        return setDrawer(true)
+      }
+      popping.current = { to, under }
+      navigate(to)
+    },
+  }
   const membersSwipe = useRef<((open: boolean) => void) | null>(null)
-  usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, membersSwipe)
-  const closeDrawer = useCallback(() => setDrawer(false), [])
+  usePhoneSwipes(!linkSheet && !modal, drawer, openDrawer, membersSwipe, stacked)
+  const closeDrawer = useCallback(() => {
+    listed.current = false
+    setDrawer(false)
+  }, [])
   useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
   // Wide screens: from 2400px an Activity column can stand beside every conversation, opened with
   // its header button and remembered on this device; width alone opens nothing.
@@ -2199,6 +2315,8 @@ function Main() {
     else if (id === DM_GUILD) location.hash = '#/dms'
   }
   const open = (id: string) => {
+    // The chat already open, from the list: no route change follows to say the list was left.
+    if (id === current) listed.current = false
     setModal(null)
     setRailLeft(null)
     setCurrent(id)
@@ -2235,6 +2353,7 @@ function Main() {
       </button>
       <Tooltips />
       <WhenHost />
+      <RenameHost />
       <Profiler id="sidebar" onRender={rendered}>
         <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} scheduled={panel?.kind === 'scheduled' && !panel.channelId} railPick={railPick} />
       </Profiler>

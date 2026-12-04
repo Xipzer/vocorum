@@ -40,7 +40,8 @@ beforeAll(async () => {
   const ch = await demo.kimaki.guild.channels.create({ name: 'swipes', parent: demo.kimaki.parentId })
   for (let i = 0; i < 12; i++) await ch.send(`Note ${i}\nA second line, so the chat fills the screen.`)
   await ch.send('```\n' + 'const wide = ' + 'x'.repeat(240) + '\n```')
-  await ch.send(`| ${Array.from({ length: 10 }, (_, i) => `column number ${i}`).join(' | ')} |\n|${' --- |'.repeat(10)}\n| ${Array.from({ length: 10 }, (_, i) => `value ${i}`).join(' | ')} |`)
+  // Two columns, so it stays a table on a phone (wider tables become cards), with a value too long to wrap.
+  await ch.send(`| Key | Value |\n| --- | --- |\n| wide | ${'x'.repeat(120)} |`)
   await ch.send({ content: 'A picture', files: [{ attachment: png(240, 160), name: 'picture.png' }] })
   await ch.send('The last note, a plain place to start a swipe.')
   chat = ch.id

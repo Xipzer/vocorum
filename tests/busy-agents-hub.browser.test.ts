@@ -104,22 +104,21 @@ async function open(): Promise<Page> {
 test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send, the list, a removal through the bot, and how the message left', async () => {
   const page = await open()
   const line = page.locator('.send-strip')
-  // The choice on the working line, Interrupt chosen, and what waits.
-  await line.getByRole('radiogroup', { name: 'How your next message reaches the agent' }).waitFor()
-  expect(await line.getByRole('radio', { name: 'Interrupt' }).getAttribute('aria-checked')).toBe('true')
+  const ways = page.locator('.composer .inline-ways')
+  // The ways in the box, and what waits on the line.
+  await ways.getByRole('button', { name: 'Interrupt' }).waitFor()
+  expect(await ways.getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Interrupt', 'Queue', 'Fork'])
   await line.getByRole('button', { name: '1 waiting' }).waitFor()
 
   // Queue one: the hub keeps the way on the message and hands it to the bot beside the text.
-  await line.getByRole('radio', { name: 'Queue' }).click()
   const input = page.locator('.composer textarea')
-  expect(await input.getAttribute('placeholder')).toBe('Queue for after the current work')
   await input.fill('Then write the numbers into the docs')
-  await input.press('Enter')
+  await ways.getByRole('button', { name: 'Queue' }).click()
   const sent = await waitFor(() => delivered.find((m) => m.content === 'Then write the numbers into the docs'))
   expect(sent.delivery).toBe('queue')
   const tag = page.locator(`#m-${sent.id} .queue-tag`)
   await tag.filter({ hasText: 'Queued' }).waitFor()
-  expect(await line.getByRole('radio', { name: 'Interrupt' }).getAttribute('aria-checked')).toBe('true')
+  expect(await input.inputValue()).toBe('')
 
   // The bot's next report lists it, ahead of the routine's.
   await report([{ id: 'm-1', messageId: sent.id, queuedAt: Date.now() }, { id: 'r-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: Date.now() }])
@@ -158,17 +157,16 @@ test.skipIf(!ready)('the hub and a bot that takes it: the choice, a queued send,
   await line.getByRole('button', { name: /waiting/ }).waitFor({ state: 'detached' })
 }, 90_000)
 
-test.skipIf(!ready)('a voice note sent with Queue chosen reaches the bot queued, and is tagged so', async () => {
+test.skipIf(!ready)('a voice note sent with the Queue in the box reaches the bot queued, and is tagged so', async () => {
   const page = await open()
-  const line = page.locator('.send-strip')
-  await line.getByRole('radio', { name: 'Queue' }).click()
+  const ways = page.locator('.composer .inline-ways')
+  await ways.getByRole('button', { name: 'Queue' }).waitFor()
   const before = delivered.length
   await page.getByRole('button', { name: 'Record a voice message' }).click()
   await page.locator('.recording-label').waitFor()
   await page.waitForTimeout(2500)
-  await page.keyboard.press('Enter')
+  await ways.getByRole('button', { name: 'Queue' }).click()
   const note = await waitFor(() => delivered.slice(before).find((m) => m.content === ''))
   expect(note.delivery).toBe('queue')
   await page.locator(`#m-${note.id} .queue-tag`, { hasText: 'Queued' }).waitFor()
-  expect(await line.getByRole('radio', { name: 'Interrupt' }).getAttribute('aria-checked')).toBe('true')
 }, 60_000)

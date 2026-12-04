@@ -5,7 +5,7 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
-import { Markdown, inline, keyValueBlock, type MarkdownContext } from './markdown.tsx'
+import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
@@ -172,34 +172,6 @@ function comparison(children: Component[]): { head: string[]; rows: Array<[strin
   return { head: [labels[0]!, ...groups.map((g) => g.rows[0]![1])], rows: labels.slice(1).map((label, j) => [label, groups.map((g) => g.rows[j + 1]![1])]) }
 }
 
-function Comparison({ table, ctx }: { table: NonNullable<ReturnType<typeof comparison>>; ctx: MarkdownContext }) {
-  return (
-    <div className="kv-table-wrap">
-      <table className="kv-table">
-        <thead>
-          <tr>
-            {table.head.map((h, j) => (
-              <th key={j} scope="col">
-                {inline(h, ctx, `h${j}`)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map(([label, values], r) => (
-            <tr key={r}>
-              <th scope="row">{inline(label, ctx, `r${r}`)}</th>
-              {values.map((v, j) => (
-                <td key={j}>{inline(v, ctx, `r${r}-${j}`)}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
-}
-
 // Whether an address is this attachment: its URL, its name as attachment://, or its id in the path.
 function same(url: unknown, a: Attachment) {
   if (typeof url !== 'string' || !url) return false
@@ -311,9 +283,18 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
     case 17: {
       const bar = accentBar(c['accent_color'])
       const table = comparison(c['components'] ?? [])
+      // A table sent as a container (Kimaki's tables, which Discord cannot draw) is drawn as the
+      // markdown table it was: the same layout, the message's lane, cards when narrow. Only a
+      // container that also says something with an accent or a spoiler keeps its box.
+      const drawn = table && (
+        <div className="markdown sent-table">
+          <MdTable block={{ head: table.head, align: table.head.map(() => null), rows: table.rows.map(([label, values]) => [label, ...values]) }} ctx={ctx} id={`c${c['id'] ?? ''}`} boxed />
+        </div>
+      )
+      if (drawn && !bar && !c['spoiler']) return drawn
       return (
         <div className={`container${bar ? ' accented' : ''}${c['spoiler'] ? ' spoiler-container' : ''}`} style={bar ? ({ '--bar': bar } as CSSProperties) : undefined}>
-          {table ? <Comparison table={table} ctx={ctx} /> : <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
+          {drawn || <Components components={c['components'] ?? []} ctx={ctx} interact={interact} disabled={disabled} channelId={channelId} files={files} />}
         </div>
       )
     }

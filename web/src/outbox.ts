@@ -1,0 +1,228 @@
+// What he sends goes out through here, so a message typed with no connection is not lost. It
+// shows in the chat at once, sending, and is kept on this device (localStorage) until the hub has
+// it: a reload, a force-quit or a restart finds it again, still sending, and it goes when the hub
+// can be reached, in the order it was written, once.
+//
+// Once: each message carries a nonce, as Discord's do, sent with `enforce_nonce`. A hub that keeps
+// them (feature `message-nonce`) answers a send it already has with that message and makes no
+// second, so after a lost answer the message is simply sent again; one it had and that was deleted
+// since answers 410, and the row goes without a resend. With an older hub the message is looked
+// for in the chat before it is sent again: his own, after what the chat held when he wrote it,
+// with the same words. Only one window sends at a
+// time (a lock), reading the list afresh for each message.
+//
+// A send the hub refuses (not one it never heard) comes off the list: its row goes, and its words
+// go back into the chat's message box with the hub's reason, as a refused send always did.
+import { ApiError, api, type Message } from './api.ts'
+import { deliveryFields, type Delivery } from './busy-contract.ts'
+import { writeDraft, readDraft } from './draft.ts'
+import { snowflakeGt, store } from './store.ts'
+
+export type Outgoing = {
+  nonce: string
+  author: string
+  channelId: string
+  content: string
+  flags?: number
+  reply?: { id: string; ping: boolean }
+  delivery?: Delivery
+  /** The newest message the chat held when he wrote it. */
+  after?: string
+  /** A send of it went out and its answer never came: the hub may have it. */
+  tried?: boolean
+}
+
+const KEY = 'outbox'
+// The hub's ids of the last messages that went out from here, so one is never taken for another.
+const CLAIMED = 'outbox:claimed'
+const RETRY_MS = [1_000, 3_000, 10_000, 30_000] as const
+
+const read = (): Outgoing[] => {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown
+    return Array.isArray(list) ? (list as Outgoing[]) : []
+  } catch { return [] }
+}
+const write = (list: Outgoing[]) => {
+  try {
+    if (list.length) localStorage.setItem(KEY, JSON.stringify(list))
+    else localStorage.removeItem(KEY)
+  } catch { /* storage full: what is in memory still goes */ }
+}
+const update = (nonce: string, change: (o: Outgoing) => Outgoing | null) =>
+  write(read().flatMap((o) => (o.nonce !== nonce ? [o] : (change(o) ?? []))))
+
+/** Not refused: the hub could not be reached, or was restarting, or asked to wait. */
+export const unreached = (e: unknown) => e instanceof ApiError && [0, 408, 429, 502, 503, 504].includes(e.status)
+
+// Discord's nonce: a number as a string, at most 25 characters; this one is a snowflake of now
+// with random low bits, so two windows never make the same one.
+const nonceNow = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) | BigInt(Math.floor(Math.random() * 0x3fffff)))
+
+// Who is told when a send of theirs is answered, while this page lives.
+const answers = new Map<string, { sent: (m: Message) => void; refused: (e: Error) => void }>()
+// A chat's message box, told when a send from it is refused: its words are in its draft again.
+const boxes = new Map<string, Set<(content: string, error: string) => void>>()
+
+/** The message box of a chat hears its refused sends. */
+export function onRefused(channelId: string, listener: (content: string, error: string) => void) {
+  const set = boxes.get(channelId) ?? new Set()
+  set.add(listener)
+  boxes.set(channelId, set)
+  return () => void set.delete(listener)
+}
+
+/** Sends a typed message, now or when the hub can be reached. Shows it at once. The promise
+ *  settles if this page is still open when the hub answers. */
+export function send(o: Omit<Outgoing, 'nonce' | 'author' | 'after'>, replyTo?: Message): Promise<Message> {
+  const me = store.data.state?.me.id
+  if (!me) return Promise.reject(new Error("Can't reach the hub. Check the connection and try again."))
+  const page = store.data.messages[o.channelId]
+  const after = page?.list.findLast((m) => !m.local)?.id ?? store.data.state?.channels.find((c) => c.id === o.channelId)?.last_message_id ?? undefined
+  const entry: Outgoing = { ...o, nonce: nonceNow(), author: me, ...(after && { after }) }
+  write([...read(), entry])
+  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce)
+  const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { sent, refused }))
+  void drain()
+  return answer
+}
+
+/** The messages of a chat still to go, to show after a reload. */
+export const waitingIn = (channelId: string) => read().filter((o) => o.channelId === channelId && o.author === store.data.state?.me.id)
+
+/** The hub's copy of a message shown sending has come (live, or in a page). */
+export function arrived(nonce: string, m: Message) {
+  if (!read().some((o) => o.nonce === nonce)) return
+  claim(m.id)
+  update(nonce, () => null)
+  answers.get(nonce)?.sent(m)
+  answers.delete(nonce)
+}
+
+let running: Promise<void> | null = null
+let again = false
+let timer: number | undefined
+let failures = 0
+
+/** Sends what waits, in order, until the list is empty or the hub cannot be reached. */
+export function drain(): Promise<void> {
+  if (running) {
+    again = true
+    return running
+  }
+  window.clearTimeout(timer)
+  const locks = (navigator as Navigator & { locks?: LockManager }).locks
+  const run = async () => {
+    do {
+      again = false
+      await (locks ? locks.request('vocorum-outbox', sendAll) : sendAll())
+    } while (again)
+  }
+  running = run().finally(() => { running = null })
+  return running
+}
+
+async function sendAll() {
+  for (;;) {
+    const me = store.data.state?.me.id
+    if (!me) return
+    const next = read().find((o) => o.author === me)
+    if (!next) {
+      failures = 0
+      return
+    }
+    try {
+      const had = next.tried && !keepsNonces() ? await already(next) : undefined
+      // Marked before it leaves: a page closed or reloaded while it is on its way may have sent
+      // it, and the next page asks a hub without nonces before sending it again.
+      if (!had && !next.tried) update(next.nonce, (o) => ({ ...o, tried: true }))
+      const posted = had ?? (await post(next))
+      failures = 0
+      done(next, posted)
+    } catch (e) {
+      if (unreached(e)) {
+        // It may have arrived (marked above): before it goes again, a hub without nonces is asked.
+        timer = window.setTimeout(() => void drain(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)])
+        return
+      }
+      // Sent before, and deleted since: it is not sent again, and its row goes.
+      if (e instanceof ApiError && e.status === 410) gone(next)
+      else refuse(next, e instanceof Error ? e : new Error(String(e)))
+    }
+  }
+}
+
+const post = (o: Outgoing) => api.send(o.channelId, {
+  content: o.content,
+  nonce: o.nonce,
+  enforce_nonce: true,
+  ...(o.flags && { flags: o.flags }),
+  ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
+  ...deliveryFields(o.delivery),
+})
+
+const claimed = (): string[] => {
+  try { return JSON.parse(localStorage.getItem(CLAIMED) ?? '[]') as string[] } catch { return [] }
+}
+const claim = (id: string) => {
+  try { localStorage.setItem(CLAIMED, JSON.stringify([...claimed().filter((x) => x !== id), id].slice(-100))) } catch { /* only a guard */ }
+}
+
+// His own message after what the chat held when he wrote it, with this nonce, or (where the hub
+// keeps none) with these words and not one that an earlier send from here turned out to be.
+async function already(o: Outgoing): Promise<Message | undefined> {
+  const { messages } = o.after ? await api.messagesAfter(o.channelId, o.after) : await api.messages(o.channelId)
+  const mine = messages.filter((m) => m.author.id === o.author && (!o.after || snowflakeGt(m.id, o.after)))
+  const byNonce = mine.find((m) => m.nonce === o.nonce)
+  if (byNonce || mine.some((m) => m.nonce)) return byNonce
+  const taken = new Set(claimed())
+  return mine.find((m) => m.content === o.content && !taken.has(m.id))
+}
+
+function done(o: Outgoing, posted: Message) {
+  claim(posted.id)
+  update(o.nonce, () => null)
+  store.confirmNonce(posted, o.nonce)
+  answers.get(o.nonce)?.sent(posted)
+  answers.delete(o.nonce)
+}
+
+const keepsNonces = () => Boolean(store.data.state?.features?.includes('message-nonce'))
+
+function gone(o: Outgoing) {
+  update(o.nonce, () => null)
+  store.dropNonce(o.channelId, o.nonce)
+  answers.get(o.nonce)?.refused(new Error('This message was sent and has been deleted since'))
+  answers.delete(o.nonce)
+}
+
+function refuse(o: Outgoing, error: Error) {
+  update(o.nonce, () => null)
+  store.dropNonce(o.channelId, o.nonce)
+  // Its words go back where he wrote them, ahead of anything typed there since: into the open
+  // message box, or into the chat's kept draft when its box is not open.
+  const listening = boxes.get(o.channelId)
+  if (listening?.size) for (const l of listening) l(o.content, error.message)
+  else {
+    const key = `draft:${o.channelId}`
+    const typed = readDraft(key)
+    writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
+    store.notice(error.message)
+  }
+  answers.get(o.nonce)?.refused(error)
+  answers.delete(o.nonce)
+}
+
+if (typeof window !== 'undefined') {
+  store.waitingIn = waitingIn
+  store.arrived = arrived
+  // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
+  window.addEventListener('online', () => void drain())
+  let online = store.data.online, me = store.data.state?.me.id
+  store.subscribe(() => {
+    const now = store.data.online, who = store.data.state?.me.id
+    if ((now && !online) || (who && who !== me)) void drain()
+    online = now
+    me = who
+  })
+}

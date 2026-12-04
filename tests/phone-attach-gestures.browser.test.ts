@@ -130,3 +130,71 @@ test.skipIf(!ready)('Back puts the sheet away and stays in the chat; closed any 
     expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(steps + 1)
   } finally { await page.context().close() }
 }, 60_000)
+
+test.skipIf(!ready)('the thumbnails scroll sideways under a finger, with momentum and the bounce at their ends, and never take the page back', async () => {
+  const page = await open('Strip')
+  try {
+    await page.locator('.composer > input[type=file]').setInputFiles(Array.from({ length: 9 }, (_, i) => ({ name: `shot-${i}.png`, mimeType: 'image/png', buffer: icon })))
+    await expect.poll(() => page.locator('.upload-thumb:not(.busy)').count()).toBe(9)
+    const strip = page.locator('.upload-row')
+    // iOS scrolls only a scroller a finger can land on: the row takes touches itself, scrolls
+    // only sideways, and keeps its bounce (contain, not none).
+    expect(await strip.evaluate((el) => { const s = getComputedStyle(el); return [s.pointerEvents, s.overflowX, s.touchAction, s.overscrollBehaviorX, el.scrollWidth > el.clientWidth] })).toEqual(['auto', 'auto', 'pan-x', 'contain', true])
+    // A finger's flick along it, on a thumbnail and in the space above them: it scrolls on after
+    // the finger lifts, and the chat stays.
+    const r = (await strip.boundingBox())!
+    const cdp = await page.context().newCDPSession(page)
+    const flick = async (x: number, y: number, dx: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    for (const y of [r.y + r.height - 30, r.y + 10]) {
+      await strip.evaluate((el) => el.scrollTo({ left: 0 }))
+      await flick(Math.round(r.x + r.width - 60), Math.round(y), -200)
+      await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(150)
+    }
+    // And back the other way, past its start: the page is not taken back to the list.
+    await flick(Math.round(r.x + 60), Math.round(r.y + r.height - 30), 300)
+    await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBe(0)
+    expect(await page.locator('.sidebar.open').count()).toBe(0)
+    await drag(page, [r.x + 40, r.y + r.height - 14], [r.x + 340, r.y + r.height - 14])
+    expect(await page.locator('.sidebar.open').count()).toBe(0)
+  } finally { await page.context().close() }
+}, 60_000)
+
+
+test.skipIf(!ready)('the thumbnails fade into the background at an end only while more of them lie past it', async () => {
+  const page = await open('Fades')
+  try {
+    await page.locator('.composer > input[type=file]').setInputFiles(Array.from({ length: 9 }, (_, i) => ({ name: `shot-${i}.png`, mimeType: 'image/png', buffer: icon })))
+    await expect.poll(() => page.locator('.upload-thumb:not(.busy)').count()).toBe(9)
+    const strip = page.locator('.upload-row')
+    // How far in from each end the row is faded (0 where it is whole), read from its mask.
+    const ends = () => strip.evaluate((el) => {
+      const s = getComputedStyle(el), mask = s.maskImage || s.getPropertyValue('-webkit-mask-image')
+      if (!mask || mask === 'none') return [0, 0]
+      return [parseFloat(s.getPropertyValue('--fade-start')), parseFloat(s.getPropertyValue('--fade-end'))]
+    })
+    const to = async (where: 'start' | 'middle' | 'end') => {
+      await strip.evaluate((el, where) => el.scrollTo({ left: where === 'start' ? 0 : where === 'end' ? el.scrollWidth : (el.scrollWidth - el.clientWidth) / 2 }), where)
+      await expect.poll(() => strip.evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth])).toSatisfy(([at, most]: number[]) => (where === 'start' ? at === 0 : where === 'end' ? Math.abs(at! - most!) <= 1 : at! > 0 && at! < most!))
+    }
+    // At the start, more lies past the right end only.
+    await expect.poll(ends).toEqual([0, 32])
+    const shot = async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `strip-fade-${name}.png`) }) }
+    await shot('start')
+    await to('middle')
+    await expect.poll(ends).toEqual([32, 32])
+    await shot('middle')
+    await to('end')
+    await expect.poll(ends).toEqual([32, 0])
+    await shot('end')
+    // Down to a few that fit: no fade at either end.
+    for (let i = 0; i < 6; i++) {
+      await page.locator('.upload-thumb').last().getByRole('button', { name: /^Remove/ }).tap()
+      await expect.poll(() => page.locator('.upload-thumb').count()).toBe(8 - i)
+    }
+    await expect.poll(ends).toEqual([0, 0])
+  } finally { await page.context().close() }
+}, 60_000)

@@ -40,6 +40,9 @@ model Channel {
   totalMessageSent    Int            @default(0)
   rateLimitPerUser    Int            @default(0)
   starterMessageId    String?
+  // Forums: their tags; forum posts: the ids of the tags applied (JSON).
+  availableTags       String?
+  appliedTags         String?
   messages            Message[]
   threadMembers       ThreadMember[]
   createdAt           DateTime       @default(now())

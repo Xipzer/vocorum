@@ -298,7 +298,8 @@ export class SearchIndex {
     if (names.length === 0) return null
     const channels = await this.hub.twin.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] } } })
     const picked = channels.filter((c) => names.some((n) => c.id === n || (c.name ?? '').toLowerCase() === n))
-    const ids = new Set(picked.map((c) => c.id))
+    // A thread is also found by a name it had before (thread-names.ts).
+    const ids = new Set([...picked.map((c) => c.id), ...names.flatMap((n) => this.hub.threadNames.everCalled(n))])
     for (const c of channels) if (c.parentId && ids.has(c.parentId)) ids.add(c.id)
     return [...ids]
   }

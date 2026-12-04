@@ -41,7 +41,7 @@ To try it on a few channels first, add `--channels <id>,<id>`. Roles and members
 | From Discord | On the hub |
 |---|---|
 | Categories, text and announcement channels | The same, in the same order |
-| Forums | A forum whose posts are threads. Tags are not kept |
+| Forums | A forum whose posts are threads, with the forum's tags and each post's tags |
 | Voice channels | The same, with who may connect and speak. Their text chat stays on Discord |
 | Roles: name, colour, order, shown separately, mentionable | The same, with the same ids |
 | Role and channel permissions | The same. The hub enforces viewing, sending, threads, files, reactions, pins, managing messages, channels, roles and the server, and Administrator |
@@ -53,7 +53,6 @@ To try it on a few channels first, add `--channels <id>,<id>`. Roles and members
 
 **Not imported** (the import's report says which of these your server has):
 - stage channels, and the text chat inside voice channels;
-- forum tags;
 - slow mode and the age-restricted mark;
 - role icons;
 - current timeouts;

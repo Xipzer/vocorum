@@ -63,10 +63,10 @@
 }
 .search-field span {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: left;
-}
-.search-field kbd {
-  font: 500 11px/14px var(--font);
-  color: var(--text-faint);
 }
 

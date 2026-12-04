@@ -103,6 +103,16 @@ const SCHEMA = [
     left_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, thread_id)
   )`,
+  // A device's own id for a message it sent (Discord's nonce with enforce_nonce): the same
+  // send again, after a lost answer or from an outbox, gives back the first message.
+  `CREATE TABLE IF NOT EXISTS message_nonces (
+    channel_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    nonce TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (channel_id, author_id, nonce)
+  )`,
   // One Web Push subscription per device (an installed PWA).
   `CREATE TABLE IF NOT EXISTS push_subscriptions (
     device_id TEXT PRIMARY KEY,
@@ -684,6 +694,15 @@ export class HubStore {
   // A person who is no longer in a guild keeps no settings for it.
   async dropGuildSettings(userId: string, guildId: string) {
     await this.db.execute({ sql: 'DELETE FROM user_guild_settings WHERE user_id = ? AND guild_id = ?', args: [userId, guildId] })
+  }
+
+  async messageByNonce(channelId: string, authorId: string, nonce: string): Promise<string | null> {
+    const [row] = await this.rows('SELECT message_id FROM message_nonces WHERE channel_id = ? AND author_id = ? AND nonce = ?', [channelId, authorId, nonce])
+    return row ? String(row['message_id']) : null
+  }
+
+  async saveNonce(channelId: string, authorId: string, nonce: string, messageId: string) {
+    await this.db.execute({ sql: 'INSERT OR IGNORE INTO message_nonces (channel_id, author_id, nonce, message_id, created_at) VALUES (?, ?, ?, ?, ?)', args: [channelId, authorId, nonce, messageId, Date.now()] })
   }
 
   async leftThreads(userId: string): Promise<string[]> {

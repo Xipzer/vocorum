@@ -76,7 +76,7 @@
    down to a few letters. The search action stays in the same place. */
 @container chat (min-width: 761px) and (max-width: 960px) {
   .chat-header:has(.crumb-parent) .search-field { width: 32px; padding: 0; justify-content: center; background: transparent; border-color: transparent; }
-  .chat-header:has(.crumb-parent) .search-field :is(span, kbd) { display: none; }
+  .chat-header:has(.crumb-parent) .search-field span { display: none; }
 }
 .channel .hash > svg {
   display: block;
@@ -84,7 +84,133 @@
 }
 .forum-bar {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 12px;
+}
+/* Forum tags: small pills on post cards; as toggles in the filter row and the new post's picker. */
+.forum-filter {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.forum-tags {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* On a phone the filter chips stay on one line and scroll sideways. */
+@media (max-width: 767px) {
+  .forum-filter > .forum-tags {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+.forum-bar > .button {
+  margin-left: auto;
+}
+.forum-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--fill-selected);
+  color: var(--text);
+  font: 500 12px/16px var(--font);
+  white-space: nowrap;
+}
+.forum-tag .emoji {
+  width: 14px;
+  height: 14px;
+}
+.forum-tag-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.forum-tag {
+  cursor: pointer;
+  transition: background-color var(--t-fast), border-color var(--t-fast);
+}
+@media (hover: hover) {
+  button.forum-tag:not(:disabled):hover {
+    background: var(--fill-press);
+  }
+}
+button.forum-tag[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.14);
+  color: var(--text-strong);
+}
+button.forum-tag:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+.forum-tag-menu .mark-options {
+  inset-inline-end: auto;
+  inset-inline-start: 0;
+  min-width: 200px;
+}
+.forum-tag-menu .mark-options label .forum-tag {
+  background: transparent;
+  padding: 0;
+  font-size: 14px;
+}
+.mark-clear {
+  clear: both;
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--r-control);
+  text-align: left;
+  color: var(--accent);
+  font: 500 14px/20px var(--font);
+}
+.mark-clear:hover {
+  background: var(--fill-hover);
+}
+.forum-post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.forum-tag-picker {
+  flex: none;
+}
+.forum-tag-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.forum-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.forum-tag-row > .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+.forum-tag-emoji .emoji {
+  width: 18px;
+  height: 18px;
+}
+.forum-tag-moderated {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 .forum-new {
   display: flex;

@@ -47,7 +47,7 @@ async function open(viewport: { width: number; height: number }, id: string, nam
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message ${name}`).waitFor()
+  await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
   return page
 }
 const pick = (page: Page, files: Array<{ name: string; mimeType: string; buffer: Buffer }>) => page.locator('.composer > input[type=file]').setInputFiles(files)
@@ -84,7 +84,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect([a.w, a.h, a.x, b.x - a.right, Math.round(box.y - a.bottom)]).toEqual([60, 60, 20, 8, 11 + 24])
       expect([box.x, box.w, box.h, box.bottom]).toEqual([16, viewport.width - 32, 58, empty.bottom])
       expect(await page.locator('.upload-thumb-open').first().evaluate((el) => [getComputedStyle(el).borderRadius, getComputedStyle(el.querySelector('img')!).objectFit])).toEqual(['16px', 'cover'])
-      expect([row.x, row.w]).toEqual([0, viewport.width])
+      // It scrolls between the box's edges, where Discord's clips its thumbnails.
+      expect([row.x, row.w]).toEqual([box.x, box.w])
       // A file with no picture: the same height, with its name.
       expect([file.h, file.x - b.right]).toEqual([60, 8])
       expect(file.w).toBeGreaterThan(100)
@@ -116,7 +117,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await options.waitFor()
       await options.locator('.sheet-preview img').evaluate((img: HTMLImageElement) => img.decode())
       expect(await options.locator('.sheet-title').innerText()).toBe('first.png')
-      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Remove file'])
+      expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
       const look = await options.evaluate((sheet) => {
         const box = (s: string) => sheet.querySelector(s)!.getBoundingClientRect()
         const pic = box('.sheet-preview img'), rows = box('.sheet-group'), wide = box('.sheet-wide'), title = box('.sheet-title')
@@ -289,7 +290,7 @@ test.skipIf(!ready)('a wide touch screen has no hover: the failed tile writes it
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   try {
     await visit(page, `${owner.origin}/#/c/${id}`)
-    await page.getByPlaceholder('Message Slate').waitFor()
+    await page.getByPlaceholder(/^Message "?Slate/).waitFor()
     await page.route('**/client/uploads', (route) => route.abort())
     await pick(page, [png('lost.png')])
     const failed = page.locator('.composer-box .upload-tile.failed .upload-error')

@@ -18,9 +18,14 @@ export function isToolOnly(m: Message) {
   return lines.length > 0 && lines.every((l) => TOOL_LINE.test(l))
 }
 
-// The tool lines of a run, all as subtext so older lines look like current ones.
+// The tool lines of a run, all as subtext so older lines look like current ones, each with the
+// message it is in (a thought's reasoning is kept by its message).
+export function stepEntries(messages: Message[]) {
+  return messages.flatMap((m) => m.content.split('\n').filter((l) => l.trim()).map((l) => ({ line: l.startsWith('-# ') ? l : `-# ${l}`, id: m.id })))
+}
+
 export function stepLines(messages: Message[]) {
-  return messages.flatMap((m) => m.content.split('\n').filter((l) => l.trim())).map((l) => (l.startsWith('-# ') ? l : `-# ${l}`))
+  return stepEntries(messages).map((s) => s.line)
 }
 
 // A tool line without its subtext marker and glyph: "shell _Build the docs_".

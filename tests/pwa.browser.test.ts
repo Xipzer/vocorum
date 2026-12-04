@@ -80,7 +80,7 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   await page.screenshot({ path: path.join(shots, '2-thread.png') })
 
   // Chat: the bot types, then answers.
-  const box = page.getByPlaceholder('Message Fix footer on short turns')
+  const box = page.getByPlaceholder('Message "Fix footer on short turns"')
   await box.fill('Also check the **archive** path')
   await box.press('Enter')
   await page.getByText('Got it: Also check the').waitFor()

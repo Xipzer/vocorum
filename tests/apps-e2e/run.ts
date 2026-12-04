@@ -178,6 +178,20 @@ try {
       const file = JSON.parse(result.body) as { size: number; filename: string }
       if (file.size !== 40 * 1024 * 1024 || file.filename !== `app test ${tag}.mp4` || !result.kept) throw new Error(`stored ${file.size} bytes as ${file.filename}, last piece ${result.kept ? 'right' : 'wrong'}`)
     })
+    // After the memory checks: a call leaves the webview's audio process running.
+    // WebKitGTK under WSL has no audio device, and opening the microphone hangs its page there.
+    if (linux) skip('joins a voice channel (the app holds the voice socket)', 'no audio device in the Linux test (WSL)')
+    else await check('joins a voice channel (the app holds the voice socket)', async () => {
+      const room = await channel.guild.channels.create({ name: `e2e voice ${tag}`, type: 2 })
+      const inRoom = () => hub.hub.twin.voiceStates().some((v) => v.channel_id === room.id && v.user_id === hub.ownerId)
+      await page.eval(`location.hash = '#/c/${room.id}'`)
+      await until('the Join voice button', () => page.eval<boolean>(`Boolean(document.querySelector('.voice-join'))`))
+      await page.eval(`document.querySelector('.voice-join').click()`)
+      await until('the hub to see him in the call', async () => inRoom())
+      await page.eval(`document.querySelector('[aria-label="Leave voice"]').click()`)
+      await until('the hub to see him leave', async () => !inRoom())
+      await page.eval(`location.hash = '#/c/${channel.id}'`)
+    })
     // Last: the browser it opens can count as the app's own process in the memory checks.
     if (win) await check('a click on a link opens it in the browser', async () => {
       // A page only the browser will ask for: the click must leave the app.

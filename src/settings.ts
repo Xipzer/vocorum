@@ -11,6 +11,7 @@ import { match, readBody, readJson } from './http.ts'
 import type { Hub } from './hub.ts'
 import { P, parseBits, THREAD_TYPES } from './access.ts'
 import { generateSnowflake } from 'discord-digital-twin/src'
+import { parseTags } from 'discord-digital-twin/src/forum-tags'
 import type { ChosenStatus, Overwrite } from './store.ts'
 import type { Viewer } from './client-api.ts'
 
@@ -294,14 +295,16 @@ export class Settings {
     return value as number
   }
 
-  // { name?, topic?, parent_id?, position? }; threads take a name only.
+  // { name?, topic?, parent_id?, position?, available_tags? }; threads take a name and applied_tags only.
   private async patchChannel(v: Viewer, id: string, body: Record<string, unknown>) {
     const channel = await this.channel(v, id)
     const thread = THREAD_TYPES.has(channel.type)
     const need = thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS
     if (!(thread && channel.ownerId === v.userId) && !(await this.hub.access.can(v.userId, id, need))) throw new HttpError(403, 'Missing permissions')
-    const update: { channelId: string; name?: string; topic?: string | null; parentId?: string | null; position?: number } = { channelId: id }
+    const update: Parameters<Hub['twin']['simulateChannelUpdate']>[0] = { channelId: id }
     if (body['name'] !== undefined) update.name = thread ? text(body['name'], 'name', 100) : channelName(text(body['name'], 'name', 100), channel.type)
+    if (thread && body['applied_tags'] !== undefined) update.appliedTags = await this.hub.community.postTags(v, channel.parentId, body['applied_tags'], parseTags<string[]>(channel.appliedTags, []))
+    if (!thread && body['available_tags'] !== undefined) update.availableTags = await this.hub.community.forumTags(id, body['available_tags'])
     if (!thread) {
       if (body['topic'] !== undefined) update.topic = body['topic'] === null || body['topic'] === '' ? null : text(body['topic'], 'topic', 1024)
       if (body['parent_id'] !== undefined && channel.type !== 4) update.parentId = await this.parent(v, channel.guildId!, body['parent_id'])

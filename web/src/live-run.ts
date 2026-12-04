@@ -1,0 +1,149 @@
+// What an agent is doing right now, beside its step lines: the reasoning it streams and its tools
+// with their progress, many times a second while it works (docs/live-runs.md). The hub keeps it for
+// the run only and so does this: in memory, for the threads someone here is looking at. Nothing
+// of it is in the chat's history, which keeps only the step lines. Each part of the chat listens
+// to its own thread, so an update draws the rows that show it and nothing else.
+//
+// THREAD_LIVE {thread_id, run, seq, reasoning: {block, offset, text} | null, tools} replaces the
+// reasoning from `offset` on; {thread_id, run: null} ends the run. GET /client/threads/{id}/live is
+// the whole state: asked for when a working thread is opened (or one open starts working), after a
+// reconnect, and when an event starts past the text held here.
+
+import { useSyncExternalStore } from 'react'
+import { api, type ThreadLive } from './api.ts'
+import { store } from './store.ts'
+
+export type LiveTool = { id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }
+export type LiveRun = { run: string; seq: number; block: string | null; text: string; tools: LiveTool[] }
+
+const runs = new Map<string, LiveRun>()
+// The run each thread last saw end, so an answer to an older question does not bring it back.
+const ended = new Map<string, string>()
+const listeners = new Map<string, Set<() => void>>()
+const asking = new Set<string>()
+// A thread nobody here looks at any more is let go a little later (a row that moves remounts).
+const leaving = new Map<string, ReturnType<typeof setTimeout>>()
+const LET_GO_MS = 5000
+
+function tell(threadId: string) {
+  for (const listener of listeners.get(threadId) ?? []) listener()
+}
+
+const watched = (threadId: string) => Boolean(listeners.get(threadId)?.size)
+
+// The whole state, as the hub answers it.
+function take(threadId: string, view: ThreadLive) {
+  if (!watched(threadId)) return
+  const now = runs.get(threadId)
+  if (view.run === null) {
+    if (now) ended.set(threadId, now.run)
+    if (runs.delete(threadId)) tell(threadId)
+    return
+  }
+  if (ended.get(threadId) === view.run || (now?.run === view.run && view.seq < now.seq)) return
+  runs.set(threadId, { run: view.run, seq: view.seq, block: view.reasoning?.block ?? null, text: view.reasoning?.text ?? '', tools: view.tools as LiveTool[] })
+  tell(threadId)
+}
+
+export function askLive(threadId: string) {
+  if (asking.has(threadId)) return
+  asking.add(threadId)
+  void api.threadLive(threadId).then((view) => take(threadId, view), () => {}).finally(() => asking.delete(threadId))
+}
+
+// One event: the reasoning from `offset` on, and the tools.
+export function applyLive(threadId: string, d: ThreadLive) {
+  if (!watched(threadId)) return
+  if (d.run === null) return take(threadId, d)
+  const now = runs.get(threadId)
+  if (now?.run === d.run && d.seq <= now.seq) return
+  ended.delete(threadId)
+  const same = now?.run === d.run ? now : null
+  const r = d.reasoning
+  const held = r && same?.block === r.block ? same.text : ''
+  // It starts past what is held here: an event was missed, so ask for the whole state.
+  if (r && r.offset > held.length) askLive(threadId)
+  const text = r ? (r.offset > held.length ? held : held.slice(0, r.offset) + r.text) : ''
+  runs.set(threadId, { run: d.run, seq: d.seq, block: r?.block ?? null, text, tools: d.tools as LiveTool[] })
+  tell(threadId)
+}
+
+store.onEvent((t, d) => {
+  if (t === 'THREAD_LIVE' && d?.thread_id) applyLive(d.thread_id, d as ThreadLive)
+  // Back from a lost connection: what changed meanwhile is unknown.
+  else if (t === 'RESYNC') for (const id of listeners.keys()) if (watched(id)) askLive(id)
+})
+
+// A thread looked at here starts working: a run may have begun before it was opened.
+let sessions = store.data.sessions
+store.subscribe(() => {
+  const was = sessions
+  sessions = store.data.sessions
+  if (was === sessions) return
+  for (const id of listeners.keys()) if (watched(id) && !runs.has(id) && sessions[id]?.state === 'busy' && was[id]?.state !== 'busy') askLive(id)
+})
+
+const subscribers = new Map<string, (listener: () => void) => () => void>()
+const subscribe = (threadId: string) => {
+  let fn = subscribers.get(threadId)
+  if (!fn) {
+    fn = (listener) => {
+      const set = listeners.get(threadId) ?? new Set()
+      const first = !set.size
+      set.add(listener)
+      listeners.set(threadId, set)
+      clearTimeout(leaving.get(threadId))
+      leaving.delete(threadId)
+      // Opened mid-run: the events so far are not here.
+      if (first && !runs.has(threadId) && store.data.sessions[threadId]?.state === 'busy') askLive(threadId)
+      return () => {
+        set.delete(listener)
+        if (set.size) return
+        leaving.set(threadId, setTimeout(() => {
+          leaving.delete(threadId)
+          if (set.size) return
+          runs.delete(threadId)
+          ended.delete(threadId)
+        }, LET_GO_MS))
+      }
+    }
+    subscribers.set(threadId, fn)
+  }
+  return fn
+}
+
+const none = () => () => {}
+
+export function useLiveRun(threadId: string): LiveRun | null {
+  return useSyncExternalStore(threadId ? subscribe(threadId) : none, () => (threadId ? (runs.get(threadId) ?? null) : null))
+}
+
+// One fact about the thread's run (a boolean or a string): a part that reads it is drawn again
+// only when that fact changes, not at every update.
+export function useLiveFact<T extends boolean | string>(threadId: string, read: (run: LiveRun | null) => T): T {
+  return useSyncExternalStore(threadId ? subscribe(threadId) : none, () => read(threadId ? (runs.get(threadId) ?? null) : null))
+}
+export const useLiveActive = (threadId: string) => useLiveFact(threadId, Boolean)
+
+// The reasoning of thoughts already over, by the step line's message, to open again later.
+const kept = new Map<string, string>()
+const KEEP = 200
+export const keepReasoning = (messageId: string, text: string) => {
+  if (!text || kept.get(messageId) === text) return
+  kept.delete(messageId)
+  kept.set(messageId, text)
+  if (kept.size > KEEP) kept.delete(kept.keys().next().value!)
+}
+export const keptReasoning = (messageId: string) => kept.get(messageId) ?? null
+
+// Shown or folded, remembered on this device: one choice for reasoning, one for tool progress.
+const KEYS = { reasoning: 'vocorum.steps.reasoning', progress: 'vocorum.steps.progress' }
+const shownListeners = new Set<() => void>()
+const onShown = (l: () => void) => (shownListeners.add(l), () => void shownListeners.delete(l))
+export function useShown(kind: keyof typeof KEYS): [boolean, (on: boolean) => void] {
+  const on = useSyncExternalStore(onShown, () => localStorage.getItem(KEYS[kind]) === '1')
+  return [on, (next) => {
+    localStorage.setItem(KEYS[kind], next ? '1' : '0')
+    for (const l of shownListeners) l()
+  }]
+}

@@ -1,0 +1,200 @@
+# Workspace starter kit
+
+Styles and a small script that make an agent's HTML page in the Workspace look like Vocorum:
+the app's colours and font, tables, buttons, form fields, cards, callouts, charts, and a bridge
+for buttons that talk back to the agent. Using it is optional. A page that ignores it still works.
+
+Pages run in a sandboxed iframe on the hub's content host, with no network: no CDNs, no fetch,
+no outside images or fonts. The kit is served by that same host, so it is the one thing a page
+can load besides what it has inline.
+
+## Use it
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deploy dashboard</title>
+  <link rel="stylesheet" href="/kit/v1/kit.css">
+  <script type="module" src="/kit/v1/kit.js"></script>
+</head>
+<body class="vk">
+  <main class="vk-page vk-stack">…</main>
+  <script type="module">
+    import { vk } from '/kit/v1/kit.js'
+    vk.chart('#sales', { type: 'bar', labels: ['Mon', 'Tue'], series: [{ name: 'Orders', values: [12, 19] }] })
+  </script>
+</body>
+</html>
+```
+
+- Always name a version (`/kit/v1/`), never `/kit/latest/`: a page is never rebuilt, and a
+  pinned version keeps drawing the same for as long as the page exists.
+- Put `class="vk"` on `<body>`. Bare elements inside it (headings, paragraphs, lists, links,
+  `code`, `pre`, `kbd`, `blockquote`, `hr`, inputs, selects, textareas, checkboxes, radios) get
+  the app's look. Every `vk-*` class beats those defaults.
+- Inline `<style>` and `<script>` are allowed. Images must be inline (`data:` or `blob:`).
+- `sample.html` beside this file uses everything below.
+
+## Theme
+
+`kit.css` sets the app's colour tokens as `--vk-*` custom properties on `:root`. Pages follow the
+host only: dark (the app's default) unless the Workspace says `og` (the app's OG theme) through
+the bridge, which sets `data-theme` on `<html>`. The system's light or dark preference is ignored,
+and a host asking for `light` gets dark: the app has no light theme. A light scheme, if one is
+approved, would be an additive change.
+
+| Variable | Use |
+| --- | --- |
+| `--vk-bg-0` … `--vk-bg-4` | Surfaces, darkest (most recessed) to most raised |
+| `--vk-surface`, `--vk-card`, `--vk-raised` | Page background, card, floating piece |
+| `--vk-text-strong`, `--vk-text`, `--vk-text-muted`, `--vk-text-faint`, `--vk-text-quiet` | Text, strongest to quietest |
+| `--vk-line`, `--vk-line-strong`, `--vk-line-card`, `--vk-line-raised` | Rules and borders |
+| `--vk-accent`, `--vk-accent-rgb`, `--vk-accent-ink`, `--vk-accent-text` | Brand fill, as `r g b`, text on it, accent as text |
+| `--vk-ok`, `--vk-warn`, `--vk-danger`, `--vk-danger-text`, `--vk-link`, `--vk-pink`, `--vk-cyan` | Signals |
+| `--vk-series-1`, `--vk-series-2`, `--vk-series-3` | Chart series |
+| `--vk-fill-hover`, `--vk-fill-selected`, `--vk-fill-press` | State overlays |
+| `--vk-r-inline` (4), `--vk-r-control` (8), `--vk-r-card` (8), `--vk-r-float` (12) | Radii |
+| `--vk-font`, `--vk-mono`, `--vk-control` (32) | Type and control height |
+
+The font is Inter, bundled in the kit (`/kit/v1/fonts/`, SIL Open Font License, licence beside it).
+
+## Classes
+
+**Layout:** `vk-page` (centred, padded), `vk-stack` (column, 16px gaps), `vk-row` (wrapping
+row, 8px gaps), `vk-spacer` (pushes the rest of a row right), `vk-grid` (auto-fitting cards),
+`vk-grid-2`, `vk-grid-3`, `vk-grid-4` (fixed columns that fold on narrow screens), `vk-span-2`.
+
+**Text:** `vk-muted`, `vk-faint`, `vk-small`, `vk-mono`, `vk-tabular`, `vk-text-ok`,
+`vk-text-warn`, `vk-text-bad`, `vk-text-accent`.
+
+**Cards:** `vk-card`, `vk-card-head` (title row), `vk-card-title`. Status cards:
+`vk-card vk-stat` holding `vk-stat-label`, `vk-stat-value`, `vk-stat-note`.
+
+**Callouts:** `vk-callout` plus `vk-callout-info`, `vk-callout-ok`, `vk-callout-warn` or
+`vk-callout-bad`; `vk-callout-title` for a bold first line.
+
+**Badges and pills:** `vk-badge` (square corners) or `vk-pill` (round), plus `-accent`, `-ok`,
+`-warn`, `-bad` (`vk-badge-ok`, `vk-pill-warn`, …); add `vk-dot` for a status dot.
+
+**Buttons:** `vk-btn` plus `vk-btn-primary`, `vk-btn-secondary` (the default look),
+`vk-btn-danger` or `vk-btn-ghost`; sizes `vk-btn-sm` (24px), default (32px), `vk-btn-lg` (40px);
+`vk-btn-block` for full width. On touch screens every button and field is at least 44px tall.
+
+**Forms:** `vk-form` (column of fields), `vk-field` (a `<label>` wrapping `vk-label`, the control
+and an optional `vk-hint`; add `vk-field-error` to mark it wrong), `vk-input`, `vk-select`,
+`vk-textarea`, `vk-check` (a `<label>` wrapping a checkbox or radio and its text), `vk-fieldset`.
+
+**Tables:** wrap in `vk-table-wrap` (scrolls sideways, card border), table `vk-table`, with
+`vk-table-zebra` for stripes and `vk-table-compact` for tight rows. Put `vk-num` on number
+cells and their header: right-aligned, tabular figures, and sorted by value. `vk-wrap` lets a
+long text column wrap. Add `vk-sortable` to the table to sort it by clicking a header (first
+click on a number column sorts largest first); `data-sort="…"` on a cell sorts by that value
+instead of its text, and `data-sortable="false"` on a header leaves that column alone.
+
+**Charts:** `vk-chart` (kit.js adds it), see below.
+
+## Script
+
+`kit.js` is an ES module with no dependencies that never touches the network. On load it makes
+`table.vk-sortable` sortable, draws `[data-vk-chart]` elements, and greets the Workspace. It
+exports `vk` and also sets `window.vk`.
+
+### Charts
+
+```js
+vk.chart('#builds', {
+  type: 'line',                       // or 'bar' (grouped bars)
+  labels: ['Mon', 'Tue', 'Wed'],
+  series: [                           // up to 3, in --vk-series-1..3
+    { name: 'Median', values: [3.6, 3.8, 3.7] },
+    { name: 'Slowest', values: [6.1, 7.4, 6.8] },
+  ],
+  height: 220,                        // optional, px
+  format: (v) => `${v} min`,          // optional, tooltip values
+  axisFormat: (v) => `${v}`,          // optional, y axis
+  zero: true,                         // optional, start a line chart's axis at 0 (bars always do)
+})
+```
+
+It draws an SVG with axes, grid lines, a legend for more than one series and a tooltip on
+hover, and redraws when its box resizes. It returns `{ update(spec), destroy() }`. Without
+script, put the spec in the element:
+
+```html
+<div data-vk-chart>
+  <script type="application/json">{ "type": "bar", "labels": ["A", "B"], "series": [{ "name": "n", "values": [1, 2] }] }</script>
+</div>
+```
+
+Tables can also be wired by hand: `vk.sortable(table)`, `vk.sortTable(table, column, 'ascending' | 'descending')`.
+For content added after load, call `vk.init(element)`.
+
+### Talking to the agent
+
+```js
+const reply = await vk.send('approve', { id: 42 })   // a named action, data at most 2 KB of JSON
+await vk.message('Why did the 14:20 deploy fail?')   // put text in the person's message box
+await vk.openLink('https://example.com')             // the Workspace asks before opening it
+vk.onContext((context) => { /* theme, displayMode, … */ })
+```
+
+Each resolves to `{ ok: true, result }` or `{ ok: false, error }` and never throws. An action
+goes to the agent that wrote the page as a new turn; a message is put in the person's message
+box and only goes out when they press Send. Opened outside the Workspace (no parent page), every
+call answers `{ ok: false, error: 'No Workspace is listening.' }` and posts nothing.
+
+Without script:
+
+```html
+<button class="vk-btn vk-btn-primary" data-vk-action="deploy" data-vk-data='{"branch":"main"}'>Deploy</button>
+<button class="vk-btn" data-vk-message="Explain the failing test">Ask</button>
+<form data-vk-action="schedule">…<button class="vk-btn vk-btn-primary">Schedule</button></form>
+```
+
+A form with `data-vk-action` sends its fields as the data (a submit button's own
+`data-vk-action` and `data-vk-data` override the form's). While a call is out, the element has
+`aria-busy="true"`; afterwards `data-vk-state="sent"` or `"failed"`, and a `vk:result` event
+bubbles from it with the reply as `detail`.
+
+### The bridge, for the Workspace side
+
+JSON-RPC 2.0 over `postMessage` to `window.parent`, a subset of MCP Apps (protocol `2026-01-26`):
+
+| From the page | When | params |
+| --- | --- | --- |
+| `ui/initialize` (request) | on load | `{ appInfo: { name: <title>, version: 'vocorum-kit-v1' }, appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] }, protocolVersion }` |
+| `ui/notifications/initialized` | after the host answers | `{}` |
+| `vocorum/action` (request) | `vk.send` | `{ name, data }` |
+| `ui/message` (request) | `vk.message` | `{ role: 'user', content: [{ type: 'text', text }] }` |
+| `ui/open-link` (request) | `vk.openLink` | `{ url }` |
+
+The page reads `hostContext` from the `ui/initialize` answer and from
+`ui/notifications/host-context-changed`; `theme: 'og'` sets `data-theme="og"`, any other value
+sets `data-theme="dark"`.
+
+`ui/message` carries `content` as a list of content items, as the MCP Apps SDK sends it (the
+spec's text shows a single item). The host must accept a list; the kit sends one text item.
+It answers `ping` and `ui/resource-teardown` with `{}`. Requests the host does not answer settle
+as failed after 15 seconds (3 for the greeting). Messages are only accepted from the parent window.
+
+### Serving it
+
+The content host serves `/kit/v<N>/…` immutable with a long cache. The page's origin is opaque
+(sandbox without `allow-same-origin`), so module scripts and fonts load with CORS: the kit's
+responses need `Access-Control-Allow-Origin: *`.
+
+## Versions
+
+- `web/workspace-kit/v<N>/` is the source of version N, committed as served. `pnpm build:web`
+  copies every version folder to `web/dist/workspace-kit/v<N>/` and writes
+  `web/dist/workspace-kit/manifest.json`: `latest`, and each version's files with bytes and sha256.
+- A page names its version and is never rebuilt, so **anything that could change how an
+  existing page draws goes into a new version beside the old one** (copy `v1` to `v2` and change
+  `v2`). Old versions stay in the source and in dist for good.
+- Additive fixes may stay in the same version: a new class, a new function, a bug fix that only
+  makes broken output right.
+- Bundled libraries are pinned copies inside the version folder with their licence beside them.
+  v1 has none beyond the Inter font.

@@ -26,6 +26,7 @@ import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
+import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 
 const INTERACTION_WAIT_MS = 3000
 const MAX_SELECTED_MESSAGES = 100
@@ -39,6 +40,17 @@ const str = (value: unknown, name: string): string => {
   if (typeof value !== 'string' || value.length === 0) throw new HttpError(400, `${name} is required`)
   return value
 }
+// Discord's nonce: a string or number of at most 25 characters, kept as text.
+const nonceOf = (value: unknown): string | null => {
+  if (value === undefined || value === null) return null
+  const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : typeof value === 'string' ? value : ''
+  if (!text || text.length > 25) throw new HttpError(400, 'nonce must be a string or whole number of at most 25 characters')
+  return text
+}
+
+// In /client/state features: a send with a nonce and enforce_nonce happens once (postMessage).
+export const MESSAGE_NONCE_FEATURE = 'message-nonce'
+
 const badDelivery = (): never => {
   throw new HttpError(400, 'delivery must be queue or fork')
 }
@@ -438,7 +450,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE],
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
@@ -447,7 +459,8 @@ export class ClientApi {
       // Primary guild only: kept for older clients, use guilds and guildCommands.
       guild: primary ? { id: primary.id, name: primary.name } : null,
       channels: channels.filter((c) => !THREAD_TYPES.has(c.type)).map(withPerms),
-      threads: channels.filter((c) => THREAD_TYPES.has(c.type)).map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId })),
+      // original_title, title_history, role_line, lifecycle: thread-names.ts.
+      threads: channels.filter((c) => THREAD_TYPES.has(c.type)).map((c) => ({ ...withPerms(c), last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) })),
       // color: the name colour from the user's profile (0xRRGGBB or null).
       // pending: never had a device (imported from Discord, or invited and not joined yet).
       users: users.map((u) => ({ ...userToAPI(u), color: profiles[u.id]?.color ?? null, ...(pending.has(u.id) && { pending: true }) })),
@@ -719,7 +732,39 @@ export class ClientApi {
 
   // --- writes
 
-  async postMessage(v: Viewer, channelId: string, body: Body) {
+  // Sends in flight per (channel, author, nonce): the same send twice at once makes one message.
+  private sending = new Map<string, Promise<Awaited<ReturnType<ClientApi['post']>>>>()
+
+  // With a nonce and enforce_nonce (Discord's), a send this person already made here comes back
+  // as that message, and nothing new is made, posted or delivered: an outbox may send again
+  // after a lost answer, a reload or a restart.
+  async postMessage(v: Viewer, channelId: string, body: Body): Promise<Awaited<ReturnType<ClientApi['post']>>> {
+    const nonce = nonceOf(body['nonce'])
+    if (nonce === null || body['enforce_nonce'] !== true) return this.post(v, channelId, body, nonce)
+    const key = `${channelId}\0${v.userId}\0${nonce}`
+    const running = this.sending.get(key)
+    if (running) return running
+    const send = (async () => {
+      const earlier = await this.hub.store.messageByNonce(channelId, v.userId, nonce)
+      if (earlier) return this.sentBefore(v, channelId, earlier)
+      const message = await this.post(v, channelId, body, nonce)
+      await this.hub.store.saveNonce(channelId, v.userId, nonce, message.id)
+      return message
+    })().finally(() => this.sending.delete(key))
+    this.sending.set(key, send)
+    return send
+  }
+
+  private async sentBefore(v: Viewer, channelId: string, messageId: string) {
+    const channel = await this.channel(v, channelId)
+    const row = await this.prisma.message.findUnique({ where: { id: messageId } })
+    // Sent, and deleted since: it is not sent again.
+    if (!row) throw new HttpError(410, 'This message was sent and has been deleted since')
+    const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
+    return messageToAPI(row, author, channel.guildId ?? undefined)
+  }
+
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null) {
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
     if (channel.type === ChannelType.GuildCategory) throw new HttpError(400, 'Cannot post here')
@@ -748,6 +793,7 @@ export class ClientApi {
         content: '',
         messageReference: { type: 1, message_id: source.id, channel_id: source.channelId, ...(from?.guildId && { guild_id: from.guildId }) },
         extra: { message_snapshots: [messageSnapshot(source)] },
+        ...(nonce !== null && { nonce }),
       })
       // The forwarder could read the source: its files go with the forward, even to another server, and stay after the source is deleted.
       await this.hub.noteForward(forwarded, true)
@@ -774,6 +820,7 @@ export class ClientApi {
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
       ...(delivery && { extra: { delivery } satisfies { delivery: Delivery } }),
+      ...(nonce !== null && { nonce }),
     })
     return sent(message)
   }
@@ -878,7 +925,9 @@ export class ClientApi {
       await this.hub.twin.simulateThreadRename({ channelId, userId: v.userId, name: body['name'].trim().slice(0, 100) })
     }
     if (typeof body['archived'] === 'boolean') await this.hub.twin.simulateThreadArchive({ channelId, archived: body['archived'] })
-    return channelToAPI(await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } }))
+    if (body['role_line'] === null || typeof body['role_line'] === 'string') await this.hub.threadNames.setRole(channelId, body['role_line'] as string | null)
+    const updated = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
+    return { ...channelToAPI(updated), ...this.hub.threadNames.fields(channelId, Boolean(updated.archived)) }
   }
 
   async uploadStream(req: http.IncomingMessage, device: DeviceRow) {

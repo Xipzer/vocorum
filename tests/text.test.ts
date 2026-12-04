@@ -37,6 +37,14 @@ test('a page moves to a newer build only when that costs the person nothing', as
   expect(mayReload({ hidden: false, busy: false, sinceTouch: 2 * minute, sinceShown: 1_000 })).toBe(true)
   expect(mayReload({ hidden: false, busy: false, sinceTouch: 400, sinceShown: 1_000 })).toBe(false)
   expect(mayReload({ hidden: false, busy: false, sinceTouch: 2 * minute, sinceShown: 4_000 })).toBe(false)
+  // An app back at the front: yes, unless he is writing in a box or a call, recording or upload runs.
+  const { mayReloadOnResume } = await import('../web/src/fresh.ts')
+  expect(mayReloadOnResume({ busy: false, typing: false })).toBe(true)
+  expect(mayReloadOnResume({ busy: false, typing: true })).toBe(false)
+  expect(mayReloadOnResume({ busy: true, typing: false })).toBe(false)
+  // A moment away (a system menu or dialog had focus) is not a return; a switch to another app is.
+  expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 400 })).toBe(false)
+  expect(mayReloadOnResume({ busy: false, typing: false, hiddenMs: 2_000 })).toBe(true)
 })
 
 test("a linked session's line names this session, the threads he can see, and calls the rest another session", async () => {
@@ -48,4 +56,16 @@ test("a linked session's line names this session, the threads he can see, and ca
   expect(line('Thanks <#200000000000000002>, <@7>.')).toBe('Thanks #Release notes page, @alice.')
   expect(line('Asked <#300000000000000003> for the build.')).toBe('Asked another session for the build.')
   expect(line('Asked <#300000000000000003>.')).not.toMatch(/<#|#channel|\u0001/)
+})
+
+test("a message head shows its time as Discord's does: the time today, Yesterday at the time, else the date and the time", async () => {
+  const { clock, headTime, shortDate } = await import('../web/src/text.ts')
+  const now = new Date(2026, 11, 1, 12, 0)
+  const at = (d: Date) => d.toISOString()
+  const today = new Date(2026, 11, 1, 0, 19), yesterday = new Date(2026, 10, 30, 19, 38), before = new Date(2026, 10, 28, 7, 5)
+  expect(headTime(at(today), now)).toBe(clock(at(today)))
+  expect(headTime(at(yesterday), now)).toBe(`Yesterday at ${clock(at(yesterday))}`)
+  expect(headTime(at(before), now)).toBe(`${shortDate(before)} ${clock(at(before))}`)
+  // Across a month and a year.
+  expect(headTime(at(new Date(2026, 11, 31, 23, 0)), new Date(2027, 0, 1, 1, 0))).toMatch(/^Yesterday at /)
 })

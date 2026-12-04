@@ -49,11 +49,11 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
     const alpha = await thread('Alpha'), beta = await thread('Beta')
     const p = await context(browser, owner, LOGIN)
     await visit(p, `${owner.origin}/#/c/${alpha}`)
-    await p.getByPlaceholder('Message Alpha').waitFor()
+    await p.getByPlaceholder('Message "Alpha"').waitFor()
 
     // A thread clicked in the channel list, then pasted: the text is in its box, which has focus.
     await p.locator('.sidebar .channel', { hasText: 'Beta' }).click()
-    const box = p.getByPlaceholder('Message Beta')
+    const box = p.getByPlaceholder('Message "Beta"')
     await box.waitFor()
     expect(await inBox(p)).toBe(false)
     await paste(p, { text: 'pasted words' })

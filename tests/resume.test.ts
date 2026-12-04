@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Component, Message } from '../web/src/api.ts'
-import { errorText, rowMore, explain, isFailure, isRetryOnly, resumeCause, resumeControl, resumeParts, retryReason } from '../web/src/resume.ts'
+import { errorText, rowMore, explain, isFailure, isRetryOnly, isWaiting, resumeCause, resumeControl, resumeParts, retryReason, waitFor, waitLine } from '../web/src/resume.ts'
 
 const button = (custom_id: string, label = 'Resume'): Component => ({ type: 2, style: 1, label, custom_id })
 const select = (custom_id: string): Component => ({ type: 3, custom_id, options: [{ label: 'GPT-5.2', value: 'openai/gpt-5.2' }] })
@@ -58,3 +58,37 @@ test('retry lines in both forms, and the failure they lead to', () => {
   expect(isFailure(bot('✗ ECONNREFUSED'))).toBe(true)
   expect(isFailure(bot('Done ✗'))).toBe(false)
 })
+
+test('a run waiting to retry: Retry now and Switch model share the wait id; login comes first', () => {
+  expect(resumeControl('run-resume:a9:wait')).toEqual({ attempt: 'a9', cause: 'wait', model: null })
+  const parts = resumeParts([row(button('run-resume:a9:wait', 'Retry now')), row(select('run-resume:a9:wait'))])
+  expect(parts?.controls.map((c) => [c.type, c['custom_id']])).toEqual([[2, 'run-resume:a9:wait'], [3, 'run-resume:a9:wait']])
+  expect(isWaiting(parts!.controls)).toBe(true)
+  expect(resumeCause(parts!.controls)).toBe('wait')
+  expect(explain('wait')).toBe('It retries by itself then. Retry now, or carry on with another model.')
+  const login = [button('run-resume:a9:login', 'How to log in'), button('run-resume:a9:wait', 'Retry now'), select('run-resume:a9:wait')]
+  expect(resumeCause(login)).toBe('login')
+  expect(isWaiting(login)).toBe(true)
+  expect(explain('login', undefined, true)).toBe("The model's login expired. Log in again, then Retry now, or carry on with another model.")
+  expect(isWaiting([button('run-resume:a7:network')])).toBe(false)
+})
+
+test('a long retry line, with its time as markup or as text; a short one is not a wait', () => {
+  expect(waitLine('-# retrying <t:1796385900:R>, at <t:1796385900:f> (attempt 2): This request would exceed your account\'s rate limit')).toEqual({ at: 1796385900000, relative: '', when: '', attempt: 2, error: 'This request would exceed your account\'s rate limit' })
+  expect(waitLine('-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited')).toEqual({ at: null, relative: 'in 58h 39m', when: '4 Dec 12:05 UTC', attempt: 2, error: 'Rate limited' })
+  expect(waitLine('-# retrying in 9s (attempt 10): ECONNREFUSED')).toBeNull()
+  expect(waitLine('-# ✗ ECONNREFUSED')).toBeNull()
+})
+
+test('the wait reads short and stays honest once due', () => {
+  const m = 60_000
+  expect([0, -5, 20_000, 39 * m, 60 * m, 159 * m, 10 * 60 * m, 58 * 60 * m + 39 * m, 80 * 60 * m].map(waitFor)).toEqual(['now', 'now', 'in under a minute', 'in 39m', 'in 1h', 'in 2h 39m', 'in 10h', 'in 58h', 'in 3 days'])
+})
+
+test('long waits still fold with the short retries before a failure, but never on their own while live', () => {
+  expect(isRetryOnly(bot('-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited'))).toBe(true)
+  expect(isRetryOnly(bot('-# retrying <t:1796385900:R>, at <t:1796385900:f> (attempt 2): Rate limited'))).toBe(true)
+  expect(isRetryOnly(bot('-# retrying <t:1796385900:R>, at <t:1796385900:f> (attempt 2): Rate limited', [row(button('run-resume:a9:wait', 'Retry now'))]))).toBe(false)
+  expect(isRetryOnly(bot('-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited\n-# Retried now by Sam'))).toBe(false)
+})
+

@@ -40,14 +40,14 @@ export async function startFold() {
   const owner = hub.options.config.ownerUserId
   const cookies = new Map<string, string>()
   // A signed-in window on its own paired device, with motion reduced as stills are taken.
-  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}): Promise<Page> => {
+  const page = async (size: Size = 'desktop', storage: Record<string, string> = {}, { touch = size === 'phone' }: { touch?: boolean } = {}): Promise<Page> => {
     const phone = size === 'phone'
     const key = phone ? 'phone' : 'desktop'
     if (!cookies.has(key)) cookies.set(key, (await pairedDevice(hub, key)).cookie!)
     const cookie = cookies.get(key)!
     const context = await browser.newContext({
       viewport: size === 'desktop' ? { width: 1440, height: 900 } : phone ? { width: 390, height: 844 } : size,
-      ...(phone && { isMobile: true, hasTouch: true }),
+      ...(touch && { isMobile: true, hasTouch: true }),
       serviceWorkers: 'block',
       reducedMotion: 'reduce',
       extraHTTPHeaders: { 'tailscale-user-login': LOGIN },

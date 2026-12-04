@@ -243,6 +243,16 @@ export function createDraftFiles(deps: {
       })
       if (added.length) set(draft, [...list(draft), ...added])
     },
+    /** An edited picture in place of the file it was made from: the same name, alt text and
+     *  spoiler mark, uploaded again. */
+    replaceFile(draft: string, key: string, file: File) {
+      const u = list(draft).find((x) => x.key === key)
+      if (!u?.file) return
+      if (u.preview) URL.revokeObjectURL(u.preview)
+      const name = file.name === u.file.name ? u.name : file.name
+      patch(draft, key, { file, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined })
+      start(draft, key)
+    },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */
     begin(draft: string) {
       for (const u of list(draft)) if (awaitsSend(u) && !jobs.has(u.key)) start(draft, u.key)

@@ -5,6 +5,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { busy } from './busy.ts'
+import { native, nativeVoiceSocket } from './native.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -204,8 +205,18 @@ export async function join(channelId: string, meId: string) {
   }
   pending = null
 
+  // In the Vocorum app the app holds the socket (its page cannot reach the hub itself).
+  const query = `channel=${encodeURIComponent(channelId)}${hasDecoder ? '' : '&format=pcm'}`
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const ws = new WebSocket(`${proto}//${location.host}/client/voice?channel=${encodeURIComponent(channelId)}${hasDecoder ? '' : '&format=pcm'}`)
+  let ws: WebSocket
+  try {
+    ws = native ? nativeVoiceSocket(query) : new WebSocket(`${proto}//${location.host}/client/voice?${query}`)
+  } catch {
+    stream?.getTracks().forEach((t) => t.stop())
+    stopOutput({ ctx, player })
+    set({ channelId: null, status: 'idle', error: 'Could not reach the hub for voice. Join again to retry.' })
+    return
+  }
   ws.binaryType = 'arraybuffer'
   const s: Session = { ws, ctx, mix, player, stream, source: null, capture: null, encoder: null, peers: new Map(), timestamp: 0, quietFrames: 0, meId }
   session = s

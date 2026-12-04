@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS "Channel" (
     "totalMessageSent" INTEGER NOT NULL DEFAULT 0,
     "rateLimitPerUser" INTEGER NOT NULL DEFAULT 0,
     "starterMessageId" TEXT,
+    "availableTags" TEXT,
+    "appliedTags" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "Channel_guildId_fkey" FOREIGN KEY ("guildId") REFERENCES "Guild" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );

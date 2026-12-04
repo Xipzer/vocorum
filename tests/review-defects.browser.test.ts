@@ -174,15 +174,13 @@ test.skipIf(!ready)('forward with a note: when the note fails after the forward 
   }
 })
 
-test.skipIf(!ready)('a long message has no limit: 200 000 characters send whole from the box, with no count and Send on', async () => {
+test.skipIf(!ready)('a long message has no limit: 200 000 characters send whole from the box with Enter, with no count', async () => {
   const p = await open(`#/c/${demo.website.id}`)
   try {
     const box = p.locator('.composer textarea')
-    const send = p.getByRole('button', { name: 'Send', exact: true })
     const long = 'b'.repeat(199_999) + 'c'
     await box.fill(long)
     expect(await p.locator('.composer .char-count').count()).toBe(0)
-    expect(await send.isEnabled()).toBe(true)
     await box.press('Enter')
     await expect.poll(() => box.inputValue()).toBe('')
     await expect.poll(async () => ((await owner.json(`/client/channels/${demo.website.id}/messages`)).messages as Array<{ content: string }>).filter((m) => /^b+c$/.test(m.content)).map((m) => m.content.length)).toEqual([200_000])

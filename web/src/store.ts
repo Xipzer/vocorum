@@ -450,7 +450,10 @@ class Store {
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
         this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined })
       }
-      if (!older) this.catchUpOver(channelId)
+      if (!older) {
+        this.catchUpOver(channelId)
+        this.showWaiting(channelId)
+      }
     } catch (error) {
       const now = this.data.messages[channelId]
       this.setMessages(channelId, { ...now, list: now?.list ?? current?.list ?? [], hasMore: current?.hasMore ?? false, loading: false })
@@ -500,7 +503,8 @@ class Store {
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
   // replaces it when it comes back (the reply to the send or its live event, whichever is first).
   // A voice note (`voice`: its recording here, its length and waveform) shows the same way.
-  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice']) {
+  // `nonce`: a typed message on its way through the outbox (outbox.ts), which the hub's copy is matched by.
+  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string) {
     const page = this.data.messages[channelId], state = this.data.state
     // The owner's name and picture come from their own last message here, else the user list.
     const me = state && (page?.list.findLast((m) => m.author.id === state.me.id && !m.local)?.author ?? state.users.find((u) => u.id === state.me.id))
@@ -508,9 +512,37 @@ class Store {
     const now = (BigInt(Date.now()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }) }, delivery)
+    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }), ...(nonce && { nonce }) }, delivery)
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
+  }
+
+  // The outbox's side (outbox.ts): what still waits to go, and the word that the hub has one.
+  waitingIn?: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery }>
+  arrived?: (nonce: string, m: Message) => void
+
+  /** The hub took the message the outbox sent with this nonce: its copy takes the sending row's place. */
+  confirmNonce(m: Message, nonce: string) {
+    const row = this.data.messages[m.channel_id]?.list.find((r) => r.local && r.nonce === nonce)
+    if (row) return this.confirmSent(m, row.id)
+    const page = this.data.messages[m.channel_id]
+    if (page && !page.list.some((r) => r.id === m.id)) this.receiveMessage(m, true)
+  }
+
+  /** A send the hub refused: its row goes. */
+  dropNonce(channelId: string, nonce: string) {
+    const row = this.data.messages[channelId]?.list.find((r) => r.local && r.nonce === nonce)
+    if (row) this.dropLocal(channelId, row.id)
+  }
+
+  // After a reload the messages still waiting to go show again, sending, under what the hub has.
+  private showWaiting(channelId: string) {
+    for (const o of this.waitingIn?.(channelId) ?? []) {
+      const page = this.data.messages[channelId]
+      if (!page || page.list.some((r) => r.nonce === o.nonce)) continue
+      const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
+      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, undefined, o.nonce)
+    }
   }
 
   dropLocal(channelId: string, id: string) {
@@ -538,7 +570,7 @@ class Store {
     // (its live event after the reply to the send) is not the copy of a later message with the
     // same words.
     const known = page.list.some((row) => row.id === m.id)
-    const local = !known && m.author.id === this.data.state?.me.id ? page.list.find((row) => row.local && row.content === m.content && Boolean(row.local_voice) === Boolean((m.flags ?? 0) & IS_VOICE)) : undefined
+    const local = !known && m.author.id === this.data.state?.me.id ? m.nonce ? page.list.find((row) => row.local && row.nonce === m.nonce) : page.list.find((row) => row.local && row.content === m.content && Boolean(row.local_voice) === Boolean((m.flags ?? 0) & IS_VOICE)) : undefined
     // Back from a sleep, other people's messages wait for the newest page: shown now, one
     // would stand right under what was loaded, as if nothing had been missed in between.
     // For a bounded time: once the catch-up is overdue they are shown, behind a gap.
@@ -546,6 +578,7 @@ class Store {
       this.setMessages(m.channel_id, { ...page, waiting: mergeById(page.waiting ?? [], [m]) })
       return this.holdBack(m.channel_id)
     }
+    if (local && local.nonce) this.arrived?.(local.nonce, m)
     const merged = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
     // A chat nobody shows keeps only its newest messages, as when it was left: one an agent keeps
     // posting to grew without end, and every message re-sorted the whole list.
@@ -898,6 +931,7 @@ class Store {
         break
       }
       case 'SERVICES': {
+        this.servicesHeard++
         this.set({ services: (d as { services: Service[] }).services })
         break
       }
@@ -1148,14 +1182,20 @@ class Store {
     this.set({ requests: [request, ...this.data.requests.filter((r) => r.id !== request.id)].sort((a, b) => b.created_at - a.created_at) })
   }
 
+  // The hub sends the whole list again whenever it changes. A list asked for crosses such an
+  // update on a busy machine: one that comes back after an update is older than it, and is left.
+  private servicesHeard = 0
+
   async loadServices() {
+    const heard = this.servicesHeard
     const { services } = await api.services()
-    this.set({ services })
+    if (heard === this.servicesHeard) this.set({ services })
   }
 
   async controlService(unit: string, verb: 'start' | 'stop' | 'restart') {
+    const heard = this.servicesHeard
     const { services } = await api.serviceControl(unit, verb)
-    this.set({ services })
+    if (heard === this.servicesHeard) this.set({ services })
   }
 
   async loadLinks(channelId: string) {

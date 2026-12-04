@@ -14,6 +14,18 @@
   <string>Vocorum saves a photo or video to your library only when you ask it to.</string>
   <key>NSFaceIDUsageDescription</key>
   <string>Vocorum uses Face ID to confirm it's you before you approve an agent's request.</string>
+  <!-- His decision (2 Dec): the iPhone stays upright, as Discord's does; an iPad turns freely. -->
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
 </dict>

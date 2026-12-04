@@ -41,6 +41,7 @@ import { VoiceRooms } from './voice.ts'
 import { Schedules } from './schedules.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
+import { ThreadNames } from './thread-names.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 
 function parseJson<T>(raw: string | null | undefined): T | null {
@@ -133,6 +134,7 @@ export class Hub {
   readonly updates: Updates
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
+  readonly threadNames: ThreadNames
   readonly api: ClientApi
   private readonly adminToken: string
   // Registered token key -> machine.
@@ -249,6 +251,7 @@ export class Hub {
             ? { shape: async (userId) => { const visible = await this.access.visibleChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
             : { hubOwner: true }
       this.events.send(event, event === 'SESSION_STATE' && !state.removed ? { ...state, server_time_ms: Date.now() } : data, audience)
+      if (event === 'SESSION_STATE') void this.threadNames.sessionChanged(state.id).catch((error) => console.error('[thread-names]', error))
       this.notifications.hubEvent(event, data)
     })
     this.presence = new Presence(this)
@@ -267,6 +270,7 @@ export class Hub {
     this.community = new Community(this)
     this.updates = new Updates(this)
     this.liveRuns = new LiveRuns(this)
+    this.threadNames = new ThreadNames(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
@@ -367,6 +371,7 @@ export class Hub {
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
       await this.boards.init()
       await this.queues.init()
+      await this.threadNames.start()
     })
     await timed('twin', () => this.twin.start())
     this.queues.start()
@@ -668,6 +673,7 @@ export class Hub {
         if (!machine) throw new HttpError(401, 'Bot token required')
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }

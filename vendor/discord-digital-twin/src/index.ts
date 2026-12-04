@@ -34,6 +34,7 @@ import type {
 } from 'discord-api-types/v10'
 import { createPrismaClient, type PrismaClient } from './db.js'
 import { generateSnowflake } from './snowflake.js'
+import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
 import {
   createServer,
   startServer,
@@ -191,6 +192,15 @@ export interface DigitalDiscordOptions {
 }
 
 const isThreadType = (type: number) => type === 10 || type === 11 || type === 12
+
+// Discord's own forum tags and a post's tags, kept with their ids; left as they are when not sent.
+function mirroredTags(channel: { type: number; availableTags?: unknown; appliedTags?: unknown }) {
+  const tags = FORUM_TYPES.has(channel.type) && Array.isArray(channel.availableTags) ? readAvailableTags(channel.availableTags, [], { keepIds: true }) : null
+  return {
+    ...(tags && typeof tags !== 'string' && { availableTags: JSON.stringify(tags) }),
+    ...(isThreadType(channel.type) && Array.isArray(channel.appliedTags) && { appliedTags: JSON.stringify([...new Set(channel.appliedTags.map(String))].slice(0, MAX_APPLIED_TAGS)) }),
+  }
+}
 
 export type { VoiceStream, HttpExtension, AttachmentStore, GatewayObserver }
 
@@ -477,11 +487,11 @@ export class DigitalDiscord {
   }
 
   // A user edits a channel (name, topic, category, position): CHANNEL_UPDATE or THREAD_UPDATE.
-  async simulateChannelUpdate({ channelId, name, topic, parentId, position }: { channelId: string; name?: string; topic?: string | null; parentId?: string | null; position?: number }): Promise<APIChannel> {
+  async simulateChannelUpdate({ channelId, name, topic, parentId, position, availableTags, appliedTags }: { channelId: string; name?: string; topic?: string | null; parentId?: string | null; position?: number; availableTags?: ForumTag[]; appliedTags?: string[] }): Promise<APIChannel> {
     const before = await this.prisma.channel.findUniqueOrThrow({ where: { id: channelId } })
     const channel = await this.prisma.channel.update({
       where: { id: channelId },
-      data: { ...(name !== undefined && { name }), ...(topic !== undefined && { topic }), ...(parentId !== undefined && { parentId }), ...(position !== undefined && { position }) },
+      data: { ...(name !== undefined && { name }), ...(topic !== undefined && { topic }), ...(parentId !== undefined && { parentId }), ...(position !== undefined && { position }), ...(availableTags && { availableTags: JSON.stringify(availableTags) }), ...(appliedTags && { appliedTags: JSON.stringify(appliedTags) }) },
     })
     const api = channelToAPI(channel)
     this.server?.gateway.broadcast(isThreadType(before.type) ? GatewayDispatchEvents.ThreadUpdate : GatewayDispatchEvents.ChannelUpdate, api)
@@ -522,7 +532,7 @@ export class DigitalDiscord {
     await this.prisma.guildMember.create({ data: { guildId, userId } })
   }
 
-  async mirrorChannel(channel: { id: string; guildId: string; type: number; name?: string | null; topic?: string | null; parentId?: string | null; position?: number; ownerId?: string | null; archived?: boolean; locked?: boolean; autoArchiveDuration?: number; archiveTimestamp?: Date; lastMessageId?: string | null }): Promise<APIChannel> {
+  async mirrorChannel(channel: { id: string; guildId: string; type: number; name?: string | null; topic?: string | null; parentId?: string | null; position?: number; ownerId?: string | null; archived?: boolean; locked?: boolean; autoArchiveDuration?: number; archiveTimestamp?: Date; lastMessageId?: string | null; availableTags?: unknown; appliedTags?: unknown }): Promise<APIChannel> {
     const existing = await this.prisma.channel.findUnique({ where: { id: channel.id } })
     const thread = isThreadType(channel.type)
     const data = {
@@ -540,6 +550,7 @@ export class DigitalDiscord {
       // On Discord a thread started from a message has that message's id.
       ...(thread && { starterMessageId: channel.id }),
       ...(channel.lastMessageId !== undefined && { lastMessageId: channel.lastMessageId }),
+      ...mirroredTags(channel),
     }
     const row = existing ? await this.prisma.channel.update({ where: { id: channel.id }, data }) : await this.prisma.channel.create({ data: { id: channel.id, ...data } })
     const api = channelToAPI(row)
@@ -569,6 +580,7 @@ export class DigitalDiscord {
           ...(thread && channel.archiveTimestamp && { archiveTimestamp: channel.archiveTimestamp }),
           ...(thread && { starterMessageId: channel.id }),
           ...(channel.lastMessageId !== undefined && { lastMessageId: channel.lastMessageId }),
+          ...mirroredTags(channel),
         }
         return existing.has(channel.id) ? this.prisma.channel.update({ where: { id: channel.id }, data }) : this.prisma.channel.create({ data: { id: channel.id, ...data } })
       }),
@@ -916,6 +928,7 @@ export class DigitalDiscord {
     type = MessageType.Default,
     flags = 0,
     extra,
+    nonce,
   }: {
     // A forum post's opening message has its thread's id, as on Discord.
     id?: string
@@ -934,6 +947,8 @@ export class DigitalDiscord {
     flags?: number
     // Fields beyond the stored columns, e.g. a forward's message_snapshots.
     extra?: Record<string, unknown>
+    // Discord's nonce: the sender's own id for the message, echoed in MESSAGE_CREATE.
+    nonce?: string
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
@@ -944,6 +959,7 @@ export class DigitalDiscord {
         id: messageId,
         channelId,
         authorId: userId,
+        ...(nonce !== undefined && { nonce }),
         type,
         flags,
         content,
@@ -1655,7 +1671,7 @@ export class DigitalDiscord {
       await this.prisma.$executeRawUnsafe(statement)
     }
     // Columns added after a database was created (CREATE TABLE IF NOT EXISTS leaves old tables as they are).
-    const added: Array<[table: string, column: string, type: string]> = [['Message', 'interactionMetadata', 'TEXT'], ['Message', 'extra', 'TEXT']]
+    const added: Array<[table: string, column: string, type: string]> = [['Message', 'interactionMetadata', 'TEXT'], ['Message', 'extra', 'TEXT'], ['Channel', 'availableTags', 'TEXT'], ['Channel', 'appliedTags', 'TEXT']]
     for (const [table, column, type] of added) {
       const columns = await this.prisma.$queryRawUnsafe<Array<{ name: string }>>(`PRAGMA table_info("${table}")`)
       if (!columns.some((c) => c.name === column)) await this.prisma.$executeRawUnsafe(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${type}`)

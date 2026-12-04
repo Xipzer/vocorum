@@ -38,6 +38,7 @@ import type {
   RESTPatchAPIChannelJSONBody,
   RESTPatchAPIGuildChannelPositionsJSONBody,
   RESTPostAPIChannelThreadsJSONBody,
+  RESTPostAPIGuildForumThreadsJSONBody,
   RESTPostAPIChannelMessagesThreadsJSONBody,
   RESTPostAPIGuildChannelJSONBody,
   RESTPatchAPIGuildRoleJSONBody,
@@ -61,6 +62,7 @@ import {
   memberToAPI,
 } from './serializers.js'
 import { generateSnowflake } from './snowflake.js'
+import { FORUM_TYPES, parseTags, readAppliedTags, readAvailableTags, type ForumTag } from './forum-tags.js'
 import { PrivateReplies, type PrivateEvent } from './private-replies.js'
 
 function commandFromRow(row: ApplicationCommandRow): APIApplicationCommand {
@@ -305,6 +307,22 @@ export async function withThreads<T extends { id: string; flags?: number }>(pris
 export const INTERACTION_TOKEN_TTL_MS = 15 * 60_000
 
 const unknownInteraction = () => new Response(JSON.stringify({ code: 10062, message: 'Unknown Interaction', errors: {} }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+const invalidForm = (field: string, message: string) => new Response(JSON.stringify({ code: 50035, message: 'Invalid Form Body', errors: { [field]: { _errors: [{ code: 'BASE_TYPE_INVALID', message }] } } }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+
+// A forum's tags, and a post's tag ids checked against its forum's tags.
+async function forumTagsOf(prisma: PrismaClient, forumId: string | null) {
+  const forum = forumId ? await prisma.channel.findUnique({ where: { id: forumId } }) : null
+  return forum && FORUM_TYPES.has(forum.type) ? parseTags<ForumTag[]>(forum.availableTags, []) : null
+}
+
+async function appliedTags(prisma: PrismaClient, forumId: string | null, value: unknown) {
+  const available = await forumTagsOf(prisma, forumId)
+  if (!available) throw invalidForm('applied_tags', 'Only posts in a forum have tags')
+  const ids = readAppliedTags(value, available)
+  if (typeof ids === 'string') throw invalidForm('applied_tags', ids)
+  return JSON.stringify(ids)
+}
+
 const unknownMessage = () => new Response(JSON.stringify({ code: 10008, message: 'Unknown Message', errors: {} }), { status: 404, headers: { 'Content-Type': 'application/json' } })
 
 function channelFlags(flags: number) {
@@ -1332,9 +1350,19 @@ export function createServer({
           )
         }
         const isThread = isThreadChannelType(channel.type)
+        let availableTags: string | undefined
+        if (body.available_tags !== undefined) {
+          if (!FORUM_TYPES.has(channel.type)) throw invalidForm('available_tags', 'Only a forum has tags')
+          const tags = readAvailableTags(body.available_tags, parseTags<ForumTag[]>(channel.availableTags, []))
+          if (typeof tags === 'string') throw invalidForm('available_tags', tags)
+          availableTags = JSON.stringify(tags)
+        }
+        const applied = body.applied_tags !== undefined && isThread ? await appliedTags(prisma, channel.parentId, body.applied_tags) : undefined
         await prisma.channel.update({
           where: { id: params.channel_id },
           data: {
+            ...(availableTags !== undefined && { availableTags }),
+            ...(applied !== undefined && { appliedTags: applied }),
             ...(body.name != null ? { name: body.name } : {}),
             ...(body.topic !== undefined ? { topic: body.topic ?? null } : {}),
             ...(body.archived != null
@@ -1418,8 +1446,13 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
+        // A forum post: tags from the forum's, and its opening message has the thread's id.
+        const forum = FORUM_TYPES.has(channel.type)
+        const post = forum ? (body as RESTPostAPIGuildForumThreadsJSONBody) : null
+        if (post && !post.message?.content?.trim() && !post.message?.embeds?.length && !post.message?.components?.length) throw invalidForm('message', 'A forum post needs a first message')
+        const applied = forum ? await appliedTags(prisma, channel.id, post!.applied_tags ?? []) : null
         const threadId = generateSnowflake()
-        const threadType = body.type ?? ChannelType.PublicThread
+        const threadType = forum ? ChannelType.PublicThread : (body.type ?? ChannelType.PublicThread)
         await prisma.channel.create({
           data: {
             id: threadId,
@@ -1432,12 +1465,27 @@ export function createServer({
             archiveTimestamp: new Date(),
             rateLimitPerUser: body.rate_limit_per_user ?? 0,
             memberCount: 1,
+            ...(applied !== null && { appliedTags: applied, starterMessageId: threadId }),
           },
         })
         // Auto-add creator as thread member
         await prisma.threadMember.create({
           data: { channelId: threadId, userId: actor() },
         })
+        if (post) {
+          await prisma.message.create({
+            data: {
+              id: threadId,
+              channelId: threadId,
+              authorId: actor(),
+              content: post.message.content ?? '',
+              embeds: JSON.stringify(post.message.embeds ?? []),
+              components: JSON.stringify(post.message.components ?? []),
+              flags: channelFlags(post.message.flags ?? 0),
+            },
+          })
+          await prisma.channel.update({ where: { id: threadId }, data: { lastMessageId: threadId, messageCount: 1, totalMessageSent: 1 } })
+        }
         const thread = await prisma.channel.findUniqueOrThrow({
           where: { id: threadId },
         })
@@ -1446,6 +1494,13 @@ export function createServer({
         // even when the REST response is processed before the gateway WS event
         const withCreated = { ...apiChannel, newly_created: true }
         gateway.broadcast(GatewayDispatchEvents.ThreadCreate, withCreated)
+        if (post) {
+          const author = await prisma.user.findUniqueOrThrow({ where: { id: actor() } })
+          const member = channel.guildId ? await prisma.guildMember.findUnique({ where: { guildId_userId: { guildId: channel.guildId, userId: actor() } }, include: { user: true } }) : null
+          const message = messageToAPI(await prisma.message.findUniqueOrThrow({ where: { id: threadId } }), author, channel.guildId ?? undefined, member ?? undefined)
+          gateway.broadcastMessageCreate(message, channel.guildId ?? '')
+          return { ...withCreated, message } as unknown as APIChannel
+        }
         return withCreated as APIChannel
       },
     })
@@ -1615,11 +1670,15 @@ export function createServer({
           )
         }
         const channelId = generateSnowflake()
+        const type = body.type ?? ChannelType.GuildText
+        const tags = FORUM_TYPES.has(type) ? readAvailableTags((body as { available_tags?: unknown }).available_tags ?? [], []) : []
+        if (typeof tags === 'string') throw invalidForm('available_tags', tags)
         await prisma.channel.create({
           data: {
             id: channelId,
             guildId: params.guild_id,
-            type: body.type ?? ChannelType.GuildText,
+            type,
+            ...(FORUM_TYPES.has(type) && { availableTags: JSON.stringify(tags) }),
             name: body.name,
             topic: body.topic ?? null,
             parentId: body.parent_id != null ? String(body.parent_id) : null,

@@ -1,14 +1,17 @@
 // A run that died on an error, with Kimaki's Resume controls on its line: one failure row with
 // the error, what the controls will do for that cause, and the controls themselves.
 
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Component, Message } from './api.ts'
 import { Button, Select, type Interact } from './components.tsx'
 import { inline, Markdown, type MarkdownContext } from './markdown.tsx'
 import { Icon } from './icons.tsx'
-import { errorText, explain, resumeCause, retryReason, rowMore } from './resume.ts'
+import { errorText, explain, isWaiting, resumeCause, resumeControl, retryReason, rowMore, waitFor, waitLine, type WaitLine } from './resume.ts'
+import { dayTime } from './text.ts'
 
 export function ResumeRow({ content, controls, ctx, interact }: { content: string; controls: Component[]; ctx: MarkdownContext; interact: Interact }) {
+  const wait = isWaiting(controls) ? waitLine(content.split('\n')[0] ?? '') : null
+  if (wait) return <WaitRow wait={wait} content={content} controls={controls} ctx={ctx} interact={interact} />
   const { error } = errorText(content)
   const more = rowMore(errorText(content).more)
   const cause = resumeCause(controls)
@@ -60,9 +63,106 @@ export function Retries({ messages, ctx, render, picked, head }: { messages: Mes
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="steps-list">
-          <Markdown text={lines.map((l) => (l.startsWith('-# ') ? l : `-# ${l}`)).join('\n')} ctx={ctx} />
+          {lines.some((l) => waitLine(l)) ? lines.map((l, i) => (waitLine(l) ? <SettledWait key={i} wait={waitLine(l)!} ctx={ctx} /> : <Markdown key={i} text={l.startsWith('-# ') ? l : `-# ${l}`} ctx={ctx} />)) : <Markdown text={lines.map((l) => (l.startsWith('-# ') ? l : `-# ${l}`)).join('\n')} ctx={ctx} />}
         </div>
       ))}
+    </div>
+  )
+}
+
+// The error on one line (two on a phone), opened in full on a click.
+function ErrorLine({ error, ctx, className }: { error: string; ctx: MarkdownContext; className: string }) {
+  const [open, setOpen] = useState(false)
+  const [long, setLong] = useState(false)
+  const text = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = text.current
+    if (!el || open) return
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [open, error])
+  return (
+    <div className={className}>
+      <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : error}>{inline(error, ctx, 'e')}</span>
+      {(long || open) && <button type="button" className="link-button resume-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
+    </div>
+  )
+}
+
+/** The row's controls: its buttons side by side on one line (stacked at full width on a phone),
+ *  and a select on its own line under them. `lead`: the one primary button; others are grey. */
+export function Controls({ controls, interact, lead }: { controls: Component[]; interact: Interact; lead?: Component }) {
+  const buttons = controls.filter((c) => c.type === 2)
+  const selects = controls.filter((c) => c.type !== 2)
+  return (
+    <div className="resume-actions">
+      {buttons.length > 0 && (
+        <div className="resume-buttons">
+          {buttons.map((c, i) => <Button key={`${c['custom_id']}-${i}`} c={{ ...c, style: !lead || c === lead ? 1 : 2 }} interact={interact} disabled={false} first={i === 0} />)}
+        </div>
+      )}
+      {selects.map((c, i) => <div key={`${c['custom_id']}-${i}`} className="resume-select"><Select c={c} interact={interact} disabled={false} /></div>)}
+    </div>
+  )
+}
+
+// "in 58h" kept current, and "Fri 4 Dec 12:05" in the reader's time zone; a time the bot wrote
+// as text is shown as written.
+function useWhen(wait: WaitLine) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (wait.at === null) return
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [wait.at])
+  if (wait.at === null) return { relative: wait.relative, when: wait.when }
+  return { relative: waitFor(wait.at - now), when: dayTime(new Date(wait.at)) }
+}
+
+/** The facts of a wait as compact badges: how long, when, which attempt (and a login cause). */
+export function WaitBadges({ relative, when, at, attempt, login }: { relative?: string; when: string; at: number | null; attempt: number; login?: boolean }) {
+  return (
+    <span className="wait-badges">
+      {relative && <span className="wait-badge strong">{relative}</span>}
+      {when && <time className="wait-badge" dateTime={at === null ? undefined : new Date(at).toISOString()}>{when}</time>}
+      <span className="wait-badge quiet">attempt {attempt}</span>
+      {login && <span className="wait-badge strong">login expired</span>}
+    </span>
+  )
+}
+
+// A run that stopped and waits a minute or more to retry. It does no work until then, so it reads
+// as a failure (red), with when it retries as badges, the error under it, and its controls.
+function WaitRow({ wait, content, controls, ctx, interact }: { wait: WaitLine; content: string; controls: Component[]; ctx: MarkdownContext; interact: Interact }) {
+  const { relative, when } = useWhen(wait)
+  const more = rowMore(content.split('\n').slice(1).join('\n'))
+  const cause = resumeCause(controls)
+  const lead = controls.find((c) => c.type === 2 && resumeControl(c['custom_id'])?.cause === cause)
+  return (
+    <div className="resume-row resume-wait" data-cause="wait">
+      <div className="resume-when">
+        <Icon name="clock" size={16} />
+        <span className="resume-when-label">Retrying</span>
+        <WaitBadges relative={relative} when={when} at={wait.at} attempt={wait.attempt} login={cause === 'login'} />
+      </div>
+      {wait.error && <ErrorLine error={wait.error} ctx={ctx} className="resume-wait-error" />}
+      <span className="resume-why resume-wait-why">{explain(cause, undefined, true)}</span>
+      <Controls controls={controls} interact={interact} lead={lead} />
+      {more && <Markdown text={more} ctx={ctx} />}
+    </div>
+  )
+}
+
+/** A waiting line once its controls are gone (retried now, switched, retried by itself): when the
+ *  retry was set for and the attempt as badges, not a time that has since passed ("retrying 3 days ago"). */
+export function SettledWait({ wait, ctx }: { wait: WaitLine; ctx: MarkdownContext }) {
+  return (
+    <div className="subtext settled-wait">
+      Retry set for <WaitBadges when={wait.at === null ? wait.when : dayTime(new Date(wait.at))} at={wait.at} attempt={wait.attempt} />
+      {wait.error && <> · {inline(wait.error, ctx, 's')}</>}
     </div>
   )
 }

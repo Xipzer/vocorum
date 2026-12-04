@@ -252,3 +252,17 @@ test.skipIf(!ready)('from 2400px server settings stay one centred group, and the
     }
   }
 }, 120_000)
+
+test.skipIf(!ready)('the search panel keeps a results column about as wide as Discord\'s at every desktop width', async () => {
+  for (const [width, expected] of [[1600, 380], [2560, 420], [3840, 420]] as const) {
+    const p = await open(width, 1200)
+    try {
+      await thread(p, demo.kimaki.id)
+      await p.keyboard.press('Control+f')
+      await p.getByPlaceholder('Search messages').waitFor()
+      expect((await box(p, '.side-panel:has([placeholder="Search messages"])')).width, `search at ${width}`).toBe(expected)
+    } finally {
+      await p.context().close()
+    }
+  }
+}, 90_000)

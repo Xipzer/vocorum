@@ -153,7 +153,7 @@ async function phone(viewport: { width: number; height: number }, app: boolean, 
 async function open(context: BrowserContext, id: string, name: string) {
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message ${name}`).waitFor()
+  await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
   return page
 }
 const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).nth(nth).evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom } })
@@ -341,6 +341,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const [tile, tick] = [await rect(page, '.attach-tile.on'), await rect(page, '.attach-tile.on .attach-tick')]
       expect([tick.w, tick.h, Math.round(tick.y - tile.y), Math.round(tile.right - tick.right)]).toEqual([24, 24, 6, 6])
+      // A white disc, the tick in the theme's accent, as Discord's.
+      expect(await page.locator('.attach-tile.on .attach-tick').first().evaluate((el) => {
+        const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'var(--accent)'
+        const accent = getComputedStyle(probe).color; probe.remove()
+        return [getComputedStyle(el).backgroundColor, getComputedStyle(el).color === accent, getComputedStyle(el.querySelector('path')!).stroke === accent]
+      })).toEqual(['rgb(255, 255, 255)', true, true])
       expect(await thumbs.evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname, el.classList.contains('busy')]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001', false], ['IMG_4148.jpg', '/app/photos/thumb/P002-L0-001', false], ['IMG_4146.mov', '/app/photos/thumb/P004-L0-001', false]])
       const [strip, a] = [await rect(page, '.upload-row'), await rect(page, '.upload-thumb')]
       expect([a.w, a.h, a.x, Math.round((await rect(page, '.composer-box')).y - a.bottom)]).toEqual([60, 60, 20, 11 + 24])
@@ -458,7 +464,7 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     page = await context.newPage(); page.setDefaultTimeout(10_000)
     await context.addInitScript(() => { window.__shell.gone.push('P007-L0-001') })
     await visit(page, `${owner.origin}/#/c/${id}`)
-    await page.getByPlaceholder('Message Later').waitFor()
+    await page.getByPlaceholder(/^Message "?Later/).waitFor()
     await expect.poll(() => page.locator('.footer > .upload-row > .upload-thumb').count()).toBe(1)
     expect(await page.locator('.upload-thumb').evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001']])
     await page.getByText('IMG_4143.jpg could not be restored to your draft.').waitFor()
@@ -580,16 +586,17 @@ test.skipIf(!ready)('every control in the sheet, the thumbnails\' remove marks a
     const small = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.attach-sheet button, .composer .attach')].map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getBoundingClientRect()] as const).filter(([, r]) => r.width < 44 || r.height < 44).map(([n]) => n))
     expect(small).toEqual([])
     // A remove mark is a 20pt disc that answers over 44pt each way, reaching up (the scroller does
-    // not cut it) rather than down over the picture: the thumbnail's middle stays the thumbnail's.
+    // not cut it) rather than down over the picture, and inward over its own thumbnail's corner
+    // rather than past it: the thumbnail's middle stays the thumbnail's.
     const marks = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.upload-thumb-remove')].map((b) => {
       const r = b.getBoundingClientRect(), cx = r.x + r.width / 2, top = r.y - 17, bottom = r.bottom + 5
       const t = b.closest('.upload-thumb')!.getBoundingClientRect()
-      return [r.width, ...[[cx - 21, top], [cx + 21, top], [cx - 21, bottom], [cx + 21, bottom], [cx, top], [cx, bottom]].map(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.upload-thumb-remove') === b), Math.round(bottom - (t.y + t.height / 2)) < -6]
+      return [r.width, ...[[cx - 31, top], [cx + 11, top], [cx - 31, bottom], [cx + 11, bottom], [cx, top], [cx, bottom]].map(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.upload-thumb-remove') === b), Math.round(bottom - (t.y + t.height / 2)) < -6]
     }))
     expect(marks).toEqual([[20, true, true, true, true, true, true, true], [20, true, true, true, true, true, true, true], [20, true, true, true, true, true, true, true]])
-    // The row's empty space above the thumbnails is the chat's: a touch there reaches it.
+    // The row takes touches in its own space too: a finger there scrolls it.
     const row = await rect(page, '.upload-row')
-    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.upload-row') === null, [row.right - 20, row.y + 4])).toBe(true)
+    expect(await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.upload-row') !== null, [row.right - 20, row.y + 30])).toBe(true)
     // The file options are 44pt rows or taller.
     await plus(page).tap()
     await sheet(page).waitFor({ state: 'detached' })
@@ -719,7 +726,7 @@ test.skipIf(!ready)('the iPhone app: Photos opens iOS\'s own picker; 173 picked 
     if (shots) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, 'pick-173.png') }) }
     // A relaunch: the pick-only ones are gone quietly; the library ones come back.
     await page.reload()
-    await page.getByPlaceholder('Message Pick').waitFor()
+    await page.getByPlaceholder(/^Message "?Pick/).waitFor()
     const kept = chosen.filter((c) => !c.id.startsWith('pick-')).length
     await expect.poll(() => thumbs.count(), { timeout: 10_000 }).toBe(kept)
     expect(await page.getByText('could not be restored', { exact: false }).count()).toBe(0)

@@ -13,6 +13,7 @@
 // that keeps the cast localized to one place.
 
 import { snowflakeDate } from './snowflake.ts'
+import { FORUM_TYPES, parseTags, type ForumTag } from './forum-tags.ts'
 import {
   GuildMemberFlags,
   GuildSystemChannelFlags,
@@ -105,6 +106,9 @@ export function channelToAPI(channel: Channel): APIChannel {
     position: channel.position,
     last_message_id: channel.lastMessageId ?? undefined,
     rate_limit_per_user: channel.rateLimitPerUser,
+    ...(FORUM_TYPES.has(channel.type) && { available_tags: parseTags<ForumTag[]>(channel.availableTags, []) }),
+    // Only posts in a forum carry applied_tags.
+    ...(isThread && channel.appliedTags != null && { applied_tags: parseTags<string[]>(channel.appliedTags, []) }),
     ...(isThread
       ? {
           owner_id: channel.ownerId ?? undefined,

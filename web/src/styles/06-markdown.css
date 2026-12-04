@@ -36,6 +36,13 @@
 .subtext strong {
   font-weight: 500;
 }
+/* Bold reads at least as plainly as Discord's: gg sans bold carries about 1.64 times the ink of
+   its regular, Inter at 700 about 1.5, at 750 about 1.58. The brighter text colour makes up the
+   rest. Weightless (:where), so quotes, subtext and relays keep their own quieter bold. */
+:where(.markdown) strong {
+  font-weight: 750;
+  color: var(--text-strong);
+}
 .markdown ul,
 .markdown ol {
   margin: 4px 0;

@@ -63,3 +63,61 @@ export const setNativeAlerts = (on: boolean) => invoke<string>('set_alerts', { o
 export const pairApp = (link: string) => invoke('pair', { link })
 export const signInApp = () => invoke('sign_in')
 export const approveInApp = (id: string) => invoke('approve_request', { id })
+
+// The hub's voice socket, held by the app (voice.rs): the page's origin is the app's own, so a
+// WebSocket from the page cannot reach the hub or carry its token. This object behaves as the
+// small part of WebSocket that voice.ts uses. Frames to the hub go one at a time, in order; if more
+// than half a second of audio is waiting (a stalled link), the oldest audio is dropped.
+export function nativeVoiceSocket(query: string): WebSocket {
+  type Sent = string | ArrayBuffer | ArrayBufferView
+  const socket = {
+    readyState: 0 as number,
+    binaryType: 'arraybuffer',
+    onopen: null as null | (() => void),
+    onclose: null as null | ((e: { code: number; reason: string }) => void),
+    onmessage: null as null | ((e: { data: string | ArrayBuffer }) => void),
+    send(data: Sent) {
+      if (socket.readyState !== 1) return
+      queue.push(data)
+      while (queue.length > 25 && typeof queue[0] !== 'string') queue.shift()
+      void drain()
+    },
+    close() {
+      if (socket.readyState >= 2) return
+      socket.readyState = 3
+      void invoke('voice_close').catch(() => {})
+    },
+  }
+  const queue: Sent[] = []
+  let sending = false
+  const drain = async () => {
+    if (sending) return
+    sending = true
+    while (queue.length && socket.readyState === 1) {
+      const data = queue.shift()!
+      const body = typeof data === 'string' ? { text: data } : data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      await invoke('voice_send', body as Record<string, unknown>).catch(() => {})
+    }
+    sending = false
+  }
+  void core().then(({ Channel, invoke }) => {
+    const channel = new Channel<unknown>()
+    channel.onmessage = (frame) => {
+      if (socket.readyState === 3) return
+      if (frame instanceof ArrayBuffer) return socket.onmessage?.({ data: frame })
+      const control = (frame as { __voice?: string; code?: number; reason?: string }).__voice
+      if (control === 'open') {
+        socket.readyState = 1
+        socket.onopen?.()
+      } else if (control === 'close') {
+        socket.readyState = 3
+        socket.onclose?.({ code: (frame as { code: number }).code, reason: (frame as { reason?: string }).reason ?? '' })
+      } else socket.onmessage?.({ data: JSON.stringify(frame) })
+    }
+    return invoke('voice_open', { query, channel })
+  }).catch(() => {
+    socket.readyState = 3
+    socket.onclose?.({ code: 1006, reason: 'Could not start voice in the app. Join again to retry.' })
+  })
+  return socket as unknown as WebSocket
+}

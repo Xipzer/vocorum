@@ -8,15 +8,24 @@
 // The desktop app moves the same way to a signed interface update its shell has checked and
 // stored (UI over the air): it asks the shell whether one is ready, tells it to switch, reloads,
 // and once the page has drawn, says so, which keeps that interface; otherwise the shell goes back.
+//
+// An app that says when it comes to the front (`vocorum:resumed`, feature `resumed`) moves only
+// then: a new interface is there when he next opens the app, never under him while it is open,
+// hidden or put down. Not while he is typing in a box (it holds text and has focus), nor during a
+// call, a recording or an upload: then the next time it comes to the front. A return after less
+// than a second away is not one: a menu, a dialog or a picker of the system took focus for a
+// moment (the desktop app counts focus). A switch to another app and back, two seconds, is one.
 
 import { busy } from './busy.ts'
-import { invoke, native } from './native.ts'
+import { appCan, invoke, native } from './native.ts'
 
 const ENTRY = /<script[^>]+type="module"[^>]+src="(\/assets\/[^"]+)"/
 const UNTOUCHED = 5 * 60_000
 // Arriving back: the page became visible this recently, and nothing has been touched since.
 const ARRIVING = 3_000
 const TRIED = 'fresh:tried'
+// The shortest time away that makes a return to the app (see above).
+const AWAY = 1_000
 
 /** The entry script a page's HTML names, or null (the dev server's HTML names none under /assets/). */
 export const entryOf = (html: string) => ENTRY.exec(html)?.[1] ?? null
@@ -26,6 +35,18 @@ export function mayReload(now: { hidden: boolean; busy: boolean; sinceTouch: num
   if (now.busy) return false
   if (now.hidden) return true
   return now.sinceTouch >= UNTOUCHED || (now.sinceShown <= ARRIVING && now.sinceTouch > now.sinceShown)
+}
+
+/** Whether an app that has just come to the front may move to a newer build now. */
+export function mayReloadOnResume(now: { busy: boolean; typing: boolean; hiddenMs?: number }): boolean {
+  return !now.busy && !now.typing && (now.hiddenMs === undefined || now.hiddenMs >= AWAY)
+}
+
+// A box with focus that holds text: what he is writing.
+function typing() {
+  const el = document.activeElement
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return el.value.trim() !== ''
+  return el instanceof HTMLElement && el.isContentEditable && (el.textContent ?? '').trim() !== ''
 }
 
 /** `onReconnect` calls back each time the connection to the hub has come back. */
@@ -38,19 +59,21 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
   let touched = performance.now()
   let shown = performance.now()
   const touch = () => (touched = performance.now())
-  const move = () => {
-    if (!waiting || !mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })) return
+  // `resumed`: back at the front of the app, after this long away (if the app says).
+  const move = (resumed?: { hiddenMs?: number }) => {
+    if (!waiting) return
+    if (appCan('resumed') ? !resumed || !mayReloadOnResume({ busy: busy.size > 0, typing: typing(), hiddenMs: resumed.hiddenMs }) : !mayReload({ hidden: document.visibilityState === 'hidden', busy: busy.size > 0, sinceTouch: performance.now() - touched, sinceShown: performance.now() - shown })) return
     // Once per build: a page that still loads the old one after reloading (a cache in between) must not loop.
     if (sessionStorage.getItem(TRIED) === waiting) return
     sessionStorage.setItem(TRIED, waiting)
     if (native) void invoke('ui_apply').then(() => location.reload(), () => (waiting = null))
     else location.reload()
   }
-  const check = async () => {
+  const check = async (resumed?: { hiddenMs?: number }) => {
     if (native) {
       const ready = await invoke<number | null>('ui_pending').catch(() => null)
       waiting = ready ? `ui:${ready}` : null
-      return move()
+      return move(resumed)
     }
     try {
       const response = await fetch('/', { cache: 'no-store', credentials: 'same-origin' })
@@ -59,14 +82,19 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
     } catch {
       // Offline or the hub is restarting: the next reconnect asks again.
     }
-    move()
+    move(resumed)
   }
   for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(type, touch, { capture: true, passive: true })
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') shown = performance.now()
     move()
   })
-  window.setInterval(native ? () => void check() : move, 60_000)
+  window.addEventListener('vocorum:resumed', (e) => {
+    shown = performance.now()
+    const away = (e as CustomEvent<{ hiddenMs?: unknown } | null>).detail?.hiddenMs
+    void check({ hiddenMs: typeof away === 'number' ? away : undefined })
+  })
+  window.setInterval(native ? () => void check() : () => move(), 60_000)
   onReconnect(() => void check())
 }
 

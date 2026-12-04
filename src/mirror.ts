@@ -50,7 +50,7 @@ function keepCopies(stored: string, incoming: string) {
 }
 
 const passthrough = (m: DiscordMessage) => Object.fromEntries(PASSTHROUGH.filter((k) => m[k] !== undefined && m[k] !== null).map((k) => [k, m[k]]))
-export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null } }
+export type DiscordChannel = { id: string; guild_id?: string; type: number; name?: string | null; topic?: string | null; parent_id?: string | null; position?: number; owner_id?: string | null; last_message_id?: string | null; thread_metadata?: { archived?: boolean; locked?: boolean; auto_archive_duration?: number; archive_timestamp?: string | null }; available_tags?: unknown[]; applied_tags?: unknown[] }
 
 export class Mirror {
   private pending = new Map<string, Promise<unknown>>()
@@ -167,6 +167,8 @@ export class Mirror {
       locked: meta?.locked ?? false,
       autoArchiveDuration: meta?.auto_archive_duration ?? 1440,
       ...(Number.isFinite(archiveTime) && { archiveTimestamp: new Date(archiveTime) }),
+      availableTags: channel.available_tags,
+      appliedTags: channel.applied_tags,
     }
   }
 

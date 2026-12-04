@@ -87,7 +87,27 @@ test('pipe tables render as tables with numeric columns right-aligned', async ()
   const ctx = { userName: () => null, channelName: () => null } as never
   const out = renderToStaticMarkup(createElement(Markdown, { ctx, text: '| Bucket | Alerts |\n|---|---|\n| 2 or more | 697 |\n| None | 8,018 |' }))
   expect(out).toContain('<table class="kv-table md-table">')
-  expect(out).toMatch(/text-align:right">697/)
+  expect(out).toMatch(/text-align:right" data-label="Alerts"><span class="md-cell">697/)
+})
+
+test('the markdown table right-aligns number columns, and the author\'s markers win', async () => {
+  const { Markdown } = await import('../web/src/markdown.tsx')
+  const ctx = { userName: () => null, channelName: () => null } as never
+  const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { ctx, text }))
+  const his = html('| Measure | Lost pings | Ping |\n|---|---|---|\n| Last 5 h | **4.2%** | **3.9 ms** |\n| Old 24 h baseline | 12% | 5.4 ms |')
+  expect(his).toMatch(/<th scope="col" class="fit">Measure/)
+  expect(his).toMatch(/<th scope="col" class="num fit" style="text-align:right">Lost pings/)
+  expect(html('| Name | What changed for each of the services this week |\n|---|---|\n| a | b |')).toMatch(/<th scope="col">What changed/)
+  expect(his).toMatch(/<td class="num" style="text-align:right" data-label="Lost pings"><span class="md-cell">(<span class="sem-num">)?12%/)
+  expect(his).toMatch(/<tr><th scope="row" class="short"><span class="md-cell">Old /)
+  const marked = html('| Name | Count | Score |\n|:---:|:---|---|\n| a | 1 | 2 |')
+  expect(marked).toMatch(/<th scope="row" class="short" style="text-align:center"><span class="md-cell">a/)
+  expect(marked).toMatch(/<td class="num" style="text-align:left" data-label="Count"><span class="md-cell">1</)
+  expect(marked).toMatch(/<td class="num" style="text-align:right" data-label="Score"><span class="md-cell">2</)
+  // Three or more columns may turn into cards in a narrow message; two never do.
+  expect(marked).toContain('data-cards=""')
+  expect(his).toContain('data-cards=""')
+  expect(html('| a | b |\n|---|---|\n| 1 | 2 |')).not.toContain('data-cards')
 })
 
 test('markdown source keeps every character for copying and marks what it means', () => {

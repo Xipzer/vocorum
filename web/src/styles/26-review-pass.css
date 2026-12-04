@@ -62,8 +62,7 @@
     background: transparent;
     border-color: transparent;
   }
-  .chat-header .search-field span,
-  .chat-header .search-field kbd {
+  .chat-header .search-field span {
     display: none;
   }
 }

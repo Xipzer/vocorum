@@ -9,24 +9,30 @@ import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-doc
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
-import { store, useStore } from './store.ts'
+import { authorName, machineOf, store, useStore } from './store.ts'
+import { Avatar, machineIcon } from './Avatar.tsx'
+import { matchCommands } from './command-match.ts'
 import { loadFiles, loadVoice, saveFiles, saveVoice, type VoiceDraft } from './voiceDraft.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
+import { ImageEditor, editable } from './ImageEditor.tsx'
 import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
-import { SEND_AGAIN, useDeliveryOffered, useSendChoice, useWay, wayInfo, WayGlyph, WAY_STICKS, type SendAgain } from './SendWay.tsx'
+import { SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
+import { DESK, HoldHint, InlineWays, SpokenWays, useHoldWays } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
+import * as outbox from './outbox.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
-import { PHONE, useMediaQuery } from './viewport.ts'
+import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { keyboardHeight, keyboardShell, keyboardUp, settleKeyboard } from './keyboard.ts'
 import { useLayer } from './layers.ts'
+import { levelByte, waveformOf } from './waveform.ts'
 
 type Upload = DraftFile
 
@@ -181,7 +187,7 @@ function FilePreview({ upload }: { upload: Upload }) {
   )
 }
 
-function UploadEditor({ upload, focus, onSave, onClose }: { upload: Upload; focus?: 'description'; onSave: (name: string, description: string) => void; onClose: () => void }) {
+function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload: Upload; focus?: 'description'; onSave: (name: string, description: string) => void; onClose: () => void; onEditImage?: () => void }) {
   const [name, setName] = useState(upload.name)
   const [description, setDescription] = useState(upload.description)
   const valid = name.trim().length > 0
@@ -200,6 +206,12 @@ function UploadEditor({ upload, focus, onSave, onClose }: { upload: Upload; focu
       }}
       footer={(close) => (
         <>
+          {/* A desktop's way to the picture editor (a phone has its row in the file's sheet). */}
+          {onEditImage && (
+            <button type="button" className="button medium upload-edit-image" onClick={() => { close(); onEditImage() }}>
+              <Icon name="crop" size={18} /> Edit image
+            </button>
+          )}
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
@@ -577,14 +589,15 @@ function Wave({ analyser }: { analyser: AnalyserNode | null }) {
     return () => watch.disconnect()
   }, [])
   useEffect(() => {
-    const data = analyser ? new Uint8Array(analyser.fftSize) : null
+    const data = analyser ? new Float32Array(analyser.fftSize) : null
     const id = window.setInterval(() => {
-      let peak = 0
+      // The same loudness as the note's waveform, so the bars look alike before and after sending.
+      let sum = 0
       if (analyser && data) {
-        analyser.getByteTimeDomainData(data)
-        for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128)
+        analyser.getFloatTimeDomainData(data)
+        for (const v of data) sum += v * v
       }
-      const level = Math.min(1, peak * 1.8)
+      const level = data ? levelByte(Math.sqrt(sum / data.length)) / 255 : 0
       setSamples((s) => (still ? [level] : [...s.slice(-255), level]))
     }, 100)
     return () => window.clearInterval(id)
@@ -623,25 +636,12 @@ function Padlock({ open }: { open: boolean }) {
   )
 }
 
-// Discord voice message waveform: up to 256 amplitude bytes, base64.
+// Discord voice message waveform: up to 256 loudness bytes, base64 (waveform.ts).
 async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: string }> {
   const context = new AudioContext()
   try {
     const audio = await context.decodeAudioData(await blob.arrayBuffer())
-    const data = audio.getChannelData(0)
-    const points = Math.min(256, Math.max(1, Math.floor(audio.duration * 10)))
-    const size = Math.floor(data.length / points) || 1
-    const bytes = new Uint8Array(points)
-    let peak = 0
-    const rms: number[] = []
-    for (let p = 0; p < points; p++) {
-      let sum = 0
-      for (let i = p * size; i < (p + 1) * size && i < data.length; i++) sum += data[i]! * data[i]!
-      const value = Math.sqrt(sum / size)
-      rms.push(value)
-      peak = Math.max(peak, value)
-    }
-    rms.forEach((value, p) => (bytes[p] = peak ? Math.round((value / peak) * 255) : 0))
+    const bytes = waveformOf(audio.getChannelData(0), audio.sampleRate)
     return { durationSecs: Math.round(audio.duration * 100) / 100, waveform: btoa(String.fromCharCode(...bytes)) }
   } finally {
     void context.close()
@@ -706,20 +706,15 @@ export function Composer({
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Command | null>(null)
   const [pick, setPick] = useState(0)
-  // While the thread's agent works (and the thread takes it), how the next message reaches it.
-  // Interrupt is what a plain send has always done, and what it goes back to.
-  // Offered in this thread (the choice shows whether or not its agent works), and working now.
+  // The text Escape closed the command list on: it opens again once the text changes.
+  const [slashClosed, setSlashClosed] = useState<string | null>(null)
+  // Where the thread takes it, how a message reaches its agent (SendWay.tsx): a plain send
+  // interrupts, as it always has; the send button offers queue and fork (SendChoices.tsx).
+  // Offered in this thread (whether or not its agent works), and working now.
   const choice = useDeliveryOffered(channelId)
   const busy = useSendChoice(channelId)
-  const [way, setWay] = useWay(channelId)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  // The agent starts or stops: the choice goes back to the first way (Send or Interrupt).
-  useEffect(() => { setWay('interrupt') }, [choice, busy, channelId])
-  const chosen = choice && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined
-  // How a message sent now goes, typed or spoken; `once`: that message alone goes that way.
-  const deliveryNow = (once?: Delivery) => (choice ? (once ?? chosen) : undefined)
-  // After a send the choice goes back to the first way, unless it was for that message alone.
-  const usedWay = (once?: Delivery) => { if (!once && !WAY_STICKS) setWay('interrupt') }
+  // How a message sent `way` goes: queue only while there is a run to wait behind.
+  const deliveryNow = (way?: Way): Delivery | undefined => (choice && way && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
@@ -779,16 +774,23 @@ export function Composer({
     const id = window.setTimeout(() => setTip(''), 2000)
     return () => window.clearTimeout(id)
   }, [tip])
+  // How the note being recorded goes, as it is sent: Alt+Enter, Ctrl+Shift+Enter or one of the ways in the box.
+  const voiceWay = useRef<Way | undefined>(undefined)
+  const sendNote = (way: Way) => {
+    voiceWay.current = way
+    recorder.send()
+  }
   const [recorder, rec] = useRecorder({
     // The reply and its @, and the way it goes, are whatever the box shows now, as the note is sent.
     onNote: (audio) => {
-      const delivery = deliveryNow()
-      usedWay()
+      const delivery = deliveryNow(voiceWay.current)
+      voiceWay.current = undefined
       void deliverVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...(delivery && { delivery }) })
     },
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason) => {
-      const delivery = deliveryNow()
+      const delivery = deliveryNow(voiceWay.current)
+      voiceWay.current = undefined
       const kept: VoiceDraft = { key: voiceKey, blob: audio, name: voiceFile(audio), reason, ...(delivery && { delivery }) }
       setDraft(kept)
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
@@ -804,6 +806,7 @@ export function Composer({
       onError(message)
     },
     bin: () => trash.current?.getBoundingClientRect(),
+    onEnter: (e) => { voiceWay.current = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey ? 'fork' : e.altKey ? 'queue' : undefined },
   })
   const recording = rec.phase === 'holding' || rec.phase === 'locked'
   // Not while a note waits to be sent or is on its way.
@@ -826,10 +829,13 @@ export function Composer({
   const emojiButton = useRef<HTMLButtonElement>(null)
 
   const [editing, setEditing] = useState<string | null>(null)
+  // The file whose picture is open in Edit Image.
+  const [editingImage, setEditingImage] = useState<string | null>(null)
   const sending = useRef(false)
   // Sending, with photos from the phone's library still on their way to the hub.
   const [posting, setPosting] = useState(false)
   const phone = useMediaQuery(PHONE)
+  const desktop = useDesktop()
   const thumbs = useLeaving(phone ? uploads : NO_UPLOADS)
   // Phones: the line above the box (who works or sleeps, the send choice) goes between the files'
   // row and the box, as his order has it: the footer says where the row (and any failed files'
@@ -850,6 +856,24 @@ export function Composer({
     if (reasonsEnd.current) watch.observe(reasonsEnd.current)
     return () => { watch.disconnect(); footer.style.removeProperty('--stack-h') }
   }, [thumbs.length > 0, anyFailed])
+  // The row fades out at an end only while more of it lies past that end (composer.css).
+  const markEnds = useRef(() => {})
+  useLayoutEffect(() => {
+    const row = rowEnd.current
+    if (!row) return
+    const mark = (markEnds.current = () => {
+      const more = [row.scrollLeft > 1 && 'start', row.scrollLeft + row.clientWidth < row.scrollWidth - 1 && 'end'].filter(Boolean).join(' ')
+      if (row.dataset['more'] !== more) row.dataset['more'] = more
+    })
+    mark()
+    const watch = new ResizeObserver(mark)
+    watch.observe(row)
+    row.addEventListener('scroll', mark, { passive: true })
+    // A thumbnail going away shrinks for a moment: the ends are looked at again when it is gone.
+    row.addEventListener('animationend', mark)
+    return () => { watch.disconnect(); row.removeEventListener('scroll', mark); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
+  }, [thumbs.length > 0])
+  useLayoutEffect(() => markEnds.current(), [thumbs])
 
   useEffect(() => {
     setText(readDraft(draftKey))
@@ -857,6 +881,11 @@ export function Composer({
     setCommand(null)
   }, [draftKey])
   useEffect(() => writeDraft(draftKey, text), [draftKey, text])
+  // A send the hub refused: its words come back into the box, ahead of what is typed since.
+  useEffect(() => outbox.onRefused(channelId, (content, error) => {
+    setText((t) => (t ? `${content}\n${t}` : content))
+    onError(error)
+  }), [channelId])
   useEffect(() => {
     const receive = (event: Event) => {
       const e = event as CustomEvent<BoardCorrection>, el = textarea.current
@@ -887,6 +916,22 @@ export function Composer({
   fit.current = () => {
     const el = textarea.current
     if (!el) return
+    if (!phone) {
+      // A desktop, as Discord's: the text is as tall as it is, and the box grows with it to half the
+      // window, then scrolls as one (08-composer.css), keeping where it was and the caret in view.
+      const scroller = el.closest<HTMLElement>('.composer'), kept = scroller?.scrollTop ?? 0
+      el.style.height = 'auto'
+      el.style.height = `${el.scrollHeight}px`
+      if (scroller) {
+        scroller.scrollTop = kept
+        if (document.activeElement === el) {
+          const view = scroller.getBoundingClientRect(), y = caretPoint(el, el.selectionEnd).y
+          if (y + LINE + 13 > view.bottom) scroller.scrollTop += y + LINE + 13 - view.bottom
+          else if (y - 13 < view.top) scroller.scrollTop -= view.top - (y - 13)
+        }
+      }
+      return
+    }
     if (!touchPhone) {
       el.style.height = 'auto'
       el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight / 3))}px`
@@ -918,7 +963,7 @@ export function Composer({
     const highest = footer?.querySelector(':scope > .upload-row') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
     if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
-  useLayoutEffect(() => fit.current(), [text, uploads.length, touchPhone])
+  useLayoutEffect(() => fit.current(), [text, uploads.length, touchPhone, phone])
   // The room changes with the keyboard and the + sheet, and with the working line.
   useEffect(() => {
     const app = textarea.current?.closest('.app'), footer = textarea.current?.closest('.footer')
@@ -936,7 +981,19 @@ export function Composer({
   }, [replyTo])
 
   const slashQuery = !command && !recording && /^\/(\S*)$/.exec(text)?.[1]
-  const matches = slashQuery !== undefined && slashQuery !== false && slashQuery !== null ? commands.filter((c) => c.name.startsWith(slashQuery.toLowerCase())).slice(0, 12) : []
+  const matches = typeof slashQuery === 'string' && slashClosed !== text ? matchCommands(commands, slashQuery) : []
+  useEffect(() => setPick(0), [slashQuery])
+  const commandList = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    commandList.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [pick, matches.length])
+  // Who answers the commands: the agents' bot, named and pictured as its messages here are.
+  const app = (() => {
+    if (!hub) return null
+    const user = hub.users.find((u) => u.id === hub.bot.id)
+    const machine = machineOf(hub, hub.channels.find((c) => c.id === channelId) ?? hub.threads.find((c) => c.id === channelId))
+    return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, src: machineIcon(hub.machine_icons, machine, 'avatar') }
+  })()
 
   const token = tokenAt(text, caret.start)
   useEffect(() => {
@@ -1070,6 +1127,8 @@ export function Composer({
         [
           { label: kind === 'image' ? 'Image Description' : kind === 'video' ? 'Video Description' : 'File Description', icon: 'image', chevron: true, run: () => setEditing(u.key) },
           { label: 'Mark as spoiler', icon: 'eyeOff', check: true, checked: u.spoiler, run: () => changeUpload(u, { spoiler: !u.spoiler }) },
+          // A picture in the page (a photo the app holds is not read into it).
+          ...(editable(u.file) ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: () => setEditingImage(u.key) }] : []),
         ],
       ],
       wide: { label: 'Remove file', icon: 'trash', red: true, run: () => removeUpload(u) },
@@ -1109,6 +1168,12 @@ export function Composer({
     if (uploads.length) return onError('Scheduled messages are text only. Remove the files to schedule it.')
     setSheet(scheduleSheet(at))
   })
+  // Where the thread takes them, a hold on Send offers the ways (SendChoices.tsx) and Schedule
+  // stays in the + menu; elsewhere a hold still schedules. A computer with a mouse has no Send:
+  // the ways sit in the box.
+  const desk = useMediaQuery(DESK)
+  const sendHold = useHoldWays(choice && !desk, busy, (w) => void send(w))
+  const ready = Boolean(text.trim() || uploads.length) && !posting
 
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
@@ -1218,9 +1283,9 @@ export function Composer({
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
-  // `once`: this message alone goes that way (Alt+Enter queues one), the choice stays as it is.
-  const send = async (once?: Delivery) => {
-    const delivery = deliveryNow(once)
+  // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
+  const send = async (way?: Way) => {
+    const delivery = deliveryNow(way)
     if (matches.length && slashQuery !== '') {
       chooseCommand(matches[pick] ?? matches[0]!)
       return
@@ -1246,27 +1311,29 @@ export function Composer({
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
       }
       const expanded = await expandEmoji(body, guildId)
-      // Text alone shows at once and the box clears; files wait for the hub as before.
-      const local = files.length ? undefined : store.sendLocal(channelId, expanded, replyTo ?? undefined, replyPing, flags, delivery)
       // Once: what is typed or replied to while the hub answers belongs to the next message.
       const clear = () => {
         setText((t) => (t === content ? '' : t))
         onCancelReply()
       }
-      if (local) clear()
-      usedWay(once)
+      // Text alone shows at once, the box clears, and it goes through the outbox: kept on this
+      // device until the hub has it, sent when it can be reached (outbox.ts). A refusal puts its
+      // words back in the box (below). Files wait for the hub as before.
+      if (!files.length) {
+        if (!store.data.state) return onError("Can't reach the hub. Check the connection and try again.")
+        const sent = outbox.send({ channelId, content: expanded, ...(flags && { flags }), ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }), ...(delivery && { delivery }) }, replyTo ?? undefined)
+        clear()
+        // A fork from this thread: when its thread is made, it opens, if he stays and waits for it.
+        void sent.then((posted) => { if (delivery === 'fork') followFork(channelId, posted.id) }, () => {})
+        return
+      }
       try {
         const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
-        // A fork from this thread: when its thread is made, it opens, if he stays and waits for it.
         if (delivery === 'fork') followFork(channelId, posted.id)
-        store.confirmSent(posted, local)
-        if (!local) clear()
+        store.confirmSent(posted)
+        clear()
         draftFiles.remove(draftKey, files.map((u) => u.key))
       } catch (e) {
-        if (local) {
-          store.dropLocal(channelId, local)
-          setText((t) => t || content)
-        }
         onError(e instanceof Error ? e.message : String(e))
       }
     } finally {
@@ -1355,11 +1422,18 @@ export function Composer({
         )}
         {command && <SlashForm command={command} channelId={channelId} channels={channels} onCancel={() => setCommand(null)} onResult={onResult} />}
         {matches.length > 0 && (
-          <div className="palette" role="listbox" aria-label="Commands">
+          // Discord's list: a heading, then a row a command: the app's picture, the name over its
+          // description, and the app's name at the end.
+          <div className="palette commands" role="listbox" aria-label="Commands" ref={commandList}>
+            <div className="commands-head" role="presentation">{slashQuery ? `Commands matching /${slashQuery}` : 'Commands'}</div>
             {matches.map((c, index) => (
-              <button key={c.id} role="option" aria-selected={index === pick} className={`slash-item${index === pick ? ' on' : ''}`} onMouseEnter={() => setPick(index)} onClick={() => chooseCommand(c)}>
-                <span className="slash-name">/{c.name}</span>
-                <span className="muted">{c.description}</span>
+              <button key={c.id} role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
+                {app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} src={app.src} />}
+                <span className="command-text">
+                  <span className="slash-name">/{c.name}</span>
+                  {c.description && <span className="command-description">{c.description}</span>}
+                </span>
+                {app && <span className="command-app">{app.name}</span>}
               </button>
             ))}
           </div>
@@ -1421,6 +1495,7 @@ export function Composer({
                 upload={u}
                 // A phone opens it from Image Description in the file's sheet.
                 focus={phone ? 'description' : undefined}
+                onEditImage={!phone && editable(u.file) ? () => setEditingImage(u.key) : undefined}
                 onClose={() => setEditing(null)}
                 onSave={(name, description) => {
                   changeUpload(u, { name, description })
@@ -1429,6 +1504,19 @@ export function Composer({
                 }}
               />
             )
+          )
+        })()}
+        {(() => {
+          const u = uploads.find((x) => x.key === editingImage)
+          return u?.file && (
+            <ImageEditor
+              file={u.file}
+              onClose={() => setEditingImage(null)}
+              onDone={(file) => {
+                draftFiles.replaceFile(draftKey, u.key, file)
+                setEditingImage(null)
+              }}
+            />
           )
         })()}
         {!command && (
@@ -1478,8 +1566,8 @@ export function Composer({
                 ref={textarea}
                 rows={1}
                 value={text}
-                placeholder={(chosen && wayInfo(chosen, busy).placeholder) || placeholder}
-                aria-label={(chosen && wayInfo(chosen, busy).placeholder) || placeholder}
+                placeholder={placeholder}
+                aria-label={placeholder}
                 onChange={(e) => {
                   setText(e.target.value)
                   if (e.target.value) forkTyped(channelId)
@@ -1530,6 +1618,11 @@ export function Composer({
                     setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
                     return
                   }
+                  if (matches.length && e.key === 'Escape') {
+                    e.preventDefault()
+                    setSlashClosed(text)
+                    return
+                  }
                   if (matches.length && !e.nativeEvent.isComposing && !e.shiftKey && (e.key === 'Tab' || e.key === 'Enter')) {
                     e.preventDefault()
                     if (!e.repeat) chooseCommand(matches[pick] ?? matches[0]!)
@@ -1542,10 +1635,13 @@ export function Composer({
                     return
                   }
                   const touch = window.matchMedia('(pointer: coarse)').matches
-                  if (e.key === 'Enter' && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
+                  // Ctrl+Shift+Enter (Cmd on a Mac) in a thread that takes it: this one goes to a fork.
+                  // Shift+Enter alone stays a new line.
+                  const fork = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
+                  if (e.key === 'Enter' && (!e.shiftKey || fork) && !touch && !e.nativeEvent.isComposing) {
                     e.preventDefault()
                     // Alt+Enter while the agent works: this one waits for the run to end.
-                    void send(e.altKey && busy ? 'queue' : undefined)
+                    void send(fork ? 'fork' : e.altKey && busy ? 'queue' : undefined)
                   }
                   if (e.key === 'Escape' && replyTo) onCancelReply()
                 }}
@@ -1562,12 +1658,15 @@ export function Composer({
                 <Icon name="smile" />
               </button>
             )}
-            {recording ? (
+            {desk && choice && <InlineWays busy={busy} ready={ready || rec.phase === 'locked'} send={(w) => (recording ? sendNote(w) : void send(w))} />}
+            {recording && desk && choice ? null : recording ? (
               // The same element as the mic under the finger, so the press carries on.
               <button className={`icon-button mic send${rec.zone === 'lock' ? ' plain' : ''}`} {...held} onPointerDown={(e) => recorder.press(e)} onClick={(e) => recorder.click(e.detail)} aria-label="Send voice message" title="Send (Enter)">
                 <SendGlyph />
               </button>
-            ) : text.trim() || uploads.length ? (
+            ) : desk && choice && (text.trim() || uploads.length) ? null : !desktop && (text.trim() || uploads.length) ? (
+              // A phone's and an iPad's Send square, as Discord's apps. A desktop (viewport.ts) has none,
+              // as Discord's: Enter sends, and what to send later is in the + menu.
               posting ? (
                 <button className="icon-button send posting" aria-busy aria-label={`Sending, ${Math.round(posted * 100)}%`} aria-disabled>
                   <svg className="send-ring" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(posted * 100)}>
@@ -1576,8 +1675,9 @@ export function Composer({
                   </svg>
                 </button>
               ) : (
-              <button className="icon-button send" {...sendPress} onClick={() => void send()} data-way={chosen} aria-label={chosen === 'queue' ? 'Queue message' : chosen === 'fork' ? 'Ask in a fork' : 'Send'} title={chosen ? wayInfo(chosen, busy).hint : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
-                {chosen ? <WayGlyph way={chosen} /> : <SendGlyph />}
+              <button className="icon-button send" {...(sendHold.props ?? sendPress)} onClick={() => sendHold.swallow() || void send()} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+                <SendGlyph />
+                {sendHold.props && <HoldHint on />}
               </button>
               )
             ) : (
@@ -1599,6 +1699,12 @@ export function Composer({
               </>
             )}
             {!recording && tip && <span className="rec-tip">{tip}</span>}
+            {sendHold.props && ready && !recording && (
+              <>
+                <SpokenWays busy={busy} send={(w) => void send(w)} />
+              </>
+            )}
+            {sendHold.menu}
           </div>
         )}
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}

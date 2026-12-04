@@ -419,7 +419,6 @@ async function importStructure(rest: DiscordRest, hub: HubAdmin, guildId: string
   const voice = channels.filter((c) => c.type === 2).length
   if (voice) n.push(`text chat inside ${voice} voice channels (the channels themselves come across)`)
   out.forum_tags = channels.reduce((sum, c) => sum + (c.available_tags?.length ?? 0), 0)
-  if (out.forum_tags) n.push(`${out.forum_tags} forum tags: forum posts come across as threads, without their tags`)
   const slow = channels.filter((c) => (c.rate_limit_per_user ?? 0) > 0).length
   if (slow) n.push(`slow mode on ${slow} channels`)
   const nsfw = channels.filter((c) => c.nsfw).length

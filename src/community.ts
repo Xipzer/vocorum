@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
+import { parseTags, readAppliedTags, readAvailableTags, type ForumTag } from 'discord-digital-twin/src/forum-tags'
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
@@ -193,12 +194,34 @@ export class Community {
     const content = typeof body['content'] === 'string' ? body['content'] : ''
     if (!name) throw new HttpError(400, 'A post needs a title (name)')
     if (!content.trim()) throw new HttpError(400, 'A post needs a first message (content)')
+    const appliedTags = await this.postTags(v, forumId, body['applied_tags'] ?? [], [])
     const id = generateSnowflake()
-    const thread = await this.hub.twin.mirrorChannel({ id, guildId: forum.guildId!, type: 11, name, parentId: forumId, ownerId: v.userId })
+    const thread = await this.hub.twin.mirrorChannel({ id, guildId: forum.guildId!, type: 11, name, parentId: forumId, ownerId: v.userId, appliedTags })
     await this.hub.twin.simulateThreadMember({ channelId: id, userId: v.userId, joined: true })
     const message = await this.hub.twin.simulateUserMessage({ id, channelId: id, userId: v.userId, content })
     this.hub.access.invalidate()
     return { thread: { ...thread, owner_id: v.userId, member_count: 1 }, message }
+  }
+
+  // A forum's new tags, as Discord's available_tags: up to 20, each { id?, name, emoji_id?, emoji_name?, moderated? }.
+  async forumTags(forumId: string, value: unknown) {
+    const forum = await this.prisma.channel.findUniqueOrThrow({ where: { id: forumId } })
+    if (!FORUMS.has(forum.type)) throw new HttpError(400, 'Only a forum has tags')
+    const tags = readAvailableTags(value, parseTags<ForumTag[]>(forum.availableTags, []))
+    if (typeof tags === 'string') throw new HttpError(400, tags)
+    return tags
+  }
+
+  // A post's tags (up to 5 of its forum's). Adding or removing a moderated tag needs Manage Threads, as on Discord.
+  async postTags(v: Viewer, forumId: string | null, value: unknown, before: string[]) {
+    const forum = forumId ? await this.prisma.channel.findUnique({ where: { id: forumId } }) : null
+    if (!forum || !FORUMS.has(forum.type)) throw new HttpError(400, 'Only posts in a forum have tags')
+    const available = parseTags<ForumTag[]>(forum.availableTags, [])
+    const ids = readAppliedTags(value, available)
+    if (typeof ids === 'string') throw new HttpError(400, ids)
+    const changed = [...ids.filter((id) => !before.includes(id)), ...before.filter((id) => !ids.includes(id))]
+    if (available.some((t) => t.moderated && changed.includes(t.id)) && !(await this.hub.access.can(v.userId, forum.id, P.MANAGE_THREADS))) throw new HttpError(403, 'Only people with Manage Threads can apply that tag')
+    return ids
   }
 
   // People who have never had a device: imported from Discord, or invited and not yet joined.

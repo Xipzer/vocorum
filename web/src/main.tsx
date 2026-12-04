@@ -8,13 +8,16 @@ import { keepFresh } from './fresh.ts'
 import { installKeyboardDock } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { native } from './native.ts'
+import { markDesktop } from './viewport.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
+import './outbox.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
 
 installKeyboardDock()
 installStatusTap()
+markDesktop()
 installEmojiCopy()
 keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
 

@@ -54,7 +54,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a .md a
       const card = page.locator(`#m-${sent.id} .text-file`)
       const body = card.locator('.text-file-markdown')
       await body.locator('h1', { hasText: 'Nightly report' }).waitFor()
-      expect(await body.locator('table th').allTextContents()).toEqual(['Job', 'Time', 'Result'])
+      expect(await body.locator('table thead th').allTextContents()).toEqual(['Job', 'Time', 'Result'])
       expect(await body.locator('tbody tr').count()).toBe(3)
       expect(await body.locator('pre code').textContent()).toContain("export const ok = await check('web')")
       expect(await body.locator('a[href="https://example.com/log"]').getAttribute('rel')).toMatch(/noopener/)

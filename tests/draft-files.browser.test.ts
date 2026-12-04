@@ -60,11 +60,11 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${a}`)
     const go = async (id: string, name: string) => {
       await p.evaluate((id) => { location.hash = `#/c/${id}` }, id)
-      await p.getByPlaceholder(`Message ${name}`).waitFor()
+      await p.getByPlaceholder(`Message "${name}"`).waitFor()
     }
     const box = p.locator('.composer textarea')
     const tiles = p.locator('.composer-box .upload-tile')
-    await p.getByPlaceholder('Message Alpha').waitFor()
+    await p.getByPlaceholder('Message "Alpha"').waitFor()
 
     // Thread A: some text, a pasted screenshot with alt text, and a picked file marked as a spoiler.
     await box.fill('the dialog from earlier')
@@ -107,7 +107,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     const uploads: string[] = []
     p.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/client/uploads')) uploads.push(r.url()) })
     await p.reload()
-    await p.getByPlaceholder('Message Beta').waitFor()
+    await p.getByPlaceholder('Message "Beta"').waitFor()
     await expect.poll(() => tiles.count()).toBe(1)
     expect(await draft(p)).toEqual(inB)
     await go(a, 'Alpha')
@@ -125,7 +125,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     await go(b, 'Beta')
     expect(await draft(p)).toEqual(inB)
     await p.reload()
-    await p.getByPlaceholder('Message Beta').waitFor()
+    await p.getByPlaceholder('Message "Beta"').waitFor()
     await expect.poll(() => tiles.count()).toBe(1)
     expect(await draft(p)).toEqual(inB)
     await go(a, 'Alpha')

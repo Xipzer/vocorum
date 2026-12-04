@@ -9,6 +9,7 @@ import { usePress } from './Sheet.tsx'
 import { plain } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
+import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -323,7 +324,7 @@ type Block =
   | { kind: 'meta'; items: string[]; mention?: string }
   | { kind: 'gap' }
   | { kind: 'step'; glyph: string; tool: string; rest: string }
-  | { kind: 'table'; head: string[]; align: Array<'left' | 'right' | 'center'>; rows: string[][] }
+  | { kind: 'table'; head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }
   | { kind: 'callout'; accent: string | null; text: string }
   | { kind: 'kv'; title: string | null; rows: Array<[string, string]> }
   | { kind: 'list'; ordered: boolean; start: number; items: Array<{ depth: number; text: string; n: number | null }> }
@@ -418,7 +419,8 @@ function blocks(source: string): Block[] {
       flush()
       const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim())
       const head = cells(line)
-      const align = cells(sep).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : 'left') as 'left' | 'right' | 'center')
+      // The author's :--- / :---: / ---: win; a plain --- leaves the column to its contents.
+      const align = cells(sep).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : null))
       const rows: string[][] = []
       i += 2
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!)) rows.push(cells(lines[i++]!))
@@ -506,7 +508,7 @@ function blocks(source: string): Block[] {
 
 // Kimaki's step lines keep Discord's tree glyphs; the glyph and tool name take a colour
 // by what the step does, so a run reads at a glance: shell, files, reading, web, agents.
-function toolKind(tool: string) {
+export function toolKind(tool: string) {
   const t = tool.toLowerCase()
   if (/^(bash|shell|sh|zsh|run|exec)$/.test(t)) return 'shell'
   if (/^(write|edit|apply_patch|patch|multiedit|create|delete|move)$/.test(t)) return 'write'
@@ -596,6 +598,82 @@ function KeyValues({ block, ctx, id }: { block: Block & { kind: 'kv' }; ctx: Mar
   )
 }
 
+// A table wider than its block scrolls sideways; data-more names the edges with more beyond them,
+// which fade out. One observer for every table, as for relays.
+const edgeChecks = new WeakMap<Element, () => void>()
+let edgeSizes: ResizeObserver | undefined
+function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const check = () => {
+      const max = el.scrollWidth - el.clientWidth
+      const more = max > 1 ? [el.scrollLeft > 1 && 'left', el.scrollLeft < max - 1 && 'right'].filter(Boolean).join(' ') : ''
+      if (more) el.dataset['more'] = more
+      else delete el.dataset['more']
+    }
+    check()
+    edgeSizes ??= new ResizeObserver((entries) => { for (const e of entries) edgeChecks.get(e.target)?.() })
+    edgeChecks.set(el, check)
+    edgeSizes.observe(el)
+    el.addEventListener('scroll', check, { passive: true })
+    void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) check() })
+    return () => {
+      edgeSizes?.unobserve(el)
+      edgeChecks.delete(el)
+      el.removeEventListener('scroll', check)
+    }
+  }, [ref])
+}
+
+// GitHub pipe tables, sized to their contents within the lane. Columns that mostly hold numbers
+// sit on the right in even figures, unless the author aligned the column; numbers and short
+// values stay on one line and long text wraps at a readable width. Tables of three or more
+// columns turn into a card per row when their message is narrow (a phone, a narrow pane).
+// Also draws tables that reach us another way (a Kimaki table sent as a Discord container).
+// boxed: drawn in Discord's container card, as a table sent as a container always was.
+export function MdTable({ block, ctx, id, boxed = false }: { block: { head: string[]; align: Array<'left' | 'right' | 'center' | null>; rows: string[][] }; ctx: MarkdownContext; id: string; boxed?: boolean }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  useScrollEdges(scroller)
+  const kinds = columnKinds(block.head, block.rows)
+  // In a narrow message each row becomes a card: "header: value" pairs under the row's label.
+  const labels = block.head.map(cellText)
+  const align = (j: number) => block.align[j] ?? (kinds[j] === 'num' ? 'right' : undefined)
+  const cellClass = (j: number, cell: string) => (kinds[j] === 'num' && cellText(cell).length > PROSE_CELL ? 'num long' : kinds[j] === 'text' ? undefined : kinds[j])
+  return (
+    <div className={`md-table-card${boxed ? ' boxed' : ''}`}>
+      <div ref={scroller} className="kv-table-wrap md-table-wrap" data-cards={block.head.length >= 3 ? '' : undefined}>
+        <table className="kv-table md-table">
+          <thead>
+            <tr>
+              {block.head.map((h, j) => (
+                <th key={j} scope="col" className={[kinds[j] === 'num' && 'num', cellText(h).length <= SHORT_HEADER && 'fit'].filter(Boolean).join(' ') || undefined} style={{ textAlign: align(j) }}>
+                  {inline(h, ctx, `${id}-h${j}`)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {block.rows.map((r, ri) => (
+              <tr key={ri}>
+                {block.head.map((_, j) => {
+                  // The first column names the row, when there is more than one.
+                  const Cell = j === 0 && block.head.length > 1 ? 'th' : 'td'
+                  return (
+                    <Cell key={j} scope={Cell === 'th' ? 'row' : undefined} className={cellClass(j, r[j] ?? '')} style={{ textAlign: align(j) }} data-label={Cell === 'td' ? labels[j] : undefined}>
+                      <span className="md-cell">{inline(r[j] ?? '', ctx, `${id}-${ri}-${j}`)}</span>
+                    </Cell>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // Numbered items before item j at its depth, back to its parent.
 function siblingsBefore(items: Array<{ depth: number; n: number | null }>, j: number): number {
   let count = 0
@@ -635,36 +713,8 @@ export const Markdown = memo(function Markdown({ text, ctx, runFooter = false }:
             const Tag = `h${block.level}` as 'h1'
             return <Tag key={key}>{inline(block.text, ctx, key)}</Tag>
           }
-          case 'table': {
-            const numeric = block.head.map((_, j) => block.rows.length > 0 && block.rows.every((r) => !r[j] || /^[~≈<>+\-$£€]?[\d.,]+\s?(%|x|k|m|ms|s|kb|mb|gb)?\**$/i.test(r[j]!.replace(/\*\*/g, ''))))
-            const prose = block.head.map((_, j) => block.rows.some((r) => (r[j] ?? '').length > 32))
-            return (
-              <div key={key} className="kv-table-wrap md-table-wrap">
-                <table className="kv-table md-table">
-                  <thead>
-                    <tr>
-                      {block.head.map((h, j) => (
-                        <th key={j} scope="col" style={{ textAlign: numeric[j] ? 'right' : block.align[j] }}>
-                          {inline(h, ctx, `${key}-h${j}`)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {block.rows.map((r, ri) => (
-                      <tr key={ri}>
-                        {block.head.map((_, j) => (
-                          <td key={j} className={prose[j] ? 'prose' : undefined} style={{ textAlign: numeric[j] ? 'right' : block.align[j] }}>
-                            {inline(r[j] ?? '', ctx, `${key}-${ri}-${j}`)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )
-          }
+          case 'table':
+            return <MdTable key={key} block={block} ctx={ctx} id={key} />
           case 'step':
             return (
               <div key={key} className={`subtext step-line tool-${toolKind(block.tool)}${block.glyph.startsWith('⨯') ? ' failed' : ''}`}>

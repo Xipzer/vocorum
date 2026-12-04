@@ -200,26 +200,42 @@
 /* Phones: Discord's row of thumbnails, on the chat above the box (measured on iPhone). 60pt
    squares with 16pt corners, 8pt apart, the first 20pt from the screen's edge and the row 11pt
    above the box. The remove mark is a 20pt disc 6pt above the corner and 2pt past it. The row
-   runs to both edges of the screen and scrolls sideways. A file with no picture is a tile of the
-   same height with its name. */
+   scrolls sideways between the box's edges, 16pt in from the screen's, where Discord's clips its
+   thumbnails. A file with no picture is a tile of the same height with its name. */
 .upload-row {
   display: flex;
   gap: 8px;
   /* 18pt more above than it shows, given back by the margin: room for the remove mark's full
-     touch target, which the scroller would otherwise cut. The row's own empty space lets touches
-     through to the chat. */
-  margin: -18px -16px 0;
-  padding: 24px 20px 11px;
-  pointer-events: none;
+     touch target, which the scroller would otherwise cut. */
+  margin: -18px 0 0;
+  padding: 24px 4px 11px;
   list-style: none;
+  /* Scrolled sideways by a finger, with momentum and the bounce at either end (iOS scrolls only
+     a scroller a touch can land on: it takes touches itself), and never by the page's swipes. */
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
+  touch-action: pan-x;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+}
+/* Past an end with more beyond it, the thumbnails fade into the background over 32pt; an end with
+   nothing past it (or bounced past) keeps them whole. */
+.upload-row:is([data-more~='start'], [data-more~='end']) {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+.upload-row[data-more~='start'] {
+  --fade-start: 32px;
+}
+.upload-row[data-more~='end'] {
+  --fade-end: 32px;
 }
 .upload-thumb {
   position: relative;
   flex: none;
-  pointer-events: auto;
   width: 60px;
   height: 60px;
   animation: thumb-in 200ms var(--pop-ease);
@@ -355,7 +371,7 @@
 }
 .upload-thumb-remove {
   position: absolute;
-  /* Its target reaches over the next thumbnail's edge: the mark answers there. */
+  /* Its target lies over its own thumbnail's corner: the mark answers there. */
   z-index: 1;
   top: -6px;
   right: -2px;
@@ -368,13 +384,21 @@
   color: var(--bg-2);
 }
 /* A finger's target: 44pt around the 20pt mark, reaching up into the row's room rather than
-   down over the picture, so a tap on the thumbnail's middle stays the thumbnail's. */
+   down over the picture, so a tap on the thumbnail's middle stays the thumbnail's, and inward
+   rather than past the last thumbnail, so the row ends 20pt from the screen's edge. */
 .upload-thumb-remove::before {
   content: '';
   position: absolute;
-  inset: -18px -12px -6px;
+  inset: -18px -2px -6px -22px;
 }
 
+/* Edit image stands apart at the footer's start, as a way out rather than a choice of Save. */
+.upload-editor .upload-edit-image {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
 .upload-editor .modal-header h2 {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -201,15 +201,21 @@
   display: grid;
   place-items: center;
 }
+/* Discord's bars: 2px at a 6px pitch, 2px (a dot) to 24px tall, as many as fit. */
 .voice-wave {
   flex: 1;
+  min-width: 0;
   height: 24px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: pan-y;
 }
 .voice-wave span {
-  flex: 1;
+  flex: none;
+  width: 2px;
   background: var(--text-faint);
   border-radius: 1px;
 }

@@ -1,5 +1,5 @@
-// Markdown pipe tables in the built PWA: on phones the header words stay whole and the table
-// scrolls sideways inside its block instead of squeezing letters or widening the page.
+// Markdown pipe tables in the built PWA: header words stay whole, nothing widens the page, and on
+// phones each row becomes a card of "header: value" pairs instead of a table to scroll sideways.
 // Needs `pnpm build:web` and a Playwright Chromium.
 
 import fs from 'node:fs'
@@ -69,7 +69,7 @@ afterAll(async () => {
 })
 
 for (const [width, height] of [[390, 844], [320, 640], [1584, 991]] as const) {
-  test.skipIf(!ready)(`at ${width}px table headers keep whole words and the table scrolls inside its block`, async () => {
+  test.skipIf(!ready)(`at ${width}px table headers keep whole words, and on phones rows become cards`, async () => {
     const p = await open(width, height)
     try {
       await visit(p, `${origin}/#/c/${thread.id}`)
@@ -85,7 +85,8 @@ for (const [width, height] of [[390, 844], [320, 640], [1584, 991]] as const) {
           canvas.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
           const word = Math.max(...th.textContent!.split(/\s+/).map((w) => canvas.measureText(w).width))
           range.selectNodeContents(th)
-          return { text: th.textContent, word, lines: Math.round(th.getBoundingClientRect().height / parseFloat(cs.lineHeight)), content: range.getBoundingClientRect().width }
+          // Lines of text, not the cell's height over the line height: the cell has padding.
+          return { text: th.textContent, word, lines: new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size, content: range.getBoundingClientRect().width }
         })
         const body = el.closest('.message-body') ?? el.parentElement!
         return {
@@ -99,22 +100,27 @@ for (const [width, height] of [[390, 844], [320, 640], [1584, 991]] as const) {
           viewport: document.documentElement.clientWidth,
         }
       })
-      for (const h of m.words) {
-        if (!/\s/.test(h.text!.trim())) expect(h.lines, `${h.text} breaks inside the word`).toBe(1)
-        expect(h.content + 0.5, `${h.text} squeezed`).toBeGreaterThanOrEqual(h.word)
-      }
       expect(m.page).toBeLessThanOrEqual(m.viewport)
-      expect(m.wrap.right).toBeLessThanOrEqual(m.body.right + 0.5)
-      if (width < 768) {
-        expect(m.scrollWidth).toBeGreaterThan(m.clientWidth)
-        expect(m.overflowX).toBe('auto')
-        await wrap.evaluate((el) => { el.scrollLeft = 120 })
-        expect(await wrap.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
-        expect(await p.evaluate(() => document.scrollingElement!.scrollLeft)).toBe(0)
-        if (process.env['HUB_SCREENSHOTS']) {
-          await wrap.evaluate((el) => { el.scrollLeft = el.scrollWidth })
-          await p.screenshot({ path: path.join(process.env['HUB_SCREENSHOTS'], `md-table-${width}-scrolled.png`) })
+      if (width >= 768) {
+        for (const h of m.words) {
+          if (!/\s/.test(h.text!.trim())) expect(h.lines, `${h.text} breaks inside the word`).toBe(1)
+          expect(h.content + 0.5, `${h.text} squeezed`).toBeGreaterThanOrEqual(h.word)
         }
+        // A markdown table has no card; a hovered row lights up 8px past the text on either side.
+        expect(m.wrap.right).toBeLessThanOrEqual(m.body.right + 8.5)
+        expect(await wrap.evaluate((el) => el.parentElement!.className)).toBe('md-table-card')
+      } else {
+        expect(m.wrap.right).toBeLessThanOrEqual(m.body.right + 0.5)
+        expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth)
+        const cards = await wrap.evaluate((el) => [...el.querySelectorAll('tbody tr')].map((tr) => ({
+          display: getComputedStyle(tr).display,
+          title: tr.querySelector('th')!.textContent,
+          pairs: [...tr.querySelectorAll('td')].map((td) => [getComputedStyle(td, '::before').content.replace(/^"|"$/g, ''), td.textContent]),
+        })))
+        expect(cards.map((c) => c.display)).toEqual(['grid', 'grid', 'grid'])
+        expect(cards[0]!.title).toBe('gateway')
+        expect(cards[0]!.pairs).toEqual([['Environment', 'production'], ['Throughput', '1,240'], ['Availability', '99.98%'], ['Regression', 'none'], ['Owner notes', 'Rolled out behind the canary flag on Tuesday morning']])
+        expect(await wrap.evaluate((el) => getComputedStyle(el.querySelector('thead')!).display)).toBe('none')
       }
     } finally {
       await p.context().close()

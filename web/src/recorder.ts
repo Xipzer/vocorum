@@ -32,6 +32,8 @@ export type RecorderEvents = {
   onError: (message: string) => void
   /** The bin's box, for a finger sliding onto it. */
   bin: () => DOMRect | undefined
+  /** Enter sends a locked recording: the key, for its modifiers, just before the send. */
+  onEnter?: (e: KeyboardEvent) => void
 }
 
 type Point = { x: number; y: number }
@@ -298,7 +300,10 @@ export function useRecorder(events: RecorderEvents) {
       if (e.key === 'Escape') {
         e.stopPropagation()
         recorder.cancel()
-      } else if (!e.repeat) recorder.send()
+      } else if (!e.repeat) {
+        latest.current.onEnter?.(e)
+        recorder.send()
+      }
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)

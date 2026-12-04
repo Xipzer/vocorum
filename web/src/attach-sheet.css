@@ -157,9 +157,17 @@ html[data-kb] .attach-sheet {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
+  /* As Discord's: a white disc, the tick in the theme's accent (his choice, 2 Dec). */
+  background: #fff;
+  color: var(--accent);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
+}
+.attach-tick > svg {
+  width: 16px;
+  height: 16px;
+}
+.attach-tick > svg path {
+  stroke-width: 2.4;
 }
 @keyframes attach-tick {
   from {

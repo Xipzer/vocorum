@@ -12,10 +12,10 @@ import { Components, unshown, type Interact } from './components.tsx'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
-import { QueueTag, ROW_IDLE, ROW_PLACE, SendStrip, useStripShown } from './SendWay.tsx'
+import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
-import { Markdown, type MarkdownContext } from './markdown.tsx'
+import { Markdown, toolKind, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap, mentionTotal, sessionCounts } from './store.ts'
@@ -23,8 +23,9 @@ import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { extensions } from './extensions.tsx'
+import { renamer, renameThread } from './RenameThread.tsx'
 import { customName, E, Emoji, emojify } from './emoji.tsx'
-import { clock, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
+import { clock, headTime, pageStep, plain, summary, topicText, wallHue, motion } from './text.ts'
 import { Following, fromEnd, isEnd } from './follow.ts'
 import { shareOrigin } from './native.ts'
 import { remindSheet, remindTime } from './remind.ts'
@@ -40,11 +41,13 @@ import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, isHubOwner, P } from './perms.ts'
 import { drawn, rendered, timed } from './perf.ts'
-import { isToolOnly, stepLines, stepText, thoughtStep } from './steps.ts'
-import { isFailure, isRetryOnly, resumeParts } from './resume.ts'
-import { ResumeRow, Retries } from './Resume.tsx'
+import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
+import { keepReasoning, keptReasoning, useLiveActive, useLiveFact, useLiveRun, useShown } from './live-run.ts'
+import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
+import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { isPhone } from './viewport.ts'
 import { usePane } from './message-box.ts'
+import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -59,34 +62,86 @@ const LOADING = 1 << 7
 const DEFER_TTL_MS = 15 * 60_000
 const SPEEDS = [1, 1.5, 2]
 
+// Discord's voice message: bars from the waveform for the width there is, filling as it plays
+// (drawn each frame, not on the media clock's quarter-second ticks), a click or drag on them
+// to seek, and the time left once started.
 function VoiceMessage({ url, duration, waveform }: { url: string; duration?: number; waveform?: string }) {
   const audio = useRef<HTMLAudioElement>(null)
+  const wave = useRef<HTMLDivElement>(null)
   const [playing, setPlaying] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [progress, setProgress] = useState(0)
+  const [count, setCount] = useState(0)
+  const [at, setAt] = useState(0)
+  const [length, setLength] = useState(duration ?? 0)
   const [speed, setSpeed] = useState(0)
-  const bars = (() => {
-    try {
-      const bytes = [...atob(waveform ?? '')].map((c) => c.charCodeAt(0))
-      if (!bytes.length) return Array.from({ length: 48 }, () => 0.3)
-      return Array.from({ length: 48 }, (_, i) => (bytes[Math.floor((i / 48) * bytes.length)] ?? 0) / 255)
-    } catch {
-      return Array.from({ length: 48 }, () => 0.3)
+  const bytes = useMemo(() => waveformBytes(waveform), [waveform])
+  const bars = useMemo(() => waveBars(bytes, count), [bytes, count])
+  useLayoutEffect(() => {
+    const el = wave.current
+    if (!el) return
+    const fit = () => setCount(barCount(el.clientWidth))
+    fit()
+    const watch = new ResizeObserver(fit)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [failed])
+  useEffect(() => {
+    if (!playing) return
+    let frame = 0
+    const tick = () => {
+      if (audio.current) setAt(audio.current.currentTime)
+      frame = requestAnimationFrame(tick)
     }
-  })()
-  const length = duration ? `${Math.floor(duration / 60)}:${String(Math.round(duration % 60)).padStart(2, '0')}` : ''
+    tick()
+    return () => cancelAnimationFrame(frame)
+  }, [playing])
+  const total = length || duration || 0
+  const progress = total ? Math.min(1, at / total) : 0
+  const seek = (fraction: number) => {
+    const el = audio.current
+    if (!el || !total) return
+    const to = Math.min(1, Math.max(0, fraction)) * (Number.isFinite(el.duration) && el.duration > 0 ? el.duration : total)
+    el.currentTime = to
+    setAt(to)
+  }
+  const seekAt = (clientX: number) => {
+    const box = wave.current?.getBoundingClientRect()
+    if (box?.width) seek((clientX - box.left) / box.width)
+  }
   if (failed) return <span className="voice-transcript" role="status">Recording unavailable</span>
   return (
     <div className="voice-message">
       <button className="voice-play" onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(() => setFailed(true)))} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
         <Icon name={playing ? 'pause' : 'play'} size={14} />
       </button>
-      <div className="voice-wave">
+      <div
+        ref={wave}
+        className="voice-wave"
+        role="slider"
+        tabIndex={0}
+        aria-label="Voice note position"
+        aria-valuemin={0}
+        aria-valuemax={Math.ceil(total)}
+        aria-valuenow={Math.floor(at)}
+        aria-valuetext={voiceClock(at)}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          e.currentTarget.setPointerCapture(e.pointerId)
+          seekAt(e.clientX)
+        }}
+        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekAt(e.clientX)}
+        onKeyDown={(e) => {
+          const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0
+          if (!step || !total) return
+          e.preventDefault()
+          seek((at + step) / total)
+        }}
+      >
         {bars.map((value, index) => (
-          <span key={index} className={index / bars.length < progress ? 'played' : ''} style={{ height: `${Math.max(14, value * 100)}%` }} />
+          <span key={index} className={(index + 0.5) / bars.length <= progress ? 'played' : ''} style={{ height: barHeight(value) }} />
         ))}
       </div>
-      <span className="voice-time">{length}</span>
+      <span className="voice-time">{total ? voiceClock(at > 0 ? total - at : total) : ''}</span>
       <button
         className="voice-speed"
         onClick={() => {
@@ -103,16 +158,21 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
         src={url}
         onError={() => setFailed(true)}
         preload="none"
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && setLength(e.currentTarget.duration)}
         onPlay={(e) => {
           e.currentTarget.playbackRate = SPEEDS[speed]!
           setPlaying(true)
         }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => {
+        onPause={(e) => {
           setPlaying(false)
-          setProgress(0)
+          setAt(e.currentTarget.currentTime)
         }}
-        onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime / (e.currentTarget.duration || duration || 1))}
+        onSeeked={(e) => setAt(e.currentTarget.currentTime)}
+        onEnded={(e) => {
+          setPlaying(false)
+          e.currentTarget.currentTime = 0
+          setAt(0)
+        }}
       />
     </div>
   )
@@ -158,52 +218,156 @@ function HistorySkeleton() {
 // latest step outside the fold, so the owner sees what is happening now. It folds in when
 // the agent writes text (a checkpoint) or stops working.
 // Step lines in order: tool lines as Kimaki wrote them, each thought as its own row with
-// a bulb, its time and its headline.
-function StepRows({ lines, ctx }: { lines: string[]; ctx: MarkdownContext }) {
+// a bulb, its time and its headline. `live` is the thread whose agent is working, for the
+// reasoning a live thought streams.
+type StepEntry = { line: string; id: string }
+function StepRows({ lines, ctx, live = '' }: { lines: StepEntry[]; ctx: MarkdownContext; live?: string }) {
   const rows: ReactNode[] = []
   let run: string[] = []
   const flush = () => {
     if (run.length) rows.push(<Markdown key={rows.length} text={run.join('\n')} ctx={ctx} />)
     run = []
   }
-  for (const line of lines) {
+  for (const { line, id } of lines) {
     const thought = thoughtStep(line)
     if (!thought) {
       run.push(line)
       continue
     }
     flush()
-    const time = thought.seconds === null ? '' : `${thought.seconds}s`
-    rows.push(
-      <div key={rows.length} className={`subtext step-line step-thought${thought.live ? ' live' : ''}`}>
-        <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
-        {time && <><span className="step-tool">{time}</span>{' '}</>}
-        <em>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
-      </div>,
-    )
+    rows.push(thought.live && live ? <LiveThought key={rows.length} thought={thought} id={id} threadId={live} /> : <ThoughtRow key={rows.length} thought={thought} id={id} />)
   }
   flush()
   return <>{rows}</>
 }
 
+function ThoughtLine({ thought, children }: { thought: ThoughtStep; children?: ReactNode }) {
+  const time = thought.seconds === null ? '' : `${thought.seconds}s`
+  return (
+    <div className={`subtext step-line step-thought${thought.live ? ' live' : ''}`}>
+      <span className="step-glyph"><Icon name="bulb" size={14} />{' '}</span>
+      {time && <><span className="step-tool">{time}</span>{' '}</>}
+      <em>{thought.headline || (thought.live ? 'Thinking' : 'Thought')}</em>
+      {children}
+    </div>
+  )
+}
+
+const StepToggle = ({ shown, label, onClick }: { shown: boolean; label: string; onClick: () => void }) => (
+  <button type="button" className="step-toggle" aria-expanded={shown} onClick={onClick}>{shown ? 'Hide' : label}</button>
+)
+
+// A finished thought: its reasoning, if this page saw it streamed, opens again from its row.
+function ThoughtRow({ thought, id }: { thought: ThoughtStep; id: string }) {
+  const [shown, setShown] = useState(false)
+  const text = thought.live ? null : keptReasoning(id)
+  return (
+    <>
+      <ThoughtLine thought={thought}>{text && <StepToggle shown={shown} label="Show reasoning" onClick={() => setShown(!shown)} />}</ThoughtLine>
+      {text && shown && <LiveText text={text} className="step-text step-reasoning" />}
+    </>
+  )
+}
+
+// The thought the agent is having: folded, or its reasoning as it streams, as this device last chose.
+function LiveThought({ thought, id, threadId }: { thought: ThoughtStep; id: string; threadId: string }) {
+  drawn('live-thought')
+  const text = useLiveRun(threadId)?.text ?? ''
+  const [shown, show] = useShown('reasoning')
+  useEffect(() => keepReasoning(id, text), [id, text])
+  return (
+    <>
+      <ThoughtLine thought={thought}>{text && <StepToggle shown={shown} label="Show reasoning" onClick={() => show(!shown)} />}</ThoughtLine>
+      {text && shown && <LiveText text={text} live className="step-text step-reasoning" />}
+    </>
+  )
+}
+
+// Reasoning as providers write it: paragraphs, **bold** and `code`. Nothing else is read, so a
+// text that grows many times a second stays cheap to draw.
+const prose = (text: string) => text.split(/\n{2,}/).map((para, i) => (
+  <p key={i}>{para.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).map((bit, j) => (bit.length > 4 && bit.startsWith('**') && bit.endsWith('**') ? <b key={j}>{bit.slice(2, -2)}</b> : bit.length > 2 && bit.startsWith('`') && bit.endsWith('`') ? <code key={j}>{bit.slice(1, -1)}</code> : bit))}</p>
+))
+
+// Text that grows as it streams: up to a few lines tall, then it scrolls on its own, held at its
+// newest line unless the reader scrolled up in it. It never moves the chat past that height.
+function LiveText({ text, live, className = 'step-text' }: { text: string; live?: boolean; className?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    // Grow to the text's height (the stylesheet caps it and eases the change), from where it was.
+    el.style.height = `${el.offsetHeight}px`
+    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`
+    if (pinned.current) el.scrollTop = el.scrollHeight
+  }, [text])
+  return (
+    <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0} onScroll={(e) => {
+      const el = e.currentTarget
+      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4
+    }}>{className.includes('step-reasoning') ? prose(text) : text}</div>
+  )
+}
+
+// The agent's tools as they run, from its live feed: each with its title and, folded unless
+// this device chose otherwise, its progress so far. They give way to the step lines when the run ends.
+function LiveTools({ threadId }: { threadId: string }) {
+  drawn('live-tools')
+  const tools = useLiveRun(threadId)?.tools.filter((t) => t.status === 'running') ?? []
+  const [shown, show] = useShown('progress')
+  if (!tools.length) return null
+  return (
+    <>
+      {tools.map((t) => (
+        <div key={t.id} className="live-tool">
+          <div className={`subtext step-line tool-${toolKind(t.name)}`}>
+            <span className="step-glyph">┣ </span>
+            <span className="step-tool">{t.name}</span>{t.title && <> <em>{t.title}</em></>}
+            {t.progress && <StepToggle shown={shown} label="Show progress" onClick={() => show(!shown)} />}
+          </div>
+          {t.progress && shown && <LiveText text={t.progress} live className="step-text step-progress" />}
+        </div>
+      ))}
+    </>
+  )
+}
+
+// The live part under the newest steps: the latest step line, unless the feed shows the same
+// tool running, then the feed's running tools.
+function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownContext; threadId: string }) {
+  const text = stepText(entry.line)
+  const shadowed = useLiveFact(threadId, (run) => !thoughtStep(entry.line) && Boolean(run?.tools.some((t) => t.status === 'running' && plain(t.title ? `${t.name} ${t.title}` : t.name) === text)))
+  return (
+    <div className="steps-live">
+      {!shadowed && <StepRows lines={[entry]} ctx={ctx} live={threadId} />}
+      <LiveTools threadId={threadId} />
+    </div>
+  )
+}
+
 // `head`: the steps start their author's group, so they carry its head, as the first post does on Discord.
 function Steps({ messages, ctx, render, picked, tailOf = '', head }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head?: ReactNode }) {
+  drawn('steps')
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
-  const all = stepLines(messages)
-  const live = useWorking(tailOf).some((w) => w.bot) && !open && !holdsPick
+  const all = stepEntries(messages)
+  // Working: a bot typing here, or its live feed running.
+  const feed = useLiveActive(tailOf)
+  const working = useWorking(tailOf).some((w) => w.bot) || feed
+  const live = working && !open && !holdsPick
   const lines = live && all.length > 1 ? all.slice(0, -1) : all
   if (live && all.length === 1)
     return (
       <div className={head ? 'message' : 'message compact'}>
         {head}
-        <div className="steps-live"><StepRows lines={all} ctx={ctx} /></div>
+        <LiveSteps entry={all[0]!} ctx={ctx} threadId={tailOf} />
       </div>
     )
   // The newest step says what the agent is doing: "Add the session.links route…".
   // A thought says it with its headline: "Check the cache first".
-  const thought = thoughtStep(lines.at(-1)!)
-  const latest = stepText(lines.at(-1)!)
+  const thought = thoughtStep(lines.at(-1)!.line)
+  const latest = stepText(lines.at(-1)!.line)
   const summary = thought ? thought.headline || (thought.live ? 'Thinking' : thought.seconds === null ? 'Thought' : `Thought for ${thought.seconds}s`) : latest.replace(/^(shell|bash|write|edit|read|grep|glob|task|subagent|webfetch|websearch|thinking|todowrite|apply_patch)\s+/i, '') || latest.split(/\s+/).slice(0, 2).join(' ')
   return (
     <div className={head ? 'message' : 'message compact'}>
@@ -217,10 +381,11 @@ function Steps({ messages, ctx, render, picked, tailOf = '', head }: { messages:
       </button>
       {(open || holdsPick) && (picked ? messages.map((m) => render(m, true)) : (
         <div className="steps-list">
-          <StepRows lines={lines} ctx={ctx} />
+          <StepRows lines={lines} ctx={ctx} live={working ? tailOf : ''} />
+          {working && <LiveTools threadId={tailOf} />}
         </div>
       ))}
-      {live && <div className="steps-live"><StepRows lines={all.slice(-1)} ctx={ctx} /></div>}
+      {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} />}
     </div>
   )
 }
@@ -311,7 +476,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited }: { message
         <E>{name}</E>
       </span>
       {message.author.bot && <span className="bot-tag">BOT</span>}
-      <span className="message-time" title={edited}>{clock(message.timestamp)}</span>
+      <span className="message-time" title={edited}>{headTime(message.timestamp)}</span>
       {silent && <SilentMark />}
       {deliveryOf(message) && <QueueTag message={message} />}
     </div>
@@ -428,6 +593,9 @@ const MessageItem = memo(function MessageItem({
   const recording = spoken ? recordingOf(message) : undefined
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
+  // A waiting line whose controls are gone says when the retry was set for.
+  const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
+  const settledRest = settled ? message.content.split('\n').slice(1).join('\n').trim() : ''
   const failed = Boolean(resume) || (message.author.bot && /^\s*[×✗✕❌]\s/.test(message.content))
   const interact: Interact = async (body) => {
     if (body.type === 'select' && document.activeElement instanceof HTMLElement && document.activeElement.matches('.select-trigger')) answeredFrom.current = document.activeElement
@@ -604,7 +772,7 @@ const MessageItem = memo(function MessageItem({
             <div className="subtext">Esc to cancel, Enter to save</div>
           </div>
         ) : (
-          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />)
+          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && (!message.author.bot || used) && (
           <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}>
@@ -786,11 +954,12 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
 const snowflakeDate = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1420070400000n)).toISOString()
 
 // Desktop search: a field-shaped button in the header, like Discord's, that opens the search panel.
-export function SearchField({ onSearch }: { onSearch: () => void }) {
+// It names the server it searches, as Discord's does; the shortcut is in its tooltip.
+export function SearchField({ onSearch, guildId }: { onSearch: () => void; guildId?: string | null }) {
+  const guild = useStore((d) => (guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (d.state?.guild.id === guildId ? d.state.guild.name : null)) : null))
   return (
-    <button className="search-field desk-only" onClick={onSearch} aria-label="Search messages">
-      <span>Search</span>
-      <kbd>{isMac ? '⌘F' : 'Ctrl F'}</kbd>
+    <button className="search-field desk-only" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? '⌘F' : 'Ctrl F'})`}>
+      <span>{guild ? `Search ${guild}` : 'Search'}</span>
       <Icon name="search" size={16} />
     </button>
   )
@@ -1029,14 +1198,14 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
 
 // Above the message box: who is working or typing, else what is scheduled here. The line lies
 // over room the chat keeps for it at its end (.status-room), so it never changes the chat's height.
-// In a thread whose agent takes it, the same line also offers how the next message reaches it, at
-// its right end (SendWay.tsx). On a desktop as on a phone the line is above the message box, never
-// inside its panel.
+// In a thread whose agent takes it, the same line also says what waits in its queue and when it
+// sleeps (SendWay.tsx). On a desktop as on a phone the line is above the message box, never inside
+// its panel.
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const working = useWorking(channelId)
   // When the newest message came, for how long the agent has been at it since.
   const since = useStore((d) => d.messages[channelId]?.list.findLast((m) => !m.board_carrier)?.timestamp)
-  const strip = useStripShown(channelId)
+  const offered = useDeliveryOffered(channelId)
   const said = working.length > 0 && (
     <>
       {working.some((w) => w.bot) ? <WorkingDots /> : <span className="busy-dot" />}
@@ -1045,17 +1214,15 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
       </span>
     </>
   )
-  if (strip) return <SendStrip channelId={channelId} left={said || undefined} onJump={onJump} />
-  if (said) return <div className="footer-line">{said}</div>
-  if (scheduled <= 0) return null
-  return (
+  const line = said ? <div className="footer-line">{said}</div> : scheduled > 0 ? (
     <div className="footer-line">
       <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
         <Icon name="clock" size={14} />
         {scheduled} scheduled {scheduled === 1 ? 'message' : 'messages'}
       </button>
     </div>
-  )
+  ) : null
+  return offered ? <SendStrip channelId={channelId} left={said || undefined} otherwise={line} onJump={onJump} /> : line
 }
 
 // The fade's height above the line over the message box (08-composer.css, --fade-above).
@@ -1180,7 +1347,7 @@ export function Chat({
           ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
         ],
         [
-          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => setRenaming(title) }] : []),
+          ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : setRenaming(title)) }] : []),
           { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
           store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) },
         ],
@@ -1694,7 +1861,7 @@ export function Chat({
             <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
               <Icon name="more" />
             </button>
-            <SearchField onSearch={onSearch} />
+            <SearchField onSearch={onSearch} guildId={dm ? null : (channel.guild_id ?? state.guild.id)} />
           </span>
         )}
       </header>}
@@ -1927,13 +2094,13 @@ export function Chat({
               </div>
             )
           )}
-          <div className="status-line" data-place={ROW_PLACE} data-idle={ROW_IDLE}><FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} /></div>
+          <div className="status-line" data-place={ROW_PLACE}><FooterStatus channelId={channel.id} scheduled={scheduledHere} onJump={rowJump} /></div>
           <span className="visually-hidden" role="status">{said}</span>
           {receipts.filter((r) => r.channelId === channel.id).map((r) => <CommandReceipt key={r.id} {...r} say={setSaid} dismiss={() => setReceipts((rows) => rows.filter((x) => x.id !== r.id))} />)}
           <Profiler id="composer" onRender={rendered}>
             <Composer
               channelId={channel.id}
-              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? clip(title, isPhone() ? 22 : 36) : `#${channel.name ?? ''}`}`}
+              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? (isPhone() ? clip(title, 22) : `"${title}"`) : `#${channel.name ?? ''}`}`}
               commands={store.commandsFor(channel.id)}
               channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
               replyTo={replyTo}

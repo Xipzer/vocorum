@@ -84,6 +84,7 @@ class PhotosPlugin: Plugin {
   // A file left by an upload that was cut off (the app closed, a cancel that came late).
   private var keyboard: Keyboard?
   private var statusTap: StatusTap?
+  private var resumed: Resumed?
   private lazy var haptics = Haptics()
 
   @objc public override func load(webview: WKWebView) {
@@ -91,6 +92,7 @@ class PhotosPlugin: Plugin {
     DispatchQueue.main.async {
       self.keyboard = Keyboard(webview: webview)
       self.statusTap = StatusTap(webview: webview)
+      self.resumed = Resumed(webview: webview)
       _ = self.haptics
     }
     try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))

@@ -1,0 +1,134 @@
+/* The ways to send, from the send button (SendChoices.tsx). The app's own tokens only. */
+
+/* Touch: the hold. A faint scrim over the chat, the ways stacked upward from Send, right edges on
+   its right edge, the usual way nearest the thumb. Each springs out of the button in turn. */
+.hold-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  animation: hold-fade 140ms ease-out both;
+}
+.hold-ways {
+  position: fixed;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+.hold-hint {
+  margin: 0 4px 2px 0;
+  font: 500 12px/16px var(--font);
+  color: var(--text-muted);
+  animation: hold-fade 160ms 120ms ease-out both;
+}
+.hold-way {
+  --i: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 6px 6px 16px;
+  border-radius: 26px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--line-raised), 0 8px 24px rgb(0 0 0 / 0.45);
+  color: var(--text);
+  transform-origin: calc(100% - 22px) calc(100% + 30px);
+  animation: hold-pop 320ms calc(var(--i) * 40ms) cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: background-color 90ms, scale 120ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.hold-way-text { display: flex; flex-direction: column; align-items: flex-end; }
+.hold-way-label { font: 600 15px/20px var(--font); color: var(--text-strong); }
+.hold-way-sub { font: 400 12px/16px var(--font); color: var(--text-faint); }
+.hold-way-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-4);
+  color: var(--text-muted);
+}
+.hold-way[data-way='interrupt'] .hold-way-icon { color: var(--text-strong); }
+.hold-way[data-over] { background: var(--accent); scale: 1.04; }
+.hold-way[data-over] .hold-way-sub { color: rgb(255 255 255 / 0.8); }
+.hold-way[data-over] .hold-way-icon { background: rgb(255 255 255 / 0.18); color: #fff; }
+.hold-way[aria-disabled='true'] { opacity: var(--disabled-opacity); }
+.composer .send[data-holding] { scale: 0.9; transition: scale 120ms; }
+@keyframes hold-pop {
+  from { opacity: 0; transform: translate(0, 24px) scale(0.3); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes hold-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hold-way, .hold-scrim, .hold-hint { animation: none; }
+}
+
+/* Once: "Hold Send for more ways", a label over the send button, its right edge on Send's. */
+.composer .send:has(> .hold-tip) { position: relative; overflow: visible; }
+.hold-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 16px);
+  z-index: 5;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--line-raised), 0 4px 12px rgb(0 0 0 / 0.35);
+  font: 500 13px/16px var(--font);
+  color: var(--text-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: hold-fade 160ms ease-out both;
+}
+/* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. */
+.spoken-way:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.spoken-way:focus-visible {
+  position: absolute;
+  right: 4px;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--line-raised);
+  font: 600 13px/16px var(--font);
+  color: var(--text-strong);
+  outline: 2px solid var(--accent);
+}
+
+/* A computer: the ways inside the box's right end, after the emoji, a rule between, as Discord's row of
+   gift, GIF, sticker and emoji. Muted until there is something to send; the Enter way then lit. */
+.inline-ways {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+  padding-left: 6px;
+  box-shadow: inset 1px 0 0 var(--line-raised);
+  align-self: center;
+}
+.inline-way[aria-disabled='true'] { opacity: 0.5; }
+.inline-way[data-way='queue'][aria-disabled='true'][data-ready] { opacity: var(--disabled-opacity); }
+.inline-way[data-first][data-ready] { color: var(--accent); }
+@media (hover: hover) {
+  .inline-way[data-first][data-ready]:hover { color: var(--accent); }
+  .inline-way[aria-disabled='true']:hover { background: none; color: var(--text-muted); }
+}
+
+/* The hold's slide is the button's own: no pan, no callout, no text selection on the way up. */
+.composer .icon-button.send { touch-action: none; -webkit-touch-callout: none; user-select: none; }

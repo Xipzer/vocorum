@@ -1,0 +1,233 @@
+// Phones: from one chat straight to another, Back returns to the one before (Discord's way), and
+// repeated Back ends at the list. A thread from its channel, a session from Overview, a mention,
+// a link or notification; going back to a chat on the stack drops what was above it; a swipe back
+// follows the same stack; a reload keeps it; it holds a limited number.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { startDemoBot } from './demo-bot.ts'
+import { Hub } from '../src/hub.ts'
+
+const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
+const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache)
+  .filter(s => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+  .map(s => path.join(cache, s, 'chrome-linux64/chrome')).find(s => fs.existsSync(s)) : undefined)
+const ready = Boolean(executablePath && fs.existsSync(path.join(webDir, 'index.html')))
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let hub: Hub
+let demo: Awaited<ReturnType<typeof startDemoBot>>
+let owner: Awaited<ReturnType<typeof pairedDevice>>
+let browser: Browser
+let a = '', b = '', more: string[] = []
+
+beforeAll(async () => {
+  if (!ready) return
+  fs.mkdirSync(shots, { recursive: true })
+  t = await startTestHub()
+  await t.hub.stop()
+  hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
+  await hub.start()
+  demo = await startDemoBot(hub)
+  owner = await pairedDevice(hub, 'chat-stack')
+  const ca = await demo.kimaki.guild.channels.create({ name: 'stack-a', parent: demo.kimaki.parentId })
+  const cb = await demo.kimaki.guild.channels.create({ name: 'stack-b', parent: demo.kimaki.parentId })
+  for (let i = 0; i < 20; i++) await ca.send(`Alpha ${i}\nA second line in A.`)
+  for (let i = 0; i < 20; i++) await cb.send(`Bravo ${i}\nA second line in B.`)
+  await cb.send(`<@${hub.options.config.ownerUserId}> a mention in B`)
+  a = ca.id
+  b = cb.id
+  for (let i = 0; i < 11; i++) more.push((await (await demo.kimaki.guild.channels.create({ name: `hop-${i}`, parent: demo.kimaki.parentId })).send(`Hop ${i}`)).channelId)
+  browser = await chromium.launch({ executablePath })
+}, 120_000)
+
+afterAll(async () => {
+  if (!ready) return
+  await browser?.close()
+  await demo?.stop()
+  await hub?.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+async function phone(at: string, reduced = false) {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: reduced ? 'reduce' : 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(10_000)
+  await visit(page, `${owner.origin}/#/c/${at}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  return page
+}
+const hash = (page: Page) => page.evaluate(() => location.hash)
+// Settled: no slide running and no copy of a chat left on the page.
+const settled = (page: Page) => page.waitForFunction(() => !document.querySelector('.chat-ghost') && document.documentElement.dataset['stack'] === undefined && document.getAnimations().every((x) => x.playState !== 'running' || x instanceof CSSAnimation))
+const link = async (page: Page, to: string) => {
+  await page.evaluate((to) => { location.hash = to }, to)
+  await page.waitForFunction((to) => location.hash === to && !document.querySelector('.sidebar.open'), to)
+  await settled(page)
+}
+const back = async (page: Page) => {
+  await page.locator('.chat-header .menu').first().tap()
+  await settled(page)
+}
+const atList = (page: Page) => page.locator('.sidebar.open').waitFor()
+
+test.skipIf(!ready)('a link or notification: Back returns to the chat before, then to the list; the new chat pushes over the old', async () => {
+  const page = await phone(a)
+  // Per frame while B comes in: B's x and whether the copy of A lies beneath it.
+  await page.evaluate(() => {
+    const w = window as unknown as { seen?: Promise<Array<[number, boolean, number]>> }
+    // Every chat header a selector can reach, through open shadow roots as Playwright's do.
+    const headers = (root: Document | ShadowRoot): number => root.querySelectorAll('.chat > .chat-header').length + [...root.querySelectorAll('*')].reduce((n, el) => n + (el.shadowRoot ? headers(el.shadowRoot) : 0), 0)
+    w.seen = new Promise((resolve) => {
+      const rows: Array<[number, boolean, number]> = []
+      const t0 = performance.now()
+      const tick = (now: number) => {
+        rows.push([Math.round(document.querySelector('.app > .chat')!.getBoundingClientRect().x), Boolean(document.querySelector('.chat-ghost')), headers(document)])
+        if (now - t0 > 700) resolve(rows)
+        else requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    })
+  })
+  // Right after the route changes: B is sliding (an animation on it) over the copy of A. Read in
+  // the page so a loaded machine cannot let the slide finish before it is looked at.
+  const sliding = await page.evaluate(async (b) => {
+    location.hash = `#/c/${b}`
+    await new Promise((r) => setTimeout(r, 0))
+    const chat = document.querySelector('.app > .chat')!
+    return [Boolean(document.querySelector('.chat-ghost')), chat.getAnimations().some((x) => !(x instanceof CSSAnimation) && !(x instanceof CSSTransition))]
+  }, b)
+  expect(sliding, 'B slides in over a copy of A').toEqual([true, true])
+  const rows = await page.evaluate(() => (window as unknown as { seen: Promise<Array<[number, boolean, number]>> }).seen)
+  // The copy of A carries no header (or anything else) a selector can find.
+  expect(Math.max(...rows.map((r) => r[2])), 'chat headers reachable mid-slide').toBe(1)
+  await settled(page)
+  await page.screenshot({ path: path.join(shots, 'stack-at-b.png') })
+  await back(page)
+  expect(await hash(page)).toBe(`#/c/${a}`)
+  expect(await page.locator('.sidebar.open').count()).toBe(0)
+  await page.locator('.message', { hasText: 'Alpha 19' }).waitFor()
+  // Nothing left behind.
+  expect([await page.locator('.chat-ghost').count(), await page.locator('.chat > .chat-header').count()]).toEqual([0, 1])
+  await back(page)
+  await atList(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a thread from its channel, a session from Overview, a mention from Mentions: Back returns to where it was opened from', async () => {
+  const page = await phone(demo.kimaki.id)
+  // Thread card in the channel.
+  await page.locator('.thread-card', { hasText: 'Fix footer on short turns' }).first().tap()
+  await page.waitForFunction((id) => location.hash === `#/c/${id}`, demo.thread.id)
+  await settled(page)
+  await back(page)
+  expect(await hash(page)).toBe(`#/c/${demo.kimaki.id}`)
+  await back(page)
+  await atList(page)
+  // Overview from the list, a session from it, Back, Back.
+  await page.locator('.rail [aria-label^="Overview"]').tap()
+  await page.waitForFunction(() => location.hash === '#/overview' && !document.querySelector('.sidebar.open'))
+  await settled(page)
+  await page.locator('.ov-main', { hasText: 'Fix footer on short turns' }).first().tap()
+  await page.waitForFunction((id) => location.hash === `#/c/${id}`, demo.thread.id)
+  await settled(page)
+  await back(page)
+  expect(await hash(page)).toBe('#/overview')
+  await back(page)
+  await atList(page)
+  // Mentions, the mention in B, Back.
+  await page.locator('.rail [aria-label^="Mentions"]').tap()
+  await page.waitForFunction(() => location.hash === '#/inbox' && !document.querySelector('.sidebar.open'))
+  await settled(page)
+  await page.locator('.mention-row', { hasText: 'a mention in B' }).first().tap()
+  await page.waitForFunction((id) => location.hash.startsWith(`#/c/${id}`), b)
+  await settled(page)
+  await back(page)
+  expect(await hash(page)).toBe('#/inbox')
+  await back(page)
+  await atList(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('no loops: A, B, then A again is just A; a chat opened from the list starts afresh', async () => {
+  const page = await phone(a)
+  await link(page, `#/c/${b}`)
+  await link(page, `#/c/${a}`)
+  await back(page)
+  await atList(page)
+  // From the list, B; then a link to A: Back goes to B, then the list.
+  await page.locator('.sidebar .channel', { hasText: 'stack-b' }).first().tap()
+  await page.waitForFunction(() => !document.querySelector('.sidebar.open'))
+  await settled(page)
+  await link(page, `#/c/${a}`)
+  await back(page)
+  expect(await hash(page)).toBe(`#/c/${b}`)
+  await back(page)
+  await atList(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('the stack holds the last eight; Back always reaches the list', async () => {
+  const page = await phone(a, true)
+  for (const id of more) await link(page, `#/c/${id}`)
+  let backs = 0
+  while (!(await page.locator('.sidebar.open').count()) && backs < 20) {
+    await back(page)
+    backs++
+  }
+  expect(backs).toBe(9)
+  expect(await hash(page)).toBe(`#/c/${more[2]}`)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('swipe back follows the stack: the chat before shows beneath and takes over; a short swipe leaves things be', async () => {
+  const page = await phone(a)
+  await link(page, `#/c/${b}`)
+  const swipe = (to: number) => page.evaluate(async (to) => {
+    const y = innerHeight / 2
+    const target = document.elementFromPoint(40, y)!
+    const send = (type: string, x: number) => {
+      const touch = new Touch({ identifier: 1, target, clientX: x, clientY: y })
+      const down = type === 'touchend' ? [] : [touch]
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: [touch] }))
+    }
+    send('touchstart', 40)
+    for (let i = 1; i <= 10; i++) { send('touchmove', 40 + ((to - 40) * i) / 10); await new Promise((r) => setTimeout(r, 40)) }
+    const mid = [Math.round(document.querySelector('.app > .chat')!.getBoundingClientRect().x), Boolean(document.querySelector('.chat-ghost')), Boolean(document.querySelector('.sidebar.open'))]
+    send('touchend', to)
+    return mid
+  }, to)
+  // Short: back where it was.
+  expect(await swipe(100)).toEqual([60, true, false])
+  await settled(page)
+  expect(await hash(page)).toBe(`#/c/${b}`)
+  // Far: to A, with the copy of A beneath while it moves, not the list.
+  expect(await swipe(300)).toEqual([260, true, false])
+  await page.waitForFunction((a) => location.hash === `#/c/${a}`, a)
+  await settled(page)
+  await page.locator('.message', { hasText: 'Alpha 19' }).waitFor()
+  expect(await page.locator('.sidebar.open').count()).toBe(0)
+  // Nothing left on the stack: the next swipe shows the list.
+  await swipe(300)
+  await atList(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a reload in the middle keeps the stack', async () => {
+  const page = await phone(a)
+  await link(page, `#/c/${b}`)
+  await page.reload()
+  await page.locator('.message', { hasText: 'Bravo 19' }).waitFor()
+  await back(page)
+  expect(await hash(page)).toBe(`#/c/${a}`)
+  await back(page)
+  await atList(page)
+  await page.context().close()
+})

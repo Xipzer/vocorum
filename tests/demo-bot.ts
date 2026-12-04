@@ -143,5 +143,5 @@ export async function startDemoBot(hub: Hub) {
     await thread.send(`Got it: ${message.content || 'your voice message'}\n-# *kimaki ⋅ main ⋅ <1s ⋅ 12% ⋅ claude-opus-5-5*`).catch(() => {})
   })
 
-  return { bot, kimaki, website, thread, boardClicks, boardAnswer, stop: () => bot.destroy() }
+  return { bot, credential: `${minted.clientId}:${minted.secret}`, kimaki, website, thread, boardClicks, boardAnswer, stop: () => bot.destroy() }
 }

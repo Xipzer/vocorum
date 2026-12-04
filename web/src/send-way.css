@@ -1,9 +1,8 @@
-/* Messages to a busy agent (SendWay.tsx). Nothing gets its own row: while an agent
-   works, the choice, its hint and the count sit at the right end of the app's working line
-   ("••• Studio is working"), above the message box on a desktop and on a phone, centred on it and
-   sized to its height (a 22px track in the line's 22px), so the line keeps its 24px. With no agent
-   working, the count or the sleep use the same line in the same place.
-   Colours are the app's own: the accent for what is chosen, the muted steps for the rest. */
+/* Messages to a busy agent (SendWay.tsx). Nothing gets its own row: the line above the message box
+   that says who is working ("••• Studio is working") also says, at its right end, what waits in
+   the agent's queue; with no agent working, the same line holds the count or the sleep. It is the
+   app's own working line, the same size and in the same place. The ways to send are on the send
+   button (send-choices.css). Colours are the app's own. */
 .footer-line.send-strip {
   min-width: 0;
   white-space: nowrap;
@@ -11,20 +10,12 @@
 /* The working text as main has it; on a line too short for both, it gives way first. */
 .send-strip > .working-dots, .send-strip > .busy-dot { flex: none; }
 .send-strip > .num:not(.strip-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* A desktop: the line ends on the box's top edge, its rule left showing, with the choice 2px clear
-   of it and ending on the box's right edge, as on a phone. Where the line sits across a wide lane,
-   and whether an idle thread shows it, are ROW_PLACE and ROW_IDLE in SendWay.tsx. */
+/* A desktop: where the line sits across a wide lane is ROW_PLACE in SendWay.tsx. */
 @media (min-width: 768px) {
-  .footer > .status-line:has(> .send-strip) { bottom: calc(100% + 1px); }
-  .footer-line.send-strip { padding: 0 0 2px 8px; margin-right: -9px; }
-  /* What opens above the box (the suggestions, a notice) opens above the line that holds the choice. */
-  .footer:has(> .status-line > .send-strip) :is(.footer > .snackbar, .composer-box > .palette) { bottom: calc(100% + 32px); }
-  .footer:has(> .status-line[data-idle='quiet'] > .send-strip[data-state='idle']:not([data-queued])) :is(.footer > .snackbar, .composer-box > .palette) { bottom: calc(100% + 8px); }
   .status-line { --row-cap: 1088px; }
   .status-line[data-place='beside'] .strip-gap { flex: 0 0 4px; }
   .status-line[data-place='capped'] > .footer-line { max-width: calc(var(--row-cap) - 9px); }
   .status-line[data-place='centred'] > .footer-line { margin-left: max(0px, (100% - var(--row-cap)) / 2); margin-right: max(-9px, (100% - var(--row-cap)) / 2); }
-  .status-line[data-idle='quiet'] > .send-strip[data-state='idle']:not([data-queued]) { display: none; }
 }
 .strip-status { flex: none; color: var(--text-muted); }
 .strip-step { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); }
@@ -51,75 +42,26 @@
   .strip-count:hover { background: var(--fill-control-hover); color: var(--text-strong); }
 }
 .strip-count:active, .strip-count[aria-expanded='true'] { background: var(--fill-control-press); color: var(--text-strong); }
-.strip-count:focus-visible, .segment:focus-visible, .queue-main:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.strip-count:focus-visible, .queue-main:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* The radio group as segments: a sunk 22px track, the chosen segment raised on it. */
-.segmented {
-  flex: none;
-  display: inline-flex;
-  padding: 1px;
-  border-radius: 7px;
-  background: var(--bg-0);
-  box-shadow: inset 0 0 0 1px var(--line-raised);
-}
-.segment {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 8px 0 6px;
-  border-radius: 6px;
-  font: 500 12px/16px var(--font);
-  color: var(--text-muted);
-  transition: background-color var(--t-fast), color var(--t-fast);
-}
-@media (hover: hover) {
-  .segment:hover { color: var(--text-strong); }
-}
-.segment[aria-checked='true'] {
-  background: var(--fill-control-press);
-  color: var(--text-strong);
-}
-/* Queue with no run to wait behind: there, greyed, and not chosen. */
-.segment[aria-disabled='true'] { opacity: var(--disabled-opacity); cursor: not-allowed; }
-.segment[aria-disabled='true']:hover { color: var(--text-muted); }
-/* What is not the usual way says so in the accent, as the Send button then does. */
-.segment[aria-checked='true']:not([data-way='interrupt']) > svg { color: var(--accent); }
-
-/* A narrow chat (a board docked beside it): the sleep's reason goes first, then the hint. */
+/* A narrow chat (a board docked beside it): the sleep's reason goes first. */
 @container chat (max-width: 760px) {
   .send-strip .strip-step { display: none; }
 }
-@container chat (max-width: 560px) {
-  .send-strip[data-state='busy'] .strip-hint { display: none; }
-}
 
-/* Phones: the line above the box keeps its size; the choice ends on the box's right edge. The
-   ways not chosen show their glyph only (named for touch and screen readers), and with a count
-   beside them the chosen one too. Fingers get Discord's 44pt through the line, not a taller line. */
+/* Phones: the line keeps its size; the count ends on the box's right edge. Fingers get Discord's
+   44pt through the line, not a taller line. */
 @media (max-width: 767px) {
-  .send-strip .strip-step, .send-strip[data-state='busy'] .strip-hint { display: none; }
-  .segment { padding: 0 7px 0 5px; gap: 3px; }
-  .segment::after, .strip-count::after { content: ''; position: absolute; inset: -10px 0; }
+  .send-strip .strip-step { display: none; }
   .strip-count { position: relative; }
+  .strip-count::after { content: ''; position: absolute; inset: -10px 0; }
   .strip-asof { display: none; }
   .send-strip[data-state='asleep'] .strip-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-  .send-strip .segment:not([aria-checked='true']) .segment-label,
-  .send-strip[data-queued] .segment .segment-label { display: none; }
-  .send-strip .segment:not([aria-checked='true']),
-  .send-strip[data-queued] .segment { padding: 0 6px; }
 }
 /* The narrowest phones: the count is a number. */
 @media (max-width: 359px) {
   .send-strip .strip-count-word { display: none; }
   .send-strip .strip-count { padding: 0 2px 0 6px; }
-}
-
-/* Send while Queue or Fork is chosen: the same accent square, its glyph for the way. */
-.composer .send[data-way] > svg { width: 20px; height: 20px; }
-@media (max-width: 767px) {
-  .composer .send[data-way] > svg { width: 22px; height: 22px; }
 }
 
 /* After a message's time: where a queued or fork send stands. */
@@ -231,5 +173,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .queue-note.shimmer { animation: none; color: var(--text-muted); background: none; }
-  .segment, .strip-count { transition: none; }
+  .strip-count { transition: none; }
 }

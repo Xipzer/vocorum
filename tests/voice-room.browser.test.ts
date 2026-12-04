@@ -71,7 +71,12 @@ async function device(options: BrowserContextOptions) {
 }
 
 // Nothing wider than the window: the page, the message list, the dock and the pill.
-const overflow = (p: Page) =>
+// Measured at rest: after a chat pushed over another (phones) has finished sliding in.
+const overflow = async (p: Page) => {
+  await p.waitForFunction(() => !document.querySelector('.chat-ghost') && document.documentElement.dataset['stack'] === undefined)
+  return measure(p)
+}
+const measure = (p: Page) =>
   p.evaluate(() => {
     const width = window.innerWidth
     const out = [...document.querySelectorAll<HTMLElement>('.voice-button, .voice-join, .voice-controls, .voice-chip, .voice-tile, .call-pill, .call-pill *, .voice-chat, .voice-chat .footer')]

@@ -75,6 +75,7 @@ const KINDS = {
   time: { hour: '2-digit', minute: '2-digit', hour12: false }, // 15:45
   date: {}, // 24/11/2026, as the computer writes it
   stamp: { dateStyle: 'medium', timeStyle: 'short' }, // 24 Nov 2026, 15:45
+  day: { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }, // Fri 4 Dec 12:05
 } satisfies Record<string, Intl.DateTimeFormatOptions>
 let offset = NaN
 let formats: Partial<Record<keyof typeof KINDS, Intl.DateTimeFormat>> = {}
@@ -88,7 +89,19 @@ function formatted(date: Date, kind: keyof typeof KINDS): string {
   return (formats[kind] ??= new Intl.DateTimeFormat(undefined, KINDS[kind])).format(date)
 }
 export const clock = (iso: string) => formatted(new Date(iso), 'time')
+// A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
+export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')
+// A message's time as Discord's head shows it: the time today, "Yesterday at" the time, else
+// the date and the time.
+export function headTime(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (at.toDateString() === now.toDateString()) return clock(iso)
+  if (at.toDateString() === yesterday.toDateString()) return `Yesterday at ${clock(iso)}`
+  return `${shortDate(at)} ${clock(iso)}`
+}
 
 // Machine names as people say them: "desktop" reads "Desktop".
 export const machineLabel = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)

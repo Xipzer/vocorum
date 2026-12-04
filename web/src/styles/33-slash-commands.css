@@ -13,6 +13,55 @@
   font: 600 12px/16px var(--font);
   color: var(--text-muted);
 }
+/* The command list as Discord's desktop one (measured at 1x): a 43pt heading, 56pt rows inset
+   8pt, a 32pt picture 8pt in, the name (16pt) over its description (12pt) 16pt after it, and
+   the app's name (12pt) 8pt from the row's end; eight rows and the heading before it scrolls. */
+.palette.commands {
+  padding: 0 8px;
+  max-height: 491px;
+}
+.commands-head {
+  padding: 12px 0 13px;
+  font: 500 14px/18px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.slash-item.command {
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 10px 8px;
+}
+.command-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.command-text > .slash-name {
+  font-size: 16px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.command-description {
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-app {
+  flex: 0 1 auto;
+  max-width: 40%;
+  font: 400 12px/16px var(--font);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .slash-line {
   display: flex;
   flex-wrap: wrap;

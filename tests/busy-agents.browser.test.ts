@@ -540,36 +540,36 @@ const fits = (page: Page) => page.evaluate(() => {
   const line = document.querySelector('.send-strip')
   if (!line) return 'no strip'
   const edge = line.getBoundingClientRect()
-  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count, .segmented, .segment, .strip-hint')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > edge.right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || (!el.matches('.strip-hint') && el.scrollWidth > el.clientWidth + 1)))
+  const out = [...line.querySelectorAll<HTMLElement>(':scope > .num, .strip-status, .strip-count, .strip-hint')].filter((el) => el.offsetParent && (el.getBoundingClientRect().right > edge.right + 0.5 || el.getBoundingClientRect().left < edge.left - 0.5 || (!el.matches('.strip-hint') && el.scrollWidth > el.clientWidth + 1)))
   return document.documentElement.scrollWidth <= innerWidth && out.length === 0 ? true : out.map((el) => el.className).join(', ') || 'page scrolls sideways'
 })
 // What inside a block reaches past its right edge.
 const spill = (l: Locator) => l.evaluate((el) => { const edge = el.getBoundingClientRect().right; return [...el.querySelectorAll<HTMLElement>('*')].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName).slice(0, 5) })
-const way = (page: Page, name: string) => strip(page).getByRole('radio', { name, exact: true })
-const pick = async (page: Page, name: string, phone: boolean) => (phone ? way(page, name).tap() : way(page, name).click())
 const WORKING = '2m 14s'
 const QUEUE = '6m 02s'
 
 // On a desktop the line is above the message box in every thread, as on a phone: who works or
-// sleeps at its left, the choice at its right, and the box under it one bar with the user panel.
-// The chat keeps the line's room, so neither the chat nor the box changes height from one state to
-// the next. With stills it also takes the other placements the line was built with (ROW_PLACE and
-// ROW_IDLE in SendWay.tsx), set here by their attributes on the page as it stands.
-const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null]> = [
-  ['calm', 'idle', true, null],
-  ['working', 'working', true, /^Studio is working · \d+s$/],
-  ['asleep', 'asleep', true, /^Asleep until 09:00 · Waiting for the nightly build$/],
-  ['retrying', 'retrying', true, null],
-  ['queue', 'queue', true, /^Studio is working · \d+s$/],
-  ['leftover', 'idle-count', true, null],
-  ['legacy', 'no-choice-typing', false, /^Studio is working · \d+s$/],
-  ['idle', 'no-choice-idle', false, null],
+// sleeps at its left, what waits at its right, and the box under it one bar with the user panel.
+// The ways to send are in the box (SendChoices.tsx), so a thread that takes them draws its line as
+// one that does not: the same line in the same place, only with something to say. The chat keeps
+// the line's room, so neither the chat nor the box changes height from one state to the next. With
+// stills it also takes the other placements the line was built with (ROW_PLACE in SendWay.tsx),
+// set here by its attribute on the page as it stands.
+const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null, count: boolean]> = [
+  ['calm', 'idle', true, null, false],
+  ['working', 'working', true, /^Studio is working · \d+s$/, false],
+  ['asleep', 'asleep', true, /^Asleep until 09:00 · Waiting for the nightly build$/, false],
+  ['retrying', 'retrying', true, null, false],
+  ['queue', 'queue', true, /^Studio is working · \d+s$/, true],
+  ['leftover', 'idle-count', true, null, true],
+  ['legacy', 'no-choice-typing', false, /^Studio is working · \d+s$/, false],
+  ['idle', 'no-choice-idle', false, null, false],
 ]
 const PLACES = ['beside', 'capped', 'centred'] as const
 test.skipIf(!full)('row: on a desktop the line is above the message box in every thread, and the box stays one bar with the user panel', async () => {
   for (const view of ['desktop', 'uhd'] as const) {
     const { context, page } = await open(view)
-    const set = (name: 'place' | 'idle', to: string) => page.locator('.footer > .status-line').evaluate((el, [name, to]) => el.setAttribute(`data-${name}`, to!), [name, to])
+    const set = (name: 'place', to: string) => page.locator('.footer > .status-line').evaluate((el, [name, to]) => el.setAttribute(`data-${name}`, to!), [name, to])
     const variants = after && Boolean(shots)
     const list = page.locator('.queue-list')
     const openList = async () => {
@@ -587,23 +587,24 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
     }
     try {
       const seen: Array<{ chat: number; top: number; height: number }> = []
-      for (const [key, name, choice, says] of ROW) {
+      for (const [key, name, choice, says, count] of ROW) {
         await go(page, key)
-        // The session's summary comes after the chat: the choice, the count and the sleep with it.
-        if (choice) await strip(page).locator('.segmented').waitFor()
-        if (name === 'queue' || name === 'idle-count') await strip(page).locator('.strip-count').waitFor()
+        // The session's summary comes after the chat: the ways in the box, the count and the sleep with it.
+        if (choice) await page.locator('.composer .inline-ways').waitFor()
+        else expect(await page.locator('.composer .inline-ways').count(), name).toBe(0)
+        if (count) await strip(page).locator('.strip-count').waitFor()
         if (name === 'asleep') await strip(page).locator('.strip-moon').waitFor()
         await page.mouse.move(0, 0)
         await still(page, `row-${name}-${view}`)
         if (after) {
           const at = await page.evaluate(() => {
             const r = (sel: string) => document.querySelector(sel)?.getBoundingClientRect()
-            const [panel, footer, chat, line, track, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .segmented'), r('.footer > .status-line > .footer-line > :first-child')]
+            const [panel, footer, chat, line, tally, first] = [r('.user-panel')!, r('.app > .chat .footer')!, r('.app > .chat .messages')!, r('.footer > .status-line > .footer-line'), r('.send-strip .strip-count'), r('.footer > .status-line > .footer-line > :first-child')]
             return {
               panel: [panel.y, panel.height], footer: [footer.y, footer.height], chat: chat.height, room: r('.app > .chat .status-room')!.height,
               line: line ? { top: footer.y - line.top, bottom: line.bottom - footer.y } : null,
               left: first ? first.left - footer.left : null,
-              track: track ? { right: footer.right - track.right, below: footer.y - track.bottom, height: track.height } : null,
+              tally: tally && line ? { right: footer.right - tally.right, below: line.bottom - tally.bottom, height: tally.height } : null,
               text: [...document.querySelectorAll<HTMLElement>('.footer > .status-line > .footer-line > :is(.num, .strip-status, .strip-step):not(.strip-count)')].map((el) => el.innerText).join(' ').replace(/\s+/g, ' ').trim(),
               wide: document.documentElement.scrollWidth <= innerWidth,
             }
@@ -612,17 +613,19 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           expect(at.footer, name).toEqual(at.panel)
           expect(at.room, name).toBe(24)
           seen.push({ chat: at.chat, top: at.footer[0]!, height: at.footer[1]! })
-          // The line lies over the chat's kept room: above the box, and no taller than the room. With
-          // the choice it ends on the box's top edge; without, where it always has (a pixel lower).
-          if (choice) expect(at.line, name).toEqual({ top: 24, bottom: 0 })
-          else if (says) expect(at.line, name).toEqual({ top: 23, bottom: 1 })
+          // The line lies over the chat's kept room: above the box, and no taller than the room, where
+          // it always has (a pixel into the box's rule), with or without the choice. With nothing to
+          // say there is no line.
+          if (says || count) expect(at.line, name).toEqual({ top: 23, bottom: 1 })
           else expect(at.line, name).toBeNull()
-          // The choice ends on the box's right edge, 2px clear of its top; what the line says starts
-          // where the working line always has, on the box's + glyph.
-          if (choice) expect(at.track, name).toEqual({ right: 0, below: 2, height: 22 })
-          else expect(at.track, name).toBeNull()
+          // The count ends as far in from the box's right edge as the text starts from its left, on
+          // the line's foot; what the line says starts where the working line always has, on the
+          // box's + glyph.
+          if (count) expect(at.tally, name).toEqual({ right: 17, below: 0, height: 22 })
+          else expect(at.tally, name).toBeNull()
           if (says) expect([at.left, at.text], name).toEqual([17, expect.stringMatching(says)])
-          if (choice) expect(await fits(page), name).toBe(true)
+          // The strip (a count or a sleep) fits its line.
+          if (count || name === 'asleep') expect(await fits(page), name).toBe(true)
           expect(at.wide, name).toBe(true)
         }
 
@@ -653,7 +656,8 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
         await page.locator('.app > .chat .messages').evaluate((el) => { el.scrollTop = el.scrollHeight })
         await page.waitForTimeout(150)
 
-        // What opens above the box opens above the line: the queue, its right edge on the choice's.
+        // What opens above the box opens above the line: the queue, its right edge on the box's,
+        // as wide as the box up to 560px.
         if (name === 'queue') {
           await openList()
           await still(page, `row-queue-list-${view}`)
@@ -661,6 +665,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
             const [card, line, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(strip(page)), await box(page.locator('.footer'))]
             expect(Math.abs(card.bottom - (line.y - 8))).toBeLessThanOrEqual(1)
             expect(Math.abs(card.right - footer.right)).toBeLessThanOrEqual(1)
+            expect(Math.abs(card.width - Math.min(560, footer.width))).toBeLessThanOrEqual(1)
           }
           await closeList()
         }
@@ -670,7 +675,8 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           await page.locator('.palette.suggest').waitFor()
           await page.mouse.move(0, 0)
           await still(page, `row-suggest-${view}`)
-          if (after) expect((await box(page.locator('.palette.suggest'))).bottom).toBeLessThanOrEqual((await box(strip(page))).y - 7)
+          // As in a thread without the choice: above the box, over the line.
+          if (after) expect((await box(page.locator('.palette.suggest'))).bottom).toBeLessThanOrEqual((await box(page.locator('.footer'))).y - 7)
           await page.locator('.composer textarea').fill('')
           await page.locator('.palette.suggest').waitFor({ state: 'detached' })
           await rest()
@@ -683,7 +689,7 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
             await set('place', to)
             await page.mouse.move(0, 0)
             await still(page, `row-${name}-${to}-${view}`)
-            if (choice) expect(await fits(page), `${name} ${to}`).toBe(true)
+            if (count) expect(await fits(page), `${name} ${to}`).toBe(true)
             if (name !== 'queue') continue
             await openList()
             await still(page, `row-queue-list-${to}-${view}`)
@@ -695,14 +701,6 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           }
           await set('place', 'lane')
         }
-        // The line shown only with something to say: an idle thread's is hidden, its room kept.
-        if (['idle', 'working', 'asleep', 'idle-count'].includes(name)) {
-          await set('idle', 'quiet')
-          await page.mouse.move(0, 0)
-          await still(page, `row-${name}-quiet-${view}`)
-          expect(await strip(page).isVisible(), name).toBe(name !== 'idle')
-          expect(await page.evaluate(() => [document.querySelector('.app > .chat .footer')!.getBoundingClientRect().y, document.querySelector('.app > .chat .messages')!.getBoundingClientRect().height]), name).toEqual([seen.at(-1)!.top, seen.at(-1)!.chat])
-        }
       }
       // Idle, working, asleep, waiting to retry, with a queue, without the choice: the same chat and the same box.
       if (after) expect(new Set(seen.map((s) => JSON.stringify(s))).size).toBe(1)
@@ -712,6 +710,11 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
   }
 }, 300_000)
 
+// The ways in the message box on a desktop, three icons after the emoji with the keys in their
+// tooltips; on a phone the send button's (its hold: the `hold` test below), with the other ways as
+// buttons of their own for screen readers. The line above the box is the app's own working line.
+const inline = (page: Page) => page.locator('.composer .inline-ways')
+const ways = (page: Page) => inline(page).getByRole('button').evaluateAll((all) => all.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-disabled')]))
 test.skipIf(!on)('V1: the send choice on the message box while the agent works', async () => {
   const text = 'When that passes, write the numbers into docs/performance.md'
   const views = [{ view: 'desktop' as const, phone: false, ...(await open('desktop')) }, { view: 'phone' as const, phone: true, ...(await open('phone')) }]
@@ -719,14 +722,11 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
     for (const { view, phone, page } of views) {
       if (stage === 'two') {
         await go(page, 'working')
-        expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => r.getAttribute('aria-label')))).toEqual(['Interrupt', 'Queue'])
-        await page.mouse.move(0, 0)
-        await still(page, `v1-two-segments-${view}`, WORKING)
-        await pick(page, 'Queue', phone)
         await page.locator('.composer textarea').fill(text)
+        if (phone) expect(await page.locator('.composer .spoken-way').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Send, queued until this run ends'])
+        else expect(await ways(page)).toEqual([['Interrupt', null], ['Queue', null]])
         await page.mouse.move(0, 0)
-        await still(page, `v1-two-segments-queue-${view}`, WORKING)
-        expect(await fits(page)).toBe(true)
+        await still(page, `v1-two-ways-${view}`, WORKING)
         continue
       }
       // Not working: no strip, the message box as it always was.
@@ -741,11 +741,18 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       await still(page, `v1-unsupported-${view}`)
       if (after) {
         expect(await page.locator('.send-strip').count()).toBe(0)
+        expect(await inline(page).count()).toBe(0)
         expect(await page.locator('.composer textarea').getAttribute('placeholder')).toMatch(/^Message /)
         // Its sides and bottom stay; the working line lies over the chat's kept room, as on main.
         legacyBox = await box(page.locator(phone ? '.composer-box' : '.footer'))
         legacyLine = await box(working(page))
         expect([legacyBox.x, legacyBox.right, legacyBox.bottom]).toEqual([idleBox.x, idleBox.right, idleBox.bottom])
+        // A phone's send button as it always was; a computer has none (Enter sends), as Discord's.
+        await page.locator('.composer textarea').fill(text)
+        if (phone) expect(await page.locator('.composer .send').getAttribute('title')).toBe('Send (right-click to schedule)')
+        else expect(await page.locator('.composer .send').count()).toBe(0)
+        expect(await page.locator('.composer .spoken-way').count()).toBe(0)
+        await page.locator('.composer textarea').fill('')
       }
 
       await go(page, 'working')
@@ -768,81 +775,78 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
         await page.locator('.composer textarea').fill('')
         continue
       }
-      const line = strip(page)
-      expect(await line.getByRole('radiogroup').getAttribute('aria-label')).toBe('How your next message reaches the agent')
-      expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Interrupt', 'true'], ['Queue', 'false'], ['Fork', 'false']])
-      // The choice is on the app's own working line, at its right end: the line says who is
-      // working and for how long, and the line is no taller than in a thread that cannot queue.
-      // On a desktop as on a phone the line lies over the chat's kept room, above the message box,
-      // which is the box of a thread that cannot queue: the same sides, top and bottom.
-      expect(await line.evaluate((el) => el.querySelector('.working-dots') !== null)).toBe(true)
+      // The line is the app's own working line: it says who is working and for how long, no
+      // taller than in a thread that cannot queue, and the box is that thread's box: the same
+      // sides, top and bottom. Nothing of the choice is on the line.
+      const line = working(page)
       expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · \d+s$/)
-      expect(await line.locator('[role=timer], .busy-dot').count()).toBe(0)
-      expect(await fits(page)).toBe(true)
-      const [offer, track, busyBox] = [await box(line), await box(line.locator('.segmented')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
-      expect({ line: offer.height, box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: legacyLine.height, box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
-      expect(offer.bottom).toBeLessThanOrEqual(busyBox.y)
-      expect(Math.abs(track.y + track.height / 2 - (offer.y + offer.height / 2 - 1))).toBeLessThanOrEqual(1.5)
-      expect(Math.abs(track.right - (phone ? offer.right : busyBox.right))).toBeLessThanOrEqual(1)
+      expect(await page.locator('.send-strip, .segmented, [role=radiogroup]').count()).toBe(0)
+      const [offer, busyBox] = [await box(line), await box(page.locator(phone ? '.composer-box' : '.footer'))]
+      expect({ line: [offer.x, offer.y, offer.height], box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: [legacyLine.x, legacyLine.y, legacyLine.height], box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
+      expect(offer.bottom).toBeLessThanOrEqual(busyBox.y + 1)
 
-      // Things that open above the box open above the strip: the @ suggestions.
+      if (phone) {
+        // No ways in the box; the send button holds them, and screen readers have them as buttons.
+        expect(await inline(page).count()).toBe(0)
+        await page.locator('.composer textarea').fill(text)
+        expect(await page.locator('.composer .send').getAttribute('title')).toBe('Send (hold for more ways)')
+        expect(await page.locator('.composer .spoken-way').evaluateAll((all) => all.map((b) => [b.getAttribute('aria-label'), b.getBoundingClientRect().width]))).toEqual([['Send, queued until this run ends', 1], ['Send to a fork', 1]])
+        await page.locator('.composer textarea').fill('')
+      } else {
+        // Three ways after the emoji, inside the box at its right end, the emoji's size and on its
+        // line; muted until there is something to send. No send button.
+        expect(await ways(page)).toEqual([['Interrupt', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+        await page.locator('.composer textarea').fill(text)
+        const [emoji, group, footer] = [await box(page.locator('.composer .emoji-button')), await box(inline(page)), await box(page.locator('.footer'))]
+        expect(group.x).toBeGreaterThan(emoji.right - 1)
+        expect(group.right).toBeLessThanOrEqual(footer.right)
+        expect(footer.right - group.right).toBeLessThan(16)
+        expect(Math.abs(group.y + group.height / 2 - (emoji.y + emoji.height / 2))).toBeLessThanOrEqual(1)
+        expect(await inline(page).getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width))).toEqual([emoji.width, emoji.width, emoji.width])
+        expect(await ways(page)).toEqual([['Interrupt', null], ['Queue', null], ['Fork', null]])
+        expect(await page.locator('.composer .send').count()).toBe(0)
+        // The way Enter takes is in the accent.
+        expect(await inline(page).getByRole('button', { name: 'Interrupt' }).evaluate((el) => getComputedStyle(el).color)).toBe('rgb(0, 210, 255)')
+        await page.mouse.move(0, 0)
+        await still(page, `v1-busy-ways-${view}`, WORKING)
+        await inline(page).getByRole('button', { name: 'Queue' }).hover()
+        await page.locator('.tip').waitFor()
+        expect(await page.locator('.tip').innerText()).toBe('Queue (Alt+Enter): Waits until this run ends')
+        await still(page, 'v1-tooltip-queue-desktop', WORKING)
+        await inline(page).getByRole('button', { name: 'Fork' }).hover()
+        await expect.poll(() => page.locator('.tip').innerText()).toBe('Fork (Ctrl+Shift+Enter): A new thread answers; this run goes on')
+        await page.mouse.move(0, 0)
+        await page.locator('.composer textarea').fill('')
+      }
+      // Things that open above the box open above the line: the @ suggestions.
       await page.locator('.composer textarea').fill('@al')
       await page.locator('.palette.suggest').waitFor()
       await still(page, `v1-suggest-${view}`, WORKING)
+      expect((await box(page.locator('.palette.suggest'))).bottom).toBeLessThanOrEqual((await box(page.locator(phone ? '.composer-box' : '.footer'))).y - 7)
       await page.locator('.composer textarea').fill('')
-      await pick(page, 'Fork', phone)
-      expect(await page.locator('.composer textarea').getAttribute('placeholder')).toBe('Ask in a fork: this run keeps going')
-      await page.mouse.move(0, 0)
-      await still(page, `v1-busy-fork-empty-${view}`, WORKING)
-      await page.locator('.composer textarea').fill('Is the flaky test the one in startup.test.ts?')
-      await page.mouse.move(0, 0)
-      await still(page, `v1-busy-fork-${view}`, WORKING)
-      expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Ask in a fork')
-      if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('This run keeps going')
-
-      await page.locator('.composer textarea').fill('')
-      await pick(page, 'Queue', phone)
-      expect(await page.locator('.composer textarea').getAttribute('placeholder')).toBe('Queue for after the current work')
-      await page.mouse.move(0, 0)
-      await still(page, `v1-busy-queue-empty-${view}`, WORKING)
-      if (!phone) {
-        await way(page, 'Queue').hover()
-        await page.locator('.tip').waitFor()
-        await still(page, 'v1-tooltip-queue-desktop', WORKING)
-        await page.mouse.move(0, 0)
-      }
-      await page.locator('.composer textarea').fill(text)
-      await page.mouse.move(0, 0)
-      await still(page, `v1-busy-queue-${view}`, WORKING)
-      expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Queue message')
-      expect(await page.locator('.composer .send').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgb(0, 210, 255)', 'rgb(255, 255, 255)'])
-      if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('Sent when this run ends')
-      expect(await fits(page)).toBe(true)
       if (phone) {
-        // 320 wide: still one line, nothing cut, the box where it was.
+        // 320 wide: still one line, the box where it was.
         await page.setViewportSize({ width: 320, height: 844 })
         await page.waitForTimeout(200)
-        expect(await fits(page)).toBe(true)
-        expect((await box(strip(page))).height).toBe(legacyLine.height)
-        expect(await working(page).isVisible()).toBe(true)
-        await still(page, 'v1-busy-queue-phone-320', WORKING)
+        expect((await box(working(page))).height).toBe(legacyLine.height)
         await page.setViewportSize({ width: 390, height: 844 })
-        await page.locator('.composer textarea').fill('')
-        await pick(page, 'Interrupt', phone)
       }
     }
     if (stage === 'two') return
     // His message is sent queued while the run goes on. On the desktop of this build it is sent
-    // from the message box; for the other build the same message is posted for it to draw.
+    // with the Queue in the box; for the other build the same message is posted for it to draw.
     const desktop = views[0]!.page
     if (after) {
+      await desktop.locator('.composer textarea').fill(text)
       const posted = desktop.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.working}/messages`))
-      await desktop.locator('.composer textarea').press('Enter')
+      await inline(desktop).getByRole('button', { name: 'Queue' }).click()
       expect((await posted).postDataJSON()).toMatchObject({ content: text, delivery: 'queue' })
-      // The chat says "Queued", the choice is Interrupt again, and the strip counts it.
+      // The chat says "Queued", the box is empty and keeps the caret, and the ways are muted again.
       await desktop.locator('.message .queue-tag', { hasText: 'Queued' }).waitFor()
-      expect(await way(desktop, 'Interrupt').getAttribute('aria-checked')).toBe('true')
-      // The bot's next report has it: the strip counts it.
+      expect(await desktop.locator('.composer textarea').inputValue()).toBe('')
+      expect(await desktop.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
+      expect(await ways(desktop)).toEqual([['Interrupt', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+      // The bot's next report has it: the line counts it.
       const id = (await desktop.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
       await fields.queued(ids.working, id)
       await strip(desktop).getByRole('button', { name: '1 waiting' }).waitFor()
@@ -859,7 +863,8 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       await page.mouse.move(0, 0)
       await still(page, `v1-queued-tag-${view}`, WORKING)
       if (!after || !phone) continue
-      // With a count beside it the choice keeps one word, at 390 and at 320.
+      // With a count the line keeps to one line, at 390 and at 320.
+      await strip(page).getByRole('button', { name: '1 waiting' }).waitFor()
       for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 })
         await page.waitForTimeout(200)
@@ -934,8 +939,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (!after) continue
       expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
       expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
-      // No run: the choice offers Send and Fork, as in any idle thread that takes it.
-      expect(await strip(page).getByRole('radio', { name: 'Send' }).getAttribute('aria-checked')).toBe('true')
+      // No run: the box offers Send and Fork, as in any idle thread that takes it.
+      if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
       expect(await fits(page)).toBe(true)
 
       await go(page, 'queue')
@@ -1237,11 +1242,13 @@ test.skipIf(!full)('the schedule dialog asks the same for a message scheduled in
   }
 }, 60_000)
 
-// With no run going, a thread that takes the choice still offers it, on the same line in the
-// same place: Send (the default), Queue greyed with nothing to wait behind, and Fork. The line
-// does not move when the agent starts, and the choice goes back to the first way. A fork sent
-// from here opens its thread when it is made, if he waited in this thread.
-test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place as the agent starts; a fork opens its thread', async () => {
+// With no run going, a thread that takes the choice still offers it in the same place: Send (the
+// default), Queue greyed with nothing to wait behind, and Fork. The box does not move when the agent
+// starts, and the ways become Interrupt, Queue and Fork. A fork sent from here opens its thread
+// when it is made, if he waited in this thread.
+// The phone's ways, as screen readers have them beside Send (the hold draws them: the `hold` test).
+const spoken = (page: Page) => page.locator('.composer .spoken-way').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))
+test.skipIf(!full)('idle: Send, Queue greyed and Fork; the box keeps its place as the agent starts; a fork opens its thread', async () => {
   // The phone first: the desktop goes on to send in these threads, which starts their agents.
   for (const view of ['phone', 'desktop'] as const) {
     const phone = view === 'phone'
@@ -1252,83 +1259,70 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place 
       await still(page, `idle-${view}`)
       const input = page.locator('.composer textarea')
       if (after) {
-        const line = strip(page)
-        expect(await line.getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Send', 'true', null], ['Queue', 'false', 'true'], ['Fork', 'false', null]])
-        // Nothing else on the line: no working dots, no text.
-        expect(await line.locator('.working-dots, :scope > .num').count()).toBe(0)
+        // Nothing on the line: no strip, no working dots, no text.
+        if (!phone) await inline(page).waitFor()
+        expect(await strip(page).count()).toBe(0)
         expect(await working(page).count()).toBe(0)
-        expect(await fits(page)).toBe(true)
         expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
-        // Queue cannot be chosen, by a click or the arrows.
-        await way(page, 'Queue').dispatchEvent('click')
-        expect(await way(page, 'Send').getAttribute('aria-checked')).toBe('true')
         if (!phone) {
-          await way(page, 'Queue').hover()
-          await page.locator('.tip', { hasText: 'Nothing to queue behind: the agent is not working' }).waitFor()
+          expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+          await input.fill('Which of the two badges is stale?')
+          expect(await ways(page)).toEqual([['Send', null], ['Queue', 'true'], ['Fork', null]])
+          // Queue cannot be used: a click sends nothing, and its tooltip says why.
+          const sent = fields.sent.length
+          await inline(page).getByRole('button', { name: 'Queue' }).dispatchEvent('click')
+          await inline(page).getByRole('button', { name: 'Queue' }).hover()
+          await page.locator('.tip', { hasText: 'Queue (Alt+Enter): Nothing to wait behind: the agent is not working' }).waitFor()
           await still(page, 'idle-queue-tip-desktop')
+          expect(fields.sent.length).toBe(sent)
+          expect(await input.inputValue()).toBe('Which of the two badges is stale?')
           await page.mouse.move(0, 0)
-          await way(page, 'Send').focus()
-          await page.keyboard.press('ArrowRight')
-          expect(await way(page, 'Fork').getAttribute('aria-checked')).toBe('true')
-          await page.keyboard.press('ArrowLeft')
-          expect(await way(page, 'Send').getAttribute('aria-checked')).toBe('true')
-          await input.focus()
+        } else {
+          await input.fill('Which of the two badges is stale?')
+          expect(await spoken(page)).toEqual(['Send to a fork'])
         }
-        await pick(page, 'Fork', phone)
-        expect(await input.getAttribute('placeholder')).toBe('Ask in a fork: a new thread takes it up')
-        if (!phone) expect(await line.locator('.strip-hint').innerText()).toBe('Opens in a new thread')
-      }
-      await input.fill('Which of the two badges is stale?')
+      } else await input.fill('Which of the two badges is stale?')
       await page.mouse.move(0, 0)
       await still(page, `idle-fork-${view}`)
-      if (after) {
-        expect(await page.locator('.composer .send').getAttribute('aria-label')).toBe('Ask in a fork')
-        if (phone) {
-          await page.setViewportSize({ width: 320, height: 844 })
-          await page.waitForTimeout(200)
-          expect(await fits(page)).toBe(true)
-          await still(page, 'idle-fork-phone-320')
-          await page.setViewportSize({ width: 390, height: 844 })
-        }
-      }
       await input.fill('')
 
-      // The agent starts: the line keeps its place, the working dots come in on it, the ways change.
+      // The agent starts: the box keeps its place, the working line comes in above it, the ways change.
       await go(page, 'waking')
       await page.mouse.move(0, 0)
-      if (after) await pick(page, 'Fork', phone)
+      if (after) await input.fill('Also the 16px one')
       await still(page, `switch-idle-${view}`)
       const boxOf = () => box(page.locator(phone ? '.composer-box' : '.footer'))
-      const lineOf = () => box(phone ? page.locator('.footer > .status-line > .footer-line').first() : strip(page))
-      const [idleBox, idleLine] = after ? [await boxOf(), await lineOf()] : [null, null]
+      const idleBox = after ? await boxOf() : null
       const th = (await bot.channels.fetch(ids.waking)) as ThreadChannel
       await th.send('-# ┣ read assets/icons')
       await types(page, ids.waking)
       await page.mouse.move(0, 0)
       await still(page, `switch-working-${view}`)
       if (after) {
-        expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.getAttribute('aria-disabled')]))).toEqual([['Interrupt', 'true', null], ['Queue', 'false', null], ['Fork', 'false', null]])
+        if (phone) await expect.poll(() => spoken(page)).toEqual(['Send, queued until this run ends', 'Send to a fork'])
+        else await expect.poll(() => ways(page)).toEqual([['Interrupt', null], ['Queue', null], ['Fork', null]])
         expect(await boxOf()).toEqual(idleBox)
-        expect(await lineOf()).toEqual(idleLine)
-        // The line is above the message box, as before the agent started.
-        expect(idleLine!.bottom).toBeLessThanOrEqual(idleBox!.y)
+        // The line is above the message box.
+        expect((await box(working(page))).bottom).toBeLessThanOrEqual(idleBox!.y + 1)
+        await input.fill('')
       }
       // The run ends again, for the next view.
       await th.send(`Done: the 1024 icon was soft, now redrawn.\n${FOOTER}`)
       await working(page).waitFor({ state: 'detached', timeout: 15_000 })
       if (!after) continue
 
-      // A fork sent from an idle thread: when its thread is made, the app moves to it.
+      // A fork sent from an idle thread: when its thread is made, the app moves to it. On a phone
+      // through its button for screen readers, on a desktop with the Fork in the box.
       const from = phone ? 'calm2' : 'calm'
       await go(page, from)
-      await pick(page, 'Fork', phone)
       await input.fill('Which of the two badges is stale?')
       const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids[from]}/messages`))
-      await (phone ? page.locator('.composer .send').tap() : input.press('Enter'))
+      await (phone ? page.getByRole('button', { name: 'Send to a fork' }).dispatchEvent('click') : inline(page).getByRole('button', { name: 'Fork' }).click())
       const sentId = ((await (await posted).json()) as { id: string }).id
+      expect(fields.sent.at(-1)).toMatchObject({ content: 'Which of the two badges is stale?', delivery: 'fork' })
       await page.locator(`#m-${sentId} .queue-tag`, { hasText: 'Starting a fork' }).waitFor()
-      // A fork never starts a turn here: the line stays on Send, Queue greyed and Fork.
-      await expect.poll(() => strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked')]))).toEqual([['Send', 'true'], ['Queue', 'false'], ['Fork', 'false']])
+      // A fork never starts a turn here: the ways stay Send, Queue greyed and Fork.
+      if (!phone) await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
       expect(await working(page).count()).toBe(0)
       await page.mouse.move(0, 0)
       await still(page, `fork-open-before-${view}`)
@@ -1341,13 +1335,13 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the line keeps its place 
       await page.waitForTimeout(300)
       await still(page, `fork-open-after-${view}`)
       if (phone) continue
-      // Typed since sending: no move, the notice with Open instead.
+      // Typed since sending: no move, the notice with Open instead. Sent with Ctrl+Shift+Enter.
       await go(page, 'calm')
-      await pick(page, 'Fork', false)
       await input.fill('And the other badge?')
       const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.calm}/messages`))
-      await input.press('Enter')
+      await input.press('Control+Shift+Enter')
       const second = ((await (await again).json()) as { id: string }).id
+      expect(fields.sent.at(-1)).toMatchObject({ content: 'And the other badge?', delivery: 'fork' })
       await input.fill('meanwhile')
       await fields.queued(ids.calm, second)
       await fields.leave(ids.calm, `q${second}`, 'delivered', ids.forked)
@@ -1367,30 +1361,41 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     const bodies: Array<Record<string, unknown>> = []
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith(`/channels/${ids.scratch}/messages`)) bodies.push(r.postDataJSON() as Record<string, unknown>) })
     expect(await working(page).isVisible()).toBe(true)
-    // One Tab stop; the arrows move the choice and wrap.
-    await way(page, 'Interrupt').focus()
-    expect(await strip(page).getByRole('radio').evaluateAll((all) => all.map((r) => (r as HTMLElement).tabIndex))).toEqual([0, -1, -1])
-    await page.keyboard.press('ArrowRight')
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Queue')
-    expect(await way(page, 'Queue').getAttribute('aria-checked')).toBe('true')
-    expect(await way(page, 'Queue').evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+    // The ways are Tab stops after the emoji, each with its ring, and Enter on one sends that way.
+    await input.fill('Then check the lockfile')
+    await input.focus()
+    const tabs: Array<string | null> = []
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab')
+      tabs.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null))
+    }
+    expect(tabs).toEqual(['Emoji', 'Interrupt', 'Queue', 'Fork'])
+    await page.keyboard.press('Shift+Tab')
+    expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).toBe('solid')
     await still(page, 'v1-focus-ring-desktop')
-    await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('ArrowRight')
-    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
-    expect((await way(page, 'Queue').getAttribute('title')) ?? (await way(page, 'Queue').getAttribute('data-tip'))).toContain('Alt+Enter')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => bodies.length).toBe(1)
+    expect(bodies[0]).toMatchObject({ content: 'Then check the lockfile', delivery: 'queue' })
+    await page.locator('.message', { hasText: 'Then check the lockfile' }).locator('.queue-tag', { hasText: 'Queued' }).waitFor()
+    bodies.length = 0
+    // Shift+Enter is a new line, never a send.
+    await input.focus()
+    await input.fill('One')
+    await input.press('Shift+Enter')
+    await page.waitForTimeout(200)
+    expect(bodies.length).toBe(0)
+    expect(await input.inputValue()).toBe('One\n')
 
     // A plain Enter interrupts, as always: nothing about delivery is sent.
     await input.fill('Stop, use the other branch')
     await input.press('Enter')
     await expect.poll(() => bodies.length).toBe(1)
     expect(bodies[0]).not.toHaveProperty('delivery')
-    // Alt+Enter queues this one message; the choice stays on Interrupt.
+    // Alt+Enter queues this one message; the next Enter interrupts again.
     await input.fill('Then run the tests')
     await input.press('Alt+Enter')
     await expect.poll(() => bodies.length).toBe(2)
     expect(bodies[1]).toMatchObject({ content: 'Then run the tests', delivery: 'queue' })
-    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
     const queuedTag = page.locator('.message', { hasText: 'Then run the tests' }).locator('.queue-tag')
     await queuedTag.filter({ hasText: 'Queued' }).waitFor()
     expect(await page.locator('.message', { hasText: 'Stop, use the other branch' }).locator('.queue-tag').count()).toBe(0)
@@ -1398,10 +1403,9 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     await fields.report(ids.scratch, [], { reportedAt: NOW - SEC })
     await page.waitForTimeout(300)
     expect(await queuedTag.innerText()).toBe('Queued')
-    // A fork is an item until the runner has made its thread.
-    await way(page, 'Fork').click()
+    // A fork (Ctrl+Shift+Enter) is an item until the runner has made its thread.
     await input.fill('Why is the footer a separate message?')
-    await input.press('Enter')
+    await input.press('Control+Shift+Enter')
     await expect.poll(() => bodies.length).toBe(3)
     expect(bodies[2]).toMatchObject({ delivery: 'fork' })
     await page.locator('.message', { hasText: 'Why is the footer' }).locator('.queue-tag', { hasText: 'Starting a fork' }).waitFor()
@@ -1419,10 +1423,15 @@ test.skipIf(!after)('behaviour: the keyboard, one queued message with Alt+Enter,
     await fields.report(ids.scratch, fields.read(ids.scratch)!.items, { reportedAt: NOW + 5 * SEC })
     await unknown.filter({ hasText: 'Not known whether this ran' }).waitFor()
 
-    // The run ends with messages still waiting: the choice is Send or Fork again, the count stays.
+    // The run ends with messages still waiting: the ways are Send and Fork again, the count stays.
     await ((await bot.channels.fetch(ids.scratch)) as ThreadChannel).send(`Stopped and switched branches.\n${FOOTER}`)
     await working(page).waitFor({ state: 'detached' })
-    await strip(page).getByRole('radio', { name: 'Send' }).waitFor()
+    await inline(page).getByRole('button', { name: 'Send' }).waitFor()
+    // With no run to wait behind, Alt+Enter is a plain send.
+    await input.fill('Carry on')
+    await input.press('Alt+Enter')
+    await expect.poll(() => bodies.length).toBe(5)
+    expect(bodies[4]).not.toHaveProperty('delivery')
     expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
     await strip(page).getByRole('button', { name: '2 waiting' }).waitFor()
     await page.mouse.move(0, 0)
@@ -1496,51 +1505,56 @@ test.skipIf(!after || !shots)('pairs: before and after side by side', async () =
 
 // Last, as it sends into a thread the pictures above show. A voice note goes the way a typed
 // message would: the way chosen as it is sent, and a note kept unsent keeps that way.
-test.skipIf(!after)('voice notes: queued and forked as chosen, a retried note keeps its way, none where it is not offered', async () => {
+test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in the box, a retried note keeps its way, none where it is not offered', async () => {
   const { context, page } = await open('desktop')
   try {
     const bodies: Array<Record<string, unknown>> = []
     page.on('request', (r) => { if (r.method() === 'POST' && /\/channels\/\d+\/messages$/.test(r.url())) bodies.push(r.postDataJSON() as Record<string, unknown>) })
-    // A second and a half of the fake microphone, then Enter sends it; the hub's answer to the send.
-    const speak = async (key: Key) => {
-      const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids[key]}/messages`))
+    // A second and a half of the fake microphone, then a key or a way in the box sends it; the
+    // hub's answer to the send.
+    const record = async () => {
       await page.getByRole('button', { name: 'Record a voice message' }).click()
       await page.locator('.recording-label').waitFor()
       await page.waitForTimeout(2500)
-      await page.keyboard.press('Enter')
+    }
+    const speak = async (key: Key, how: string | (() => Promise<void>) = 'Enter') => {
+      const posted = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids[key]}/messages`))
+      await record()
+      await (typeof how === 'string' ? page.keyboard.press(how) : how())
       return ((await (await posted).json()) as { id: string }).id
     }
     await go(page, 'spoken')
-    // Queue: sent to wait, tagged as a typed one is; the choice goes back to Interrupt.
-    await way(page, 'Queue').click()
-    const queued = await speak('spoken')
+    // Recording, the ways stay in the box in place of Send, each ready.
+    await record()
+    expect(await ways(page)).toEqual([['Interrupt', null], ['Queue', null], ['Fork', null]])
+    expect(await page.getByRole('button', { name: 'Send voice message' }).count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await page.locator('.recording-label').waitFor({ state: 'detached' })
+    // Queue (Alt+Enter): sent to wait, tagged as a typed one is.
+    const queued = await speak('spoken', 'Alt+Enter')
     expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'queue' })
     await page.locator(`#m-${queued} .queue-tag`, { hasText: 'Queued' }).waitFor()
-    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
-    // Fork: starting, then its thread opens once it is made.
-    await way(page, 'Fork').click()
-    const forked = await speak('spoken')
+    // Enter: an interrupt, as always.
+    await speak('spoken')
+    expect(bodies.at(-1)).toMatchObject({ voice: true })
+    expect(bodies.at(-1)).not.toHaveProperty('delivery')
+    // Fork, the way in the box: starting, then its thread opens once it is made.
+    const forked = await speak('spoken', () => inline(page).getByRole('button', { name: 'Fork' }).click())
     expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'fork' })
     await page.locator(`#m-${forked} .queue-tag`, { hasText: 'Starting a fork' }).waitFor()
     await fields.queued(ids.spoken, forked)
     await fields.leave(ids.spoken, `q${forked}`, 'delivered', ids.forked)
     await page.waitForURL(new RegExp(`#/c/${ids.forked}$`))
 
-    // The upload fails with Queue chosen: kept unsent, and after a reload, when the choice is
-    // Interrupt again, Retry still queues it.
+    // The upload fails, sent queued: kept unsent, and after a reload Retry still queues it.
     await go(page, 'spoken')
     await page.route('**/client/uploads', (r) => r.fulfill({ status: 400, body: 'Bad multipart body' }))
-    await way(page, 'Queue').click()
-    await page.getByRole('button', { name: 'Record a voice message' }).click()
-    await page.locator('.recording-label').waitFor()
-    await page.waitForTimeout(2500)
-    await page.keyboard.press('Enter')
+    await record()
+    await page.keyboard.press('Alt+Enter')
     await page.getByText('Unsent voice note', { exact: true }).waitFor()
     await page.reload()
     await page.locator('.composer textarea').waitFor()
     await page.getByText('Unsent voice note', { exact: true }).waitFor()
-    await types(page, ids.spoken, way(page, 'Interrupt'))
-    expect(await way(page, 'Interrupt').getAttribute('aria-checked')).toBe('true')
     await page.unroute('**/client/uploads')
     const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
     await page.getByRole('button', { name: 'Retry', exact: true }).click()
@@ -1555,11 +1569,120 @@ test.skipIf(!after)('voice notes: queued and forked as chosen, a retried note ke
     // A thread whose bot does not take it: no choice, and no delivery on the note.
     await go(page, 'legacy')
     expect(await strip(page).count()).toBe(0)
-    const plainNote = await speak('legacy')
+    expect(await inline(page).count()).toBe(0)
+    const plainNote = await speak('legacy', 'Alt+Enter')
     expect(bodies.at(-1)).toMatchObject({ voice: true })
     expect(bodies.at(-1)).not.toHaveProperty('delivery')
     await page.locator(`#m-${plainNote}`).waitFor()
     expect(await page.locator(`#m-${plainNote} .queue-tag`).count()).toBe(0)
+  } finally {
+    await context.close()
+  }
+}, 120_000)
+
+// A phone: a tap on Send sends the usual way; a hold (420 ms) pops the ways up from it, a slide to
+// one and letting go sends that way, letting go anywhere else sends nothing. The box keeps the caret
+// (and so the keyboard) all the while. Once, "Hold Send for more ways" says so. Where the thread
+// does not take the choice, a hold still schedules.
+test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let go to send that way', async () => {
+  const { context, page } = await open('phone')
+  try {
+    const input = page.locator('.composer textarea')
+    const cdp = await context.newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    const centre = async (l: Locator) => { const b = await box(l); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+    const posts = () => fields.sent.length
+    await go(page, 'working')
+    await input.fill('Then delete the old JSON loader')
+    // The hint, once: over Send, gone after its time, and not again.
+    const hint = page.locator('.hold-tip')
+    await hint.waitFor()
+    expect(await hint.innerText()).toBe('Hold Send for more ways')
+    const [tip, send] = [await box(hint), await box(page.locator('.composer .send'))]
+    expect(tip.bottom).toBeLessThanOrEqual(send.y)
+    expect(Math.abs(tip.right - send.right)).toBeLessThanOrEqual(1)
+    await page.mouse.move(0, 0)
+    await still(page, 'hold-hint-phone', WORKING)
+    await page.clock.runFor(4500).catch(() => {})
+    await hint.waitFor({ state: 'detached', timeout: 8000 })
+
+    // Press: nothing yet. Held: the ways, Interrupt nearest the thumb, Queue, then Fork.
+    const at = await centre(page.locator('.composer .send'))
+    await input.focus()
+    await touch('touchStart', at.x, at.y)
+    await page.waitForTimeout(200)
+    expect(await page.locator('.hold-ways').count()).toBe(0)
+    const menu = page.locator('.hold-ways')
+    await menu.waitFor()
+    expect(await menu.locator('.hold-way').evaluateAll((all) => all.map((w) => [w.querySelector('.hold-way-label')!.textContent, w.querySelector('.hold-way-sub')!.textContent]))).toEqual([
+      ['Fork', 'A new thread answers; this run goes on'], ['Queue', 'Waits until this run ends'], ['Interrupt', 'Stops the agent and reads it now'],
+    ])
+    // Stacked upward from Send, their right edges on its right edge.
+    const rows = await menu.locator('.hold-way').evaluateAll((all) => all.map((w) => { const r = w.getBoundingClientRect(); return { right: r.right, bottom: r.bottom } }))
+    for (const r of rows) expect(Math.abs(r.right - send.right)).toBeLessThanOrEqual(1)
+    expect(rows[2]!.bottom).toBeLessThanOrEqual(send.y)
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
+    await page.mouse.move(0, 0)
+    await still(page, 'hold-open-phone', WORKING)
+    // Slide onto Queue: it lights up; let go: sent queued.
+    const queue = await centre(menu.locator('.hold-way[data-way=queue]'))
+    for (let i = 1; i <= 5; i++) await touch('touchMove', at.x + ((queue.x + 60 - at.x) * i) / 5, at.y + ((queue.y - at.y) * i) / 5)
+    await menu.locator('.hold-way[data-way=queue][data-over]').waitFor()
+    expect(await menu.locator('.hold-hint').innerText()).toBe('Let go to send')
+    await still(page, 'hold-over-phone', WORKING)
+    const before = posts()
+    await touch('touchEnd')
+    await expect.poll(posts).toBe(before + 1)
+    expect(fields.sent.at(-1)).toMatchObject({ content: 'Then delete the old JSON loader', delivery: 'queue' })
+    await menu.waitFor({ state: 'detached' })
+    await page.locator('.message', { hasText: 'Then delete the old JSON loader' }).locator('.queue-tag', { hasText: 'Queued' }).waitFor()
+    expect(await input.inputValue()).toBe('')
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
+
+    // Let go off the ways: nothing is sent, the words stay.
+    await input.fill('Not this one')
+    const at2 = await centre(page.locator('.composer .send'))
+    await touch('touchStart', at2.x, at2.y)
+    await menu.waitFor()
+    await touch('touchMove', 40, 300)
+    await touch('touchEnd')
+    await menu.waitFor({ state: 'detached' })
+    await page.waitForTimeout(300)
+    expect(posts()).toBe(before + 1)
+    expect(await input.inputValue()).toBe('Not this one')
+
+    // A tap: the usual way, an interrupt.
+    await page.locator('.composer .send').tap()
+    await expect.poll(posts).toBe(before + 2)
+    expect(fields.sent.at(-1)).not.toHaveProperty('delivery')
+
+    // Idle: Send, Queue greyed (a slide onto it does nothing), Fork.
+    await go(page, 'calm2')
+    await input.fill('Which badge links the old pipeline?')
+    expect(await hint.count()).toBe(0)
+    const at3 = await centre(page.locator('.composer .send'))
+    await touch('touchStart', at3.x, at3.y)
+    await menu.waitFor()
+    expect(await menu.locator('.hold-way').evaluateAll((all) => all.map((w) => [w.querySelector('.hold-way-label')!.textContent, w.getAttribute('aria-disabled')]))).toEqual([['Fork', null], ['Queue', 'true'], ['Send', null]])
+    const off = await centre(menu.locator('.hold-way[data-way=queue]'))
+    await touch('touchMove', off.x, off.y)
+    await page.waitForTimeout(100)
+    expect(await menu.locator('[data-over]').count()).toBe(0)
+    await still(page, 'hold-idle-phone')
+    await touch('touchEnd')
+    await page.waitForTimeout(300)
+    expect(posts()).toBe(before + 2)
+
+    // A thread whose bot does not take it: a hold on Send schedules, as it always has.
+    await go(page, 'legacy')
+    await input.fill('Later, the release notes')
+    const at4 = await centre(page.locator('.composer .send'))
+    await touch('touchStart', at4.x, at4.y)
+    await page.waitForTimeout(700)
+    await touch('touchEnd')
+    await page.getByText('Schedule message').first().waitFor()
+    expect(await menu.count()).toBe(0)
+    expect(posts()).toBe(before + 2)
   } finally {
     await context.close()
   }

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Deploy dashboard</title>
+  <link rel="stylesheet" href="/kit/v1/kit.css">
+  <script type="module" src="/kit/v1/kit.js"></script>
+</head>
+<body class="vk">
+  <main class="vk-page vk-stack">
+    <header class="vk-row">
+      <h1>Deploy dashboard</h1>
+      <span class="vk-pill vk-pill-ok vk-dot">Live</span>
+      <span class="vk-spacer"></span>
+      <button class="vk-btn vk-btn-secondary" data-vk-message="Why did the 14:20 deploy take 9 minutes?">Ask about the slow deploy</button>
+      <button class="vk-btn vk-btn-primary" data-vk-action="deploy" data-vk-data='{"branch":"main"}'>Deploy main</button>
+    </header>
+
+    <section class="vk-grid-4" aria-label="Status">
+      <div class="vk-card vk-stat">
+        <span class="vk-stat-label">Deploys today</span>
+        <span class="vk-stat-value">12</span>
+        <span class="vk-stat-note"><span class="vk-text-ok">+3</span> on yesterday</span>
+      </div>
+      <div class="vk-card vk-stat">
+        <span class="vk-stat-label">Median build</span>
+        <span class="vk-stat-value">4m 12s</span>
+        <span class="vk-stat-note"><span class="vk-text-bad">+38s</span> on last week</span>
+      </div>
+      <div class="vk-card vk-stat">
+        <span class="vk-stat-label">Tests</span>
+        <span class="vk-stat-value">1,284</span>
+        <span class="vk-stat-note"><span class="vk-badge vk-badge-ok">1,281 pass</span> <span class="vk-badge vk-badge-bad">3 fail</span></span>
+      </div>
+      <div class="vk-card vk-stat">
+        <span class="vk-stat-label">Error rate</span>
+        <span class="vk-stat-value">0.42%</span>
+        <span class="vk-stat-note"><span class="vk-pill vk-pill-warn vk-dot">Watching</span></span>
+      </div>
+    </section>
+
+    <div class="vk-callout vk-callout-warn">
+      <strong class="vk-callout-title">Three tests fail on main</strong>
+      <code>tests/upload.test.ts</code> times out on the large file case since 13:50. Deploys still pass the gate.
+    </div>
+
+    <section class="vk-grid-2">
+      <div class="vk-card">
+        <h2 class="vk-card-title">Deploys per day</h2>
+        <div id="bars"></div>
+      </div>
+      <div class="vk-card">
+        <h2 class="vk-card-title">Build time (minutes)</h2>
+        <div id="lines" data-vk-chart>
+          <script type="application/json">
+            { "type": "line", "labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+              "series": [{ "name": "Median", "values": [3.6, 3.8, 3.7, 4.1, 4.2, 3.9, 4.2] },
+                         { "name": "Slowest", "values": [6.1, 7.4, 6.8, 9.2, 8.1, 6.6, 9.0] }] }
+          </script>
+        </div>
+      </div>
+    </section>
+
+    <section class="vk-card">
+      <div class="vk-card-head">
+        <h2 class="vk-card-title">Recent deploys</h2>
+        <span class="vk-badge">6 runs</span>
+      </div>
+      <div class="vk-table-wrap">
+        <table class="vk-table vk-table-zebra vk-sortable" id="runs">
+          <thead>
+            <tr><th>Service</th><th>Branch</th><th>Status</th><th class="vk-num">Duration (s)</th><th class="vk-num">Size (MB)</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>hub</td><td>main</td><td><span class="vk-badge vk-badge-ok">Passed</span></td><td class="vk-num">252</td><td class="vk-num">41.2</td></tr>
+            <tr><td>web</td><td>main</td><td><span class="vk-badge vk-badge-ok">Passed</span></td><td class="vk-num">96</td><td class="vk-num">3.8</td></tr>
+            <tr><td>bot</td><td>fix/uploads</td><td><span class="vk-badge vk-badge-bad">Failed</span></td><td class="vk-num">540</td><td class="vk-num">12.5</td></tr>
+            <tr><td>desktop</td><td>main</td><td><span class="vk-badge vk-badge-ok">Passed</span></td><td class="vk-num">1,204</td><td class="vk-num">88.0</td></tr>
+            <tr><td>api</td><td>main</td><td><span class="vk-badge vk-badge-warn">Slow</span></td><td class="vk-num">318</td><td class="vk-num">9.1</td></tr>
+            <tr><td>docs</td><td>main</td><td><span class="vk-badge">Skipped</span></td><td class="vk-num">8</td><td class="vk-num">0.6</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="vk-grid-2">
+      <form class="vk-card vk-form" data-vk-action="schedule" aria-label="Schedule a deploy">
+        <h2 class="vk-card-title">Schedule a deploy</h2>
+        <label class="vk-field">
+          <span class="vk-label">Branch</span>
+          <input class="vk-input" name="branch" value="main" required>
+        </label>
+        <label class="vk-field">
+          <span class="vk-label">Service</span>
+          <select class="vk-select" name="service">
+            <option>hub</option><option>web</option><option>bot</option>
+          </select>
+        </label>
+        <fieldset class="vk-fieldset">
+          <legend class="vk-label">When</legend>
+          <label class="vk-check"><input type="radio" name="when" value="now" checked> Now</label>
+          <label class="vk-check"><input type="radio" name="when" value="tonight"> Tonight, 02:00</label>
+        </fieldset>
+        <label class="vk-field">
+          <span class="vk-label">Note</span>
+          <textarea class="vk-textarea" name="note" placeholder="What changed"></textarea>
+          <span class="vk-hint">Goes to the agent with the request.</span>
+        </label>
+        <label class="vk-check"><input type="checkbox" name="migrate" value="yes"> Run migrations first</label>
+        <div class="vk-row">
+          <button class="vk-btn vk-btn-primary" type="submit">Schedule</button>
+          <button class="vk-btn vk-btn-secondary" type="reset">Clear</button>
+          <span class="vk-spacer"></span>
+          <button class="vk-btn vk-btn-danger" type="button" data-vk-action="rollback" data-vk-data='{"to":"previous"}'>Roll back</button>
+        </div>
+      </form>
+      <div class="vk-card vk-stack">
+        <h2 class="vk-card-title">Notes</h2>
+        <div class="vk-callout vk-callout-info"><strong class="vk-callout-title">Buttons talk to the agent</strong>Each button sends a named action; nothing runs until the agent acts on it.</div>
+        <div class="vk-callout vk-callout-ok">The 13:10 deploy fixed the login loop.</div>
+        <div class="vk-callout vk-callout-bad">The bot on fix/uploads failed twice: <code>ETIMEDOUT</code>.</div>
+        <pre><code>pnpm test tests/upload.test.ts --retry 2</code></pre>
+        <div class="vk-row">
+          <button class="vk-btn vk-btn-sm">Small</button>
+          <button class="vk-btn vk-btn-primary vk-btn-sm">Small</button>
+          <button class="vk-btn vk-btn-lg">Large</button>
+          <button class="vk-btn vk-btn-ghost">Ghost</button>
+          <button class="vk-btn" disabled>Disabled</button>
+        </div>
+        <p class="vk-small vk-muted" id="result" role="status">Nothing sent yet.</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { vk } from '/kit/v1/kit.js'
+
+    vk.chart('#bars', {
+      type: 'bar',
+      labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+      series: [
+        { name: 'Passed', values: [9, 11, 8, 14, 12, 3, 9] },
+        { name: 'Failed', values: [1, 0, 2, 1, 3, 0, 3] },
+      ],
+    })
+
+    document.addEventListener('vk:result', (event) => {
+      document.getElementById('result').textContent = event.detail.ok ? 'Sent to the agent.' : event.detail.error
+    })
+  </script>
+</body>
+</html>

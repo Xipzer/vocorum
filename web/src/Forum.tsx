@@ -1,13 +1,15 @@
 // A forum channel (Discord's type 15): no messages of its own, only posts, each a thread.
 // Shown as Discord does, a list of post cards newest activity first; a card opens its post.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Avatar } from './Avatar.tsx'
-import { api, type Channel, type HubState } from './api.ts'
+import { api, type Channel, type ForumTag, type HubState } from './api.ts'
 import { Empty } from './Panels.tsx'
 import { SearchField } from './Chat.tsx'
-import { E } from './emoji.tsx'
+import { CustomEmoji, E, Emoji } from './emoji.tsx'
+import { EmojiPicker } from './EmojiPicker.tsx'
 import { Icon } from './icons.tsx'
+import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
 import { topicText } from './text.ts'
@@ -15,10 +17,81 @@ import { snowflakeGt, store, useStore } from './store.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
+export const MAX_POST_TAGS = 5
+export const MAX_FORUM_TAGS = 20
+export const FORUM_TYPES = new Set([15, 16])
+
+// A post's tags, in the forum's order; ids of deleted tags are left out.
+export const postTags = (forum: Channel | undefined, post: Channel) => (forum?.available_tags ?? []).filter((t) => post.applied_tags?.includes(t.id))
+
+export function TagChip({ tag, pressed, disabled, onClick }: { tag: ForumTag; pressed?: boolean; disabled?: boolean; onClick?: () => void }) {
+  const inner = (
+    <>
+      {tag.emoji_id ? <CustomEmoji id={tag.emoji_id} name={tag.emoji_name ?? 'emoji'} /> : tag.emoji_name ? <Emoji emoji={tag.emoji_name} /> : null}
+      <span className="forum-tag-name">{tag.name}</span>
+    </>
+  )
+  if (!onClick) return <span className="forum-tag">{inner}</span>
+  return (
+    <button type="button" className="forum-tag" aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+      {inner}
+    </button>
+  )
+}
+
+// Discord's Tags dropdown: every tag to tick, and Clear.
+function TagMenu({ tags, picked, onChange }: { tags: ForumTag[]; picked: string[]; onChange: (ids: string[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false)
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))
+    document.addEventListener('pointerdown', down)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', down)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [open])
+  return (
+    <div ref={wrap} className="mark-filter forum-tag-menu">
+      <button type="button" className="forum-tag forum-tag-trigger" aria-expanded={open} aria-pressed={picked.length > 0} onClick={() => setOpen((v) => !v)}>
+        <Icon name="tag" size={14} />
+        <span className="forum-tag-name">{picked.length ? `Tags · ${picked.length}` : 'Tags'}</span>
+        <Icon name="down" size={12} />
+      </button>
+      {open && (
+        <fieldset className="mark-options">
+          <legend>Filter by tags</legend>
+          {tags.map((t) => (
+            <label key={t.id}>
+              <input type="checkbox" checked={picked.includes(t.id)} onChange={() => onChange(picked.includes(t.id) ? picked.filter((id) => id !== t.id) : [...picked, t.id])} />
+              <TagChip tag={t} />
+            </label>
+          ))}
+          {picked.length > 0 && (
+            <button type="button" className="mark-clear" onClick={() => onChange([])}>
+              Clear
+            </button>
+          )}
+        </fieldset>
+      )}
+    </div>
+  )
+}
+
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const seen = useStore((d) => d.seen)
+  const [filters, setFilters] = useState<Record<string, string[]>>({})
+  const [composing, setComposing] = useState(false)
+  const tags = channel.available_tags ?? []
+  const filter = (filters[channel.id] ?? []).filter((id) => tags.some((t) => t.id === id))
+  const setFilter = (ids: string[]) => setFilters((f) => ({ ...f, [channel.id]: ids }))
+  const toggle = (id: string) => setFilter(filter.includes(id) ? filter.filter((x) => x !== id) : [...filter, id])
+  const canPost = can(P.SEND_MESSAGES, channel)
   const posts = state.threads
-    .filter((t) => t.parent_id === channel.id)
+    .filter((t) => t.parent_id === channel.id && (!filter.length || Boolean(t.applied_tags?.some((id) => filter.includes(id)))))
     .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(b.last_message_id ?? b.id) - snowflakeTime(a.last_message_id ?? a.id))
   return (
     <section className="chat forum">
@@ -39,22 +112,58 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
           {topicText(channel.topic) && <span className="chat-sub">{topicText(channel.topic)}</span>}
         </div>
         <span className="chat-actions">
-          <SearchField onSearch={onSearch} />
+          <SearchField onSearch={onSearch} guildId={channel.guild_id ?? state.guild.id} />
         </span>
       </header>
       <div className="forum-posts">
-        {can(P.SEND_MESSAGES, channel) && <NewPost forum={channel} onOpen={onOpen} />}
+        {(tags.length > 0 || (canPost && !composing)) && (
+          <div className="forum-bar">
+            {tags.length > 0 && (
+              <div className="forum-filter" role="group" aria-label="Filter by tag">
+                <TagMenu tags={tags} picked={filter} onChange={setFilter} />
+                <div className="forum-tags">
+                  {tags.map((t) => (
+                    <TagChip key={t.id} tag={t} pressed={filter.includes(t.id)} onClick={() => toggle(t.id)} />
+                  ))}
+                </div>
+              </div>
+            )}
+            {canPost && !composing && (
+              <button className="button primary" onClick={() => setComposing(true)}>
+                <Icon name="plus" size={16} />
+                New post
+              </button>
+            )}
+          </div>
+        )}
+        {canPost && composing && <NewPost forum={channel} onOpen={onOpen} onClose={() => setComposing(false)} />}
         {posts.length === 0 ? (
-          <Empty icon="threads" title="No posts yet">
-            Posts in this forum show here, each with its own conversation.
-          </Empty>
+          filter.length ? (
+            <Empty icon="threads" title="No posts with these tags">
+              <button type="button" className="link-button" onClick={() => setFilter([])}>
+                Clear the tag filter
+              </button>
+            </Empty>
+          ) : (
+            <Empty icon="threads" title="No posts yet">
+              Posts in this forum show here, each with its own conversation.
+            </Empty>
+          )
         ) : (
           posts.map((post) => {
             const owner = state.users.find((u) => u.id === post.owner_id)
             const last = post.last_message_id ?? post.id
             const unread = snowflakeGt(post.last_message_id, seen[post.id])
+            const applied = postTags(channel, post)
             return (
               <button key={post.id} className={`forum-post${post.thread_metadata?.archived ? ' archived' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(post.id)}>
+                {applied.length > 0 && (
+                  <span className="forum-post-tags">
+                    {applied.map((t) => (
+                      <TagChip key={t.id} tag={t} />
+                    ))}
+                  </span>
+                )}
                 <span className="forum-post-title">
                   <E>{post.name}</E>
                 </span>
@@ -81,29 +190,20 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
   )
 }
 
-// Discord's "New post": a title and a first message; posting opens the new post.
-function NewPost({ forum, onOpen }: { forum: Channel; onOpen: (id: string) => void }) {
-  const [open, setOpen] = useState(false)
+// Discord's "New post": a title, tags and a first message; posting opens the new post.
+function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: string) => void; onClose: () => void }) {
   const [name, setName] = useState('')
   const [content, setContent] = useState('')
+  const [tags, setTags] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!open)
-    return (
-      <div className="forum-bar">
-        <button className="button primary" onClick={() => setOpen(true)}>
-          <Icon name="plus" size={16} />
-          New post
-        </button>
-      </div>
-    )
   const ready = name.trim() && content.trim() && !busy
   const post = () => {
     if (!ready) return
     setBusy(true)
     setError(null)
     api
-      .newPost(forum.id, { name: name.trim(), content: content.trim() })
+      .newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) })
       .then(({ thread }) => {
         store.apply('THREAD_CREATE', thread)
         onOpen(thread.id)
@@ -120,9 +220,10 @@ function NewPost({ forum, onOpen }: { forum: Channel; onOpen: (id: string) => vo
         e.preventDefault()
         post()
       }}
-      onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
       <input className="settings-input forum-new-title" autoFocus maxLength={100} placeholder="Post title" aria-label="Post title" value={name} onChange={(e) => setName(e.target.value)} />
+      <TagPicker forum={forum} picked={tags} onChange={setTags} />
       <textarea
         className="settings-input"
         rows={4}
@@ -134,7 +235,7 @@ function NewPost({ forum, onOpen }: { forum: Channel; onOpen: (id: string) => vo
       />
       {error && <div className="error">{error}</div>}
       <div className="forum-new-actions">
-        <button type="button" className="button" onClick={() => setOpen(false)}>
+        <button type="button" className="button" onClick={onClose}>
           Cancel
         </button>
         <button type="submit" className="button primary" disabled={!ready}>
@@ -142,5 +243,104 @@ function NewPost({ forum, onOpen }: { forum: Channel; onOpen: (id: string) => vo
         </button>
       </div>
     </form>
+  )
+}
+
+// Up to 5 of the forum's tags. Moderated tags are only offered to people with Manage Threads, as on Discord.
+export function TagPicker({ forum, picked, onChange, disabled }: { forum: Channel; picked: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
+  const moderator = can(P.MANAGE_THREADS, forum)
+  const tags = (forum.available_tags ?? []).filter((t) => moderator || !t.moderated)
+  if (!tags.length) return null
+  const full = picked.length >= MAX_POST_TAGS
+  return (
+    <div className="forum-tags forum-tag-picker" role="group" aria-label="Tags">
+      {tags.map((t) => {
+        const on = picked.includes(t.id)
+        return <TagChip key={t.id} tag={t} pressed={on} disabled={disabled || (!on && full)} onClick={() => onChange(on ? picked.filter((id) => id !== t.id) : [...picked, t.id])} />
+      })}
+    </div>
+  )
+}
+
+const tagEmoji = (picked: string) => {
+  const custom = /^<a?:(\w+):(\d+)>$/.exec(picked)
+  return custom ? { emoji_id: custom[2]!, emoji_name: custom[1]! } : { emoji_id: null, emoji_name: picked }
+}
+
+// A forum's tags in its settings, as Discord's: up to 20, each with an emoji, a name and
+// whether only moderators (Manage Threads) may apply it. Every change saves at once.
+export function ForumTagsEditor({ forum, disabled, onError }: { forum: Channel; disabled: boolean; onError: (run: () => Promise<unknown>) => void }) {
+  const tags = forum.available_tags ?? []
+  const [name, setName] = useState('')
+  const [emoji, setEmoji] = useState<{ emoji_id: string | null; emoji_name: string | null }>({ emoji_id: null, emoji_name: null })
+  const [picker, setPicker] = useState<{ anchor: DOMRect; index: number } | null>(null)
+  const save = (next: ForumTag[]) => onError(() => api.patchChannel(forum.id, { available_tags: next }).then((c) => store.apply('CHANNEL_UPDATE', c)))
+  const edit = (i: number, change: Partial<ForumTag>) => save(tags.map((t, j) => (j === i ? { ...t, ...change } : t)))
+  const add = () => {
+    if (!name.trim() || disabled) return
+    save([...tags, { id: '', name: name.trim(), moderated: false, ...emoji }])
+    setName('')
+    setEmoji({ emoji_id: null, emoji_name: null })
+  }
+  const emojiButton = (value: { emoji_id: string | null; emoji_name: string | null }, index: number, label: string) => (
+    <button type="button" className="icon-button forum-tag-emoji" aria-label={label} disabled={disabled} onClick={(e) => setPicker({ anchor: e.currentTarget.getBoundingClientRect(), index })}>
+      {value.emoji_id ? <CustomEmoji id={value.emoji_id} name={value.emoji_name ?? 'emoji'} /> : value.emoji_name ? <Emoji emoji={value.emoji_name} /> : <Icon name="smile" size={18} />}
+    </button>
+  )
+  return (
+    <div className="forum-tag-editor">
+      {tags.map((t, i) => (
+        <div key={t.id} className="forum-tag-row">
+          {emojiButton(t, i, `Emoji for ${t.name}`)}
+          <input
+            className="settings-input"
+            aria-label="Tag name"
+            maxLength={20}
+            defaultValue={t.name}
+            disabled={disabled}
+            onBlur={(e) => {
+              const next = e.target.value.trim()
+              if (!next) e.target.value = t.name
+              else if (next !== t.name) edit(i, { name: next })
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
+          <label className="forum-tag-moderated">
+            <Switch label={`Only moderators apply ${t.name}`} checked={t.moderated} disabled={disabled} onChange={(on) => edit(i, { moderated: on })} />
+            <span>Moderators only</span>
+          </label>
+          <button type="button" className="icon-button" aria-label={`Remove ${t.name}`} disabled={disabled} onClick={() => save(tags.filter((_, j) => j !== i))}>
+            <Icon name="trash" size={16} />
+          </button>
+        </div>
+      ))}
+      {tags.length < MAX_FORUM_TAGS && !disabled && (
+        <form
+          className="forum-tag-row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            add()
+          }}
+        >
+          {emojiButton(emoji, -1, 'Emoji for the new tag')}
+          <input className="settings-input" aria-label="New tag name" placeholder="Tag name" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="button medium" disabled={!name.trim()}>
+            Add tag
+          </button>
+        </form>
+      )}
+      {picker && (
+        <EmojiPicker
+          anchor={picker.anchor}
+          guildId={forum.guild_id}
+          onPick={(picked) => {
+            if (picker.index < 0) setEmoji(tagEmoji(picked))
+            else edit(picker.index, tagEmoji(picked))
+            setPicker(null)
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
+    </div>
   )
 }

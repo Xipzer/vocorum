@@ -153,7 +153,7 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
 // How a swipe (App.tsx) shuts a panel it has already moved off screen: straight away, no motion.
 export const panelShut = new WeakMap<Element, () => void>()
 
-function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
+function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
   const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, Boolean(action), out) : null)
@@ -295,7 +295,7 @@ export function SearchPanel({ onClose, onJump, initial = '' }: { onClose: () => 
   }
 
   return (
-    <Panel title="Search" icon="search" onClose={onClose}>
+    <Panel title="Search" icon="search" kind="search" onClose={onClose}>
       <div className="panel-search">
         <label className="search">
           <Icon name="search" size={18} />

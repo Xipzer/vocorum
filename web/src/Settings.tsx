@@ -25,6 +25,7 @@ import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { clock, leave, plain, topicText } from './text.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
@@ -984,6 +985,9 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
   const categories = state.channels.filter((c) => c.type === 4 && c.guild_id === channel.guild_id).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
   const ws = workspace(state, channel)
   const editable = can(thread ? P.MANAGE_THREADS : P.MANAGE_CHANNELS, channel)
+  const tagsFeedback = useFeedback()
+  const parent = thread ? state.channels.find((c) => c.id === channel.parent_id) : undefined
+  const forumPost = parent && FORUM_TYPES.has(parent.type) && parent.available_tags?.length ? parent : undefined
   const facts = thread
     ? [
         ['Project', session?.project],
@@ -1025,8 +1029,19 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
             </select>
           </Item>
         )}
+        {forumPost && (
+          <Item label="Tags" note={`Up to ${MAX_POST_TAGS} of the forum's tags.`} stack>
+            <TagPicker forum={forumPost} picked={channel.applied_tags ?? []} disabled={!editable && channel.owner_id !== state.me.id} onChange={(ids) => void feedback.run(() => api.patchChannel(channel.id, { applied_tags: ids }).then(apply))} />
+          </Item>
+        )}
         <Feedback text={feedback.text} />
       </Group>
+      {FORUM_TYPES.has(channel.type) && (
+        <Group title="Tags" note={can(P.MANAGE_CHANNELS, channel) ? `Up to ${MAX_FORUM_TAGS} tags people add to their posts, to sort and filter them. Moderators only: just people with Manage threads can apply that tag.` : 'You need Manage channels to change the tags.'}>
+          <ForumTagsEditor forum={channel} disabled={!can(P.MANAGE_CHANNELS, channel)} onError={(run) => void tagsFeedback.run(run)} />
+          <Feedback text={tagsFeedback.text} />
+        </Group>
+      )}
       {shown.length > 0 && (
         <Group title="Workspace" note={thread ? 'The agent session in this thread, from Kimaki.' : 'Read from the topic and the category.'}>
           <dl className="settings-facts">

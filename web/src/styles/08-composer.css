@@ -216,6 +216,62 @@
   .composer textarea {
     padding: 13px 8px 13px 16px;
   }
+  /* A long draft, as Discord's (measured on his 1:1 capture): the box grows upward to half the
+     window and then scrolls as one. + and the icons stay on the first line; the scrollbar is
+     Discord's thin one, a 4px thumb in a shade darker than the box, no arrows, at the box's right
+     edge. Its room is always kept, so nothing moves when it comes. */
+  .footer {
+    display: flex;
+    flex-direction: column;
+    max-height: 50vh;
+  }
+  .composer {
+    flex: 0 1 auto;
+    align-items: flex-start;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-right: -4px;
+    padding-right: 0;
+    scrollbar-gutter: stable;
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .composer::-webkit-scrollbar {
+    width: 7px;
+  }
+  .composer::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .composer::-webkit-scrollbar-thumb {
+    background: var(--bg-1);
+    background-clip: padding-box;
+    border-right: 3px solid transparent;
+    border-radius: 4px;
+    min-height: 40px;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .composer {
+      scrollbar-width: thin;
+    }
+  }
+  /* What sits above the text (files, the reply bar) keeps its size; only the text scrolls. */
+  .footer > .composer-box > :not(.composer) {
+    flex: none;
+  }
+  .composer > .icon-button {
+    position: sticky;
+    top: 8px;
+  }
+  /* An agent thread's three ways (send-choices.css) on the same top row; their buttons carry the margin. */
+  .composer > .inline-ways {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+  }
+  .composer textarea {
+    max-height: none;
+    overflow: hidden;
+  }
   /* Only the rail showing: the panel shrinks to your avatar. */
   html[data-side-collapsed='true'] .user-panel-name,
   html[data-side-collapsed='true'] .user-panel > .services-button {

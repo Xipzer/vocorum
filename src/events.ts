@@ -57,7 +57,7 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true }
+type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; name?: string; thread_metadata?: { archived?: boolean } }
 
 export class ClientEvents {
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
@@ -163,6 +163,8 @@ export class ClientEvents {
     if (event === 'THREAD_MEMBERS_UPDATE' && data.id) for (const added of data.added_members ?? []) if (added.user_id) await this.hub.api.threadRejoined(added.user_id, { id: data.id, guildId: data.guild_id })
     if (event === 'MESSAGE_DELETE' && data.channel_id && data.id) await this.hub.boards.removed(data.channel_id, data.id)
     if (event === 'THREAD_DELETE' && data.id) await this.hub.boards.removed(data.id)
+    if (event === 'THREAD_DELETE' && data.id) await this.hub.threadNames.removed(data.id)
+    if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) await this.hub.threadNames.seen(data.id, data.name)
     if (event === 'MESSAGE_DELETE' && data.id) await this.hub.api.gone({ messageIds: [data.id] })
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
@@ -174,6 +176,7 @@ export class ClientEvents {
     const guildId = typeof data?.guild_id === 'string' ? data.guild_id : undefined
     if (guildId && !this.hub.guildIds.has(guildId)) return
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
+    if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
     const users = new Map<string, boolean>()
     let sent = 0

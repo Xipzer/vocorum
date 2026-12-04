@@ -42,6 +42,8 @@
    The exceptions are named inside :where(), so the rule weighs what it always did. */
 .app.wide-screen .side-panel:where(:not(.popout, .look, .split-panel, .members-panel)) { width: clamp(440px, 22vw, 860px); }
 .app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
+/* Search results are a list of messages read one by one: they keep about Discord's column. */
+.app.wide-screen .side-panel.search-panel { width: 420px; }
 .activity-pane .panel-body { overflow-y: auto; }
 .activity-pane .ov { padding: 0 16px 16px; }
 .activity-pane .panel-title { text-align: left; color: var(--text-strong); }

@@ -1,0 +1,168 @@
+/* Edit Image (ImageEditor.tsx). A phone: the whole screen, the bar of Cancel / Done at the top
+   below the status bar, the picture as large as it fits, the tools at the bottom above the home
+   indicator. A desktop: a dialog of up to 960 x 720 on the dimmed app. The crop is a frame with
+   four corner handles (a 44pt target each) over the picture, the rest of it dimmed. */
+.image-editor-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.72);
+}
+.image-editor {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 100vw - 48px);
+  height: min(720px, 100dvh - 48px);
+  overflow: hidden;
+  border-radius: var(--r-float);
+  background: var(--sheet);
+  box-shadow: var(--shadow-float);
+}
+@media (max-width: 767px) {
+  .image-editor-layer {
+    background: var(--bg-0);
+  }
+  .image-editor {
+    width: 100vw;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--bg-0);
+  }
+}
+.image-editor-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 12px;
+}
+.image-editor-head .button {
+  min-height: 44px;
+  padding: 0 16px;
+}
+.image-editor-title {
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.image-editor-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin: 8px 16px;
+}
+.image-editor-failed {
+  color: var(--danger-text);
+}
+.image-editor-picture {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+.image-editor-picture canvas {
+  display: block;
+}
+.image-editor-picture.draw canvas {
+  cursor: crosshair;
+}
+.image-editor-crop {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55), inset 0 0 0 2px #fff;
+  cursor: move;
+  touch-action: none;
+}
+.image-editor-picture.crop {
+  overflow: hidden;
+}
+.image-editor-corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+}
+.image-editor-corner::after {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 0 solid #fff;
+}
+.image-editor-corner.nw { left: -22px; top: -22px; cursor: nwse-resize; }
+.image-editor-corner.ne { right: -22px; top: -22px; cursor: nesw-resize; }
+.image-editor-corner.sw { left: -22px; bottom: -22px; cursor: nesw-resize; }
+.image-editor-corner.se { right: -22px; bottom: -22px; cursor: nwse-resize; }
+.image-editor-corner.nw::after { left: 20px; top: 20px; border-width: 4px 0 0 4px; }
+.image-editor-corner.ne::after { right: 20px; top: 20px; border-width: 4px 4px 0 0; }
+.image-editor-corner.sw::after { left: 20px; bottom: 20px; border-width: 0 0 4px 4px; }
+.image-editor-corner.se::after { right: 20px; bottom: 20px; border-width: 0 4px 4px 0; }
+.image-editor-tools {
+  flex: none;
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+.image-editor-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.image-editor-chip {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--fill-control-hover);
+  font: 500 14px/18px var(--font);
+  color: var(--text);
+}
+.image-editor-chip.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.image-editor-colour {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.image-editor-colour::before {
+  content: '';
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--pen);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.image-editor-colour.on {
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+.image-editor-tool {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 68px;
+  min-height: 56px;
+  padding-top: 6px;
+  border-radius: 12px;
+  font: 500 12px/16px var(--font);
+  color: var(--text);
+}
+.image-editor-tool.on {
+  color: var(--accent);
+}
+.image-editor-tool:disabled {
+  opacity: var(--disabled-opacity);
+}

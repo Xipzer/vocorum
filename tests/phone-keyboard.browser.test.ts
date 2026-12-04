@@ -207,11 +207,9 @@ test.skipIf(!ready)('phone: the chat keeps its place when the + sheet takes the 
 const row = (page: Page) => page.evaluate(() => {
   const line = document.querySelector<HTMLElement>('.footer > .status-line')!, s = getComputedStyle(line), b = getComputedStyle(line, '::before')
   const r = line.getBoundingClientRect(), box = document.querySelector('.composer-box')!.getBoundingClientRect()
-  const track = line.querySelector('.segmented')
   return {
     fill: s.backgroundColor, image: s.backgroundImage, height: r.height,
-    fadeTop: r.top + parseFloat(b.top), fadeBottom: r.bottom - parseFloat(b.bottom), fadeBehind: b.zIndex, image2: b.backgroundImage, box: box.top, lineTop: r.top,
-    track: track ? getComputedStyle(track).backgroundColor : null,
+    fadeTop: r.top + parseFloat(b.top), fadeBottom: r.bottom - parseFloat(b.bottom), fadeBehind: b.zIndex, image2: b.backgroundImage, box: box.top, lineTop: r.top
   }
 })
 
@@ -227,7 +225,6 @@ test.skipIf(!ready)('phone: the line above the box has no fill; the fade carries
     expect(r.fadeBottom, state).toBe(r.box)
     expect(r.fadeBehind, state).toBe('-1')
     expect(r.image2, state).toBe(`linear-gradient(rgba(0, 0, 0, 0), ${await colour(page, 42)} 22px, ${await colour(page, 100)} 32px)`)
-    if (r.track) expect(r.track, state).not.toBe('rgba(0, 0, 0, 0)')
     await still(page, `row-${state}-${width}`)
     return r
   }
@@ -247,13 +244,18 @@ test.skipIf(!ready)('phone: the line above the box has no fill; the fade carries
     await long.send('Done.')
     await page.locator('.footer .footer-line', { hasText: 'is working' }).waitFor({ state: 'detached', timeout: 15_000 })
     await page.context().close()
-    // The send choice with the agent idle (Send, Queue, Fork) and asleep. Working, it sits on the
-    // working line above, in the same line.
+    // A thread that takes the send choice: idle, nothing to say and no line (the ways are on the
+    // send button); asleep, the line says so.
     for (const strip of ['idle', 'asleep'] as const) {
       page = await open(viewport, { strip })
-      await page.locator('.send-strip .segmented').waitFor()
+      await page.locator('.composer textarea').fill('Next')
+      // The summary has come: the send button offers the ways (to screen readers as buttons).
+      await page.getByRole('button', { name: 'Send to a fork' }).waitFor({ state: 'attached' })
+      await page.locator('.composer textarea').fill('')
+      await page.locator('.composer textarea').blur()
       if (strip === 'asleep') await page.locator('.send-strip', { hasText: 'Asleep' }).waitFor()
-      expect((await check(page, strip, viewport.width)).height).toBe(24)
+      else expect(await page.locator('.send-strip').count()).toBe(0)
+      expect((await check(page, strip, viewport.width)).height).toBe(strip === 'asleep' ? 24 : 0)
       await page.context().close()
     }
   }

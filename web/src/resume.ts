@@ -1,14 +1,16 @@
 // Kimaki's Resume controls on a run that died on an error. They are ordinary components whose
 // custom_id is `run-resume:<attempt>:<cause>`, a model button adding `:<providerID/modelID>`;
 // the blocked cause may come as a select whose option values are model refs. The row reads
-// the cause from the custom_id alone, never from the error text.
+// the cause from the custom_id alone, never from the error text. A run waiting a minute or more
+// to retry carries `run-resume:<attempt>:wait` on its retry line: a "Retry now" button and a
+// "Switch model" select with the same id.
 
 import type { Component, Message } from './api.ts'
 
-export type ResumeCause = 'network' | 'blocked' | 'login' | 'request'
+export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait'
 export type ResumeControl = { attempt: string; cause: ResumeCause; model: string | null }
 
-const CAUSES = new Set<string>(['network', 'blocked', 'login', 'request'])
+const CAUSES = new Set<string>(['network', 'blocked', 'login', 'request', 'wait'])
 
 /** `run-resume:a7:blocked:openai/gpt-5.2` is { attempt: 'a7', cause: 'blocked', model: 'openai/gpt-5.2' }; null for any other id. */
 export function resumeControl(customId: unknown): ResumeControl | null {
@@ -45,8 +47,12 @@ const EXPLAIN: Record<ResumeCause, string> = {
   blocked: 'The provider blocked this reply. Pick another model to carry on.',
   login: "The model's login expired. Log in again, then Resume here.",
   request: 'The model can’t take the request as it was sent. The button fixes that and carries on.',
+  wait: 'It retries by itself then. Retry now, or carry on with another model.',
 }
-const ORDER: ResumeCause[] = ['login', 'blocked', 'request', 'network']
+const ORDER: ResumeCause[] = ['login', 'wait', 'blocked', 'request', 'network']
+
+/** Whether the controls belong to a run that is waiting to retry: still alive, not failed. */
+export const isWaiting = (controls: Component[]) => controls.some((c) => resumeControl(c['custom_id'])?.cause === 'wait')
 
 export function resumeCause(controls: Component[]): ResumeCause {
   const causes = new Set(controls.map((c) => resumeControl(c['custom_id'])!.cause))
@@ -54,7 +60,8 @@ export function resumeCause(controls: Component[]): ResumeCause {
 }
 
 /** `label`: the button's label, which names the fix a request error gets ("Resume without the image"). */
-export function explain(cause: ResumeCause, label?: string) {
+export function explain(cause: ResumeCause, label?: string, waiting = false) {
+  if (cause === 'login' && waiting) return "The model's login expired. Log in again, then Retry now, or carry on with another model."
   return cause === 'request' && label ? `The model can’t take the request as it was sent. “${label}” fixes that and carries on.` : EXPLAIN[cause]
 }
 
@@ -68,8 +75,45 @@ export function errorText(content: string): { error: string; more: string } {
  *  Discord, which the row already does, so only other lines stay. */
 export const rowMore = (more: string) => more.split('\n').filter((l) => !/^\s*-#\s/.test(l)).join('\n').trim()
 
-// Kimaki's retry lines: "-# retrying in 4s (attempt 2): ECONNREFUSED …", or "⬦ … - retrying in 4s (attempt #2)".
-const RETRY = /^(-#\s+)?(retrying in \S+ \(attempt #?\d+\)|⬦ .* - retrying in \S+ \(attempt #?\d+\))/
+// Kimaki's retry lines: "-# retrying in 4s (attempt 2): ECONNREFUSED …", a long wait
+// ("-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): …", or its time as <t:…> markup),
+// or the old "⬦ … - retrying in 4s (attempt #2)".
+const RETRY = /^(-#\s+)?(retrying .+? \(attempt #?\d+\)|⬦ .* - retrying in \S+ \(attempt #?\d+\))/
+const WAIT_LINE = /^\s*(?:-#\s+)?retrying\s+(.+?)\s+\(attempt #?(\d+)\):\s*(.*)$/
+
+export type WaitLine = {
+  /** When it retries, from <t:…> markup; null when the bot wrote the time as text. */
+  at: number | null
+  /** The time as the bot wrote it, for the text form: "in 58h 39m" and "4 Dec 12:05 UTC". */
+  relative: string
+  when: string
+  attempt: number
+  error: string
+}
+
+/** A retry line with a wait of a minute or more; null for a short one ("retrying in 9s") or any other line. */
+export function waitLine(line: string): WaitLine | null {
+  const m = WAIT_LINE.exec(line)
+  if (!m) return null
+  const [, time, attempt, error] = m as unknown as [string, string, string, string]
+  const stamp = /<t:(-?\d+)(?::[tTdDfFR])?>/.exec(time)
+  const plain = /^(.+?),\s*at\s+(.+)$/.exec(time)
+  if (!stamp && !plain) return null
+  return { at: stamp ? Number(stamp[1]) * 1000 : null, relative: plain && !stamp ? plain[1]! : '', when: plain && !stamp ? plain[2]! : '', attempt: Number(attempt), error: error.trim() }
+}
+
+/** How long until a retry, short: "in 39m", "in 2h 39m", "in 58h", "in 9 days"; "now" once due. */
+export function waitFor(ms: number) {
+  if (ms <= 0) return 'now'
+  const minutes = Math.round(ms / 60_000)
+  if (minutes < 1) return 'in under a minute'
+  if (minutes < 60) return `in ${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 10) return minutes % 60 ? `in ${hours}h ${minutes % 60}m` : `in ${hours}h`
+  if (hours < 72) return `in ${hours}h`
+  return `in ${Math.round(hours / 24)} days`
+}
+
 const FAILURE = /^\s*(-#\s+)?[×✗✕❌]\uFE0F?\s/u
 
 export function isRetryOnly(m: Message) {

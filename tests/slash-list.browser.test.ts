@@ -1,0 +1,163 @@
+// The slash command list as Discord's desktop one: a "Commands matching /query" heading, rows
+// with the app's picture, the name over its description and the app's name at the end, loose
+// matching best first, arrows that wrap and keep the marked row in view, and a list that scrolls
+// past eight rows. On a phone the same rows fit the width and stay a finger's height.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { Client, GatewayIntentBits } from 'discord.js'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
+
+const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
+const ready = Boolean(chrome && fs.existsSync(path.join(webDir, 'index.html')))
+const shots = process.env['HUB_SCREENSHOTS']
+
+const COMMANDS = [
+  { name: 'login', description: 'Connect a provider', options: [{ type: 3, name: 'provider', description: 'which one' }] },
+  { name: 'log-export', description: 'Save the session as a file' },
+  { name: 'catalog', description: 'List every item' },
+  { name: 'accounts', description: 'Show saved logins and tokens' },
+  { name: 'status', description: 'Queues, logs and controls' },
+  { name: 'history', description: 'Older log entries for this channel' },
+  { name: 'trace', description: 'Follow a run step by step in its log' },
+  { name: 'audit', description: 'Who did what, from the log' },
+  { name: 'errors', description: 'The log of failed runs' },
+  { name: 'tidy', description: 'Clear the backlog' },
+  { name: 'ping', description: 'Check the hub answers' },
+]
+const ORDER = ['log-export', 'login', 'catalog', 'accounts', 'audit', 'errors', 'history', 'status', 'trace', 'tidy']
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let owner: TestDevice
+let browser: Browser
+let bot: Client
+let general: { id: string }
+
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  owner = await pairedDevice(t.hub); browser = await chromium.launch({ executablePath: chrome })
+  const minted = await t.hub.store.addBot('desktop'); await t.hub.reload()
+  bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api`, version: '10' } })
+  const up = new Promise<void>((resolve) => bot.once('clientReady', () => resolve()))
+  await bot.login(`${minted.clientId}:${minted.secret}`); await up
+  await bot.application!.commands.set(COMMANDS, t.config.guildId)
+  general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+}, 60_000)
+
+afterAll(async () => {
+  if (!ready) return
+  await browser.close(); await bot.destroy(); await t.cleanup()
+})
+
+async function open(phone: boolean): Promise<Page> {
+  const c = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone && { hasTouch: true, isMobile: true, deviceScaleFactor: 3 }), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+  const k = owner.cookie!.indexOf('=')
+  await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const p = await c.newPage(); p.setDefaultTimeout(8000)
+  await visit(p, `${owner.origin}/#/c/${general.id}`)
+  return p
+}
+
+const box = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
+
+test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matching best first, keys and scrolling', async () => {
+  const p = await open(false)
+  const input = p.getByPlaceholder('Message #general')
+  await input.fill('/log')
+  const list = p.getByRole('listbox', { name: 'Commands' })
+  await list.getByRole('option').first().waitFor()
+  if (shots) await p.screenshot({ path: path.join(shots, 'slash-list-desktop.png') })
+  const names = () => list.locator('.slash-name').allTextContents()
+  const marked = () => list.getByRole('option', { selected: true }).locator('.slash-name').textContent()
+
+  expect(await list.locator('.commands-head').textContent()).toBe('Commands matching /log')
+  expect(await names()).toEqual(ORDER.map((n) => `/${n}`))
+
+  const geometry = await p.evaluate(() => {
+    const palette = document.querySelector('.palette.commands')!, composer = (palette as HTMLElement).offsetParent!, head = palette.querySelector('.commands-head')!
+    const rows = [...palette.querySelectorAll('.slash-item')].map((row) => ({ row: row.getBoundingClientRect().toJSON(), avatar: row.querySelector('.avatar')?.getBoundingClientRect().toJSON(), name: row.querySelector('.slash-name')!.getBoundingClientRect().toJSON(), description: row.querySelector('.command-description')!.getBoundingClientRect().toJSON(), app: row.querySelector('.command-app')?.getBoundingClientRect().toJSON(), appText: row.querySelector('.command-app')?.textContent, nameSize: getComputedStyle(row.querySelector('.slash-name')!).fontSize, descriptionSize: getComputedStyle(row.querySelector('.command-description')!).fontSize }))
+    return { palette: palette.getBoundingClientRect().toJSON(), composer: { width: composer.clientWidth }, head: head.getBoundingClientRect().toJSON(), scroll: palette.scrollHeight > palette.clientHeight, rows }
+  }) as { palette: DOMRect; composer: { width: number }; head: DOMRect; scroll: boolean; rows: Array<{ row: DOMRect; avatar?: DOMRect; name: DOMRect; description: DOMRect; app?: DOMRect; appText?: string; nameSize: string; descriptionSize: string }> }
+  expect(Math.round(geometry.head.height)).toBe(43)
+  expect(Math.round(geometry.palette.width)).toBe(Math.round(geometry.composer.width) - 16)
+  expect(geometry.palette.height).toBeLessThanOrEqual(491)
+  expect(geometry.scroll).toBe(true)
+  for (const r of geometry.rows) {
+    expect(Math.round(r.row.height)).toBe(56)
+    expect(Math.round(r.avatar!.width)).toBe(32)
+    expect(Math.round(r.avatar!.left - r.row.left)).toBe(8)
+    expect(Math.round(r.name.left - r.avatar!.right)).toBe(16)
+    expect(r.description.top).toBeGreaterThanOrEqual(r.name.bottom - 1)
+    expect(Math.round(r.row.right - r.app!.right)).toBe(8)
+    expect(r.appText).toBeTruthy()
+    expect([r.nameSize, r.descriptionSize]).toEqual(['16px', '12px'])
+  }
+  expect(new Set(geometry.rows.map((r) => r.appText)).size).toBe(1)
+
+  // Up from the first wraps to the last and brings it into view; Down wraps back.
+  const inView = () => p.evaluate(() => {
+    const palette = document.querySelector('.palette.commands')!.getBoundingClientRect(), row = document.querySelector('.palette.commands [aria-selected=true]')!.getBoundingClientRect()
+    return row.top >= palette.top - 1 && row.bottom <= palette.bottom + 1
+  })
+  expect(await marked()).toBe('/log-export')
+  await input.press('ArrowUp')
+  await expect.poll(marked).toBe('/tidy')
+  await expect.poll(inView).toBe(true)
+  await input.press('ArrowDown')
+  await expect.poll(marked).toBe('/log-export')
+  await expect.poll(inView).toBe(true)
+  await input.press('ArrowDown')
+  await input.press('ArrowDown')
+  await expect.poll(marked).toBe('/catalog')
+  // Typing more starts the mark again at the best match.
+  await input.press('i')
+  await expect.poll(names).toEqual(['/login', '/accounts'])
+  expect(await marked()).toBe('/login')
+  // Escape closes the list until the text changes.
+  await input.press('Escape')
+  await expect.poll(() => list.count()).toBe(0)
+  await input.press('n')
+  await expect.poll(marked).toBe('/login')
+  // Tab takes the marked command, and its options follow.
+  await input.press('Tab')
+  await expect.poll(() => p.locator('.slash-chip').textContent()).toBe('/login')
+  await p.locator('.slash-arg input[data-option="provider"]').waitFor()
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('desktop: Enter takes the best match', async () => {
+  const p = await open(false)
+  const input = p.getByPlaceholder('Message #general')
+  await input.fill('/backl')
+  await p.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /\/tidy/, selected: true }).waitFor()
+  await input.press('Enter')
+  await expect.poll(() => p.locator('.slash-chip').textContent()).toBe('/tidy')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('phone: the rows fit the width, keep the app name and stay a finger high', async () => {
+  const p = await open(true)
+  const input = p.locator('.composer textarea').first()
+  await input.fill('/log')
+  const list = p.getByRole('listbox', { name: 'Commands' })
+  await list.getByRole('option').first().waitFor()
+  if (shots) await p.screenshot({ path: path.join(shots, 'slash-list-phone.png') })
+  const rows = await p.evaluate(() => [...document.querySelectorAll('.palette.commands .slash-item')].filter((r) => (r as HTMLElement).offsetParent).map((r) => ({ box: r.getBoundingClientRect().toJSON(), overflow: r.scrollWidth - r.clientWidth, app: r.querySelector('.command-app')?.getBoundingClientRect().width ?? 0 })))
+  expect(rows.length).toBeGreaterThan(0)
+  const palette = await list.evaluate(box)
+  expect(palette.left).toBeGreaterThanOrEqual(0)
+  expect(palette.right).toBeLessThanOrEqual(390)
+  for (const r of rows) {
+    expect(r.box.height).toBeGreaterThanOrEqual(44)
+    expect(r.overflow).toBeLessThanOrEqual(0)
+    expect(r.app).toBeGreaterThan(0)
+  }
+  await p.context().close()
+}, 60_000)

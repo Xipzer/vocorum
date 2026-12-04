@@ -1,7 +1,7 @@
 // An ordinary Discord community into the hub: roles, members with their roles,
 // channel permissions, a private thread, a forum, pins, reactions and custom
-// emoji come across; what has no place on the hub (voice, forum tags, moderation
-// permissions) is reported. A later import never undoes the owner's changes.
+// emoji come across, forum tags too; what has no place on the hub (stage channels,
+// moderation permissions) is reported. A later import never undoes the owner's changes.
 
 import crypto from 'node:crypto'
 import http from 'node:http'
@@ -106,7 +106,8 @@ test('a community comes across with its roles, members, permissions, private thr
   expect(c).toMatchObject({ roles: 3, members: 5, overwrites: 2, private_threads: 1, private_thread_members: 2, reactions: 3, emoji: 1, forum_tags: 2 })
   expect(c.admins.sort()).toEqual(['Carol (@carol)', 'you'])
   const missing = c.not_imported.join('\n')
-  for (const text of ['1 stage channels', 'text chat inside 1 voice channels', '2 forum tags', 'Kick and ban members', 'slow mode on 1 channels', '1 scheduled events', 'bans, invites']) expect(missing).toContain(text)
+  expect(missing).not.toContain('forum tags')
+  for (const text of ['1 stage channels', 'text chat inside 1 voice channels', 'Kick and ban members', 'slow mode on 1 channels', '1 scheduled events', 'bans, invites']) expect(missing).toContain(text)
 
   const prisma = t.hub.twin.prisma
   expect((await prisma.role.findUnique({ where: { id: MODS } }))).toMatchObject({ name: 'Mods', guildId: G, hoist: true, color: 0x2ecc71 })
@@ -123,6 +124,10 @@ test('a community comes across with its roles, members, permissions, private thr
   expect(await sees(ALICE, PRIVATE)).toBe(true)
   expect(await sees(BOB, PRIVATE)).toBe(false)
   expect(await sees(BOB, POST)).toBe(true)
+  // The forum keeps its tags and the post its tags, with Discord's ids.
+  const state = await (await pairedDevice(t.hub, 'owner-tags')).json('/client/state')
+  expect(state.channels.find((ch: { id: string }) => ch.id === FORUM).available_tags).toEqual([{ id: '1', name: 'help', moderated: false, emoji_id: null, emoji_name: null }, { id: '2', name: 'solved', moderated: false, emoji_id: null, emoji_name: null }])
+  expect(state.threads.find((ch: { id: string }) => ch.id === POST).applied_tags).toEqual(['1'])
   // The voice channel comes across with its permissions: everyone sees it, only Mods connect.
   expect(await prisma.channel.findUnique({ where: { id: VOICE } })).toMatchObject({ type: 2, name: 'Lounge', parentId: CATEGORY })
   expect(await sees(BOB, VOICE)).toBe(true)

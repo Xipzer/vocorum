@@ -323,7 +323,11 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
   // what (here one held 3 s by a slow systemctl, as on a busy machine): the poll the command asks
   // for is still made, after that one, not folded into it. The regular poll every 15 s is off
   // meanwhile, so only that one can bring the thread in.
+  // The panel asks for the list while that poll is still on its way, and the answer, the list as
+  // it was, comes after the poll's live update with the thread (held here; on a busy machine the
+  // two cross): the older answer does not undo the newer update.
   const panel = page.locator('.side-panel')
+  const list = (u: URL) => u.pathname === '/client/services'
   hub.sessions.services.stop()
   try {
     const slow = path.join(t.paths.root, 'slow-poll')
@@ -331,7 +335,22 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
     const inFlight = hub.sessions.services.poll()
     await expect.poll(() => fs.existsSync(slow)).toBe(true)
     await demo.thread.send('Restarting it: `systemctl --user restart web-api`')
-    await inFlight.finally(() => delete process.env['FAKE_SYSTEMCTL_SLOW'])
+    await inFlight
+    let held = false
+    let delivered = () => {}
+    const late = new Promise<void>((r) => (delivered = r))
+    await page.route(list, async (route) => {
+      if (held || route.request().method() !== 'GET') return route.continue()
+      held = true
+      const answer = await route.fetch()
+      const body = await answer.text()
+      delete process.env['FAKE_SYSTEMCTL_SLOW']
+      await expect.poll(() => hub.sessions.services.list().find((u) => u.unit === 'web-api.service')?.threads.length).toBe(1)
+      await new Promise((r) => setTimeout(r, 500))
+      await route.fulfill({ response: answer, body })
+      delivered()
+    })
+    const answered = page.waitForResponse((r) => list(new URL(r.url())) && r.request().method() === 'GET', { timeout: 30_000 })
     await visit(page, `${origin}/#/overview`)
     await page.getByRole('button', { name: 'Services: 1 failed' }).click()
     await panel.locator('.panel-section', { hasText: 'Needs attention' }).waitFor()
@@ -341,7 +360,14 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
     await panel.locator('.service-row', { hasText: 'web-api' }).click()
     await panel.getByText('4100').waitFor()
     await expect.poll(() => panel.locator('.linked-row', { hasText: 'Fix footer on short turns' }).count(), { timeout: 10_000 }).toBe(1)
+    // The older answer, once it has landed and been drawn, leaves it there.
+    await late
+    await answered
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await panel.locator('.linked-row', { hasText: 'Fix footer on short turns' }).count()).toBe(1)
   } finally {
+    delete process.env['FAKE_SYSTEMCTL_SLOW']
+    await page.unroute(list)
     await hub.sessions.services.start()
   }
   await panel.getByRole('button', { name: 'Restart' }).click()
@@ -2235,15 +2261,17 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
   await p.close()
 }, 60_000)
 
-test.skipIf(!ready)('scheduled messages: right-click Send to schedule, the channel says so, the panel lists and cancels', async () => {
+test.skipIf(!ready)('scheduled messages: schedule from the + menu, the channel says so, the panel lists and cancels', async () => {
   const p = await page.context().newPage()
   // Somewhere far from UTC: a repeat is kept in the person's own hours and days.
   await (await p.context().newCDPSession(p)).send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Tokyo' })
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const box = p.getByPlaceholder('Message #kimaki')
   await box.fill('zz-later-please')
-  await p.getByRole('button', { name: 'Send', exact: true }).click({ button: 'right' })
-  await p.locator('.sheet-item', { hasText: 'Pick a time' }).click()
+  // A desktop has no Send button, as Discord's: Schedule message is in the + menu.
+  await p.getByRole('button', { name: 'Add to message' }).click()
+  await p.getByRole('menuitem', { name: 'Schedule message' }).click()
+  await p.getByRole('menuitem', { name: 'Pick a time' }).click()
   const dialog = p.getByRole('dialog', { name: 'Schedule message' })
   await dialog.waitFor()
   await dialog.getByLabel('Repeat').selectOption('weekdays')

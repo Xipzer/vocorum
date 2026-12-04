@@ -65,6 +65,12 @@
     padding: 0 8px 6px;
     font: 500 14px/18px var(--font);
   }
+  /* The fold chevron follows the label, as Discord's: "Text Channels ⌄". */
+  .category-name > svg {
+    order: 1;
+    width: 12px;
+    height: 12px;
+  }
 
   /* Header: 16px semibold title 8px after its icon, 32px tool buttons 8px apart, 20px glyphs,
      244x32 search. Topic and tool glyphs sit at Discord's secondary step (5.96:1 there,

@@ -1,28 +1,188 @@
-/* Pipe tables from agents' markdown: the comparison table's look, first column plain. Words never
-   break inside (the message's overflow-wrap would squeeze columns to a letter); a table wider than
-   the message scrolls sideways in its block, and long text columns keep a readable width. */
-.md-table-wrap {
-  margin: 8px 0;
+/* Tables in messages, markdown pipe tables and Kimaki's tables sent as containers, share one
+   data-table layout:
+   - text at Discord's container size, 14/20; numbers in even figures, on the right;
+   - row labels bold and bright, as Discord's "**Label** value"; headers semibold and muted, on
+     one line up to 28 characters; values body text; a hairline under the header and each row;
+   - a table wider than its space scrolls sideways and the side with more fades out;
+   - in a narrow message (a phone, a narrow pane) each row becomes a block: the row's label,
+     then "header  value" pairs.
+   A table sent as a container keeps its card (.boxed): Discord's container (raised fill, 1px
+   line, radius 8), now as wide as the table needs, up to the lane. A markdown table has no card;
+   its rows light up 8px past the text on either side, the text on the message's edge. */
+.md-table-card {
   max-width: 100%;
+  margin: 8px 0;
 }
-.md-table th,
-.md-table td {
+.md-table-card.boxed {
+  width: fit-content;
+  padding: 4px 0;
+  border: 1px solid var(--card-line, var(--line-raised));
+  border-radius: var(--r-card, 8px);
+  background: var(--card-bg, var(--bg-3));
+}
+.md-table-card:not(.boxed) {
+  margin-inline: -8px;
+  max-width: calc(100% + 16px);
+}
+.md-table-wrap.kv-table-wrap {
+  max-width: 100%;
+  margin: 0;
+}
+.md-table.kv-table {
+  font-size: 14px;
+  line-height: 20px;
+}
+.md-table.kv-table :is(th, td) {
+  padding: 7px 0;
   overflow-wrap: normal;
   word-wrap: normal;
 }
-.md-table td.prose {
-  min-width: 160px;
+.md-table.kv-table tbody tr:last-child > * {
+  padding-bottom: 7px;
 }
-.md-table tbody td:first-child,
-.md-table thead th:first-child {
-  color: var(--text-strong);
+.md-table tr > :first-child {
+  padding-left: 8px;
 }
-.md-table th + th,
-.md-table td + td {
+.md-table tr > :last-child {
+  padding-right: 8px;
+}
+.md-table-card.boxed .md-table tr > :first-child {
+  padding-left: 16px;
+}
+.md-table-card.boxed .md-table tr > :last-child {
+  padding-right: 16px;
+}
+.md-table.kv-table :is(th, td) + :is(th, td) {
   padding-left: 24px;
 }
-.md-table tbody tr:first-child {
-  border-top: 1px solid rgb(255 255 255 / 0.12);
+.md-table.kv-table tbody tr {
+  border-top: 1px solid var(--card-line, var(--line-raised));
+}
+/* A table wider than its card scrolls sideways; the side with more fades out (data-more). */
+.md-table-wrap[data-more] {
+  --fade-left: 0px;
+  --fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+}
+.md-table-wrap[data-more~='left'] {
+  --fade-left: 40px;
+}
+.md-table-wrap[data-more~='right'] {
+  --fade-right: 40px;
+}
+@media (hover: hover) {
+  .md-table tbody tr:hover > * {
+    background: var(--fill-hover);
+  }
+}
+/* Columns take the width their contents need. Short values (none over 20 characters) and
+   numbers stay on one line; columns with sentences wrap, at least 14em wide. */
+.md-table.kv-table tbody .short {
+  white-space: nowrap;
+}
+.md-table .prose {
+  min-width: 14em;
+}
+.md-table .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.md-table .num.long {
+  white-space: normal;
+}
+.md-table.kv-table tbody th {
+  color: var(--text-strong);
+  font-weight: 600;
+  white-space: normal;
+}
+.md-table.kv-table td {
+  color: var(--text);
+}
+.md-table.kv-table thead th {
+  padding-top: 5px;
+  padding-bottom: 7px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text-muted);
+  vertical-align: bottom;
+}
+.md-table thead th.fit {
+  white-space: nowrap;
+}
+/* Longer headers wrap between words only, balanced: a column is never narrower than its
+   header's longest word. */
+.md-table thead th:not(.fit) {
+  min-width: 8em;
+  text-wrap: balance;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+/* A table sent as its own message gets space above and below, as blank lines give a markdown one. */
+.message-body > .markdown.sent-table > .md-table-card {
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
+.message-body:has(> .markdown > .md-table-card) {
+  container: message / inline-size;
+}
+@container message (max-width: 560px) {
+  .md-table-card:has(> .md-table-wrap[data-cards]) {
+    width: auto;
+    margin-inline: 0;
+    max-width: 100%;
+  }
+  .md-table-card.boxed:has(> .md-table-wrap[data-cards]) {
+    padding: 0;
+  }
+  .md-table-wrap[data-cards] {
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .md-table-wrap[data-cards] :is(.md-table, tbody) {
+    display: block;
+  }
+  .md-table-wrap[data-cards] thead {
+    display: none;
+  }
+  .md-table-wrap[data-cards] tbody tr {
+    display: grid;
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 12px;
+    padding: 8px 0;
+  }
+  .md-table-card.boxed .md-table-wrap[data-cards] tbody tr {
+    padding: 10px 12px;
+  }
+  .md-table-card.boxed .md-table-wrap[data-cards] tbody tr:first-child {
+    border-top: 0;
+  }
+  .md-table-wrap[data-cards] tbody :is(th, td) {
+    display: contents;
+    white-space: normal;
+  }
+  .md-table-wrap[data-cards] th > .md-cell {
+    grid-column: 1 / -1;
+    margin-bottom: 2px;
+  }
+  .md-table-wrap[data-cards] td::before {
+    content: attr(data-label);
+    text-align: left;
+    font-size: 13px;
+    color: var(--text-muted);
+    overflow-wrap: break-word;
+  }
+  .md-table-wrap[data-cards] .md-cell {
+    min-width: 0;
+    text-align: left;
+    overflow-wrap: break-word;
+  }
+  .md-table-wrap[data-cards] td:has(> .md-cell:empty) {
+    display: none;
+  }
 }
 .look-title {
   align-items: flex-start;
