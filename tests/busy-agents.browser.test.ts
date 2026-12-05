@@ -613,10 +613,10 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           expect(at.footer, name).toEqual(at.panel)
           expect(at.room, name).toBe(24)
           seen.push({ chat: at.chat, top: at.footer[0]!, height: at.footer[1]! })
-          // The line lies over the chat's kept room: above the box, and no taller than the room, where
-          // it always has (a pixel into the box's rule), with or without the choice. With nothing to
-          // say there is no line.
-          if (says || count) expect(at.line, name).toEqual({ top: 23, bottom: 1 })
+          // The line lies over the chat's kept room: above the box, no taller than the room, and ending
+          // on the box's rule, never on it (the fade under it once hid the rule's top edge), with or
+          // without the choice. With nothing to say there is no line.
+          if (says || count) expect(at.line, name).toEqual({ top: 24, bottom: 0 })
           else expect(at.line, name).toBeNull()
           // The count ends as far in from the box's right edge as the text starts from its left, on
           // the line's foot; what the line says starts where the working line always has, on the

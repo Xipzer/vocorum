@@ -270,7 +270,9 @@ export class AgentQueues {
     const prisma = this.hub.twin.prisma
     const raw = report.items.map((v) => (isObj(v) ? v : bad('items must be objects')))
     const named = [...new Set(raw.flatMap((v) => (typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? [v['messageId']] : [])))]
-    const inThread = new Set(named.length ? (await prisma.message.findMany({ where: { channelId: thread, id: { in: named } }, select: { id: true } })).map((r) => r.id) : [])
+    const found = named.length ? await prisma.message.findMany({ where: { channelId: thread, id: { in: named } }, select: { id: true, content: true, authorId: true } }) : []
+    const authors = new Map(found.length ? (await prisma.user.findMany({ where: { id: { in: [...new Set(found.map((r) => r.authorId))] } }, select: { id: true, username: true, globalName: true, bot: true } })).map((u) => [u.id, u]) : [])
+    const inThread = new Map(found.map((r) => [r.id, r]))
     const ids = new Set<string>()
     const items = raw.slice(0, QUEUE_CAPS.items).map((v): QueueItem => {
       const id = itemId(v['id'])
@@ -278,9 +280,15 @@ export class AgentQueues {
       ids.add(id)
       const messageId = v['messageId'] === undefined ? undefined : typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? v['messageId'] : bad('messageId must be a message id')
       const item: QueueItem = { id, queuedAt: when(v['queuedAt'], 'queuedAt') }
-      // A hub message speaks for itself: its author and text come from it, never from the bot.
-      if (messageId && inThread.has(messageId)) item.messageId = messageId
-      else if (!messageId) {
+      // A hub message speaks for itself: its author and text come from it, never from the bot. They
+      // ride on the item, so the list reads right even when the device has not loaded that message.
+      const linked = messageId ? inThread.get(messageId) : undefined
+      if (linked) {
+        item.messageId = linked.id
+        const author = authors.get(linked.authorId)
+        if (author) item.from = { kind: author.bot ? 'agent' : 'person', name: shown(author.globalName || author.username, QUEUE_CAPS.name, 'from.name'), ...(!author.bot && { userId: author.id }) }
+        item.text = shown(linked.content, QUEUE_CAPS.text, 'text')
+      } else if (!messageId) {
         if (v['from'] !== undefined) item.from = fromOf(v['from'])
         if (v['text'] !== undefined) item.text = shown(v['text'], QUEUE_CAPS.text, 'text')
       }

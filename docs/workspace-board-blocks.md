@@ -231,7 +231,7 @@ The choice waits for that acknowledgement. Meanwhile the block shows "Waiting fo
 
 ## Opening the board
 
-`open: true` in the header asks the person's desktop app to open the Workspace for that version:
+`open: true` in the header asks the person to look at the Workspace for that version. What that does is the person's choice, in Settings > Appearance > "When an agent asks you to look at its board": by default (**Mark the button**) it puts a dot on the thread's Workspace button until they open it; with **Open it**, the Workspace opens beside the chat by itself, as described below. Both work in the desktop app and in a desktop browser:
 
 ```markdown
 ---
@@ -242,7 +242,7 @@ open: true
 ---
 ```
 
-It opens once per version, only in a window at least 768px wide (a desktop or a tablet, never a phone), only if the person is looking at that thread, and without taking focus from the message box. It does not open while another side panel is open, so it never takes the place of one the person is using. It is the agent's doing and not the person's choice: their keep-open preference and the page address stay as they were, and a reload does not open it again. If the person closes the board, it stays closed in that thread until they next send a message there, also across a reload. Use it for a moment that needs them, such as a choice or a finished result, not for every version. Hubs before phase 2 refuse a header with `open` (400 "Invalid board header"); drop the field and publish again.
+With **Open it**, it opens once per version, only in a window at least 768px wide (a desktop or a tablet, never a phone), only if the person is looking at that thread, and without taking focus from the message box. It does not open while another side panel is open, so it never takes the place of one the person is using. It is the agent's doing and not the person's choice: their keep-open preference and the page address stay as they were, and a reload does not open it again. If the person closes the board, it stays closed in that thread until they next send a message there, also across a reload. Use it for a moment that needs them, such as a choice or a finished result, not for every version. Hubs before phase 2 refuse a header with `open` (400 "Invalid board header"); drop the field and publish again.
 
 ## The carrier in the chat
 

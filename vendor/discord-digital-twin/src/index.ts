@@ -785,9 +785,9 @@ export class DigitalDiscord {
   }
 
   // A user pins or unpins a message in the Discord UI.
-  async simulateUserPin({ channelId, messageId, userId, pinned }: { channelId: string; messageId: string; userId: string; pinned: boolean }): Promise<void> {
+  async simulateUserPin({ channelId, messageId, userId, pinned, quiet }: { channelId: string; messageId: string; userId: string; pinned: boolean; quiet?: boolean }): Promise<void> {
     if (!this.server) throw new Error('Server not started')
-    await pinMessage({ prisma: this.prisma, gateway: this.server.gateway, channelId, messageId, userId, pinned })
+    await pinMessage({ prisma: this.prisma, gateway: this.server.gateway, channelId, messageId, userId, pinned, quiet })
   }
 
   // A user starts a thread from a message in the Discord UI.

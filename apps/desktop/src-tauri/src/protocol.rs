@@ -218,9 +218,11 @@ fn mime(path: &str) -> &'static str {
 // "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
 // "resumed": window event "vocorum:resumed" { hiddenMs } when he comes back to the app (Resumed.swift, lib.rs).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed"];
+// "keyboard-overlay": the page may opt in with <meta name="vocorum-keyboard" content="overlay"> (Keyboard.swift).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay"];
 #[cfg(not(target_os = "ios"))]
-const FEATURES: &[&str] = &["upload-pieces", "resumed"];
+// "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
+const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image"];
 
 #[cfg(target_os = "ios")]
 fn build_number() -> Option<String> {

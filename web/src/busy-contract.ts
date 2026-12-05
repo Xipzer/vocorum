@@ -30,7 +30,7 @@ export type Delivery = 'queue' | 'fork'
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
-export type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string }
+export type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }; text?: string; queuedAt: number; undelivered?: string }
 /** items: the first ones only; total counts them all. vouched: the hub can stand behind the
  *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can. */
 export type ThreadQueue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }

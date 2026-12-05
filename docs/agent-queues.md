@@ -1,7 +1,8 @@
 # Queued and forked messages
 
 While an agent works, a message sent to its thread interrupts it. A person can instead queue it (it
-waits its turn) or fork it (the agent takes it up in a thread of its own). The hub runs neither: the
+waits its turn) or fork it (the agent takes it up in a thread of its own). Fork is offered when the
+agent is not working too; Queue then has nothing to wait behind and is shown off. The hub runs neither: the
 bot that runs the thread's session holds the list and says what happened, and the hub keeps its last
 report, shows it, and passes actions back to that bot alone. Source: `src/agent-queues.ts`.
 

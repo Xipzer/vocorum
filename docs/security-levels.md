@@ -20,6 +20,9 @@ What you get from level 2 up, without doing anything:
 - **One account per person.** People you invite see only the servers and channels you give them. See "Invite a friend" in [Daily use](daily-use.md).
 - **Agents ask first.** Your admin agent can look, but changes to people, roles and channels wait for you to approve each one with your passkey.
 
+The Vocorum desktop app on the hub computer itself (or on Windows, for a hub in WSL)
+pairs at level 3 with `vocorum pair <name> --here`.
+
 ## Going back down
 
 Every step is a command on the hub computer, so only someone at that computer

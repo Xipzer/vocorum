@@ -447,6 +447,22 @@ export class Mirror {
 
   // /admin/mirror/* (CLI and import scripts, admin token): the same as a
   // machine would send, for any guild, with messages written quietly in bulk.
+  // Which copied messages of a channel Discord has pinned, the whole list: a pin or an unpin made
+  // on Discord after the messages were copied reaches the hub. Only Discord's copies change; a pin
+  // made on the hub stays. No "pinned a message" line is added (Discord's own one is copied).
+  private async pins(channelId: string, pinned: string[]) {
+    const wanted = new Set(pinned)
+    const rows = await this.prisma.message.findMany({ where: { channelId, OR: [{ pinned: true }, { id: { in: pinned } }] }, select: { id: true, pinned: true } })
+    const copies = new Set(rows.length ? (await this.hub.store.db.execute({ sql: `SELECT CAST(message_id AS TEXT) AS id FROM message_origins WHERE origin = 'discord' AND message_id IN (${rows.map(() => '?').join(',')})`, args: rows.map((r) => r.id) })).rows.map((r) => String(r['id'])) : [])
+    let changed = 0
+    for (const row of rows) {
+      if (!copies.has(row.id) || row.pinned === wanted.has(row.id)) continue
+      await this.hub.twin.simulateUserPin({ channelId, messageId: row.id, userId: this.hub.options.config.ownerUserId, pinned: wanted.has(row.id), quiet: true })
+      changed++
+    }
+    return { changed }
+  }
+
   async handleAdmin(req: http.IncomingMessage, pathname: string) {
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed')
     if (pathname === '/admin/mirror/guild') {
@@ -465,6 +481,12 @@ export class Mirror {
       return { channels: channels.length }
     }
     if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))
+    if (pathname === '/admin/mirror/pins') {
+      const body = await readJson<{ channel_id?: unknown; pinned?: unknown }>(req)
+      const ids = Array.isArray(body.pinned) && body.pinned.every((id) => typeof id === 'string' && /^\d{1,20}$/.test(id)) ? (body.pinned as string[]) : null
+      if (typeof body.channel_id !== 'string' || !ids) throw new HttpError(400, 'channel_id and pinned (a list of message ids) are required')
+      return this.pins(body.channel_id, ids)
+    }
     if (pathname === '/admin/mirror/files-left') return this.filesLeft(String((await readJson<{ channel_id?: unknown }>(req)).channel_id ?? ''))
     // Raw bytes of one attachment of an imported message: stored on the hub,
     // and the message's attachment URL points at the hub copy from then on.

@@ -186,7 +186,8 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
   const told = (item: QueueItem) => {
     const message = item.messageId ? messages?.find((m) => m.id === item.messageId) : undefined
     if (item.messageId) {
-      if (!message) return { who: 'Message', text: null, person: true, fork: false }
+      // Not loaded on this device: the hub sends the message's author and text with the item.
+      if (!message) return item.text !== undefined ? { who: item.from?.userId === me ? 'You' : item.from?.name ?? 'Message', label: item.from?.kind === 'agent' ? 'agent' : undefined, text: item.text || 'Attachment', person: item.from?.kind !== 'agent', fork: false } : { who: 'Message', text: null, person: true, fork: false }
       const mine = message.author.id === me
       return { who: mine ? 'You' : authorName(bots, message.author, message.author.bot ? machine : null), label: message.author.bot ? 'agent' : undefined, text: plain(message.content, userName) || 'Attachment', person: !message.author.bot, fork: deliveryOf(message) === 'fork' }
     }

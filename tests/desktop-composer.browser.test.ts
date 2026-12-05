@@ -114,3 +114,40 @@ test.skipIf(!behaviour)('desktop: a long draft grows the box to half the window;
   expect(tall.scroller!.right).toBeLessThanOrEqual(4)
   await p.context().close()
 }, 60_000)
+
+test.skipIf(!behaviour)("focus lifts the box's rule a few shades of grey, as Discord's, never the accent", async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    const p = await open(size)
+    const rule = () => p.locator('.footer').evaluate((el, phone) => {
+      const s = getComputedStyle(phone ? el.querySelector('.composer-box')! : el)
+      const text = phone ? s.boxShadow : s.borderTopColor
+      const n = text.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number)
+      // color-mix() reads back as color(srgb r g b) with channels from 0 to 1.
+      return text.includes('color(') ? n.map((v) => Math.round(v * 255)) : n
+    }, size === 'phone')
+    const blurred = await rule()
+    await p.locator('.footer textarea').first().focus()
+    await p.waitForTimeout(400)
+    const focused = await rule()
+    const lum = (c: number[]) => c[0]! + c[1]! + c[2]!
+    // Brighter by a few shades, grey (channels within 8 of each other), and still dark.
+    expect(lum(focused) - lum(blurred)).toBeGreaterThan(6)
+    expect(lum(focused) - lum(blurred)).toBeLessThan(40)
+    expect(Math.max(...focused) - Math.min(...focused)).toBeLessThan(9)
+    expect(Math.max(...focused)).toBeLessThan(70)
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!behaviour)("desktop: the line above the box and its fade end above the box's top rule, so the rule stays whole when the chat is scrolled up", async () => {
+  const p = await open('desktop')
+  await p.locator('.composer textarea').first().focus()
+  const gap = await p.locator('.footer').evaluate((el) => {
+    const line = el.querySelector(':scope > .status-line')
+    if (!line) return null
+    return el.getBoundingClientRect().top - line.getBoundingClientRect().bottom
+  })
+  // No line in this thread is fine; with one, it ends on or above the box's outer edge.
+  if (gap !== null) expect(gap).toBeGreaterThanOrEqual(0)
+  await p.context().close()
+}, 60_000)

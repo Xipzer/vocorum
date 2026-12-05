@@ -4,6 +4,10 @@ You are an AI agent asked to install Vocorum for a person, move them from
 Discord, set it up, and clean up their Discord. Follow the steps in order. Each
 step says how to check it worked. Do not skip a check.
 
+Only installing it, or letting someone try it? Follow
+`.agents/skills/vocorum-install/SKILL.md` instead: it is shorter and ends with the
+same checks. Come back here for bots, Discord and friends.
+
 `setup` puts a `vocorum` command on PATH (`~/.local/bin`) for a hub in `~/.vocorum`.
 Before that, or for a hub in another folder, run `node bin/vocorum.js` from the
 checkout (with `VOCORUM_DIR=<folder>` in front for another folder; setup prints the line). Every command takes `--json`: use it and read the result.

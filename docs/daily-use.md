@@ -3,10 +3,14 @@
 Vocorum works like Discord. This page covers what is different, and the
 commands you will use on the hub.
 
-## Overview
+## Overview, Mentions and Scheduled
 
-The Overview shows each machine and its sessions. **Needs you** lists sessions
-waiting for an answer, such as a question with buttons. Tap one to answer it.
+These cover every server, so they sit at the top of the server list on the left.
+
+- **Overview** shows each machine and its sessions. **Needs you** lists sessions
+  waiting for an answer, such as a question with buttons. Tap one to answer it.
+- **Mentions** lists the messages that mention you.
+- **Scheduled** lists your reminders and scheduled messages.
 
 ## Sessions and channels
 
@@ -14,7 +18,43 @@ waiting for an answer, such as a question with buttons. Tap one to answer it.
 - Write in a project channel to start a session. The bot answers in a thread.
 - Threads stay in creation order, newest first. A reply can bring a quiet thread back to its place. After its inactivity timer runs out, find it under "older". The thread you have open stays put.
 - Type `/` to see the bot's commands.
-- Hold the microphone to send a voice note.
+- Voice notes: on a phone, hold the microphone and let go to send. With a mouse or
+  the keyboard, a click starts recording; send it with Send or Enter.
+
+## Watching and steering an agent
+
+- While an agent works, its reasoning and the tools it runs show in the thread as
+  they happen. When the run ends, its usual messages stay.
+- Writing to an agent that is working gives you three ways, on the line above the
+  message box:
+  - **Interrupt** (the default): the agent stops and reads your message now.
+  - **Queue**: sent when this run ends. Alt+Enter queues one message without
+    changing the choice.
+  - **Fork**: a new thread answers while this run keeps going.
+
+  When the agent is not working, the same line offers **Send** and **Fork**. Voice
+  notes go the same way.
+- Queued messages are listed on that line. Move one first, remove it, or retry one
+  that could not be delivered.
+- A run that failed shows one row with the error and the agent's **Resume**
+  controls. Tries that failed again fold into "Retried N times".
+- **Workspace**: an agent can show its steps, tables, charts, logs and choices
+  beside the chat. Open it with the Workspace button in the thread's header; a dot
+  on the button means the agent asked you to look. In Settings > Appearance you
+  choose whether that ask only marks the button or opens the Workspace by itself,
+  and on a screen 3200 px wide or more, whether every session opens with it beside
+  the chat. For bot authors: [the Workspace board](workspace-board-blocks.md).
+
+## Looks
+
+Settings > Appearance has two themes: **Vocorum** (the default) and **OG**, a
+Discord-style dark one, and an accent colour.
+
+## Updates
+
+The hub tells its owner when a new version is out: an update button at the bottom
+left opens Settings > Updates, with what changed and **Update now**, or a switch to
+update by itself. See [Install, Update](install.md#update).
 
 ## Notifications
 
@@ -45,9 +85,11 @@ In the app, Settings, Devices lists every signed-in device. Rename one, sign it
 out, or pair a new one from there. On the hub:
 
 ```bash
-node bin/vocorum.js pair <name>              # pairing link and code, 30 minutes
-node bin/vocorum.js devices list
-node bin/vocorum.js devices revoke <name>
+vocorum pair <name>              # pairing link and code, 30 minutes
+vocorum pair <name> --app        # the same for the Vocorum desktop or iPhone app
+vocorum pair <name> --here       # the Vocorum app on the hub computer itself
+vocorum devices list
+vocorum devices revoke <name>
 ```
 
 ## Machines and bots
@@ -56,10 +98,10 @@ Each machine gets its own bot token. You can sign one machine out without
 touching the others.
 
 ```bash
-node bin/vocorum.js bots add <machine> --out ~/.vocorum/<machine>.env
-node bin/vocorum.js bots list
-node bin/vocorum.js bots revoke <machine>
-node bin/vocorum.js machines icon <machine> avatar picture.png
+vocorum bots add <machine> --out ~/.vocorum/<machine>.env
+vocorum bots list
+vocorum bots revoke <machine>
+vocorum machines icon <machine> avatar picture.png
 ```
 
 ## Servers
@@ -67,9 +109,9 @@ node bin/vocorum.js machines icon <machine> avatar picture.png
 Keep projects apart the way you would with several Discord servers.
 
 ```bash
-node bin/vocorum.js guilds add 'Side Projects'
-node bin/vocorum.js bots guilds <machine> 'Home,Side Projects'
-node bin/vocorum.js guilds list
+vocorum guilds add 'Side Projects'
+vocorum bots guilds <machine> 'Home,Side Projects'
+vocorum guilds list
 ```
 
 ## Invite a friend

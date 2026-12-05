@@ -121,9 +121,13 @@ function save() {
   }
 }
 
+// Saved every five minutes, and as the page is hidden or closed. WebKit's apps keep local
+// storage in a write-ahead file they do not fold back while running: saved every 15 s, the log
+// grew it by about 470 MB a day on his Mac.
 if (port && typeof window !== 'undefined') {
-  window.setInterval(save, 15_000)
+  window.setInterval(save, 300_000)
   window.addEventListener('pagehide', save)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save() })
 }
 
 /** For tests and the console (`perfLog()`). */

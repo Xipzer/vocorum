@@ -29,3 +29,25 @@ export function useMediaQuery(query: string) {
   }, [query])
   return matches
 }
+
+// Phones: a view change takes the keyboard down with it, as Discord's app does. The message box
+// loses the focus when the view it is on changes (back to the list, another chat, a panel, a
+// sheet, settings), and so does any field no longer on screen (in a hidden, inert or moved-away
+// view), so the keyboard is never left up over a view with nothing to type in.
+const FIELD = 'textarea, input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), select, [contenteditable=true]'
+const offScreen = (el: HTMLElement) => {
+  if (!el.isConnected || !el.getClientRects().length || el.closest('[inert], [aria-hidden="true"]')) return true
+  if (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true })) return true
+  const r = el.getBoundingClientRect()
+  return r.right <= 0 || r.left >= window.innerWidth || r.bottom <= 0 || r.top >= window.innerHeight
+}
+// 'change': as something opens over the views or replaces them (a menu, sheet, dialog, settings,
+// a panel, another chat), the message box and the list's search let go; a field in what opens
+// (focused as it mounts, perhaps while it is still sliding in) keeps the focus. 'settled': once the
+// move is over, only a field it left off screen lets go (the box he has tapped since stays).
+export function dropKeyboard(when: 'change' | 'settled' = 'change') {
+  if (!isPhone() || !window.matchMedia('(pointer: coarse)').matches) return
+  const el = document.activeElement
+  if (!(el instanceof HTMLElement) || !el.matches(FIELD)) return
+  if (when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el)) el.blur()
+}

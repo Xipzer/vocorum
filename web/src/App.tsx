@@ -36,7 +36,7 @@ import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoa
 import { boardAsks, clearAsked, markAsked } from './board-asks.ts'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
-import { isPhone, useMediaQuery } from './viewport.ts'
+import { dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
@@ -1972,6 +1972,14 @@ function Main() {
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
   const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' ? panel : null
+  // Phones: the keyboard goes down with the view it was for (Back to the list, another chat, a
+  // swipe, a panel or a sheet); once the move is over, any field it left off screen too (one in a
+  // view still sliding in is let be until then).
+  useLayoutEffect(() => {
+    dropKeyboard()
+    const id = window.setTimeout(() => dropKeyboard('settled'), 450)
+    return () => window.clearTimeout(id)
+  }, [current, drawer, panel, modal, linkSheet])
   const account = state?.me.id
   useEffect(() => {
     if (!account) return

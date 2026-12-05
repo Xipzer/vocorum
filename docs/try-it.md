@@ -2,21 +2,52 @@
 
 The quickest way to see Vocorum. No certificate, no pairing code, no passkey.
 
+## One command
+
+**Linux and macOS:**
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The script:
+
+1. uses the Node.js on this computer if it is 22.16 or newer. Otherwise it downloads the
+   official Node.js, checks it against nodejs.org's checksums and keeps it in its own folder
+   (`~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows), changing nothing else,
+2. needs git. On Windows it installs Git for Windows with winget when git is missing;
+   elsewhere it tells you the command,
+3. clones Vocorum into `~/vocorum` (`VOCORUM_HOME` picks another folder),
+4. runs `vocorum setup --open`, which installs the packages (about 470 MB), builds the app
+   and starts the hub as a service, so it comes back after a reboot,
+5. opens the app in your browser. Add `--no-browser` (`-NoBrowser` on Windows) to skip that.
+
+Run it again any time: it sets the hub up again and keeps your messages.
+
+## By hand
+
+You need Node.js 22.16 or newer and git.
+
+```bash
 git clone https://github.com/Xipzer/vocorum && cd vocorum
 node bin/vocorum.js setup --open
 ```
 
-The first run installs the packages and builds the app by itself (a minute or
-two, about 470 MB of packages). Then open the address it prints
-(http://localhost:47100, or the next free port if another hub has it) in a browser on the same computer and write a message.
-You need Node.js 22.16 or newer and git. Nothing else.
+Then open the address it prints (http://localhost:47100, or 47200 and so on if another hub
+has that port) in a browser on the same computer and write a message.
 
-Add `--dry-run` to see what setup would do without changing anything.
+`--dry-run` shows what setup would do. On a fresh clone it still installs the packages first,
+because setup needs them to run; it changes nothing else.
 
 If you set it up with `--no-service`, it does not come back after a reboot: run
-`vocorum start`, or run `vocorum setup --open` again without `--no-service` to
-install the service.
+`vocorum restart`, or run `vocorum setup --open` again without `--no-service` to install the
+service.
 
 ## What "open" means
 
@@ -35,6 +66,7 @@ Each step adds to what you have. Your messages stay.
 
 - **Your Discord history:** see [Move from Discord](migrate-from-discord.md). It works the same on an open hub.
 - **Your phone or another computer:** run `vocorum setup`. It shows which private address it will open and asks before it does. Then it prints a pairing link. Each device installs the hub's certificate once and makes its own passkey, as in [Install](install.md). This computer stays open at http://localhost. If this computer is on Tailscale, setup uses its Tailscale address, and your devices must be signed in to the same Tailscale account; the plan says so.
+- **The Vocorum desktop app on this computer:** run `vocorum pair <name> --here` and open the link it prints. The browser needs nothing.
 - **Pairing on this computer too:** run `vocorum config set localAccess off`, then `vocorum restart`. From then on this computer pairs like any other device, at the hub's own address. Add a device with `vocorum setup` and finish pairing it first: until then the command refuses, because no browser could get in.
 - **Open again:** `vocorum config set localAccess open`, then `vocorum restart`.
 
@@ -42,8 +74,5 @@ Each step adds to what you have. Your messages stay.
 
 ## For agents
 
-- Use `setup --open` only when the person asked to try Vocorum on this one computer. Tell them the two points under "What open means" before you run it.
-- Never add `--address` or `--yes` to make an open hub reachable from other devices. Adding devices is `vocorum setup` with the person's yes to the plan it shows.
-- `setup --open` does not stop to ask, because it opens nothing to other devices. Say the two points first; `--dry-run` shows the plan.
-- Check your work with `vocorum doctor`. On an open hub with no other devices it shows no failures (warnings about no service or no bots are normal): "Local access: open", "Private listener: off" and "Devices: this computer needs no pairing". Without a browser, `curl http://localhost:<port>/client/auth/status` answers with `"open":true`.
-- To keep an open hub local when you run setup again (for example to install the service), use `vocorum setup --open`. Plain `vocorum setup` offers to add other devices.
+Follow `.agents/skills/vocorum-install/SKILL.md`: it installs the hub this way and lists the
+checks that prove it works.

@@ -153,8 +153,19 @@ test.skipIf(!ready)('a forum post, a forward note and alt text go whole from the
   const long = (c: string, n: number) => `${c.repeat(n - 1)}!`
   const page = await open()
   try {
-    // A forum post's first message.
+    // A forum post's first message. The hub has it before the page hears back; on a busy machine
+    // the answer can come after the reader has moved on (held here until they have), and then it
+    // does not take them back to the post.
     await page.evaluate((hash) => { location.hash = hash }, `#/c/${forum}`)
+    let moved = () => {}
+    const away = new Promise<void>((r) => (moved = r))
+    const posting = (u: URL) => u.pathname === `/client/channels/${forum}/threads`
+    await page.route(posting, async (route) => {
+      const answer = await route.fetch()
+      await away
+      await route.fulfill({ response: answer })
+    })
+    const answered = page.waitForResponse((r) => posting(new URL(r.url())) && r.request().method() === 'POST')
     await page.getByRole('button', { name: 'New post' }).click()
     await page.getByRole('textbox', { name: 'Post title' }).fill('A long idea')
     await page.getByRole('textbox', { name: 'First message' }).fill(long('f', 6000))
@@ -163,6 +174,12 @@ test.skipIf(!ready)('a forum post, a forward note and alt text go whole from the
 
     // A forward's note.
     await page.evaluate((hash) => { location.hash = hash }, `#/c/${general}`)
+    await page.locator(`#m-${source.id}`).waitFor()
+    moved()
+    await answered
+    await page.unroute(posting)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    expect(await page.evaluate(() => location.hash)).toBe(`#/c/${general}`)
     await page.locator(`#m-${source.id}`).click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Forward' }).click()
     const dialog = page.getByRole('dialog', { name: 'Forward To' })

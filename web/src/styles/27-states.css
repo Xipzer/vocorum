@@ -193,11 +193,6 @@
 .side-panel {
   --backdrop: var(--bg-2);
 }
-@media (min-width: 768px) {
-  .footer:focus-within {
-    border-color: var(--composer-focus-line, rgb(var(--accent-rgb) / 0.6));
-  }
-}
 /* Buttons: one height (32), 12px sides, one semibold weight; secondary is a white overlay
    (not a field); primary darkens. */
 .button {

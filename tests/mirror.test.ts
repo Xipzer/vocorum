@@ -353,3 +353,24 @@ test('history added later is marked read for just its channels', async () => {
   expect(state.mentions['930000000000000041']).toBeUndefined()
   expect(state.mentions['920000000000000040']).toBe(1)
 })
+
+test('pins copied from Discord follow Discord: an unpin there reaches the hub, a pin made on the hub stays', async () => {
+  const CH = '920000000000000011'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'pins' })
+  const admin = (path: string, body: unknown) =>
+    fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const card = (id: string, pinned: boolean) => ({ id, channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: `card ${id}`, timestamp: '2026-11-04T10:00:00.000Z', pinned })
+  expect((await admin('messages', [card('980000000000000101', true), card('980000000000000102', true), card('980000000000000103', false)])).status).toBe(200)
+  const typed = await phone.json(`/client/channels/${CH}/messages`, { method: 'POST', json: { content: 'pinned on the hub' } })
+  await phone.fetch(`/client/channels/${CH}/pins/${typed.id}`, { method: 'PUT' })
+  const pinned = async () => ((await phone.json(`/client/channels/${CH}/pins`)) as { messages: Array<{ id: string }> }).messages.map((m) => m.id).sort()
+  expect(await pinned()).toEqual(['980000000000000101', '980000000000000102', typed.id].sort())
+  const before = (await t.hub.twin.prisma.message.count({ where: { channelId: CH } }))
+  // Discord now pins only 102 and 103.
+  expect(await (await admin('pins', { channel_id: CH, pinned: ['980000000000000102', '980000000000000103'] })).json()).toEqual({ changed: 2 })
+  expect(await pinned()).toEqual(['980000000000000102', '980000000000000103', typed.id].sort())
+  // No "pinned a message" line is added for a copied pin; the same list again changes nothing.
+  expect(await t.hub.twin.prisma.message.count({ where: { channelId: CH } })).toBe(before)
+  expect(await (await admin('pins', { channel_id: CH, pinned: ['980000000000000102', '980000000000000103'] })).json()).toEqual({ changed: 0 })
+  expect((await admin('pins', { channel_id: CH, pinned: 'x' })).status).toBe(400)
+})

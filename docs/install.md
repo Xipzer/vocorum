@@ -2,8 +2,9 @@
 
 This sets up the hub on one computer and signs in your first device.
 
-Just want to look first? [Try it on this computer](try-it.md) in two commands, with no certificate,
-code or passkey. Come back here when you want your phone or other devices.
+Just want to look first? [Try it on this computer](try-it.md) with one command, with no
+certificate, code or passkey. Come back here when you want your phone or other devices: your
+messages stay, and you start at step 1 with `vocorum setup`.
 [Security levels](security-levels.md) explains what each step protects.
 
 ## What you need
@@ -11,8 +12,11 @@ code or passkey. Come back here when you want your phone or other devices.
 - A computer that stays on, running Linux, macOS or Windows. This is the hub.
 - Node.js 22.16 or newer, git and `openssl`. `ffmpeg` is optional, for voice
   notes from phones. Setup installs the packages and builds the app by itself.
-- A private network between the hub and your other devices, such as Tailscale or
-  WireGuard. Vocorum is never meant to be reachable from the internet.
+  (The install script in [Try it](try-it.md) gets Node.js for you.)
+- A private network between the hub and your other devices. Tailscale is the easy one:
+  install it and sign in on the hub and on every device, with the same account. WireGuard
+  works too. Vocorum is never meant to be reachable from the internet. Without a private
+  network, setup finds no address for other devices and offers no pairing link.
 
 ## 1. Install
 
@@ -21,8 +25,8 @@ git clone https://github.com/Xipzer/vocorum && cd vocorum
 node bin/vocorum.js setup --dry-run
 ```
 
-`--dry-run` shows what setup will do. It only fetches the packages it needs to
-run and changes nothing else. Read it, then:
+`--dry-run` shows what setup will do. On a fresh clone it installs the packages first
+(about 470 MB), because setup needs them to run; it changes nothing else. Read it, then:
 
 ```bash
 node bin/vocorum.js setup
@@ -30,7 +34,7 @@ node bin/vocorum.js setup
 
 Setup:
 
-- installs the packages and builds the app (the first time, a minute or two),
+- installs the packages and builds the app (the first time, a few minutes),
 - finds the hub's private address (Tailscale, then WireGuard),
 - makes the hub's own certificate for that address and the machine's name,
 - starts the hub as a service that comes back after a restart,
@@ -84,7 +88,7 @@ node bin\vocorum.js setup
 Setup printed a pairing link. For more devices, on the hub:
 
 ```bash
-node bin/vocorum.js pair my-phone
+vocorum pair my-phone
 ```
 
 The link works once, for 30 minutes. On the device, connected to your private
@@ -108,7 +112,7 @@ network:
 Next time, the device signs in with its passkey.
 
 **Using the desktop or iPhone app instead?** Run
-`node bin/vocorum.js pair my-laptop --app` and open the link on that device. The
+`vocorum pair my-laptop --app` and open the link on that device. The
 app needs no certificate, DNS or passkey steps: the link tells it which
 certificate to trust. See [apps/desktop/README.md](../apps/desktop/README.md).
 
@@ -118,13 +122,13 @@ Any program or user on that computer (and on Windows, for a hub in WSL) can reac
 that port; the paired device's key is what keeps them out.
 
 The setup page shows a fingerprint. If you want to be sure the certificate is
-yours, compare it with `node bin/vocorum.js private status` on the hub.
+yours, compare it with `vocorum private status` on the hub.
 
 ## Check it works
 
 ```bash
-node bin/vocorum.js doctor
-node bin/vocorum.js devices list    # your device, and when it was last seen
+vocorum doctor
+vocorum devices list    # your device, and when it was last seen
 ```
 
 `doctor` checks every part and, for anything wrong, prints the command that
@@ -149,7 +153,7 @@ vocorum update           # shows what is new, asks, installs
 
 If an update fails at any step, the hub goes back to the version it had and
 starts again. The reason is in `update.log` in the hub's folder, and the
-backup taken before it is in `backups/pre-update-<time>`.
+backup taken before it is in `backups/pre-update-<time>` (the three newest are kept).
 
 Good to know:
 
@@ -160,7 +164,7 @@ Good to know:
 
 ## When something goes wrong
 
-Run `node bin/vocorum.js doctor` first. Then:
+Run `vocorum doctor` first. Then:
 
 | What you see | What to do |
 |---|---|
@@ -170,6 +174,7 @@ Run `node bin/vocorum.js doctor` first. Then:
 | The pairing link is refused | Links work once and expire. Run `pair` again. |
 | Everything is slow | Something big is running, usually an import. Check `discord status`. |
 
-To see every connection that reaches the hub, add
+To see every connection that reaches the hub on Linux, add
 `Environment=VOCORUM_DEBUG_PRIVATE=1` to the service and read
-`journalctl --user -u vocorum`.
+`journalctl --user -u vocorum`. On macOS and Windows, set `VOCORUM_DEBUG_PRIVATE=1` for the
+hub and read `hub.log` in the hub's folder.

@@ -179,6 +179,9 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         }
         stats.messages_created += await sendBatches(hub, messages)
         community.reactions += await copyReactions(rest, hub, messages)
+        // Pins are read whole every run: an unpin on Discord changes no message the run fetches.
+        const pins = await pinnedIds(rest, c.id)
+        if (pins) await hub.call('POST', '/admin/mirror/pins', { channel_id: c.id, pinned: pins })
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
         if (options.files !== false) {
@@ -437,6 +440,19 @@ async function importStructure(rest: DiscordRest, hub: HubAdmin, guildId: string
 }
 
 // Who reacted with what: one request per emoji on each message with reactions (up to 100 people a request).
+// Every pinned message id of a channel (Discord's paged pins list), or null when it cannot be read.
+async function pinnedIds(rest: DiscordRest, channelId: string): Promise<string[] | null> {
+  const ids: string[] = []
+  let before = ''
+  for (;;) {
+    const page = await rest.maybe<{ items: Array<{ pinned_at: string; message: { id: string } }>; has_more: boolean }>(`/channels/${channelId}/messages/pins?limit=50${before && `&before=${encodeURIComponent(before)}`}`)
+    if (!page) return ids.length ? ids : null
+    for (const item of page.items) ids.push(item.message.id)
+    if (!page.has_more || page.items.length === 0) return ids
+    before = page.items.at(-1)!.pinned_at
+  }
+}
+
 async function copyReactions(rest: DiscordRest, hub: HubAdmin, messages: Message[]) {
   const batch: Array<{ message_id: string; emoji: string; user_ids: string[] }> = []
   let count = 0

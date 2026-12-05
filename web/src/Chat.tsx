@@ -9,6 +9,7 @@ import { profileSheet } from './Profile.tsx'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { Components, unshown, type Interact } from './components.tsx'
+import { clickedLabel, markChosen } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
@@ -586,6 +587,9 @@ const MessageItem = memo(function MessageItem({
   // Kimaki's Resume controls on a failed run make the line one failure row; other components stay below.
   const resume = message.author.bot && !ask && !v2 ? resumeParts(message.components) : null
   const components = message.components?.length && !ask ? (resume ? (resume.rest.length ? resume.rest : null) : message.components) : null
+  // A buttons message the owner answered: its buttons with the choice marked, not the bot's `clicked` line.
+  const chosen = clickedLabel(message)
+  const before = chosen ? message.buttons_before : undefined
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
@@ -772,7 +776,7 @@ const MessageItem = memo(function MessageItem({
             <div className="subtext">Esc to cancel, Enter to save</div>
           </div>
         ) : (
-          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
+          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : chosen ? (before ? <Markdown text={before.content} ctx={ctx} runFooter /> : null) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && (!message.author.bot || used) && (
           <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}>
@@ -794,6 +798,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} />}
+        {chosen && (before ? <Components components={markChosen(before.components, chosen)} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={message.attachments} /> : <div className="action-row"><button className="button chosen" disabled aria-label={`Chosen: ${chosen}`}><Icon name="check" size={16} />{chosen}</button></div>)}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
           <div className="reactions">

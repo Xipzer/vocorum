@@ -22,8 +22,8 @@ the result.
 - Never print secrets (tokens, keys, `~/.vocorum/admin-token`). Never edit `config.json` by hand.
 - **One yes per step, up or down.** Each step changes who gets in: say what changes in one
   sentence and wait for a yes. Moving two levels is two steps and two yeses.
-- Pairing codes and links are not secrets: give them to the person. Each works once, for 30
-  minutes, and an unused one simply expires.
+- Pairing codes and links are not secrets: give them to the person. Each works once (a `pair`
+  link for 30 minutes, an invite for 24 hours), and an unused one simply expires.
 - Run `vocorum doctor --json` after every step. Its `security-level` line must show the level
   you meant to reach. A `fail` line means stop and do what its fix says. Warnings about no
   service, no bots, no paired devices yet, or the app name not resolving on the hub computer

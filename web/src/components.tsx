@@ -45,7 +45,7 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   const kind = style === 'secondary' ? '' : style
   return (
     <button
-      className={`button ${kind}${busy ? ' busy' : ''}`}
+      className={`button ${kind}${busy ? ' busy' : ''}${c['chosen'] ? ' chosen' : ''}`}
       disabled={disabled || c['disabled'] || busy}
       onClick={async () => {
         // One request in flight per button: a double click must not answer twice.
@@ -53,7 +53,9 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
         setBusy(true)
         await interact({ type: 'button', customId: c['custom_id'] }).finally(() => setBusy(false))
       }}
+      aria-label={c['chosen'] ? `Chosen: ${c['label']}` : undefined}
     >
+      {c['chosen'] && <Icon name="check" size={16} />}
       {emojiLabel(c['emoji'])}
       {c['label']}
     </button>

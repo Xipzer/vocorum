@@ -3,6 +3,7 @@
 // the other keys a layer asks for, to the top layer only.
 
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { dropKeyboard } from './viewport.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean }
 const stack: Entry[] = []
@@ -19,6 +20,8 @@ export type Layer = { /** Nothing is open above this layer. */ top: () => boolea
 export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean } = {}): Layer {
   const entry: Entry = { escape, key: options.key, late: Boolean(options.late) }
   stack.push(entry)
+  // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
+  dropKeyboard()
   return {
     top: () => top() === entry,
     close: () => {

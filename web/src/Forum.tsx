@@ -197,6 +197,10 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
   const [tags, setTags] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Still on the forum when the hub answers: only then does the new post open. A reader who
+  // went elsewhere meanwhile stays there; the post is in the forum's list either way.
+  const here = useRef(true)
+  useEffect(() => () => void (here.current = false), [])
   const ready = name.trim() && content.trim() && !busy
   const post = () => {
     if (!ready) return
@@ -206,7 +210,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
       .newPost(forum.id, { name: name.trim(), content: content.trim(), ...(tags.length && { applied_tags: tags }) })
       .then(({ thread }) => {
         store.apply('THREAD_CREATE', thread)
-        onOpen(thread.id)
+        if (here.current) onOpen(thread.id)
       })
       .catch((e: Error) => {
         setError(e.message)

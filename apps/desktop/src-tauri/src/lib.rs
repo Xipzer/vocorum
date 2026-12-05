@@ -457,6 +457,35 @@ async fn voice_send(state: tauri::State<'_, State>, request: tauri::ipc::Request
   state.voice.send(message).await
 }
 
+// Copy Image where the webview's own clipboard refuses images: the attachment comes from the hub,
+// is decoded here and goes on the system clipboard as an image.
+#[cfg(desktop)]
+#[tauri::command]
+async fn copy_image(app: AppHandle, state: tauri::State<'_, State>, path: String) -> Result<(), String> {
+  use tauri_plugin_clipboard_manager::ClipboardExt;
+  if !path.starts_with("/attachments/") {
+    return Err("Only attachments can be copied".into());
+  }
+  let hub = state.hub().ok_or("Not signed in")?;
+  let response = hub.send(reqwest::Method::GET, &path, Default::default(), bytes::Bytes::new()).await.map_err(|e| e.message())?;
+  if !response.status().is_success() {
+    return Err(format!("The hub answered {}", response.status().as_u16()));
+  }
+  let data = response.bytes().await.map_err(|e| e.to_string())?;
+  let rgba = tauri::async_runtime::spawn_blocking(move || image::load_from_memory(&data).map(|i| i.to_rgba8()))
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|_| "That file is not an image the app can copy")?;
+  let (width, height) = rgba.dimensions();
+  app.clipboard().write_image(&tauri::image::Image::new_owned(rgba.into_raw(), width, height)).map_err(|e| e.to_string())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn copy_image(_path: String) -> Result<(), String> {
+  Err("Copy Image is not available here".into())
+}
+
 #[tauri::command]
 async fn voice_close(state: tauri::State<'_, State>) -> Result<(), String> {
   state.voice.close().await;
@@ -695,7 +724,8 @@ pub fn run() {
     }
     builder = builder
       .plugin(tauri_plugin_autostart::Builder::new().args(["--hidden"]).build())
-      .plugin(tauri_plugin_updater::Builder::new().build());
+      .plugin(tauri_plugin_updater::Builder::new().build())
+      .plugin(tauri_plugin_clipboard_manager::init());
   }
   #[cfg(target_os = "ios")]
   {
@@ -708,7 +738,7 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),

@@ -66,6 +66,7 @@ export type Message = {
   private_reply?: boolean // received on the viewer-only path
   pinned?: boolean
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
+  buttons_before?: { content: string; components: Component[] } // a click answer's buttons message, as this client saw it (chosen.ts)
 }
 export type Channel = {
   id: string

@@ -361,7 +361,7 @@ async function interactionMessage(prisma: PrismaClient, interaction: { interacti
 }
 
 // Shared by the bot REST routes and simulated users.
-export async function pinMessage({ prisma, gateway, channelId, messageId, userId, pinned }: { prisma: PrismaClient; gateway: DiscordGateway; channelId: string; messageId: string; userId: string; pinned: boolean }): Promise<void> {
+export async function pinMessage({ prisma, gateway, channelId, messageId, userId, pinned, quiet = false }: { prisma: PrismaClient; gateway: DiscordGateway; channelId: string; messageId: string; userId: string; pinned: boolean; quiet?: boolean }): Promise<void> {
   const channel = await prisma.channel.findUnique({ where: { id: channelId } })
   if (!channel) throw new Response(JSON.stringify({ code: 10003, message: 'Unknown Channel', errors: {} }), { status: 404, headers: { 'Content-Type': 'application/json' } })
   const message = await prisma.message.findUnique({ where: { id: messageId } })
@@ -372,7 +372,8 @@ export async function pinMessage({ prisma, gateway, channelId, messageId, userId
   const author = await prisma.user.findUniqueOrThrow({ where: { id: updated.authorId } })
   gateway.broadcast(GatewayDispatchEvents.MessageUpdate, { ...messageToAPI(updated, author, guildId), guild_id: guildId })
   gateway.broadcast(GatewayDispatchEvents.ChannelPinsUpdate, { guild_id: guildId, channel_id: message.channelId, last_pin_timestamp: pinned ? new Date().toISOString() : null })
-  if (!pinned) return
+  // quiet: a pin copied from elsewhere (an import) brings its own "pinned a message" line.
+  if (!pinned || quiet) return
   const systemId = generateSnowflake()
   await prisma.message.create({
     data: { id: systemId, channelId: message.channelId, authorId: userId, type: MessageType.ChannelPinnedMessage, content: '', messageReference: JSON.stringify({ message_id: messageId, channel_id: message.channelId, guild_id: guildId }) },

@@ -8,8 +8,10 @@
   padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
   transition: border-color var(--fast);
 }
+/* Focus lifts the box's rule a few shades, a quiet grey as Discord's (measured on his captures: the rule
+   goes from 2% to 6% above the box's fill), never the accent. Desktop box and phone box read it. */
 .footer:focus-within {
-  border-top-color: rgb(var(--accent-rgb) / 0.55);
+  --composer-rule: var(--composer-focus-line, color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 13%));
 }
 .footer-line {
   display: flex;
@@ -40,8 +42,11 @@
    is never dimmed: the fade grows with what is under it (--under, set by Chat.tsx). A narrow window
    with a mouse has the same; a touch phone has its own (composer.css). */
 @media not all and (max-width: 767px) and (pointer: coarse) {
+  /* Its box ends at the box's rule, not on it: placed from the padding edge, it would sit on the 1px
+     rule, and the fade's last, solid stretch painted over the box's top edge once the chat scrolled. */
   .footer > .status-line {
     background: none;
+    bottom: calc(100% + 1px);
   }
   .footer > .status-line::before {
     content: '';

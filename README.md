@@ -18,11 +18,19 @@ or any other company.
 
 - Servers, channels, threads, buttons, menus, slash commands, files and voice
   notes, like Discord.
-- One overview of every machine and every session, and which ones need you.
+- Agents you can watch and steer: their reasoning and tools live as they work,
+  and a message to a busy agent can interrupt it, wait in its queue, or start a
+  fork. A run that failed shows why and can be resumed.
+- One overview of every machine and every session, and which ones need you, with
+  your mentions and scheduled messages beside it.
+- A Workspace beside a session, where an agent shows its steps, tables, charts and
+  choices for you to click.
 - Direct messages, reminders and scheduled messages.
 - An Admin server where you ask your own agent to run the hub, and approve each
   change.
-- An app for your phone and computer, signed in with a passkey per device.
+- An app for your phone and computer, signed in with a passkey per device, in
+  Vocorum's own look or a Discord-style one.
+- Updates in the app: what changed, then one click, or automatic.
 - One small program with its data in one folder. No Docker, no database server.
 
 <p>
@@ -44,24 +52,42 @@ or any other company.
 
 ## Get started
 
-- [Try it on this computer](docs/try-it.md): the quickest start, with no certificate, code or passkey.
-- [Install](docs/install.md): set up the hub and your first device.
-- [Security levels](docs/security-levels.md): start open and add protection when you need it.
-- [Move from Discord](docs/migrate-from-discord.md): bring your bots and history over.
-- [Daily use](docs/daily-use.md): sessions, notifications, people and machines.
-- [Back up and recover](docs/recovery.md): keep a copy and bring the hub back.
-- [Leaving Vocorum](docs/leaving.md): export your messages and uninstall.
-- Using an AI agent to set it up? Point it at [AGENTS.md](AGENTS.md).
+One command installs it and opens the app in your browser. It needs git, and gets
+Node.js by itself if this computer has no recent one.
 
-Runs on Linux, macOS and Windows. Needs Node.js 22.16 or newer and git. Setup
-installs and builds the rest.
+**Linux and macOS**
 
 ```bash
-git clone https://github.com/Xipzer/vocorum && cd vocorum
-node bin/vocorum.js setup
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh
 ```
 
-Setup prints a link and a QR code to sign in your first device.
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The first run takes a few minutes (about 470 MB of packages). You start on this
+computer only, with nothing to sign in to; the app's welcome page shows what to
+do next. [Try it on this computer](docs/try-it.md) says exactly what the script does
+and how to do the same by hand.
+
+**With an AI agent.** Paste this into a coding agent on the computer that should run
+the hub:
+
+> Install Vocorum from https://github.com/Xipzer/vocorum on this computer. Follow
+> .agents/skills/vocorum-install/SKILL.md from that repository step by step, run
+> every check it lists, and tell me the address and what each check showed.
+
+Then, when you want them:
+
+- [Install for your phone and other computers](docs/install.md): a private network, your devices, passkeys.
+- [Security levels](docs/security-levels.md): start open and add protection when you need it.
+- [Move from Discord](docs/migrate-from-discord.md): bring your bots and history over.
+- [Daily use](docs/daily-use.md): sessions, busy agents, notifications, people and machines.
+- [Back up and recover](docs/recovery.md): keep a copy and bring the hub back.
+- [Leaving Vocorum](docs/leaving.md): export your messages and uninstall.
+- Setting up a hub with bots and Discord through an agent: [AGENTS.md](AGENTS.md).
 
 ## Desktop and iPhone apps
 

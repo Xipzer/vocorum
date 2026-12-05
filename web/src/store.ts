@@ -12,6 +12,7 @@ import { displayName, machineLabel } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
+import { keepAnswered } from './chosen.ts'
 import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept.
@@ -866,7 +867,7 @@ class Store {
       case 'MESSAGE_UPDATE':
         {
           // Full replacement: Discord omits empty fields (components: []).
-          const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
+          const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary, ...keepAnswered(m, d as Message) } : m))
           // The bot has made the thread a fork asked for, once: it opens if he waited for it in
           // the thread he sent from (queue.ts), else the app says so, with Open.
           const forkThread = forkThreadOf(d as Message)

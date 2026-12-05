@@ -132,7 +132,8 @@ test('a queued send reaches the bot beside its text, keeps it through an edit, a
   const list = await queue(thread.id)
   expect(list).toMatchObject({ channel_id: thread.id, machine, total: 3, vouched: true, sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' } })
   // A hub message speaks for itself; a message not in the thread is not linked.
-  expect(list.items[0]).toEqual({ id: 'q-1', messageId: sent.id, queuedAt: now })
+  // Its author and text ride along (a device may not have that message loaded), never the bot's words.
+  expect(list.items[0]).toMatchObject({ id: 'q-1', messageId: sent.id, queuedAt: now, text: 'run the tests after this, all of them', from: { kind: 'person' } })
   expect(list.items[1].text).toMatch(/^check the build, z+$/)
   expect([...list.items[1].text]).toHaveLength(160)
   expect(list.items[1]).toMatchObject({ from: { kind: 'routine', name: 'nightly' }, undelivered: 'password=[redacted]', queuedAt: now })

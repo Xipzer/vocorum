@@ -8,6 +8,15 @@
 .action-row + .action-row {
   margin-top: 6px;
 }
+/* An answered buttons message: the chosen button at full strength with a check and an
+   accent ring; the others stay greyed as disabled. */
+.action-row .button.chosen:disabled {
+  opacity: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.action-row .button.chosen > svg:first-child { color: var(--accent); }
+.action-row .button.primary.chosen > svg:first-child { color: currentColor; }
 .action-row .button.primary,
 .action-row .button.primary:hover:not(:disabled),
 .action-row .button.danger {
