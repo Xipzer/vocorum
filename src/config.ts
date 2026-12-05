@@ -17,6 +17,8 @@ export type PrivateListenerConfig = {
   names: string[]
   // Peers outside these networks are dropped before TLS.
   allowedCidrs: string[]
+  // Ports a Workspace site may be given, [first, last] (default 47500-47999): one each, kept for good.
+  sitePorts?: [number, number]
 }
 
 export type HubConfig = {

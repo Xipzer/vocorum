@@ -35,12 +35,8 @@ export function ResumeRow({ content, controls, ctx, interact }: { content: strin
         <span ref={text} className={`resume-error-text${open ? ' open' : ''}`} title={open ? undefined : error}>{inline(error, ctx, 'e')}</span>
         {(long || open) && <button type="button" className="link-button resume-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>}
       </div>
-      <div className="resume-act">
-        <span className="resume-why">{explain(cause, label)}</span>
-        <span className="resume-controls">
-          {controls.map((c, i) => (c.type === 2 ? <Button key={c['custom_id'] ?? i} c={{ ...c, style: 1 }} interact={interact} disabled={false} first={i === 0} /> : <Select key={c['custom_id'] ?? i} c={c} interact={interact} disabled={false} />))}
-        </span>
-      </div>
+      <span className="resume-why resume-act">{explain(cause, label)}</span>
+      <Controls controls={controls} interact={interact} />
       {more && <Markdown text={more} ctx={ctx} />}
     </div>
   )

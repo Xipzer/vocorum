@@ -32,14 +32,15 @@ import { loginError } from './login.ts'
 import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
-import { WorkspacePanel } from './Workspace.tsx'
-import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
-import { boardAsks, clearAsked, markAsked } from './board-asks.ts'
+import { WorkspacePopover } from './WorkspacePopover.tsx'
+import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, holdBoardShut, setBoardLocation } from './board-route.ts'
+import { clearAsked, markAsked } from './board-asks.ts'
 import { profileSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
+import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
@@ -55,7 +56,6 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
-import { saveWideWorkspace, useWideWorkspace } from './wide-workspace.ts'
 import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
 import { drawn, rendered } from './perf.ts'
 
@@ -238,13 +238,28 @@ function UserPanel({ state }: { state: HubState }) {
     trigger.current?.focus({ preventScroll: true })
   }
   useLayer(open, close)
+  // A tap anywhere outside the menu and its button puts it away (the button toggles it itself),
+  // and does only that, as a menu does on iOS: the tap does not go on to what lies under it.
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || panel.current?.contains(e.target) || (e.target instanceof Element && e.target.closest('.modal-layer, .sheet-layer, [role=dialog]'))) return
+      setOpen(false)
+      const eat = (c: Event) => { c.preventDefault(); c.stopPropagation() }
+      document.addEventListener('click', eat, { capture: true, once: true })
+      window.setTimeout(() => document.removeEventListener('click', eat, true), 700)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [open])
   const pick = (value: string) => {
     setAccent(value)
     localStorage.setItem('accent', value)
     applyAccent(value)
   }
   return (
-    <div className="user-panel">
+    <div className="user-panel" ref={panel}>
       <button ref={trigger} className="user-panel-me" onClick={() => (setOpen(!open), setAccent(localStorage.getItem('accent') ?? 'cyan'))} aria-expanded={open} aria-label="Settings" title="Settings">
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
@@ -523,9 +538,10 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
-    // Anything that scrolls sideways keeps the gesture: code blocks, tables, rails.
+    // Anything that scrolls sideways keeps the gesture: code blocks, tables, rails (not the
+    // sideways scroller of the list and the chat, nav-scroll.ts).
     const scrolls = (el: Element | null) => {
-      for (; el && el !== document.body; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
+      for (; el && el !== document.body && !el.matches('.app'); el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true
       return false
     }
     const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrolls(el)
@@ -568,6 +584,8 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
         if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
         if (mode === 'close' || mode === 'panel' ? x < 0 : x < 0 && !pull.current) return void (start = null)
+        // With the sideways scroller free, a swipe right on the chat is its own scroll (nav-scroll.ts).
+        if (!mode && x > 0 && navScrolls() && !root.hasAttribute('data-nav-held')) return void (start = null)
         mode ??= x > 0 ? 'back' : 'members'
         still = motion() === 'auto'
         // A push still on its way in: the finger takes it from here.
@@ -1830,12 +1848,6 @@ function OfflineNotice() {
   )
 }
 
-// Its children only for a thread that is a session. Asked here, so that a session changing
-// (every message of its agent) does not draw the whole app again.
-function ForSession({ id, children }: { id: string; children: ReactNode }) {
-  return useStore((d) => Boolean(d.sessions[id])) ? children : null
-}
-
 const SCHEDULED_KEY = 'scheduledPanel'
 
 function Main() {
@@ -1878,10 +1890,17 @@ function Main() {
   if (railWanted !== railPick) setRailPick(railWanted)
   // Phones: every way the list comes and goes (a row, Back, a link, a notification) pushes or pops.
   const shown = useRef(drawer)
+  const swiped = useRef(false)
   useLayoutEffect(() => {
+    const glide = !swiped.current
+    swiped.current = false
     if (shown.current === drawer) return
     shown.current = drawer
-    if (isPhone()) navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
+    if (!isPhone()) return
+    // With the sideways scroller the system's own scroll takes it there (nav-scroll.ts), unless
+    // a swipe already has.
+    if (navScrolls()) navScrollTo(drawer, glide)
+    else navSlide(drawer ? 0 : 1, drawer ? 1 : 0)
   }, [drawer])
   // Phones: from one chat straight to another (a thread from its channel, a session from
   // Overview or Mentions, a notification, a link) the new one pushes over the old, and Back pops
@@ -1935,6 +1954,11 @@ function Main() {
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
     }, { top: page, under: left })
   }, [current, drawer])
+  // With chats on the stack the sideways scroller is held still: a swipe back goes to the chat
+  // before (usePhoneSwipes, over a copy of it), as without the scroller, not to the list.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute('data-nav-held', navScrolls() && !drawer && chatStack.size() > 0)
+  }, [current, drawer])
   const back = () => {
     let to = chatStack.pop()
     while (to && to === current) to = chatStack.pop()
@@ -1974,14 +1998,26 @@ function Main() {
     listed.current = false
     setDrawer(false)
   }, [])
-  useListSwipe(drawer && !linkSheet && !modal, closeDrawer)
+  useListSwipe(drawer && !linkSheet && !modal && !navScrolls(), closeDrawer)
+  // Phones with the sideways scroller (nav-scroll.ts): it stands where `drawer` says from the
+  // first frame, and a swipe that comes to rest on the other side says so in turn.
+  const listedNow = useRef(drawer)
+  listedNow.current = drawer
+  const loaded = Boolean(state)
+  useLayoutEffect(() => {
+    if (!loaded || !navScrolls()) return
+    navScrollTo(listedNow.current, false)
+    return onNavRest((list) => {
+      if (list === listedNow.current) return
+      swiped.current = true
+      if (list) openDrawer()
+      else closeDrawer()
+    })
+  }, [loaded, openDrawer, closeDrawer])
   // Wide screens: from 2400px an Activity column can stand beside every conversation, opened with
   // its header button and remembered on this device; width alone opens nothing.
   const wide = useMediaQuery('(min-width: 2400px)')
-  const wider = useMediaQuery('(min-width: 3200px)')
   const activityOn = useActivityColumn()
-  // The Workspace column beside every session thread from 3200px: only when chosen in Settings.
-  const autoBoard = useWideWorkspace()
   // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
   // cover the screen at start).
   const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
@@ -1993,7 +2029,8 @@ function Main() {
   }, [scheduledOpen])
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
-  const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' ? panel : null
+  // The Workspace floats too, over the chat (WorkspacePopover.tsx).
+  const docked = panel && panel.kind !== 'threads' && panel.kind !== 'pins' && panel.kind !== 'inbox' && panel.kind !== 'workspace' ? panel : null
   // Phones: the keyboard goes down with the view it was for (Back to the list, another chat, a
   // swipe, a panel or a sheet); once the move is over, any field it left off screen too (one in a
   // view still sliding in is let be until then).
@@ -2012,25 +2049,36 @@ function Main() {
     follow(); window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [account])
-  // The agent asked to show a new board version: open the Workspace beside the chat, without a
-  // history entry, without moving focus (the composer keeps it), and only where no panel is
-  // open: one the person is using stays.
-  const currentRef = useRef(current), panelRef = useRef(panel)
+  const currentRef = useRef(current)
   currentRef.current = current
-  panelRef.current = panel
+  // The agent asked to show a new board version: the request marks the thread's Workspace
+  // button, and nothing opens by itself. The Workspace opens only from his click.
   useEffect(() => {
     if (!account) return
-    const open = (e: Event) => {
-      const { thread, v } = (e as CustomEvent<{ thread: string; v: number }>).detail
-      if (boardForLocation(account) === thread) return
-      // By default the request marks the thread's Workspace button, and nothing opens by itself.
-      if (boardAsks() === 'mark') return markAsked(thread)
-      if (panelRef.current || !shouldAutoOpen(thread, v, currentRef.current)) return
-      autoOpenBoard(thread)
+    const ask = (e: Event) => {
+      const { thread } = (e as CustomEvent<{ thread: string; v: number }>).detail
+      if (boardForLocation(account) !== thread) markAsked(thread)
     }
-    window.addEventListener(BOARD_AUTO_OPEN, open)
-    return () => window.removeEventListener(BOARD_AUTO_OPEN, open)
+    window.addEventListener(BOARD_AUTO_OPEN, ask)
+    return () => window.removeEventListener(BOARD_AUTO_OPEN, ask)
   }, [account])
+  // "Open in Workspace" on a file in a chat: the Workspace of the chat it is in, at that file.
+  useEffect(() => {
+    if (!account) return
+    const openAt = (e: Event) => {
+      const { attachment, thread: named, item } = (e as CustomEvent<{ attachment?: string; thread?: string; item?: string }>).detail
+      // Something an agent published, from its card in the chat.
+      if (named && item) return setBoardLocation(account, named, true, true, item)
+      if (!attachment) return
+      const has = (id: string) => store.data.messages[id]?.list.some((m) => m.attachments.some((a) => a.id === attachment))
+      const thread = current && has(current) ? current : Object.keys(store.data.messages).find(has)
+      if (!thread) return
+      if (thread !== current) setCurrent(thread)
+      setBoardLocation(account, thread, true, true, `a:${attachment}`)
+    }
+    window.addEventListener(WORKSPACE_OPEN, openAt)
+    return () => window.removeEventListener(WORKSPACE_OPEN, openAt)
+  }, [account, current, setCurrent])
   // An open Workspace has been seen: its button's mark for the agent's request goes.
   const workspaceOpen = panel?.kind === 'workspace' ? panel.channelId : null
   useEffect(() => {
@@ -2316,9 +2364,9 @@ function Main() {
   const overview = current === 'overview'
   const inbox = current === 'inbox'
   const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
-  // The Activity column gives its place to a docked panel (beside a Workspace from 3200px), and
-  // returns when that closes. Its button opens it over such a panel, and closes it.
-  const besideActivity = !docked || (wider && docked.kind === 'workspace')
+  // The Activity column gives its place to a docked panel, and returns when that closes. Its
+  // button opens it over such a panel, and closes it.
+  const besideActivity = !docked
   const activityShown = wide && activityOn && !overview && !page && besideActivity
   const toggleActivity = () => {
     if (activityShown) return saveActivityColumn(false)
@@ -2475,7 +2523,7 @@ function Main() {
       )}
       {panel?.kind === 'search' && <SearchPanel key="search" initial={panel.q} onClose={() => setPanel(null)} onJump={jump} />}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
-      <CallPill state={state} current={channel?.id ?? null} onOpen={open} />
+      <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'services' && (
         <ServicesPanel
@@ -2518,8 +2566,7 @@ function Main() {
       {panel?.kind === 'inbox' && <InboxPanel onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
-      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePanel key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: panel.channelId })} />}
-      {wider && autoBoard && !docked && channel && <ForSession id={channel.id}><WorkspacePanel key={`aw${channel.id}`} channelId={channel.id} ctx={ctx} onClose={() => saveWideWorkspace(false)} onJump={jump} onOpen={(id) => { setCurrent(id); setDrawer(false) }} onServices={() => setPanel({ kind: 'services', threadId: channel.id })} /></ForSession>}
+      {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
       {activityShown && <ActivityPane onOpen={open} onClose={() => saveActivityColumn(false)} />}

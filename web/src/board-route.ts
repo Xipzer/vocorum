@@ -8,24 +8,61 @@ const auto = new Set<string>()
 
 // Only navigation state is retained, never board content. An explicit Board
 // link works on a phone; a bare thread link never reopens its panel there.
-export function boardForLocation(account: string) {
+const route = () => {
   const m = /^#\/c\/(\d+)(?:\?([^#]*))?$/.exec(location.hash)
-  if (!m) return null
-  const id = m[1]!
-  if (new URLSearchParams(m[2] ?? '').get('p') === 'board') return id
+  return m ? { id: m[1]!, q: new URLSearchParams(m[2] ?? '') } : null
+}
+
+export function boardForLocation(account: string) {
+  const r = route()
+  if (!r) return null
+  const id = r.id
+  if (r.q.get('p') === 'board' || r.q.has('w')) return id
   if (isPhone()) return null
   const nav = history.state?.vocorumBoard
   if (nav?.thread === id && !(nav.auto && !auto.has(id))) return nav.open ? id : null
   return localStorage.getItem(key(account, id)) === 'open' ? id : null
 }
 
-export function setBoardLocation(account: string, thread: string, open: boolean, push = true) {
+// The Workspace's item in the address: `?w=<item>@<v>` (v from 1), `?w=` for its newest item.
+// An old board link (`?p=board`) shows the board's document.
+export function workspaceItem(): string | null {
+  const r = route()
+  if (!r) return null
+  return r.q.get('p') === 'board' ? 'board' : r.q.get('w') || null
+}
+
+/** Show another item: a step Back returns to the one before (`push`), or in its place. */
+export function setWorkspaceItem(thread: string, item: string, push: boolean) {
+  const url = `#/c/${thread}?w=${item}`
+  if (location.hash === url) return
+  const depth = (history.state?.vocorumWs ?? 0) + (push ? 1 : 0)
+  const state = { ...history.state, vocorumBoard: { thread, open: true }, vocorumWs: depth }
+  if (push) history.pushState(state, '', url)
+  else history.replaceState(state, '', url)
+  window.dispatchEvent(new Event('hashchange'))
+}
+/** How many items were shown before this one in this visit, so the item menu's Back has one to go to. */
+export const workspaceDepth = (): number => history.state?.vocorumWs ?? 0
+
+// "Open in Workspace" on an attachment in the chat: App opens the Workspace on its thread at it.
+export const WORKSPACE_OPEN = 'vocorum:workspace-open'
+export const openInWorkspace = (attachment: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { attachment } }))
+// "Open" on the card of something an agent published: the Workspace of its thread, at the version the card names.
+/** A site an agent launched, from a list outside its thread (Services): its thread, its Workspace open at it. */
+export const openSiteInWorkspace = (thread: string, item: string) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item } }))
+export const openItemInWorkspace = (thread: string, item: string, v: number) => window.dispatchEvent(new CustomEvent(WORKSPACE_OPEN, { detail: { thread, item: `${item}@${v}` } }))
+/** The files the Workspace shows: Markdown, PDF, pictures, tables (csv, tsv, json), audio and video. */
+export const showsInWorkspace = (filename: string, type?: string | null) =>
+  /\.(md|markdown|pdf|png|jpe?g|gif|webp|avif|csv|tsv|json|mp4|webm|mov|mp3|ogg|wav|m4a|opus)$/i.test(filename) || /^(image|video|audio)\//.test(type ?? '') || type === 'application/pdf'
+
+export function setBoardLocation(account: string, thread: string, open: boolean, push = true, item = '') {
   auto.delete(thread)
   if (!isPhone()) {
     if (open) localStorage.setItem(key(account, thread), 'open')
     else localStorage.removeItem(key(account, thread))
   }
-  const base = `#/c/${thread}`, url = open ? `${base}?p=board` : base
+  const base = `#/c/${thread}`, url = open ? `${base}?w=${item}` : base
   // Returning Back to the entry preceding Open must really close the board,
   // even though opening it just set the desktop preference for this thread.
   if (push && location.hash !== url) {

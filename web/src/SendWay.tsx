@@ -9,10 +9,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { HubState, Message, SessionSummary } from './api.ts'
-import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem } from './busy-contract.ts'
+import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { queueAct, queueMark, rereadQueue, useThreadQueue } from './queue.ts'
+import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
+import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
@@ -202,6 +203,34 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
     const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : from.name
     return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: item.text ?? '', person: from?.kind === 'person', fork: false }
   }
+  // Merging: what waits now into one message, or by themselves from now on. The list says what
+  // came of it (the merged items leave as delivered, one new item takes their place); until then
+  // the head says it waits for the agent, and what went wrong if it did.
+  const [merging, setMerging] = useState<{ what: QueueMerge; failed?: string } | null>(null)
+  const merge = async (what: QueueMerge) => {
+    if (stale || (merging && !merging.failed)) return
+    setMerging({ what })
+    const failed = (text: string) => {
+      setMerging({ what, failed: text })
+      timers.current.add(window.setTimeout(() => setMerging((m) => (m?.failed === text ? null : m)), ACTION_FAILED_MS))
+    }
+    try {
+      const result = await queueMerge(channelId, what)
+      if (result === 'done') {
+        setMerging(null)
+        void rereadQueue(channelId)
+      } else if (result === 'changed' || result === 'gone') {
+        failed('Could not: the list changed')
+        void rereadQueue(channelId)
+      } else if (result === 'started') failed('Already started: nothing was merged')
+      else failed("The agent didn't answer. Try again.")
+    } catch (e) {
+      failed(e instanceof Error ? e.message : 'Not done. Try again.')
+    }
+  }
+  const canMerge = items.length >= 2 && !stale
+  const mergeAuto = queue?.mergeAuto ?? null
+
   const all = rows.map((item) => ({ item, ...told(item) }))
   // His rows come first; the first row that is not a person's opens the rest.
   const firstOther = all.findIndex((r) => !r.person)
@@ -212,7 +241,17 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
       <div className="queue-head">
         <span className="queue-title">Waiting for the agent</span>
         <span className="queue-total num">{items.length}</span>
+        {canMerge && (
+          <button type="button" className="button queue-merge" aria-disabled={(merging && !merging.failed) || undefined} onClick={() => void merge('all')} title="Merge every waiting message into one, sent as one turn">
+            Merge now
+          </button>
+        )}
       </div>
+      {merging && (
+        <div className={`queue-merge-note${merging.failed ? ' failed' : ' shimmer'}`} role="status">
+          {merging.failed ?? (merging.what === 'all' ? 'Merging, waiting for the agent…' : 'Waiting for the agent…')}
+        </div>
+      )}
       {stale && <div className="queue-stale num" role="status">{stale}</div>}
       {rows.length === 0 && <div className="queue-empty">Nothing is waiting.</div>}
       <ol className="queue-rows" data-autofocus tabIndex={-1}>
@@ -252,6 +291,15 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
         })}
       </ol>
       {more > 0 && <div className="queue-more num">and {more} more</div>}
+      {mergeAuto !== null && (
+        <div className="queue-auto">
+          <span className="queue-auto-text">
+            <span className="queue-auto-label">Merge by themselves</span>
+            <span className="queue-auto-sub">Messages that wait go to the agent as one</span>
+          </span>
+          <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
+        </div>
+      )}
     </div>
   )
 }

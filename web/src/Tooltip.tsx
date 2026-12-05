@@ -41,6 +41,8 @@ export function Tooltips() {
     let gone = 0
     let lastHidden = 0
     let current: HTMLElement | null = null
+    // A tip on screen or on its way out: with none, a hide (every scroll of anything) does nothing.
+    let up = false
     const show = (el: HTMLElement, now: boolean) => {
       const text = label(el)
       if (!text) return
@@ -49,6 +51,7 @@ export function Tooltips() {
       const place = () => {
         if (current !== el || !el.isConnected) return
         const r = el.getBoundingClientRect()
+        up = true
         // Server icons and sidebar rows speak to the right, as in Discord; others above (below at the top edge).
         if (el.matches(BESIDE)) return setTip({ text, x: r.right, y: r.top + r.height / 2, side: 'right' })
         const below = r.top < 44
@@ -61,6 +64,8 @@ export function Tooltips() {
     // Discord fades a tooltip out over ~50 ms.
     const hide = () => {
       clearTimeout(timer)
+      if (!up && !current) return
+      up = false
       if (current) lastHidden = Date.now()
       current = null
       setTip((t) => (t && !t.out ? { ...t, out: true } : t))

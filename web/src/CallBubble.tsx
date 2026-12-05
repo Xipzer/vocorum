@@ -1,0 +1,336 @@
+// A call on a phone as a round face floating over the other screens (Discord's call tile, round).
+// It follows the finger anywhere and, let go, springs to the nearer side of the screen (thrown,
+// the side it was thrown to), clear of the status bar, the header, the message box, the keyboard
+// and the home bar, at the height it was left at; this device remembers both. The first tap fans
+// mute, deafen and hang up out beside it, toward the middle; they fold after a few idle seconds
+// or a tap elsewhere. A second tap while they are out returns to the call. A ring round the face
+// is the room's voice, read every frame and drawn with transform and opacity only.
+
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import type { CallBubbleSpec } from './extensions.tsx'
+import { Icon } from './icons.tsx'
+import { leave, setDeaf, setMute, useVoice } from './voice.ts'
+import { keyboardLift, keyboardOverlay } from './keyboard.ts'
+
+const SIZE = 64
+const EDGE = 12 // from the sides, the status bar and the home bar
+const AROUND = 8 // more, for a room that draws round its face
+const CLEAR = 8 // from the header and the message box
+const SLOP = 6 // a tap moves less than this
+const IDLE_MS = 3000
+const KEY = 'voice:bubble'
+// The spring: a little overshoot, settled in about a third of a second.
+const STIFF = 380
+const DAMP = 2 * 0.8 * Math.sqrt(STIFF)
+
+type Side = 'left' | 'right'
+type Spot = { side: Side; y: number }
+
+function remembered(): Spot {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<Spot>
+    if ((s.side === 'left' || s.side === 'right') && typeof s.y === 'number' && Number.isFinite(s.y)) return { side: s.side, y: s.y }
+  } catch {
+    // Nothing kept yet.
+  }
+  return { side: 'right', y: 0 }
+}
+
+// Drawn at all: a chat on its way in from the side (the phone's push) counts from the start, so
+// the face is clear of its header and box when it arrives and does not move again.
+const visible = (r: DOMRect) => r.width > 0 && r.height > 0
+
+// Where the face may rest now: inside the safe area (the layer's padding), below any header at
+// the top of the screen and above any message box, the keyboard and the user panel.
+function room(layer: HTMLElement, edge = EDGE) {
+  const pad = getComputedStyle(layer)
+  const inset = (v: string) => parseFloat(v) || 0
+  const w = window.innerWidth
+  const h = window.innerHeight
+  const vv = window.visualViewport
+  let top = inset(pad.paddingTop) + edge
+  // The keyboard: a shrunken visual viewport in a browser, --kb-height where the app lays it over the page.
+  const kb = inset(getComputedStyle(document.documentElement).getPropertyValue('--kb-height'))
+  let bottom = Math.min(h - inset(pad.paddingBottom), h - kb, vv ? vv.offsetTop + vv.height : h) - edge
+  for (const el of document.querySelectorAll<HTMLElement>('.chat-header')) {
+    const r = el.getBoundingClientRect()
+    if (visible(r) && r.top < h / 3) top = Math.max(top, r.bottom + CLEAR)
+  }
+  // Where the app lays the keyboard over the page, the message box rises over it by a transform
+  // that has only just set off: the room is counted to where the box will stand, so the face
+  // moves once, with the box, and not again when the box has arrived.
+  const lift = keyboardLift()
+  for (const el of document.querySelectorAll<HTMLElement>('.footer, .user-panel')) {
+    const r = el.getBoundingClientRect()
+    if (!visible(r) || r.bottom <= h / 2) continue
+    const moved = el.matches('.chat > .footer') && keyboardOverlay() ? parseFloat(getComputedStyle(el).translate.split(' ')[1] ?? '0') || 0 : 0
+    bottom = Math.min(bottom, r.top - moved - (el.matches('.chat > .footer') ? lift : 0) - CLEAR)
+  }
+  return { left: inset(pad.paddingLeft) + edge, right: w - inset(pad.paddingRight) - edge - SIZE, top, bottom: Math.max(top, bottom - SIZE) }
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () => void }) {
+  const voice = useVoice()
+  const layer = useRef<HTMLDivElement>(null)
+  const node = useRef<HTMLDivElement>(null)
+  const ring = useRef<HTMLSpanElement>(null)
+  const level = useRef(spec.level)
+  level.current = spec.level
+  const around = useRef(Boolean(spec.around))
+  around.current = Boolean(spec.around)
+  const [open, setOpen] = useState(false)
+  const [poke, setPoke] = useState(0)
+  // Motion lives in refs, the element's style and its animations: no render per frame.
+  const m = useRef({ x: 0, y: 0, vx: 0, vy: 0, gx: 0, gy: 0, spot: remembered(), placed: false })
+  const drag = useRef<{ id: number; dx: number; dy: number; x0: number; y0: number; moved: boolean; trail: { t: number; x: number; y: number }[] } | null>(null)
+  const dragged = useRef(false)
+  const opened = useRef(open)
+  opened.current = open
+
+  useEffect(() => {
+    const s = m.current
+    const el = node.current
+    const box = layer.current
+    if (!el || !box) return
+    const place = () => {
+      el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`
+    }
+    // A spring's flight is worked out at once and handed to the compositor as one animation of the
+    // face's transform, a keyframe each 120th of a second: it then runs at the screen's own rate,
+    // not on the page's frames (which a phone's web view holds near 60 a second). Where it is at any
+    // moment, and how fast it goes, are read back from the same samples when a finger catches it or
+    // its spot changes on the way.
+    const STEP = 1 / 120
+    let flight: { anim: Animation; path: Array<[number, number, number, number]> } | null = null
+    const stop = () => {
+      const f = flight
+      flight = null
+      if (f) {
+        const i = Math.min(f.path.length - 1, Math.max(0, Math.round(Number(f.anim.currentTime ?? 0) / 1000 / STEP)))
+        ;[s.x, s.y, s.vx, s.vy] = f.path[i]!
+        f.anim.cancel()
+        place()
+      }
+      delete el.dataset['moving']
+    }
+    const run = () => {
+      stop()
+      if (still() || !s.placed) {
+        s.x = s.gx
+        s.y = s.gy
+        s.vx = s.vy = 0
+        s.placed = true
+        return place()
+      }
+      let [x, y, vx, vy] = [s.x, s.y, s.vx, s.vy]
+      const path: Array<[number, number, number, number]> = [[x, y, vx, vy]]
+      for (let i = 0; i < 360; i++) {
+        vx += (-STIFF * (x - s.gx) - DAMP * vx) * STEP
+        vy += (-STIFF * (y - s.gy) - DAMP * vy) * STEP
+        x += vx * STEP
+        y += vy * STEP
+        if (Math.abs(x - s.gx) < 0.5 && Math.abs(y - s.gy) < 0.5 && Math.hypot(vx, vy) < 20) break
+        path.push([x, y, vx, vy])
+      }
+      path.push([s.gx, s.gy, 0, 0])
+      s.x = s.gx
+      s.y = s.gy
+      s.vx = s.vy = 0
+      place()
+      if (path.length < 3) return
+      el.dataset['moving'] = ''
+      const anim = el.animate(path.map(([px, py]) => ({ transform: `translate3d(${px}px, ${py}px, 0)` })), { duration: (path.length - 1) * STEP * 1000, easing: 'linear' })
+      const mine = { anim, path }
+      flight = mine
+      anim.onfinish = () => {
+        if (flight !== mine) return
+        flight = null
+        delete el.dataset['moving']
+      }
+    }
+    // To its side at its height, as far as the screen allows now.
+    const settle = () => {
+      if (drag.current?.moved) return
+      const r = room(box, around.current ? EDGE + AROUND : EDGE)
+      el.dataset['side'] = s.spot.side
+      const gx = s.spot.side === 'left' ? r.left : r.right
+      const gy = clamp(s.spot.y, r.top, r.bottom)
+      if (s.placed && gx === s.gx && gy === s.gy) return
+      s.gx = gx
+      s.gy = gy
+      run()
+    }
+    const release = (vx: number, vy: number) => {
+      const r = room(box, around.current ? EDGE + AROUND : EDGE)
+      // Thrown: where it was heading, a fifth of a second on.
+      const side: Side = s.x + SIZE / 2 + vx * 0.2 < window.innerWidth / 2 ? 'left' : 'right'
+      s.spot = { side, y: clamp(s.y + vy * 0.12, r.top, r.bottom) }
+      localStorage.setItem(KEY, JSON.stringify(s.spot))
+      el.dataset['side'] = side
+      s.gx = side === 'left' ? r.left : r.right
+      s.gy = s.spot.y
+      s.vx = clamp(vx, -3000, 3000)
+      s.vy = clamp(vy, -3000, 3000)
+      run()
+    }
+    const face = el.querySelector<HTMLElement>('.call-bubble-face')!
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || drag.current) return
+      dragged.current = false
+      face.setPointerCapture(e.pointerId)
+      // Caught mid-flight: it stays where it is, under the finger.
+      stop()
+      s.vx = s.vy = 0
+      drag.current = { id: e.pointerId, dx: e.clientX - s.x, dy: e.clientY - s.y, x0: e.clientX, y0: e.clientY, moved: false, trail: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] }
+    }
+    const move = (e: PointerEvent) => {
+      const d = drag.current
+      if (!d || e.pointerId !== d.id) return
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < SLOP) return
+        d.moved = true
+        el.dataset['dragging'] = ''
+        setOpen(false)
+      }
+      s.x = clamp(e.clientX - d.dx, 0, window.innerWidth - SIZE)
+      s.y = clamp(e.clientY - d.dy, 0, window.innerHeight - SIZE)
+      place()
+      d.trail.push({ t: e.timeStamp, x: e.clientX, y: e.clientY })
+      while (d.trail.length > 2 && e.timeStamp - d.trail[0]!.t > 100) d.trail.shift()
+    }
+    const up = (e: PointerEvent) => {
+      const d = drag.current
+      if (!d || e.pointerId !== d.id) return
+      drag.current = null
+      if (!d.moved) return
+      dragged.current = true
+      delete el.dataset['dragging']
+      const a = d.trail[0]!
+      const b = d.trail[d.trail.length - 1]!
+      const dt = (b.t - a.t) / 1000
+      // A finger held still before letting go throws nothing.
+      const fresh = e.timeStamp - b.t < 100 && dt > 0
+      release(fresh ? (b.x - a.x) / dt : 0, fresh ? (b.y - a.y) / dt : 0)
+    }
+    face.addEventListener('pointerdown', down)
+    face.addEventListener('pointermove', move)
+    face.addEventListener('pointerup', up)
+    face.addEventListener('pointercancel', up)
+    // The room changes as screens, the keyboard and the message box come and go.
+    const sizes = new ResizeObserver(settle)
+    sizes.observe(document.documentElement)
+    for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)
+    const later = () => window.setTimeout(settle, 320)
+    const marks = new MutationObserver(() => {
+      settle()
+      for (const f of document.querySelectorAll('.footer, .chat-header')) sizes.observe(f)
+    })
+    marks.observe(document.documentElement, { attributes: true, attributeFilter: ['data-keyboard', 'data-kb', 'data-stack', 'style'] })
+    window.visualViewport?.addEventListener('resize', settle)
+    window.addEventListener('resize', settle)
+    window.addEventListener('hashchange', later)
+    document.addEventListener('focusin', later)
+    document.addEventListener('focusout', later)
+    settle()
+    return () => {
+      stop()
+      face.removeEventListener('pointerdown', down)
+      face.removeEventListener('pointermove', move)
+      face.removeEventListener('pointerup', up)
+      face.removeEventListener('pointercancel', up)
+      sizes.disconnect()
+      marks.disconnect()
+      window.visualViewport?.removeEventListener('resize', settle)
+      window.removeEventListener('resize', settle)
+      window.removeEventListener('hashchange', later)
+      document.removeEventListener('focusin', later)
+      document.removeEventListener('focusout', later)
+    }
+  }, [])
+
+  // The ring: the room's level, quick to rise and slow to fall.
+  useEffect(() => {
+    const el = ring.current
+    if (!el) return
+    let shown = 0
+    let drawn = -1
+    let raf = 0
+    const frame = () => {
+      const read = level.current
+      const v = read ? clamp(read() || 0, 0, 1) : 0
+      shown += (v - shown) * (v > shown ? 0.5 : 0.12)
+      if (Math.abs(shown - drawn) > 0.004) {
+        drawn = shown
+        el.style.opacity = String(shown < 0.02 ? 0 : 0.35 + 0.65 * shown)
+        el.style.transform = `scale(${1 + 0.16 * shown})`
+      }
+      raf = requestAnimationFrame(frame)
+    }
+    raf = requestAnimationFrame(frame)
+    return () => cancelAnimationFrame(raf)
+  }, [])
+
+  // Out: folded after a few idle seconds, or by a tap anywhere else.
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => setOpen(false), IDLE_MS)
+    const away = (e: Event) => {
+      if (!node.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', away, true)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('pointerdown', away, true)
+    }
+  }, [open, poke])
+
+  const tap = () => {
+    if (dragged.current) {
+      dragged.current = false
+      return
+    }
+    if (opened.current) {
+      setOpen(false)
+      onOpen()
+    } else setOpen(true)
+  }
+  const act = (f: () => void) => () => {
+    f()
+    setPoke((n) => n + 1)
+  }
+  const micOff = voice.mute || voice.listenOnly
+  return (
+    <div ref={layer} className="call-bubble-layer" data-swipe="off">
+      <div ref={node} className="call-bubble" data-open={open || undefined} data-side="right" role="group" aria-label={`${spec.label} call`}>
+        <button
+          className="call-bubble-face"
+          onClick={tap}
+          aria-expanded={open}
+          aria-label={open ? `Return to ${spec.label} call` : `${spec.label} call controls`}
+        >
+          {spec.around ? <span className="call-bubble-around" aria-hidden="true">{spec.around}</span> : <span ref={ring} className="call-bubble-ring" aria-hidden="true" />}
+          <img src={spec.image} alt="" draggable={false} />
+          {(micOff || voice.deaf) && (
+            <span className="call-bubble-badge" aria-hidden="true">
+              <Icon name={voice.deaf ? 'headphones-off' : 'mic-off'} size={14} />
+            </span>
+          )}
+        </button>
+        <div className="call-bubble-actions">
+          <button style={{ '--i': 0 } as CSSProperties} className={micOff ? 'off' : ''} onClick={act(() => setMute(!voice.mute))} disabled={voice.listenOnly} aria-label={micOff ? 'Unmute' : 'Mute'}>
+            <Icon name={micOff ? 'mic-off' : 'mic'} size={20} />
+          </button>
+          <button style={{ '--i': 1 } as CSSProperties} className={voice.deaf ? 'off' : ''} onClick={act(() => setDeaf(!voice.deaf))} aria-label={voice.deaf ? 'Undeafen' : 'Deafen'}>
+            <Icon name={voice.deaf ? 'headphones-off' : 'headphones'} size={20} />
+          </button>
+          <button style={{ '--i': 2 } as CSSProperties} className="leave" onClick={leave} aria-label="Leave voice">
+            <Icon name="hangup" size={20} />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

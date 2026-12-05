@@ -9,6 +9,7 @@ import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { native } from './native.ts'
 import { markDesktop } from './viewport.ts'
+import { markNavScroll } from './nav-scroll.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
 import './outbox.ts'
@@ -19,6 +20,7 @@ installKeyboardDock()
 installKeyboardOverlay()
 installStatusTap()
 markDesktop()
+markNavScroll()
 installEmojiCopy()
 keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
 

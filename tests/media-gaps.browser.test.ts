@@ -92,7 +92,7 @@ test.skipIf(!ready)('1. a video sits in the picture mosaic in its upload place; 
     const result = { mixed: await cells(mixed.id), two: await cells(two.id), lonePlayer: await page.locator(`#m-${lone.id} .video-attachment`).count(), outside: await page.locator(`#m-${mixed.id} .attachments > .video-attachment, #m-${two.id} .attachments > .video-attachment`).count(), viewer: false }
     // The clip's cell opens the viewer on the clip.
     if (result.mixed.length === 3) {
-      await page.locator(`#m-${mixed.id} .mosaic .media-cell`).nth(1).locator('button').click()
+      await page.locator(`#m-${mixed.id} .mosaic .media-cell`).nth(1).locator('button.media-open').click()
       result.viewer = await page.locator('.lightbox video').count() === 1
       await page.keyboard.press('Escape')
     }

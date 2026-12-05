@@ -5,7 +5,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Message } from './api.ts'
-import { deliveryOf, fetchQueue, forkThreadOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueItem, type QueueResult, type ThreadQueue } from './busy-contract.ts'
+import { deliveryOf, fetchQueue, forkThreadOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueItem, type QueueMerge, type QueueResult, type ThreadQueue } from './busy-contract.ts'
 
 const queues = new Map<string, ThreadQueue>()
 const listeners = new Set<() => void>()
@@ -45,7 +45,10 @@ export function useThreadQueue(threadId: string, on: boolean): ThreadQueue | und
 const ANSWER_MS = 3000
 /** The one way an action on a queued item leaves the app: the item's id and what to do with it.
  *  Answers what happened; no answer in time is an answer too. A refusal throws with its reason. */
-export async function queueAct(threadId: string, itemId: string, action: QueueAction): Promise<QueueResult> {
+/** Merge what waits into one message now, or have the thread do it by itself from now on (or not). */
+export const queueMerge = (threadId: string, what: QueueMerge) => queueAct(threadId, what, 'merge')
+
+export async function queueAct(threadId: string, itemId: string, action: QueueAction | 'merge'): Promise<QueueResult> {
   let timer = 0
   const late = new Promise<QueueResult>((resolve) => (timer = window.setTimeout(() => resolve('unanswered'), ANSWER_MS + 500)))
   try {

@@ -182,15 +182,29 @@ export function SpokenWays({ busy, send }: { busy: boolean; send: (way: Way) => 
   )
 }
 
-/** A computer: the ways as icon buttons at the box's right end, beside the emoji. A click sends that way. */
-export function InlineWays({ busy, ready, send }: { busy: boolean; ready: boolean; send: (way: Way) => void }) {
+// The way picked for a thread on this device: every Enter there goes that way until it is unpicked.
+const PICKED = (channelId: string) => `sendway:${channelId}`
+export function pickedWay(channelId: string): Way | null {
+  const way = localStorage.getItem(PICKED(channelId))
+  return way === 'queue' || way === 'fork' ? way : null
+}
+export function pickWay(channelId: string, way: Way | null) {
+  if (way) localStorage.setItem(PICKED(channelId), way)
+  else localStorage.removeItem(PICKED(channelId))
+}
+
+/** A computer: the ways as icon buttons at the box's right end, beside the emoji. A click sends that
+ *  way. With nothing to send, a click picks the way for the thread (pressed); a click on the pressed
+ *  one unpicks it. */
+export function InlineWays({ busy, ready, send, mode, choose }: { busy: boolean; ready: boolean; send: (way: Way) => void; mode?: Way | null; choose?: (way: Way) => void }) {
   const ways = waysFor(busy)
   return (
     <div className="inline-ways" role="group" aria-label="Send as">
       {ways.map((w, i) => (
-        <button key={w.way} type="button" className="icon-button inline-way" data-way={w.way} data-first={i === 0 || undefined} data-ready={ready || undefined}
-          aria-disabled={w.off || !ready || undefined} aria-label={w.label} title={`${w.label} (${KEYS[w.way]}): ${w.says}`}
-          onMouseDown={(e) => e.preventDefault()} onClick={() => !w.off && ready && send(w.way)}>
+        <button key={w.way} type="button" className="icon-button inline-way" data-way={w.way} data-first={(i === 0 && !mode) || undefined} data-ready={ready || undefined}
+          aria-disabled={w.off || (!ready && w.way === 'interrupt') || undefined} aria-pressed={mode ? mode === w.way : undefined} aria-label={w.label}
+          title={`${w.label} (${KEYS[w.way]}): ${w.says}${mode === w.way ? '. Picked for this thread: click to unpick' : ''}`}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => !w.off && (ready ? send(w.way) : choose?.(w.way))}>
           <Icon name={w.icon} size={20} />
         </button>
       ))}

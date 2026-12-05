@@ -167,6 +167,30 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           expect(await failure.locator('.action-row').count()).toBe(0)
           // Kimaki's own line explaining the controls on Discord is not repeated under the row's.
           expect(await failure.innerText()).not.toMatch(/same model would be blocked again|The login expired/)
+          // The controls always take the waiting row's layout, a single Resume too: buttons side
+          // by side on their own row under the sentence, the select under them, all at full width
+          // on a phone, drawn 36px there with a 44pt touch area.
+          const why = (await resume.locator('.resume-why').boundingBox())!
+          const actions = (await resume.locator('.resume-actions').boundingBox())!
+          expect(actions.y).toBeGreaterThanOrEqual(why.y + why.height)
+          const buttons = resume.locator('.resume-buttons .button')
+          const boxes = await buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+          for (const r of boxes) expect(r.top).toBeGreaterThanOrEqual(why.y + why.height)
+          expect(await resume.locator('.button.primary').count()).toBe(boxes.length)
+          const select = scene === 'blocked' ? (await resume.locator('.resume-select .select-trigger').boundingBox())! : null
+          if (select) expect(select.y).toBeGreaterThanOrEqual(why.y + why.height)
+          if (width < 768) {
+            for (const r of boxes) expect(Math.abs(r.width - actions.width)).toBeLessThanOrEqual(1)
+            for (const r of boxes) expect(r.height).toBe(36)
+            if (select) expect(Math.abs(select.width - actions.width)).toBeLessThanOrEqual(1)
+            expect(Math.abs(actions.width - (await resume.boundingBox())!.width)).toBeLessThanOrEqual(1)
+            // 44pt to touch: 4pt over the first button and under the last still lands on it.
+            if (boxes.length) {
+              const [first, last] = [boxes[0]!, boxes.at(-1)!]
+              const hit = await buttons.evaluateAll((els, [x, y1, y2]) => [els[0]!.contains(document.elementFromPoint(x!, y1!)), els.at(-1)!.contains(document.elementFromPoint(x!, y2!))], [(first.left + first.right) / 2, first.top - 3.5, last.bottom + 3.5])
+              expect(hit, `${scene}: 44pt touch area`).toEqual([true, true])
+            }
+          } else if (boxes.length > 1) expect(boxes[1]!.top).toBe(boxes[0]!.top)
         } else expect(await resume.count()).toBe(0)
         // The retries next to a failure fold into one line, opened on a click.
         if (scene === 'network' || scene === 'spent') {

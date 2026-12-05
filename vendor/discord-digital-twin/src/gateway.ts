@@ -582,6 +582,13 @@ export class DiscordGateway {
     for (const live of held) this.sendDispatch(client, live.event, live.data)
   }
 
+  // A dispatch of the host's own to every live connection of one client token. Returns how many got it.
+  sendToToken(token: string, event: string, data: unknown): number {
+    const clients = this.clients.filter((client) => client.identified && client.token === token && !client.held)
+    for (const client of clients) this.sendDispatch(client, event, data)
+    return clients.length
+  }
+
   // The bot was added to (GUILD_CREATE) or removed from (GUILD_DELETE) a guild
   // after READY: tell every live connection of this client token.
   async sendGuildMembership(token: string, guildId: string, member: boolean): Promise<void> {

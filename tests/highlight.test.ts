@@ -68,6 +68,17 @@ test('markdown blocks: footers, raw callouts, mixed lists, jumbo emoji, mentions
   expect(m).not.toContain('>@here<')
 })
 
+test('numbered lists show the numbers typed, not a recount', async () => {
+  const { Markdown } = await import('../web/src/markdown.tsx')
+  const ctx = { userName: () => null, channelName: () => null } as never
+  const values = (text: string) => [...renderToStaticMarkup(createElement(Markdown, { ctx, text })).matchAll(/<li[^>]*value="(\d+)"/g)].map((m) => Number(m[1]))
+  const typed = [6, 7, 8, 9, 10, 11, 12, 13, 14, 18, 20]
+  expect(values(typed.map((n) => `${n}. answer ${n}`).join('\n'))).toEqual(typed)
+  expect(values('1. a\n3. b\n4. c')).toEqual([1, 3, 4])
+  expect(values('1. a\n1. b\n1. c')).toEqual([1, 1, 1])
+  expect(values('2. a\n  5. b\n  - c\n9. d')).toEqual([2, 5, 9])
+})
+
 test('kimaki tool lines and relays', async () => {
   const { Markdown } = await import('../web/src/markdown.tsx')
   const ctx = { userName: () => null, channelName: () => null } as never

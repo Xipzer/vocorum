@@ -320,8 +320,8 @@
 .settings-heading + :not(.settings-note) {
   margin-top: 12px;
 }
-/* A section's own buttons beside its title and note, at the right edge. On a phone two or more
-   take a right-aligned row under the note, as a card's footer. */
+/* A section's own buttons beside its title and note, at the right edge. On a phone they take a
+   row of their own under the note, at its start, as a sentence there runs to several lines. */
 .settings-group-head {
   display: flex;
   align-items: center;
@@ -348,15 +348,12 @@
 .settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child .settings-note:first-child {
   color: var(--text);
 }
-.settings-layer.phone .settings-group-head:has(.button + .button) {
+.settings-layer.phone .settings-group-head {
   flex-wrap: wrap;
   gap: 12px;
 }
-.settings-layer.phone .settings-group-head:has(.button + .button) > .settings-group-head-text {
+.settings-layer.phone .settings-group-head > .settings-group-head-text {
   flex-basis: 100%;
-}
-.settings-layer.phone .settings-group-head:has(.button + .button) > .settings-actions {
-  margin-left: auto;
 }
 .settings-item {
   display: flex;
@@ -371,6 +368,14 @@
 .settings-item.stack {
   flex-direction: column;
   align-items: stretch;
+}
+/* A phone: a row's buttons go under its label and note, which run to several lines there. */
+.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button) {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.settings-layer.phone .settings-item:has(> .settings-item-text > .settings-item-note):has(> .settings-item-control .button) > .settings-item-text {
+  flex-basis: 100%;
 }
 .settings-item-text {
   flex: 1;
@@ -739,6 +744,20 @@ select.settings-input {
   flex: none;
   color: var(--text-faint);
 }
+/* A phone: a device's or a setting's buttons go under its name and note, lined up with them. */
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-item-text {
+  flex-basis: 100%;
+}
+.settings-layer.phone .settings-list-row:has(> .settings-item-text > .settings-item-note):has(> .settings-actions, > .button) > .settings-online + .settings-item-text {
+  flex-basis: calc(100% - 22px);
+}
+.settings-layer.phone .settings-list-row > .settings-online ~ .settings-actions {
+  margin-left: 22px;
+}
 .settings-list-edit {
   flex: 1;
   display: flex;
@@ -772,6 +791,10 @@ select.settings-input {
   border-radius: var(--r-control);
   background: var(--bg-3);
   font: 500 14px/18px var(--font);
+}
+/* A phone: the question takes the width, its buttons a row under it. */
+.settings-layer.phone .settings-confirm > span {
+  flex-basis: 100%;
 }
 
 /* Profile and server identity */
@@ -833,14 +856,21 @@ select.settings-input {
   flex: none;
   flex-wrap: nowrap;
 }
+/* A phone: the buttons go under the label and note, beside the icon. */
 .settings-layer.phone .settings-server {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 12px 16px;
+}
+.settings-layer.phone .settings-server > .settings-server-icon {
+  grid-row: span 2;
 }
 .settings-layer.phone .settings-server > .settings-item-text {
-  min-width: 120px;
+  align-self: end;
 }
 .settings-layer.phone .settings-server > .settings-actions {
-  margin-left: auto;
+  grid-column: 2;
+  align-self: start;
 }
 
 /* Channels */
@@ -1238,6 +1268,17 @@ select.settings-input {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+/* A phone: a member's buttons go under the name and username, lined up with them. */
+.settings-layer.phone .settings-member-main:has(> .button) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.settings-layer.phone .settings-member-main:has(> .button) > .settings-item-text {
+  flex-basis: calc(100% - 44px);
+}
+.settings-layer.phone .settings-member-main > .settings-item-text + .button {
+  margin-left: 44px;
 }
 .settings-chips {
   display: flex;
@@ -1676,7 +1717,8 @@ select.settings-input {
   .settings-member-main > .button,
   .settings-group-head .button,
   .settings-server .button,
-  .settings-actions > .button.small {
+  .settings-actions > .button.small,
+  .settings-list-row > .button {
     position: relative;
     height: 36px;
   }
@@ -1684,7 +1726,8 @@ select.settings-input {
   .settings-member-main > .button::after,
   .settings-group-head .button::after,
   .settings-server .button::after,
-  .settings-actions > .button.small::after {
+  .settings-actions > .button.small::after,
+  .settings-list-row > .button::after {
     content: '';
     position: absolute;
     inset: -4px 0;

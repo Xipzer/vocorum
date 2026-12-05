@@ -22,13 +22,22 @@ export type RenameSuggester = {
   applyName?: (threadId: string, name: string) => Promise<void>
 }
 
+// On phones, while in the room's call and looking at another screen: a round face that floats over
+// the page in place of the call pill. `image` is the face (any image URL), `label` names the call
+// ("<label> call"), and `level`, read once a frame, is how loud the room is now (0 to 1), drawn as
+// a ring round the face.
+// `around`, in place of the ring: the room's own picture of its call (its visualizer), drawn in a
+// square one and a half times the face's width, centred on it; it never takes a touch.
+export type CallBubbleSpec = { image: string; label: string; level?: () => number; around?: ReactNode }
+
 export type ClientExtension = {
   id: string
   title?: string
   ownerOnly?: boolean
   // A hook: a voice room this extension knows as its own gets its stage in place of the tiles and,
-  // if it has one, its chat in the room's chat pane; null for any other room.
-  useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode } | null
+  // if it has one, its chat in the room's chat pane, and with `bubble` its call floats on phones
+  // as a face rather than the pill; null for any other room.
+  useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode; bubble?: CallBubbleSpec } | null
   Page?: (props: { onMenu: () => void; onOpen: (id: string) => void }) => ReactNode
   SidebarRow?: (props: { active: boolean; onOpen: () => void }) => ReactNode
   BeforeChannels?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode

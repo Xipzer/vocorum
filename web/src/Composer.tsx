@@ -26,8 +26,8 @@ import { api, type Command, type CommandOption, type InteractionResult, type Mes
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
-import { SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
-import { DESK, HoldHint, InlineWays, SpokenWays, useHoldWays } from './SendChoices.tsx'
+import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
+import { DESK, HoldHint, InlineWays, pickedWay, pickWay, SpokenWays, useHoldWays } from './SendChoices.tsx'
 import { followFork, forkTyped } from './queue.ts'
 import * as outbox from './outbox.ts'
 import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contract.ts'
@@ -993,10 +993,18 @@ export function Composer({
   // 45% of the app's height, keyboard up or down, so the chat always shows above it and the box
   // never reaches the header. Past that the text scrolls inside the box, kept on the caret.
   const touchPhone = phone && window.matchMedia('(pointer: coarse)').matches
-  const fit = useRef(() => {})
-  fit.current = () => {
+  const fit = useRef((_typed?: boolean) => {})
+  const typedLength = useRef(0)
+  fit.current = (typed) => {
     const el = textarea.current
     if (!el) return
+    // A key that added to text the box already holds: nothing to fit. Fitting sets the box's height
+    // to auto and back and reads where things are, which lays out the chat above the box again, on
+    // every keystroke (on a phone at 4x, 13 ms of a 39 ms keystroke). A new line, a deleted
+    // character, a file, the keyboard or the line above still fit it.
+    const grew = el.value.length >= typedLength.current
+    typedLength.current = el.value.length
+    if (typed && grew && el.scrollHeight <= el.clientHeight) return
     if (!phone) {
       // A desktop, as Discord's: the text is as tall as it is, and the box grows with it to half the
       // window, then scrolls as one (08-composer.css), keeping where it was and the caret in view.
@@ -1045,7 +1053,8 @@ export function Composer({
     const highest = footer?.querySelector(':scope > .upload-row') ? footer.getBoundingClientRect().top : box?.getBoundingClientRect().top
     if (box && header && highest !== undefined) box.style.setProperty('--above-box', `${Math.max(120, Math.floor(highest - header.getBoundingClientRect().bottom - 16))}px`)
   }
-  useLayoutEffect(() => fit.current(), [text, uploads.length, touchPhone, phone])
+  useLayoutEffect(() => fit.current(true), [text])
+  useLayoutEffect(() => fit.current(), [uploads.length, touchPhone, phone])
   // The room changes with the keyboard and the + sheet, and with the working line.
   useEffect(() => {
     const app = textarea.current?.closest('.app'), footer = textarea.current?.closest('.footer')
@@ -1270,6 +1279,18 @@ export function Composer({
   const desk = useMediaQuery(DESK)
   const sendHold = useHoldWays(choice && !desk, busy, (w) => void send(w))
   const ready = Boolean(text.trim() || uploads.length) && !posting
+  // A way clicked with nothing to send is picked for this thread, on this device: every Enter goes
+  // that way, across leaving and coming back, until a click on it unpicks it.
+  // While it cannot be used (Queue with no run to wait behind) Enter is a plain send.
+  const [wayPick, setWayPick] = useState<Way | null>(() => pickedWay(channelId))
+  useEffect(() => setWayPick(pickedWay(channelId)), [channelId])
+  const modeNow = !desk || !choice ? null : wayPick === 'queue' ? (busy ? 'queue' : null) : wayPick === 'fork' && FORK ? 'fork' : null
+  const chooseWay = (way: Way) => {
+    const next = way === 'interrupt' || way === modeNow ? null : way
+    setWayPick(next)
+    pickWay(channelId, next)
+  }
+  const modeWords = modeNow === 'queue' ? 'Queue a message to' : modeNow === 'fork' ? 'Ask in a fork of' : null
 
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
@@ -1669,8 +1690,8 @@ export function Composer({
                 ref={textarea}
                 rows={1}
                 value={text}
-                placeholder={placeholder}
-                aria-label={placeholder}
+                placeholder={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
+                aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 onChange={(e) => {
                   setText(e.target.value)
                   if (e.target.value) forkTyped(channelId)
@@ -1744,7 +1765,7 @@ export function Composer({
                   if (e.key === 'Enter' && (!e.shiftKey || fork) && !touch && !e.nativeEvent.isComposing) {
                     e.preventDefault()
                     // Alt+Enter while the agent works: this one waits for the run to end.
-                    void send(fork ? 'fork' : e.altKey && busy ? 'queue' : undefined)
+                    void send(fork ? 'fork' : e.altKey && busy ? 'queue' : (modeNow ?? undefined))
                   }
                   if (e.key === 'Escape' && replyTo) onCancelReply()
                 }}
@@ -1761,7 +1782,7 @@ export function Composer({
                 <Icon name="smile" />
               </button>
             )}
-            {desk && choice && <InlineWays busy={busy} ready={ready || rec.phase === 'locked'} send={(w) => (recording ? sendNote(w) : void send(w))} />}
+            {desk && choice && <InlineWays busy={busy} ready={ready || rec.phase === 'locked'} mode={modeNow} choose={chooseWay} send={(w) => (recording ? sendNote(w) : void send(w))} />}
             {recording && desk && choice ? null : recording ? (
               // The same element as the mic under the finger, so the press carries on.
               <button className={`icon-button mic send${rec.zone === 'lock' ? ' plain' : ''}`} {...held} onPointerDown={(e) => recorder.press(e)} onClick={(e) => recorder.click(e.detail)} aria-label="Send voice message" title="Send (Enter)">

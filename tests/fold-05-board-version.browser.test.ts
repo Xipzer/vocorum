@@ -7,6 +7,9 @@ import type { Message, ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 let f: Fold
 let work: ThreadChannel
 let carrier: Message
@@ -39,7 +42,7 @@ async function open(size: 'desktop' | 'phone') {
   return p
 }
 
-test.skipIf(!behaviour)('a new version waits behind "is ready" and neither changes nor widens the Workspace until asked for', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !behaviour)('a new version waits behind "is ready" and neither changes nor widens the Workspace until asked for', async () => {
   await publish(plain)
   const p = await open('desktop')
   const width = await panelWidth(p)
@@ -56,7 +59,7 @@ test.skipIf(!behaviour)('a new version waits behind "is ready" and neither chang
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!stills)('stills: the agent publishes a version with typed blocks while he reads the board', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !stills)('stills: the agent publishes a version with typed blocks while he reads the board', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     await publish(plain)
     const p = await open(size)

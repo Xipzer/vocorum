@@ -11,10 +11,8 @@ import { api, signedIn, type Channel, type DeviceInfo, type HubState, type Notif
 import { applyAccent, applyTheme, savedTheme, type Theme } from './App.tsx'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
-import { saveWideWorkspace, useWideWorkspace } from './wide-workspace.ts'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
-import { saveBoardAsks, useBoardAsks } from './board-asks.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
@@ -531,11 +529,9 @@ function ThemeTiles({ value, onChange }: { value: Theme; onChange: (theme: Theme
 function AppearancePage() {
   const [theme, setTheme] = useState(savedTheme)
   const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
-  const wideBoard = useWideWorkspace()
   const columns = useColumns()
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   const linked = useLinkedList()
-  const asks = useBoardAsks()
   const pick = (value: 'cyan' | 'pink') => {
     setAccent(value)
     localStorage.setItem('accent', value)
@@ -567,20 +563,6 @@ function AppearancePage() {
           />
         </Group>
       )}
-      <Group title="Workspace">
-        <Item stack label="When an agent asks you to look at its board" note="Mark the button puts a dot on the thread’s Workspace button until you open it. Open it puts the Workspace beside the chat by itself, on a desktop. Saved on this device.">
-          <Radios
-            name="board-asks"
-            label="When an agent asks you to look at its board"
-            value={asks}
-            onChange={saveBoardAsks}
-            options={[
-              { id: 'mark', label: 'Mark the button' },
-              { id: 'open', label: 'Open it' },
-            ]}
-          />
-        </Item>
-      </Group>
       <Group title="Layout">
         <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
           <button className="button medium" onClick={resetColumns}>
@@ -599,9 +581,6 @@ function AppearancePage() {
               { id: 'shown', label: 'Always shown' },
             ]}
           />
-        </Item>
-        <Item label="Workspace beside every session" note="On a screen 3200px wide and up, a session thread opens with its Workspace as a column beside the chat. Closing the column turns this off. Saved on this device.">
-          <Switch label="Workspace beside every session" checked={wideBoard} onChange={saveWideWorkspace} />
         </Item>
       </Group>
     </Page>

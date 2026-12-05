@@ -48,12 +48,6 @@ const popout = async (p: Page, trigger: string | RegExp, panel: string) => {
   await p.locator(`${panel}.popout`).waitFor()
   return box(p, `${panel}.popout`)
 }
-const look = async (p: Page) => {
-  await thread(p, demo.thread.id)
-  await p.locator('.chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
-  await p.locator('.side-panel.workspace .ws-row', { hasText: 'notes.txt' }).click()
-  await p.locator('.side-panel.workspace.look').waitFor()
-}
 
 beforeAll(async () => {
   if (!ready) return
@@ -76,7 +70,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('from 2400px popouts and an output at full size keep their own widths', async () => {
+test.skipIf(!ready)('from 2400px popouts keep their own widths', async () => {
   for (const width of [2399, 2560]) {
     const p = await open(width, 1440)
     try {
@@ -87,8 +81,6 @@ test.skipIf(!ready)('from 2400px popouts and an output at full size keep their o
       await p.keyboard.press('Escape')
       expect((await popout(p, /^Inbox/, '.inbox-panel')).width, `Inbox at ${width}`).toBe(562)
       await p.keyboard.press('Escape')
-      await look(p)
-      expect((await box(p, '.side-panel.workspace.look')).width, `Look at ${width}`).toBe(900)
       // The split view is a docked column: it grows with a wide screen and never narrows at 2400px.
       await thread(p, demo.kimaki.id)
       await p.locator('.thread-card').first().click()
@@ -102,19 +94,16 @@ test.skipIf(!ready)('from 2400px popouts and an output at full size keep their o
 
 test.skipIf(!ready)('from 2400px a popout floats: the Activity column, an open Workspace and the chat stay where they are', async () => {
   for (const width of [2560, 3440]) {
-    // The Activity column opened from its button, and from 3200px the Workspace column beside a
-    // session, chosen in Settings.
-    const p = await open(width, 1440, { wideWorkspace: 'on', activityColumn: 'on' })
+    // The Activity column opened from its button. (The Workspace is a popover now, over the chat:
+    // workspace-popover.browser.test.ts.)
+    const p = await open(width, 1440, { activityColumn: 'on' })
     try {
       await thread(p, demo.thread.id)
       const columns = async () => ({
         chat: await box(p, '.app > .chat'),
         activity: await box(p, '.activity-pane'),
-        // From 3200px a session's Workspace stands beside the Activity column until closed.
-        workspace: width >= 3200 ? await box(p, '.side-panel.workspace') : null,
       })
       await p.getByRole('complementary', { name: 'Activity' }).waitFor()
-      if (width >= 3200) await p.getByRole('complementary', { name: 'Workspace' }).waitFor()
       const before = await columns()
       expect(before.activity.width).toBe(Math.round(width * 0.22))
       for (const [trigger, panel] of [['Threads', '.threads-panel'], ['Pinned messages', '.pins-panel'], [/^Inbox/, '.inbox-panel']] as const) {
@@ -161,16 +150,16 @@ test.skipIf(!ready)('with the member list open, Workspace, Linked sessions and S
   }
 }, 90_000)
 
-test.skipIf(!ready)('just past 1100px an output at full size and the split view dock only while the chat keeps 480px', async () => {
+test.skipIf(!ready)('just past 1100px the split view docks only while the chat keeps 480px', async () => {
   const cases = [
     // window, channel list folded, then how each panel sits and what the chat keeps
-    { width: 1101, folded: false, look: 'floats', split: 'floats' },
-    { width: 1180, folded: false, look: 'floats', split: 'floats' },
-    { width: 1280, folded: false, look: 'floats', split: 'docked' },
-    { width: 1366, folded: false, look: 'floats', split: 'docked' },
-    { width: 1440, folded: false, look: 'docked', split: 'docked' },
-    { width: 1101, folded: true, look: 'floats', split: 'docked' },
-    { width: 1280, folded: true, look: 'docked', split: 'docked' },
+    { width: 1101, folded: false, split: 'floats' },
+    { width: 1180, folded: false, split: 'floats' },
+    { width: 1280, folded: false, split: 'docked' },
+    { width: 1366, folded: false, split: 'docked' },
+    { width: 1440, folded: false, split: 'docked' },
+    { width: 1101, folded: true, split: 'docked' },
+    { width: 1280, folded: true, split: 'docked' },
   ] as const
   for (const c of cases) {
     const p = await open(c.width, 800, { 'column:side': JSON.stringify({ width: 264, collapsed: c.folded }) })
@@ -187,8 +176,6 @@ test.skipIf(!ready)('just past 1100px an output at full size and the split view 
         else expect([chat.width, side.left < chat.right], at).toEqual([c.width - rail, true])
         expect(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), at).toBe(0)
       }
-      await look(p)
-      await sits('.side-panel.workspace.look', c.look)
       await thread(p, demo.kimaki.id)
       await p.locator('.thread-card').first().click()
       await p.locator('.side-panel.split-panel .composer textarea').waitFor()

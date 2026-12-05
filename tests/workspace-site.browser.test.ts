@@ -1,0 +1,197 @@
+// A live site in the Workspace (phase 2 of the rebuild): an agent's dev server, shown through the
+// hub at a private address of its own, so he never needs a tunnel link. It runs as itself there
+// (scripts, storage, cookies), framed only from an origin that is not the app's; the bar under the
+// header has its path, Reload and the width it is drawn at; a site that stopped says so and offers
+// to ask the agent, through his message box. Until the hub serves sites, the list and the site are
+// stand-ins with the shape proposed to it.
+// FOLD_SHOTS takes the stills of the walk instead (fold-kit.ts).
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ThreadChannel } from 'discord.js'
+import type { Page } from 'playwright-core'
+import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let work: ThreadChannel
+// The site's own address: another origin than the app's, as the hub's site port is.
+const SITE = 'http://127.0.0.1:9'
+const NOW = new Date().toISOString()
+const site = (id: string, title: string, status: 'running' | 'stopped' | 'unknown', port: number, url: string) => ({
+  id, kind: 'site', title, v: 1, machine: 'kimaki', updated_at: NOW, seen_v: 1, versions: [], site: { status, port, path: '/', url },
+})
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  work = await f.demo.kimaki.threads.create({ name: 'Ship the importer' })
+  await work.send('The importer site is up in the Workspace.')
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const pop = (p: Page) => p.locator('.workspace-pop')
+const inSite = (p: Page) => p.frameLocator('.wss-frame')
+
+/** The thread with the given items, its site answering at SITE: the paths it was asked for, in order. */
+// What the relay adds to a site's pages (Fork): it says where it is, and goes back or forward when asked.
+const RELAY_SCRIPT = `<script>
+const tell = () => parent.postMessage({ type: 'vocorum/site-location', href: location.href }, '*')
+addEventListener('load', tell); addEventListener('popstate', tell); addEventListener('hashchange', tell)
+addEventListener('message', (e) => { if (e.source === parent && e.data?.type === 'vocorum/site-history') history.go(e.data.go) })
+</script>`
+
+async function open(p: Page, items: unknown[], id: string, { relay = false } = {}) {
+  const asked: string[] = []
+  // The hub lets the app frame its site addresses (asked of it with the rest; stand-in here).
+  await p.route(`${f.origin}/`, async (r) => {
+    const answer = await r.fetch()
+    const policy = (answer.headers()['content-security-policy'] ?? '').replace('frame-src ', `frame-src ${SITE} `)
+    await r.fulfill({ response: answer, headers: { ...answer.headers(), 'content-security-policy': policy } })
+  })
+  await p.route(`**/client/threads/${work.id}/workspace`, (r) => r.fulfill({ json: { thread_id: work.id, items } }))
+  await p.route(`${SITE}/**`, (r) => {
+    const url = new URL(r.request().url())
+    asked.push(url.pathname + url.search)
+    return r.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><meta charset="utf-8"><title>Importer</title><body style="margin:0;background:#fff;color:#111;font:16px sans-serif">
+<header style="display:flex;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #ddd"><b>Importer</b><nav>Runs · Sources · Settings</nav></header>
+<main style="padding:24px"><h1>Importer</h1><p><a href="/runs">Runs</a> <a href="/sources">Sources</a></p><p>Path: <span id="where"></span></p><p>Width: <span id="wide"></span></p><p>Kept: <span id="kept"></span></p></main>
+<script>
+document.getElementById('where').textContent = location.pathname
+const wide = () => { document.getElementById('wide').textContent = innerWidth }
+wide()
+addEventListener('resize', wide)
+</script>${relay ? RELAY_SCRIPT : ''}<script>
+localStorage.setItem('visits', String(Number(localStorage.getItem('visits') || 0) + 1))
+document.getElementById('kept').textContent = localStorage.getItem('visits')
+</script>`,
+    })
+  })
+  await f.go(p, `#/c/${work.id}?w=${id}`)
+  await pop(p).waitFor()
+  return asked
+}
+
+test.skipIf(!behaviour && !stills)('a live site runs as itself on its own address, with its path, Reload and width under the header', async () => {
+  const p = await f.page('desktop')
+  const asked = await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/?cap=one-time`)], 'importer')
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  // Its name in the header, where it runs on the agent's machine before its path; the first load
+  // carries the hub's link, which lets this device in.
+  expect(await pop(p).locator('.wsp-title .look-name').innerText()).toBe('Importer')
+  expect(await pop(p).locator('.wss-origin').innerText()).toBe('localhost:5173')
+  expect(asked).toEqual(['/?cap=one-time'])
+  // It runs as itself: its own origin, never the app's, with its storage.
+  expect(await p.locator('.wss-frame').getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin')
+  expect(await inSite(p).locator('html').evaluate(() => self.origin)).toBe(SITE)
+  expect(await inSite(p).locator('#kept').innerText()).toBe('1')
+  // A path he types opens on its address; Reload asks for it again.
+  const path = pop(p).getByRole('textbox', { name: 'Path' })
+  expect(await path.inputValue()).toBe('/')
+  await path.fill('settings')
+  await path.press('Enter')
+  await expect.poll(() => inSite(p).locator('#where').innerText()).toBe('/settings')
+  expect(await path.inputValue()).toBe('/settings')
+  await pop(p).getByRole('button', { name: 'Reload the site' }).click()
+  await expect.poll(() => inSite(p).locator('#kept').innerText()).toBe('3')
+  expect(asked).toEqual(['/?cap=one-time', '/settings', '/settings'])
+  // Open in the browser is the same private link.
+  expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toBe(`${SITE}/?cap=one-time`)
+
+  // Fit fills the place; 390 is drawn at a phone's width; 1440 at a desktop's, scaled down to the room.
+  const stage = (await pop(p).locator('.wss-stage').boundingBox())!
+  const frame = () => pop(p).locator('.wss-frame').boundingBox().then((b) => [Math.round(b!.width), Math.round(b!.height)])
+  expect(await frame()).toEqual([Math.round(stage.width), Math.round(stage.height)])
+  await pop(p).getByRole('radio', { name: '390' }).click()
+  await expect.poll(() => inSite(p).locator('#wide').innerText()).toBe('390')
+  expect(await frame()).toEqual([390, Math.round(stage.height)])
+  await pop(p).getByRole('radio', { name: '1440' }).click()
+  await expect.poll(() => inSite(p).locator('#wide').innerText()).toBe('1440')
+  expect(await frame()).toEqual([Math.round(stage.width), Math.round(stage.height)])
+  await still(p, 'site-1440-panel')
+  await pop(p).getByRole('button', { name: 'Cover the chat' }).click()
+  await still(p, 'site-1440-cover')
+
+  // The items menu names it with its state.
+  await pop(p).locator('.wsp-title').click()
+  expect(await p.locator('.sheet-item', { hasText: 'Importer' }).innerText()).toMatch(/Running · port 5173$/)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour && !stills)('a site that stopped says so and asks the agent through his message box; one on the app\'s own address is not framed', async () => {
+  const p = await f.page('desktop')
+  const items = [site('docs', 'Docs site', 'stopped', 4321, `${SITE}/?cap=two`), site('loose', 'Loose site', 'running', 3000, `${new URL(f.origin).origin}/`)]
+  await open(p, items, 'docs')
+  await pop(p).getByText('The site has stopped.').waitFor()
+  expect(await pop(p).locator('.wss-bar').count()).toBe(0)
+  await pop(p).getByRole('button', { name: 'Ask to restart' }).click()
+  const draft = p.locator('.app > .chat .composer textarea')
+  await expect.poll(() => draft.inputValue()).toBe('[Docs site] The site has stopped (port 4321). Please start it again.')
+  expect(await p.locator('.message', { hasText: 'Please start it again' }).count()).toBe(0)
+  await still(p, 'site-1440-stopped')
+  // A site the hub put on the app's own origin could reach the app: it is never framed.
+  await f.go(p, `#/c/${work.id}?w=loose`)
+  await pop(p).getByText('This site cannot be shown here.').waitFor()
+  expect(await p.locator('.wss-frame').count()).toBe(0)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour && !stills)('a phone: the site fills the sheet under its path, with no width to choose', async () => {
+  const p = await f.page('phone')
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/?cap=three`)], 'importer')
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  expect(await pop(p).locator('.wss-width').count()).toBe(0)
+  const [body, frame] = await Promise.all([pop(p).locator('.wsp-body').boundingBox(), pop(p).locator('.wss-frame').boundingBox()])
+  expect([Math.round(frame!.width), Math.round(frame!.height)]).toEqual([Math.round(body!.width), Math.round(body!.height)])
+  await pop(p).getByRole('button', { name: 'Full screen' }).click()
+  await still(p, 'site-phone-full')
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('with the relay\'s script, the path follows the site as he clicks in it, and Back and Forward step through it', async () => {
+  const p = await f.page('desktop')
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/?cap=four`)], 'importer', { relay: true })
+  const path = pop(p).getByRole('textbox', { name: 'Path' })
+  await expect.poll(() => path.inputValue()).toBe('/?cap=four')
+  const back = pop(p).getByRole('button', { name: 'Back', exact: true })
+  const forward = pop(p).getByRole('button', { name: 'Forward', exact: true })
+  expect([await back.isDisabled(), await forward.isDisabled()]).toEqual([true, true])
+  await inSite(p).getByRole('link', { name: 'Runs' }).click()
+  await expect.poll(() => path.inputValue()).toBe('/runs')
+  await inSite(p).getByRole('link', { name: 'Sources' }).click()
+  await expect.poll(() => path.inputValue()).toBe('/sources')
+  await back.click()
+  await expect.poll(() => path.inputValue()).toBe('/runs')
+  await expect.poll(() => inSite(p).locator('#where').innerText()).toBe('/runs')
+  expect(await forward.isDisabled()).toBe(false)
+  await forward.click()
+  await expect.poll(() => path.inputValue()).toBe('/sources')
+  await expect.poll(() => forward.isDisabled()).toBe(true)
+  await still(p, 'site-1440-relay')
+  // A site without the script (its policy forbids it) has no Back or Forward: the path is what he typed.
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour && !stills)('Services lists every site an agent launched, with its thread and state; a click shows it in its Workspace', async () => {
+  const p = await f.page('desktop')
+  const unit = { unit: 'web-api.service', kind: 'service', description: 'Web API', status: 'running', sub: 'running', pid: 41, since: NOW, restarts: 0, enabled: true, transient: false, version: null, next: null, threads: [], timer: null, runs: null }
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: true, services: [unit] } }))
+  const launched = [
+    { thread: work.id, thread_name: 'Ship the importer', machine: 'kimaki', id: 'importer', title: 'Importer', updated_at: NOW, site: { status: 'running', port: 5173, path: '/', url: `${SITE}/` } },
+    { thread: work.id, thread_name: 'Ship the importer', machine: 'kimaki', id: 'docs', title: 'Docs site', updated_at: NOW, site: { status: 'stopped', port: 4321, path: '/', url: `${SITE}/` } },
+  ]
+  await p.route('**/client/workspace', (r) => r.fulfill({ json: { items: launched } }))
+  await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`), site('docs', 'Docs site', 'stopped', 4321, `${SITE}/`)], 'importer')
+  await f.go(p, '#/overview')
+  await p.getByRole('button', { name: 'Services', exact: true }).click()
+  const panel = p.locator('.side-panel')
+  await panel.locator('.panel-section', { hasText: 'Sites' }).waitFor()
+  expect(await panel.locator('.panel-section', { hasText: 'Sites' }).innerText()).toBe('Sites\n2')
+  const rows = panel.locator('.service-row', { has: p.locator('.result-where', { hasText: 'Ship the importer' }) })
+  expect(await rows.allInnerTexts()).toEqual(['Importer\nrunning · port 5173\nShip the importer · kimaki', 'Docs site\nstopped · port 4321\nShip the importer · kimaki'])
+  await still(p, 'site-1440-services')
+  await rows.first().click()
+  await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${work.id}?w=importer@1`)
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await p.context().close()
+}, 90_000)

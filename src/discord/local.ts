@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import os from 'node:os'
+import { Readable } from 'node:stream'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { openSqlite } from '../sqlite.ts'
@@ -59,13 +60,15 @@ export class HubAdmin {
     return `http://127.0.0.1:${this.config.port}`
   }
 
-  async call<T = Record<string, unknown>>(method: string, route: string, body?: unknown, { raw = false, tries = 60 } = {}): Promise<T> {
+  // `file`: a file on disk sent as the raw body, read afresh on each try (any size, never whole in memory).
+  async call<T = Record<string, unknown>>(method: string, route: string, body?: unknown, { raw = false, tries = 60, file }: { raw?: boolean; tries?: number; file?: string } = {}): Promise<T> {
     const headers: Record<string, string> = { authorization: `Bearer ${this.token}` }
-    if (body !== undefined) headers['content-type'] = raw ? 'application/octet-stream' : 'application/json'
+    if (body !== undefined || file) headers['content-type'] = raw || file ? 'application/octet-stream' : 'application/json'
     for (let attempt = 0; attempt < tries; attempt++) {
       let response: Response
       try {
-        response = await fetch(`${this.base}${route}`, { method, headers, body: body === undefined ? undefined : raw ? new Uint8Array(body as Buffer) : JSON.stringify(body), signal: AbortSignal.timeout(300_000) })
+        const sent = file ? { body: Readable.toWeb(fs.createReadStream(file)) as unknown as RequestInit['body'], duplex: 'half' as const, headers: { ...headers, 'content-length': String((await fs.promises.stat(file)).size) } } : { body: body === undefined ? undefined : raw ? new Uint8Array(body as Buffer) : JSON.stringify(body), headers }
+        response = await fetch(`${this.base}${route}`, { method, ...sent, signal: AbortSignal.timeout(300_000) })
       } catch {
         await sleep(5000)
         continue

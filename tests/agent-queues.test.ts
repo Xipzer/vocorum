@@ -126,11 +126,13 @@ test('a queued send reaches the bot beside its text, keeps it through an edit, a
       { id: 'q-3', messageId: '1234567890123456789', queuedAt: now },
     ],
     sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' },
+    merge_auto: true,
   })
   expect(first.status).toBe(200)
   expect(await first.json()).toEqual({ stored: 3, total: 3 })
   const list = await queue(thread.id)
-  expect(list).toMatchObject({ channel_id: thread.id, machine, total: 3, vouched: true, sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' } })
+  expect(list).toMatchObject({ channel_id: thread.id, machine, total: 3, vouched: true, merge_auto: true, sleep: { until: now + 3_600_000, reason: 'rate limited until the hour' } })
+  expect((await report(thread.id, { seq: 11, items: [], merge_auto: 'yes' })).status).toBe(400)
   // A hub message speaks for itself; a message not in the thread is not linked.
   // Its author and text ride along (a device may not have that message loaded), never the bot's words.
   expect(list.items[0]).toMatchObject({ id: 'q-1', messageId: sent.id, queuedAt: now, text: 'run the tests after this, all of them', from: { kind: 'person' } })
@@ -214,6 +216,12 @@ test('an action is a click to the bot of that machine alone, and the app gets wh
     expect([gone.status, ((await gone.json()) as { reason: string }).reason]).toEqual([404, 'gone'])
     expect((await act(thread.id, { item: 'a-1', action: 'shuffle' })).status).toBe(400)
     expect(got).toHaveLength(3)
+    // Merge is for the whole list or the thread's setting, not an item.
+    answer = 'done'
+    expect(await (await act(thread.id, { item: 'all', action: 'merge' })).json()).toEqual({ custom_id: 'queue:merge:all', result: 'done' })
+    expect(await (await act(thread.id, { item: 'auto-on', action: 'merge' })).json()).toEqual({ custom_id: 'queue:merge:auto-on', result: 'done' })
+    expect((await act(thread.id, { item: 'a-1', action: 'merge' })).status).toBe(400)
+    expect(got.slice(3)).toEqual(['queue:merge:all', 'queue:merge:auto-on'])
   } finally {
     peerBot.off('interactionCreate', onPeer)
     bot!.off('interactionCreate', onBot)

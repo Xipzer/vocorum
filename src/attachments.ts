@@ -175,7 +175,7 @@ export class AttachmentStore {
 
   // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
   // kept when the request ends early.
-  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string }): Promise<AttachmentRow & { url: string }> {
+  async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null }): Promise<AttachmentRow & { url: string }> {
     const filename = safeFilename(input.filename)
     const incoming = path.join(this.dir, '.incoming')
     await fs.promises.mkdir(incoming, { recursive: true, mode: 0o700 })
@@ -192,8 +192,8 @@ export class AttachmentStore {
         filename,
         contentType: input.contentType || 'application/octet-stream',
         size,
-        durationSecs: null,
-        waveform: null,
+        durationSecs: input.durationSecs ?? null,
+        waveform: input.waveform ?? null,
         ...(await mediaSizeOfFile(file, input.contentType)),
         uploadedBy: input.uploadedBy,
       }

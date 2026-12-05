@@ -5,6 +5,8 @@ import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { openSiteInWorkspace } from './board-route.ts'
+import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
@@ -1378,7 +1380,23 @@ function ServiceRow({ service, status, onOpen }: { service: Service; status: Ser
   )
 }
 
-// Services on the hub's machine that agents started: what runs, what failed, what is scheduled.
+// A web app an agent launched: its state, where it is, and a click shows it in its thread's Workspace.
+function SiteRow({ site }: { site: LaunchedSite }) {
+  const state = site.site.status === 'running' ? 'Running' : site.site.status === 'stopped' ? 'Stopped' : 'Not checked'
+  return (
+    <button className="result service-row" onClick={() => openSiteInWorkspace(site.thread, site.id)}>
+      <span className="link-title">
+        <i className={`st ${site.site.status === 'running' ? 'ok' : 'idle'}`} role="img" aria-label={state} />
+        <b>{site.title}</b>
+        <span className="service-meta num">{state.toLowerCase()} · port {site.site.port}</span>
+      </span>
+      <span className="result-where">{[site.thread_name, site.machine].filter(Boolean).join(' · ')}</span>
+    </button>
+  )
+}
+
+// Services on the hub's machine that agents started: what runs, what failed, what is scheduled;
+// and the web apps agents launched, shown live in the Workspace.
 export function ServicesPanel({ onClose, onOpen, threadId }: { onClose: () => void; onOpen: (id: string) => void; threadId?: string }) {
   const all = useStore((d) => d.services)
   const services = threadId && all ? all.filter((s) => s.threads.includes(threadId) || all.some((t) => t.threads.includes(threadId) && t.runs === s.unit)) : all
@@ -1388,6 +1406,8 @@ export function ServicesPanel({ onClose, onOpen, threadId }: { onClose: () => vo
   useEffect(() => {
     store.loadServices().then(() => setError(null), (e: Error) => setError(e.message))
   }, [])
+  const allSites = useLaunchedSites()
+  const sites = allSites && (threadId ? allSites.filter((x) => x.thread === threadId) : allSites)
   const selected = unit ? services?.find((s) => s.unit === unit) : undefined
   if (unit && services) return <ServiceDetail unit={unit} service={selected} all={services} onBack={() => setUnit(null)} onClose={onClose} onOpen={onOpen} />
   const list = (services ?? []).filter((s) => !s.timer)
@@ -1412,7 +1432,15 @@ export function ServicesPanel({ onClose, onOpen, threadId }: { onClose: () => vo
     <Panel title="Services" icon="server" count={running.length} onClose={onClose}>
       <div className="panel-body">
         {error && <div className="error panel-pad">{error}</div>}
-        {services?.length === 0 &&
+        {sites && sites.length > 0 && (
+          <>
+            <div className="panel-section">
+              Sites <span className="num">{sites.length}</span>
+            </div>
+            {sites.map((x) => <SiteRow key={`${x.thread}:${x.id}`} site={x} />)}
+          </>
+        )}
+        {services?.length === 0 && !sites?.length &&
           (threadId ? (
             <Empty icon="server" title="No services">Services this agent runs show here.</Empty>
           ) : (

@@ -292,12 +292,31 @@ test.skipIf(!ready)('a phone: the settings sliders\' marks never run into each o
   }
 }, 60_000)
 
+test.skipIf(!ready)('a phone: the user menu goes away on a tap outside it, and its button still toggles it', async () => {
+  const { page } = await phone({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Channels' }).first().tap()
+  const menu = page.locator('.user-panel .menu-pop')
+  await page.locator('.user-panel-me').tap()
+  await menu.waitFor()
+  await page.touchscreen.tap(200, 160)
+  await menu.waitFor({ state: 'detached' })
+  // That tap only put the menu away: the list is still there, nothing under it was opened.
+  await page.waitForTimeout(300)
+  expect(await page.locator('.sidebar.open').count()).toBe(1)
+  await page.locator('.user-panel-me').tap()
+  await menu.waitFor()
+  await page.locator('.user-panel-me').tap()
+  await menu.waitFor({ state: 'detached' })
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a phone: a settings switch answers a finger within 44pt of it and looks the same', async () => {
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
   await page.locator('.menu-item', { hasText: 'User settings' }).tap()
-  await page.locator('.settings-phone-row', { hasText: 'Appearance' }).first().tap()
+  // Privacy's first switch: Appearance has none since the Workspace stopped being a column.
+  await page.locator('.settings-phone-row', { hasText: 'Privacy' }).first().tap()
   const sw = page.getByRole('switch').first()
   await sw.waitFor()
   const b = (await sw.boundingBox())!

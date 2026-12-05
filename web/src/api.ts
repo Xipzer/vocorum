@@ -68,6 +68,8 @@ export type Message = {
   private_reply?: boolean // received on the viewer-only path
   pinned?: boolean
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
+  // The agent asked him to look at something it published in the Workspace: the chat draws a card for it.
+  workspace?: { item: string; v: number; kind: 'html' | 'doc'; title: string }
   buttons_before?: { content: string; components: Component[] } // a click answer's buttons message, as this client saw it (chosen.ts)
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
@@ -133,6 +135,8 @@ export type HubStateIn = HubState & { presence?: Record<string, Presence> }
 export type HubState = {
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
   features?: string[]
+  // Where Workspace pages and the kit are served from; empty for the hub's own origin.
+  workspace_origin?: string
   voice_states?: VoiceState[]
   machine_icons?: Record<string, MachineIcon>
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.

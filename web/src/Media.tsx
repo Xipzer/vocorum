@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { highlight } from './highlight.tsx'
+import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
@@ -270,7 +271,7 @@ function fadeIn(img: HTMLImageElement | null) {
   img.addEventListener('error', done, { once: true })
 }
 
-function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: boolean; onOpen: () => void; fit?: { maxW: number; maxH: number } }) {
+function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable; spoiler?: boolean; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
   const [shown, setShown] = useState(!spoiler)
   const [failed, setFailed] = useState(false)
   // A lone image keeps its shape inside Discord's box; known sizes reserve the space.
@@ -303,6 +304,7 @@ function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: b
         )}
       </button>
       {!shown && <span className="spoiler-pill">Spoiler</span>}
+      {shown && onWorkspace && <WorkspaceButton run={onWorkspace} />}
       {image.menu}
     </div>
   )
@@ -318,9 +320,9 @@ function rowsFor(n: number): number[] {
   return out
 }
 
-export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 } }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number) => void; single?: { maxW: number; maxH: number } }) {
-  if (items.length === 1) return <MediaCell item={items[0]!} spoiler={spoilers[0]} onOpen={() => onOpen(0)} fit={single} />
-  const cell = (i: number) => <MediaCell key={`${i}-${items[i]!.url}`} item={items[i]!} spoiler={spoilers[i]} onOpen={() => onOpen(i)} />
+export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 350 }, onWorkspace }: { items: Viewable[]; spoilers: boolean[]; onOpen: (index: number) => void; single?: { maxW: number; maxH: number }; /** "Open in Workspace" on the pictures that can. */ onWorkspace?: (index: number) => (() => void) | undefined }) {
+  if (items.length === 1) return <MediaCell item={items[0]!} spoiler={spoilers[0]} onOpen={() => onOpen(0)} fit={single} onWorkspace={onWorkspace?.(0)} />
+  const cell = (i: number) => <MediaCell key={`${i}-${items[i]!.url}`} item={items[i]!} spoiler={spoilers[i]} onOpen={() => onOpen(i)} onWorkspace={onWorkspace?.(i)} />
   if (items.length === 3)
     return (
       <div className="mosaic mosaic-3">
@@ -349,6 +351,16 @@ export function Mosaic({ items, spoilers, onOpen, single = { maxW: 550, maxH: 35
 
 // --- files
 
+// "Open in Workspace": the file in the Workspace popover beside the chat (WorkspacePopover.tsx).
+function WorkspaceButton({ run, size = 20 }: { run: () => void; size?: number }) {
+  return (
+    <button className="icon-button open-in-workspace" onClick={run} aria-label="Open in Workspace" title="Open in Workspace">
+      <Icon name="sidebar" size={size} />
+    </button>
+  )
+}
+const workspaceRun = (a: Attachment) => (showsInWorkspace(a.filename, a.content_type) ? () => openInWorkspace(a.id) : undefined)
+
 function FileGlyph({ kind }: { kind: string }) {
   return (
     <span className={`file-glyph ${kind}`} aria-hidden="true">
@@ -357,6 +369,30 @@ function FileGlyph({ kind }: { kind: string }) {
         <path d="M14.5 1.5v7h7" vectorEffect="non-scaling-stroke" />
       </svg>
     </span>
+  )
+}
+
+// Where the agent asked him to look at something it published: a file's row, with Open in its place.
+// Nothing opens by itself; Open shows the version the card names in the thread's Workspace.
+export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: string; item: string; v: number; kind: 'html' | 'doc'; title: string }) {
+  const open = () => openItemInWorkspace(threadId, item, v)
+  return (
+    <div className="file-box ws-card">
+      <div className="file-row">
+        <FileGlyph kind={kind === 'html' ? 'page' : 'file'} />
+        <div className="file-meta">
+          <button className="file-link" onClick={open} title={title}>
+            {title}
+          </button>
+          <span className="file-bytes num">
+            {kind === 'html' ? 'Page' : 'Document'} in the Workspace{v > 1 ? ` · version ${v}` : ''}
+          </span>
+        </div>
+        <button className="button ws-card-open" onClick={open}>
+          Open
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -371,6 +407,7 @@ function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string;
         <span className="file-bytes num">{bytes(a.size)}</span>
       </div>
       {children}
+      {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} />}
       <a className="file-download" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
         <Icon name="download" size={20} />
       </a>
@@ -458,6 +495,7 @@ function TextAttachment({ a, ctx = NO_CTX }: { a: Attachment; ctx?: MarkdownCont
             <Icon name={source ? 'eye' : 'code'} size={24} />
           </button>
         )}
+        {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} size={24} />}
         <a className="icon-button" href={a.url} target="_blank" rel="noreferrer noopener" aria-label="View whole file" title="View whole file">
           <Icon name="external" size={24} />
         </a>
@@ -525,7 +563,7 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx, single
   const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
     <div className="attachments">
-      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} {...(single && { single })} />}
+      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} onWorkspace={(index) => workspaceRun(media[index]!)} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
         if (kind === 'audio') return voice && Voice ? <div key={a.id}>{Voice(a)}</div> : <AudioAttachment key={a.id} a={a} />

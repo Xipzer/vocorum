@@ -28,7 +28,14 @@ export const SECURITY_HEADERS = {
   'x-frame-options': 'DENY',
 }
 
-export async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, webDir: string) {
+// frames: more origins the page may frame (the hub's Workspace sites, on its private address).
+export function securityHeaders(frames: string[] = []) {
+  if (!frames.length) return SECURITY_HEADERS
+  const csp = SECURITY_HEADERS['content-security-policy'].replace("frame-src 'self'", `frame-src 'self' ${frames.join(' ')}`)
+  return { ...SECURITY_HEADERS, 'content-security-policy': csp }
+}
+
+export async function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, pathname: string, webDir: string, frames: string[] = []) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405).end()
     return
@@ -51,7 +58,7 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
   const ext = path.extname(file)
   // Hashed bundles, and emoji images in a folder named by their set's version.
   const immutable = file.includes(`${path.sep}assets${path.sep}`) || file.includes(`${path.sep}emoji${path.sep}`)
-  const headers = { ...SECURITY_HEADERS, 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' }
+  const headers = { ...securityHeaders(frames), 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' }
   // Text assets (the app bundle is ~500 KB) go out compressed, made once per file version.
   const accepts = String(req.headers['accept-encoding'] ?? '')
   const encoding = COMPRESSIBLE.has(ext) && stat.size > 1400 ? (/\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : null) : null

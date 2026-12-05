@@ -161,7 +161,8 @@ test.skipIf(!ready)('an offer the hub no longer has goes: on a refused Update no
   await page.context().close()
 }, 60_000)
 
-// Every row starts at one left edge, every control ends at one right edge, unclipped and on
+// Every row starts at one left edge, every control beside its text ends at one right edge (on a
+// phone a row's buttons take a row of their own under its text, at its start), unclipped and on
 // one line, and the gaps between rows (and between days) are all the same.
 async function layout(page: Page) {
   return page.evaluate(() => {
@@ -171,6 +172,8 @@ async function layout(page: Page) {
     const logs = [...document.querySelectorAll('.changelog')]
     const gaps = (items: Element[]) => items.slice(1).map((el, i) => box(el).top - box(items[i]!).bottom)
     const controls = [...document.querySelectorAll('.settings-item-control')]
+    const beside = controls.filter((el) => box(el).top < box(el.previousElementSibling!).bottom)
+    const under = controls.filter((el) => !beside.includes(el))
     // Not clipped, and its text (if any) on one line. A switch's 44pt touch area reaches past
     // it unseen under a finger, so a switch counts as unclipped when its own box fits its row.
     const oneLine = (el: Element) => {
@@ -184,7 +187,10 @@ async function layout(page: Page) {
       items: lefts('.settings-group .settings-item'),
       dates: lefts('.changelog-date'),
       lines: lefts('.changelog-lines > li'),
-      rights: controls.map((el) => Math.round(box(el).right)),
+      controls: controls.length,
+      rights: beside.map((el) => Math.round(box(el).right)),
+      buttons: controls.filter((el) => el.querySelector('.button')).length,
+      under: under.map((el) => ({ button: Boolean(el.querySelector('.button')), left: Math.round(box(el).left - box(el.closest('.settings-item')!).left) })),
       unclipped: [...controls.flatMap((el) => [...el.children]), ...document.querySelectorAll('.changelog-date')].map(oneLine),
       lineGaps: days.flatMap((d) => gaps([...d.querySelectorAll('.changelog-lines > li')])),
       dayGaps: logs.flatMap((log) => gaps([...log.querySelectorAll('.changelog-day')])),
@@ -200,7 +206,9 @@ for (const [name, phone] of [['the dialog', false], ['a phone', true]] as const)
     await page.locator('.changelog-lines > li').nth(phone ? 5 : 6).waitFor()
     const l = await layout(page)
     expect(l.lines).toHaveLength(phone ? 6 : 7)
-    expect([l.items.length, l.rights.length, l.unclipped.length, l.dayGaps.length]).toEqual(phone ? [2, 2, 5, 2] : [4, 4, 8, 2])
+    expect([l.items.length, l.controls, l.unclipped.length, l.dayGaps.length]).toEqual(phone ? [2, 2, 5, 2] : [4, 4, 8, 2])
+    expect(l.under, 'buttons under their text on a phone only').toEqual(phone ? Array(l.buttons).fill({ button: true, left: 0 }) : [])
+    expect(l.buttons).toBeGreaterThan(0)
     for (const edges of [l.items, l.dates, l.lines, l.rights]) expect(new Set(edges).size, JSON.stringify(edges)).toBe(1)
     expect(l.unclipped.every(Boolean), JSON.stringify(l.unclipped)).toBe(true)
     for (const gaps of [l.lineGaps, l.dayGaps, l.headGaps]) expect(same(gaps), JSON.stringify(gaps)).toBe(true)

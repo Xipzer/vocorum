@@ -59,10 +59,11 @@ const shell = `(() => {
 })()`
 
 // `home`: the 34pt home bar's inset (a web view that ends at the keyboard's top has none there).
-async function open(features: string[], home = true) {
+async function open(features: string[], home = true, storage: Record<string, string> = {}) {
   const context = await browser.newContext({ viewport: SCREEN, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'dark', reducedMotion: 'no-preference', userAgent: IPHONE, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   await context.addInitScript(shell)
+  if (Object.keys(storage).length) await context.addInitScript((pairs) => { for (const [k, v] of Object.entries(pairs)) localStorage.setItem(k, v) }, storage)
   await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.50', platform: 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'phone', pendingLink: null, features } }))
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   if (home) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { bottom: HOME } } as never)
@@ -277,6 +278,62 @@ test.skipIf(!ready)('overlay: the box\'s move is dated from when the app says it
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('overlay: an app that says when the keyboard first moved: coming up, the box waits for it, then keeps to the keyboard\'s curve', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay', 'keyboard-moving'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  const moves = () => page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').map((a) => [a.playState, a.currentTime === null ? null : Math.round(Number(a.currentTime))]))
+  // Announced now; the keyboard not seen moving yet: the box stands still at its start.
+  await page.evaluate(([height, curve]) => {
+    const r = document.documentElement
+    r.dataset['kbAt'] = String(Date.now())
+    r.style.setProperty('--kb-duration', '383ms'); r.style.setProperty('--kb-curve', curve as string)
+    r.style.setProperty('--kb-height', `${height}px`)
+    r.dataset['kb'] = 'open'
+  }, [KEYBOARD, CURVE] as const)
+  await page.waitForTimeout(60)
+  const held = await moves()
+  expect(held.length).toBeGreaterThanOrEqual(2)
+  for (const [state, at] of held) expect([state, at]).toEqual(['paused', 0])
+  // First moved 90 ms after the announcement (as the first time after a launch): the box sets off
+  // on the curve as begun 28 ms before that, so it is where the keyboard is.
+  const t = await page.evaluate(() => {
+    const r = document.documentElement
+    const moved = Number(r.dataset['kbAt']) + 90
+    r.dataset['kbMoving'] = String(moved)
+    return Date.now() - (moved - 28)
+  })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)))
+  for (const [state, at] of await moves()) {
+    expect(state).toBe('running')
+    expect(at!).toBeGreaterThanOrEqual(t - 4)
+    expect(at!).toBeLessThanOrEqual(t + 40)
+  }
+  await settle(page)
+  expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD - 10)
+  // Going down it keeps to the announcement: no waiting.
+  await page.evaluate(() => {
+    const r = document.documentElement
+    r.dataset['kbAt'] = String(Date.now())
+    r.style.setProperty('--kb-height', '0px')
+    r.dataset['kb'] = 'closed'
+  })
+  for (const [state] of await moves()) expect(state).toBe('running')
+  await settle(page)
+  // Up again, and the app never says it moved: after 150 ms it goes as announced.
+  await page.evaluate((height) => {
+    const r = document.documentElement
+    r.dataset['kbAt'] = String(Date.now())
+    r.style.setProperty('--kb-height', `${height}px`)
+    r.dataset['kb'] = 'open'
+  }, KEYBOARD)
+  await expect.poll(async () => (await moves()).every(([state]) => state === 'running') || (await moves()).length === 0, { timeout: 2000 }).toBe(true)
+  await settle(page)
+  expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD - 10)
+  await page.context().close()
+}, 60_000)
+
 // The + sheet where the keyboard lies over the page: it takes no room and the box is lifted over
 // it as over the keyboard, by the same transform.
 const sheetState = (page: Page) => page.evaluate(() => {
@@ -365,6 +422,27 @@ test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the b
   await atEnd(page)
   await page.context().close()
 }, 90_000)
+
+test.skipIf(!ready)('overlay: before the first keyboard of a launch the + sheet is as tall as the last keyboard this phone showed', async () => {
+  // A keyboard shown is remembered on the device, for its width.
+  let page = await open(['keyboard', 'keyboard-overlay', 'photos'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await page.locator('.composer textarea').tap()
+  await overlay(page, true)
+  await settle(page)
+  expect(await page.evaluate(() => localStorage.getItem(`vocorum.keyboard-height.${innerWidth}`))).toBe(String(KEYBOARD))
+  await page.context().close()
+  // The next launch, its keyboard not shown yet: the sheet stands where that keyboard will
+  // (here 347pt, a real phone's), so the box does not move when the keyboard takes its place.
+  page = await open(['keyboard', 'keyboard-overlay', 'photos'], true, { [`vocorum.keyboard-height.${SCREEN.width}`]: '347' })
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.icon-button.attach').tap()
+  await page.locator('.attach-sheet').waitFor()
+  await settle(page)
+  expect((await sheetState(page)).sheet).toEqual([SCREEN.height - 347, SCREEN.height])
+  await page.context().close()
+}, 60_000)
 
 test.skipIf(!ready)('overlay: a + sheet shorter than the keyboard: the box comes down to it as the keyboard goes, and back up as it comes', async () => {
   // No photo library: the sheet is its bar alone.

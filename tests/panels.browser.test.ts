@@ -15,6 +15,9 @@ import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 import { createClient } from '@libsql/client'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 // A solid-colour PNG of the given size, so tests need no image files.
 function png(width: number, height: number, [r, g, b]: [number, number, number]) {
@@ -1383,7 +1386,7 @@ test.skipIf(!ready)('a handoff uses the message width and can be read to the end
   } finally { await p.close() }
 })
 
-test.skipIf(!ready)('workspace: a thread\'s outputs, waiting items and versions in one panel; Look opens docs, tables and compares', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !ready)('workspace: a thread\'s outputs, waiting items and versions in one panel; Look opens docs, tables and compares', async () => {
   const { ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = await import('discord.js')
   const file = (name: string, data: Buffer | string) => new AttachmentBuilder(Buffer.from(data), { name })
   const notes = '# Weekly build report\n\nBuild times are **stable**: 4.1 min against 4.3 min last week.\n\n## Pipelines\n| Pipeline | Runs | Median |\n|---|---|---|\n| web | 212 | 4.1 min |\n| api | 148 | 6.0 min |\n'

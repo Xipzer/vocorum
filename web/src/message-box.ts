@@ -41,6 +41,18 @@ export function focusBox(box: HTMLTextAreaElement) {
   if (fresh) box.setSelectionRange(box.value.length, box.value.length)
 }
 
+/** Put text into the open chat's message box at its caret, as if typed; false when there is no box to take it. */
+export function typeIntoBox(text: string): boolean {
+  const box = messageBox()
+  if (!box || box.disabled || box.readOnly) return false
+  focusBox(box)
+  if (!document.execCommand('insertText', false, text)) {
+    box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  return true
+}
+
 /** A field takes its own typing and pastes. */
 export const editable = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 

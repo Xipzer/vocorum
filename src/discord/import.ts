@@ -9,6 +9,8 @@
 // skipped next time.
 
 import fs from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import type { HubConfig, HubPaths } from '../config.ts'
 import { withComponentFiles } from '../mirror-files.ts'
@@ -25,7 +27,6 @@ type Attachment = { id: string; filename: string; url?: string; size?: number }
 type Message = { id: string; channel_id: string; author: User; content?: string; timestamp?: string; type?: number; attachments?: Attachment[]; embeds?: unknown[]; components?: unknown[]; reactions?: Array<{ emoji: { id: string | null; name: string | null; animated?: boolean }; count: number }>; sticker_items?: unknown[] }
 type Guild = { id: string; name: string; icon?: string | null; owner_id?: string }
 
-const MAX_FILE = 50 * 1024 * 1024
 // Message Content intent (or its limited form): without it Discord sends empty text for other people's messages.
 const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 
@@ -202,7 +203,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
         if (options.files !== false) {
-          const files = await copyFiles(rest, hub, c.id, messages)
+          const files = await copyFiles(rest, hub, c.id, messages, dir)
           stats.files_copied += files.copied
           stats.files_missing += files.missing
           stats.files_failed += files.failed
@@ -306,30 +307,48 @@ const isCdn = (url: string | undefined) => {
   }
 }
 
+// A picture the server shows (icon, avatar, emoji): small, read whole.
 async function download(url: string): Promise<Buffer | null | 'gone'> {
   if (!isCdn(url)) return null
   try {
     const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(120_000) })
     if (res.status === 404 || res.status === 403) return 'gone'
     if (!res.ok) return null
-    const data = Buffer.from(await res.arrayBuffer())
-    return data.length > MAX_FILE ? null : data
+    return Buffer.from(await res.arrayBuffer())
   } catch {
     return null
   }
 }
 
-async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[]) {
+// A message's file, of any size: to a file of the job's own, never whole into memory; the caller deletes it.
+async function downloadFile(url: string, into: string): Promise<string | null | 'gone'> {
+  if (!isCdn(url)) return null
+  const file = path.join(into, `file-${process.pid}-${Math.random().toString(36).slice(2)}`)
+  try {
+    const answered = new AbortController()
+    const timer = setTimeout(() => answered.abort(), 120_000)
+    const res = await fetch(url, { redirect: 'error', signal: answered.signal }).finally(() => clearTimeout(timer))
+    if (res.status === 404 || res.status === 403) return 'gone'
+    if (!res.ok || !res.body) return null
+    await pipeline(Readable.fromWeb(res.body as import('node:stream/web').ReadableStream), fs.createWriteStream(file, { mode: 0o600 }))
+    return file
+  } catch {
+    await fs.promises.rm(file, { force: true })
+    return null
+  }
+}
+
+async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, messages: Message[], into: string) {
   const all = messages.flatMap((m) => (m.attachments ?? []).map((a) => ({ message: m.id, a })))
   // And what earlier runs left on Discord in messages not read again this time.
   const tried = new Set(all.map(({ message, a }) => `${message}/${a.id}`))
   const left = (await hub.call<{ files: Array<{ message_id: string; id: string; url: string; size: number | null }> }>('POST', '/admin/mirror/files-left', { channel_id: channelId })).files ?? []
   for (const f of left) if (!tried.has(`${f.message_id}/${f.id}`)) all.push({ message: f.message_id, a: { id: f.id, filename: '', url: f.url, ...(f.size !== null && { size: f.size }) } })
-  const todo = all.filter(({ a }) => isCdn(a.url) && (a.size ?? 0) <= MAX_FILE)
+  const todo = all.filter(({ a }) => isCdn(a.url))
   let copied = 0
   let missing = 0
   // A file that is not on Discord's file servers cannot be fetched: never silently skipped,
-  // so the channel is not done and the purge keeps its message. Too-big files stay on Discord.
+  // so the channel is not done and the purge keeps its message.
   let failed = all.filter(({ a }) => !isCdn(a.url)).length
   for (let i = 0; i < todo.length; i += 50) {
     const batch = todo.slice(i, i + 50)
@@ -337,12 +356,16 @@ async function copyFiles(rest: DiscordRest, hub: HubAdmin, channelId: string, me
     const refreshed = await rest.call<{ refreshed_urls: Array<{ original: string; refreshed: string }> }>('POST', '/attachments/refresh-urls', { attachment_urls: batch.map((b) => b.a.url) })
     const fresh = new Map((refreshed.data?.refreshed_urls ?? []).map((r) => [r.original, r.refreshed]))
     for (const { message, a } of batch) {
-      const data = await download(fresh.get(a.url!) ?? a.url!)
-      if (data === 'gone') {
+      const file = await downloadFile(fresh.get(a.url!) ?? a.url!, into)
+      if (file === 'gone') {
         await hub.call('POST', `/admin/mirror/attachments/${message}/${a.id}/missing`, {})
         missing++
-      } else if (data) {
-        await hub.call('POST', `/admin/mirror/attachments/${message}/${a.id}`, data, { raw: true })
+      } else if (file) {
+        try {
+          await hub.call('POST', `/admin/mirror/attachments/${message}/${a.id}`, undefined, { file })
+        } finally {
+          await fs.promises.rm(file, { force: true })
+        }
         copied++
       } else failed++
     }

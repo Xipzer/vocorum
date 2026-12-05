@@ -1,6 +1,6 @@
 // Row 1 of the fold defaults: an agent's board published with `open: true` marks the thread's
-// Workspace button instead of opening the Workspace beside the chat. "Open it" in Settings keeps
-// the old behaviour. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
+// Workspace button instead of opening the Workspace. Since the Workspace became a popover it opens
+// only from his click: the old "Open it" choice in Settings opens nothing either. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Message, ThreadChannel } from 'discord.js'
@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(async () => { if (ready) await f.stop() })
 
 const thread = () => `#/c/${work.id}`
-const region = (p: Page) => p.getByRole('region', { name: 'Agent board' })
+const region = (p: Page) => p.getByRole('complementary', { name: 'Workspace' })
 const button = (p: Page) => p.locator('.chat-header .chat-actions button[aria-label^="Workspace"]')
 let version = 1
 async function ask(p: Page) {
@@ -51,18 +51,19 @@ test.skipIf(!behaviour)('a board the agent asks to show marks the Workspace butt
   expect(await p.evaluate(() => document.activeElement?.matches('.composer textarea'))).toBe(true)
   await button(p).click()
   await region(p).getByText('Ready for your review').waitFor()
-  await p.getByRole('complementary', { name: 'Workspace' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await region(p).getByRole('button', { name: 'Close', exact: true }).click()
   await region(p).waitFor({ state: 'detached' })
   expect(await button(p).getAttribute('class')).not.toContain('with-dot')
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)('"Open it" in Settings opens the Workspace for the agent, as before', async () => {
+test.skipIf(!behaviour)('the old "Open it" choice opens nothing: the request marks the button', async () => {
   const p = await f.page('desktop', { boardAsks: 'open' })
   await f.go(p, thread())
   await p.locator('.composer textarea').focus()
   await ask(p)
-  await region(p).waitFor()
+  await expect.poll(() => button(p).getAttribute('class')).toContain('with-dot')
+  expect(await region(p).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

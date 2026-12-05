@@ -12,6 +12,9 @@ import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache)
@@ -42,7 +45,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)("a board's table block keeps its own height limit over the base sheet's", async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !ready)("a board's table block keeps its own height limit over the base sheet's", async () => {
   const device = await pairedDevice(hub, 'Order desk')
   const rows = Array.from({ length: 40 }, (_, i) => [`row ${i}`, String(i)])
   const table = '```board:table\n' + JSON.stringify({ columns: ['Name', 'Value'], rows }) + '\n```'

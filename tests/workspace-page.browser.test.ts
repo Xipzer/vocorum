@@ -1,0 +1,298 @@
+// The Workspace with what an agent published (phase 1 of the rebuild): a page it wrote is listed
+// with the thread's files and shown live in a frame with no origin; the page puts words in his
+// message box for him to send, opens a link only after he agrees, and learns the size it is
+// shown at; its source, versions and download are in the header; a document opens in the same
+// viewers as a file; an action reaches the agent that published the page; an agent asking him
+// to look marks the button and opens nothing.
+// FOLD_SHOTS takes the stills of the walk instead (fold-kit.ts).
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ThreadChannel } from 'discord.js'
+import type { Page } from 'playwright-core'
+import { behaviour, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+
+const kit = fs.existsSync(path.join(webDir, 'workspace-kit/manifest.json'))
+let f: Fold
+let work: ThreadChannel
+const sample = fs.readFileSync(path.resolve(import.meta.dirname, '../web/workspace-kit/sample.html'), 'utf8')
+// The sample dashboard, with a line that says what the Workspace told it and a link to ask for.
+const page = (title: string) =>
+  sample.replace('<title>Deploy dashboard</title>', `<title>${title}</title>`).replace(
+    '</main>',
+    `<p class="vk-row"><button class="vk-btn" id="status">Open the status page</button><span id="told"></span><span id="out"></span></p></main>
+<script type="module">
+import { vk } from '/kit/v1/kit.js'
+vk.onContext((c) => { document.getElementById('told').textContent = [c.theme, c.displayMode, c.containerDimensions?.width].join(' ') })
+document.getElementById('status').onclick = async () => { const r = await vk.openLink('https://status.example.com/deploys'); document.getElementById('out').textContent = r.ok ? 'opened' : r.error }
+document.addEventListener('vk:result', (e) => { document.getElementById('out').textContent = e.detail.ok ? 'done' : e.detail.error })
+</script>`,
+  )
+const notes = ['# Rollout notes', '', 'The importer goes out in **three** steps.', '', '| Step | When |', '| --- | --- |', '| canary | Monday |', '| half | Wednesday |', '| all | Friday |'].join('\n')
+
+const put = (id: string, body: string, headers: Record<string, string>) =>
+  fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, ...headers }, body }).then(async (r) => {
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`)
+    return (await r.json()) as { id: string; v: number }
+  })
+
+beforeAll(async () => {
+  if (!ready || !kit) return
+  f = await startFold()
+  work = await f.demo.kimaki.threads.create({ name: 'Ship the importer' })
+  await work.send('Building the deploy dashboard.')
+  await waitFor(() => f.hub.sessions.summaryOf(work.id)?.machine)
+  await put('rollout-notes', notes, { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': encodeURIComponent('Rollout notes') })
+  await put('deploy-dash', page('Deploy dashboard'), { 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': encodeURIComponent('Deploy dashboard') })
+  await work.send('The dashboard is in the Workspace.\n-# *kimaki ⋅ main ⋅ 2m 05s ⋅ 7% ⋅ claude-opus-5-5*')
+  await f.hub.sessions.recompute(work.id)
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const pop = (p: Page) => p.locator('.workspace-pop')
+const inPage = (p: Page) => p.frameLocator('.wsp-frame')
+const hashOf = (p: Page) => p.evaluate(() => location.hash)
+async function openThread(p: Page) {
+  // The test hub's gate is a header on every request of the window. A page with no origin asks
+  // for the kit's script across origins, and with that header the browser asks leave first (a
+  // preflight), which no browser does without it: a route lets the preflight through.
+  await p.route('**/kit/**', (r) => r.continue())
+  await f.go(p, `#/c/${work.id}`)
+  await p.locator('.app > .chat .composer textarea').waitFor()
+  await p.locator('.message', { hasText: 'The dashboard is in the Workspace' }).waitFor()
+}
+// A phone has the Workspace in the sheet under the thread's name.
+async function openOnPhone(p: Page) {
+  await p.locator('.app > .chat .chat-header .chat-title').click()
+  await p.locator('.sheet-item', { hasText: /^Workspace/ }).click()
+}
+const workspaceButton = (p: Page) => p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ })
+
+test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no origin, and talks to the Workspace only through the bridge', async () => {
+  const p = await f.page('desktop')
+  await openThread(p)
+  expect(await pop(p).count()).toBe(0)
+  await workspaceButton(p).click()
+  // The newest thing the agent published is shown, and the address names it.
+  await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
+  await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=deploy-dash@1`)
+  expect(await pop(p).locator('.wsp-title .look-name').innerText()).toBe('Deploy dashboard')
+  // The frame has scripts and forms, and no origin of its own.
+  expect(await p.locator('.wsp-frame').getAttribute('sandbox')).toBe('allow-scripts allow-forms allow-modals')
+  expect(await inPage(p).locator('html').evaluate(() => self.origin)).toBe('null')
+  // It fills the popover's body, edge to edge.
+  const [body, frame] = await Promise.all([pop(p).locator('.wsp-body').boundingBox(), p.locator('.wsp-frame').boundingBox()])
+  expect([Math.round(frame!.x), Math.round(frame!.width), Math.round(frame!.height)]).toEqual([Math.round(body!.x), Math.round(body!.width), Math.round(body!.height)])
+  // The Workspace told it the theme, that it is shown as a panel, and how wide.
+  await expect.poll(() => inPage(p).locator('#told').innerText()).toBe(`dark inline ${Math.round(frame!.width)}`)
+
+  // Words for the agent go into his message box, named for the page; nothing is sent.
+  await inPage(p).getByRole('button', { name: 'Ask about the slow deploy' }).click()
+  const draft = p.locator('.app > .chat .composer textarea')
+  await expect.poll(() => draft.inputValue()).toBe('[Deploy dashboard] Why did the 14:20 deploy take 9 minutes?')
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('done')
+  expect(await p.locator('.message', { hasText: 'Why did the 14:20 deploy' }).count()).toBe(0)
+  // A page cannot fill the box again within the second.
+  await draft.fill('')
+  await inPage(p).getByRole('button', { name: 'Ask about the slow deploy' }).click()
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('Too soon after the last message.')
+  expect(await draft.inputValue()).toBe('')
+
+  // A link opens only after he agrees; refused, the page hears so.
+  await inPage(p).getByRole('button', { name: 'Open the status page' }).click()
+  const ask = p.getByRole('dialog', { name: 'Open this link?' })
+  expect(await ask.locator('.wsp-link-url').innerText()).toBe('https://status.example.com/deploys')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('The link was not opened.')
+  // An action goes to the agent that published the page, by name and with its data, and the page hears it was taken.
+  await inPage(p).getByRole('button', { name: 'Deploy main' }).click()
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('done')
+  expect(f.demo.workspaceClicks).toHaveLength(1)
+  const [, item, v, action] = f.demo.workspaceClicks[0]!.split(':')
+  expect([item, v]).toEqual(['deploy-dash', '1'])
+  const asked = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/actions/${action}`, { headers: { authorization: `Bot ${f.demo.credential}` } }).then((r) => r.json()) as { name: string; data: unknown; user: { id: string } }
+  expect([asked.name, asked.data, asked.user.id]).toEqual(['deploy', { branch: 'main' }, f.owner])
+
+  // Cover tells the page it has the room; words for the message box bring the Panel back, so he sees them.
+  await pop(p).getByRole('button', { name: 'Cover the chat' }).click()
+  await expect.poll(() => inPage(p).locator('#told').innerText()).toMatch(/^dark fullscreen \d+$/)
+  await p.waitForTimeout(1000)
+  await inPage(p).getByRole('button', { name: 'Ask about the slow deploy' }).click()
+  await expect.poll(() => pop(p).getAttribute('data-mode')).toBe('panel')
+  await expect.poll(() => draft.inputValue()).toBe('[Deploy dashboard] Why did the 14:20 deploy take 9 minutes?')
+  await draft.fill('')
+
+  // Source shows what the agent sent; the page comes back as it was.
+  await pop(p).getByRole('button', { name: "Show the page's source" }).click()
+  await pop(p).locator('.look-code', { hasText: '<title>Deploy dashboard</title>' }).waitFor()
+  expect(await p.locator('.wsp-frame').count()).toBe(0)
+  await pop(p).getByRole('button', { name: 'Show the page' }).click()
+  await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
+  expect(await pop(p).getByRole('link', { name: 'Download' }).getAttribute('download')).toBe('deploy-dash.html')
+  expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toMatch(/\/w\/\d+\/deploy-dash\.html\?ex=/)
+
+  // The menu lists what the agent published before the thread's files; its document opens in the same viewer as a file.
+  await pop(p).locator('.wsp-title').click()
+  expect(await p.locator('.sheet-item .sheet-item-text').allTextContents()).toEqual([expect.stringMatching(/^Deploy dashboard/), expect.stringMatching(/^Rollout notes/)])
+  await p.locator('.sheet-item', { hasText: 'Rollout notes' }).click()
+  await pop(p).locator('.look-doc h1', { hasText: 'Rollout notes' }).waitFor()
+  await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=rollout-notes@1`)
+  expect(await pop(p).getByRole('button', { name: 'Show in the thread' }).count()).toBe(0)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to look marks the button and opens nothing, and what he has seen is kept', async () => {
+  const p = await f.page('desktop')
+  await openThread(p)
+  // Nothing is open: the agent publishes a second version and asks him to look.
+  await put('deploy-dash', page('Deploy dashboard, second cut'), { 'content-type': 'text/html', 'x-ws-show': '1' })
+  await expect.poll(() => workspaceButton(p).getAttribute('aria-label')).toBe('Workspace: the agent asks you to look')
+  // The chat has a card where it asked: a file's row with the item's name, what it is, and Open on its right edge.
+  const card = p.locator('.message .ws-card').last()
+  await card.waitFor()
+  expect(await card.locator('.file-meta').innerText()).toBe('Deploy dashboard\nPage in the Workspace · version 2')
+  const [row, open] = await Promise.all([card.locator('.file-row').boundingBox(), card.getByRole('button', { name: 'Open', exact: true }).boundingBox()])
+  expect(Math.round(open!.height)).toBe(32)
+  expect(Math.round(row!.y + row!.height / 2)).toBe(Math.round(open!.y + open!.height / 2))
+  await p.waitForTimeout(400)
+  expect(await pop(p).count()).toBe(0)
+  // Open shows the version the card names, and the address says so.
+  await card.getByRole('button', { name: 'Open', exact: true }).click()
+  await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
+  expect(await pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+  expect(await hashOf(p)).toBe(`#/c/${work.id}?w=deploy-dash@2`)
+  await expect.poll(() => workspaceButton(p).getAttribute('aria-label')).toBe('Workspace')
+  // The hub has what he looked at, for his other devices.
+  await expect.poll(async () => ((await p.evaluate((id) => fetch(`/client/threads/${id}/workspace`).then((r) => r.json()), work.id)) as { items: Array<{ id: string; seen_v: number }> }).items.find((i) => i.id === 'deploy-dash')?.seen_v).toBe(2)
+  // Asked while this device was away: a window opened afterwards has the button marked from the
+  // card in the chat, until that version has been looked at.
+  await pop(p).getByRole('button', { name: 'Close', exact: true }).click()
+  await put('rollout-notes', notes + '\n\nA fourth step.', { 'content-type': 'text/markdown', 'x-ws-show': '1' })
+  const later = await f.page('desktop')
+  await openThread(later)
+  await expect.poll(() => workspaceButton(later).getAttribute('aria-label')).toBe('Workspace: the agent asks you to look')
+  expect(await pop(later).count()).toBe(0)
+  await later.locator('.message .ws-card', { hasText: 'Rollout notes' }).last().getByRole('button', { name: 'Open', exact: true }).click()
+  await pop(later).locator('.look-doc', { hasText: 'A fourth step.' }).waitFor()
+  await expect.poll(() => workspaceButton(later).getAttribute('aria-label')).toBe('Workspace')
+  await later.context().close()
+  // Looked at there: after a reload here the button is not marked either.
+  await p.reload()
+  await openThread(p)
+  await p.locator('.message .ws-card').last().waitFor()
+  await p.waitForTimeout(600)
+  expect(await workspaceButton(p).getAttribute('aria-label')).toBe('Workspace')
+  await p.locator('.message .ws-card', { hasText: 'Deploy dashboard' }).last().getByRole('button', { name: 'Open', exact: true }).click()
+  await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
+  // The version before is a step away, and the address says which is shown. It cannot ask the agent: only the newest can.
+  await pop(p).getByRole('button', { name: 'Older version' }).click()
+  await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=deploy-dash@1`)
+  await expect.poll(() => inPage(p).locator('title').evaluate((t) => t.textContent)).toBe('Deploy dashboard')
+  const clicks = f.demo.workspaceClicks.length
+  await inPage(p).getByRole('button', { name: 'Deploy main' }).click()
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('Only the newest version of a page can ask its agent.')
+  expect(f.demo.workspaceClicks).toHaveLength(clicks)
+  await pop(p).getByRole('button', { name: 'Newer version' }).click()
+  // A third version while it is open and shown: the newest is shown, and nothing is marked.
+  await put('deploy-dash', page('Deploy dashboard, third cut'), { 'content-type': 'text/html', 'x-ws-show': '1' })
+  await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe('v3/3')
+  await expect.poll(() => inPage(p).locator('title').evaluate((t) => t.textContent)).toBe('Deploy dashboard, third cut')
+  expect(await workspaceButton(p).getAttribute('aria-label')).toBe('Workspace')
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour || !kit)('a phone: the page fills the sheet, and words for the message box bring the sheet down to it', async () => {
+  const p = await f.page('phone')
+  await openThread(p)
+  // From the dashboard's card in the chat: the sheet opens on it.
+  await p.locator('.message .ws-card', { hasText: 'Deploy dashboard' }).last().getByRole('button', { name: 'Open', exact: true }).tap()
+  await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
+  const [sheet, frame] = await Promise.all([pop(p).boundingBox(), p.locator('.wsp-frame').boundingBox()])
+  expect([Math.round(frame!.x), Math.round(frame!.width)]).toEqual([Math.round(sheet!.x), Math.round(sheet!.width)])
+  expect(Math.round(frame!.y + frame!.height)).toBe(Math.round(sheet!.y + sheet!.height))
+  await pop(p).getByRole('button', { name: 'Full screen' }).click()
+  await expect.poll(() => inPage(p).locator('#told').innerText()).toMatch(/^dark fullscreen 390$/)
+  await inPage(p).getByRole('button', { name: 'Ask about the slow deploy' }).click()
+  await expect.poll(() => pop(p).getAttribute('data-mode')).toBe('peek')
+  await expect.poll(() => p.locator('.app > .chat .composer textarea').inputValue()).toBe('[Deploy dashboard] Why did the 14:20 deploy take 9 minutes?')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour || !kit)('inside the app a page loads the app\'s own way to the hub; an app from before that offers the download', async () => {
+  // A stand-in for the app around the page, and what it says it can do.
+  const inApp = async (features: string[]) => {
+    const p = await f.page('desktop')
+    await p.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { metadata: {}, transformCallback: (f) => { window.onAppEvent = f; return 1 }, invoke: async (cmd, args) => { window.calls.push([cmd, args]); if (cmd === 'events_subscribe') setTimeout(() => window.onAppEvent && window.onAppEvent({ index: 0, message: { t: 'HELLO', d: {} } }), 0); return cmd === 'window_maximized' ? false : null } }`)
+    await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.60', platform: 'linux', paired: true, signedOut: false, origin: f.origin, device: 'Laptop', pendingLink: null, update: null, features } }))
+    await openThread(p)
+    await p.locator('.message .ws-card', { hasText: 'Deploy dashboard' }).last().getByRole('button', { name: 'Open', exact: true }).click()
+    await pop(p).waitFor()
+    return p
+  }
+  // It can: the app is told where the hub serves pages, and the frame takes the app's address for the page.
+  let p = await inApp(['workspace'])
+  await p.locator('.wsp-frame').waitFor({ state: 'attached' })
+  expect(await p.locator('.wsp-frame').getAttribute('src')).toMatch(/^hubws:\/\/localhost\/w\/\d+\/deploy-dash\.html\?ex=/)
+  expect(await p.evaluate(() => (window as unknown as { calls: Array<[string, unknown]> }).calls.filter(([cmd]) => cmd === 'workspace_origin'))).toEqual([['workspace_origin', { origin: '' }]])
+  // Open in the browser still names the hub, which a browser outside the app can open.
+  expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toMatch(new RegExp(`^${f.origin}/w/\\d+/deploy-dash\\.html`))
+  await p.context().close()
+  // It cannot: no frame is tried; the page's download is offered, and its source can still be read.
+  p = await inApp([])
+  await pop(p).getByText('This version of the app cannot show pages.').waitFor()
+  expect(await p.locator('.wsp-frame').count()).toBe(0)
+  expect(await pop(p).getByRole('link', { name: 'Download deploy-dash.html' }).getAttribute('download')).toBe('deploy-dash.html')
+  expect(await pop(p).getByRole('button', { name: 'Reload the page' }).count()).toBe(0)
+  await pop(p).getByRole('button', { name: "Show the page's source" }).click()
+  await pop(p).locator('.look-code', { hasText: '<title>Deploy dashboard' }).waitFor()
+  await p.context().close()
+}, 90_000)
+
+for (const [name, size] of [['1440', 'desktop'], ['3840', { width: 3840, height: 2160 }], ['phone', 'phone']] as const) {
+  test.skipIf(!stills || !kit)(`stills: the agent's page at ${name}`, async () => {
+    const p = await f.page(size)
+    await openThread(p)
+    // The card where the agent asked him to look.
+    if (!(await p.locator('.message .ws-card').count())) {
+      await put('rollout-notes', notes, { 'content-type': 'text/markdown', 'x-ws-show': '1' })
+      await put('deploy-dash', page('Deploy dashboard'), { 'content-type': 'text/html', 'x-ws-show': '1' })
+      await p.locator('.message .ws-card').nth(1).waitFor().catch(() => {})
+    }
+    await still(p, `ws1-${name}-closed`)
+    if (size === 'phone') await openOnPhone(p)
+    else await workspaceButton(p).click()
+    if (await pop(p).count()) {
+      await inPage(p).getByRole('heading', { name: /Deploy dashboard/ }).waitFor()
+      await p.waitForTimeout(600)
+      await still(p, `ws1-${name}-page`)
+      if (size === 'phone') {
+        await pop(p).getByRole('button', { name: 'Full screen' }).click()
+        await p.waitForTimeout(500)
+        await still(p, `ws1-${name}-page-full`)
+      } else {
+        await pop(p).locator('.wsp-title').click()
+        await still(p, `ws1-${name}-menu`)
+        await p.keyboard.press('Escape')
+        await inPage(p).getByRole('button', { name: 'Ask about the slow deploy' }).click()
+        await p.waitForTimeout(300)
+        await still(p, `ws1-${name}-message`)
+        await p.locator('.app > .chat .composer textarea').fill('')
+        await inPage(p).getByRole('button', { name: 'Open the status page' }).click()
+        await p.getByRole('dialog', { name: 'Open this link?' }).waitFor()
+        await still(p, `ws1-${name}-link`)
+        await p.getByRole('dialog', { name: 'Open this link?' }).getByRole('button', { name: 'Cancel' }).click()
+        await pop(p).getByRole('button', { name: "Show the page's source" }).click()
+        await pop(p).locator('.look-code').waitFor()
+        await still(p, `ws1-${name}-source`)
+        await pop(p).getByRole('button', { name: 'Show the page' }).click()
+        await pop(p).getByRole('button', { name: 'Cover the chat' }).click()
+        await inPage(p).getByRole('heading', { name: /Deploy dashboard/ }).waitFor()
+        await p.waitForTimeout(500)
+        await still(p, `ws1-${name}-cover`)
+      }
+    } else await still(p, `ws1-${name}-page`)
+    await p.context().close()
+  }, 120_000)
+}

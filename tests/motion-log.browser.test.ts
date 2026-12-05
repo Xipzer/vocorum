@@ -1,0 +1,70 @@
+// The stall log's motion record on a phone: each move of 150 ms or more is logged with its frames, the
+// longest gap and what landed while it ran (hub events by type, answers by route shape, no ids).
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { startDemoBot } from './demo-bot.ts'
+import { Hub } from '../src/hub.ts'
+
+const webDir = path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache)
+  .filter(s => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+  .map(s => path.join(cache, s, 'chrome-linux64/chrome')).find(s => fs.existsSync(s)) : undefined)
+const ready = Boolean(executablePath && fs.existsSync(path.join(webDir, 'index.html')))
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let hub: Hub
+let demo: Awaited<ReturnType<typeof startDemoBot>>
+let owner: Awaited<ReturnType<typeof pairedDevice>>
+let browser: Browser
+let other = ''
+
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub()
+  await t.hub.stop()
+  hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
+  await hub.start()
+  demo = await startDemoBot(hub)
+  owner = await pairedDevice(hub, 'motion-log')
+  const c = await demo.kimaki.guild.channels.create({ name: 'motion-b', parent: demo.kimaki.parentId })
+  for (let i = 0; i < 30; i++) await c.send(`Bravo ${i}\nA second line.`)
+  other = c.id
+  browser = await chromium.launch({ executablePath })
+}, 120_000)
+
+afterAll(async () => {
+  if (!ready) return
+  await browser?.close()
+  await demo?.stop()
+  await hub?.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number> }
+const motions = (page: Page) => page.evaluate(() => (window as unknown as { perfLog: () => { motions: Motion[] } }).perfLog().motions)
+
+test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the answer that landed during it', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  await page.waitForTimeout(800)
+  const before = (await motions(page)).length
+  // A chat not loaded yet: its messages are fetched while it slides in.
+  await page.evaluate((to) => { location.hash = to }, `#/c/${other}`)
+  await page.locator('.chat-history .message', { hasText: 'Bravo 29' }).waitFor()
+  await expect.poll(async () => (await motions(page)).length).toBeGreaterThan(before)
+  const moved = (await motions(page)).slice(before)
+  expect(moved.some((m) => m.frames > 5)).toBe(true)
+  expect(moved.some((m) => Object.keys(m.fetched).some((r) => r === '/client/channels/:id/messages'))).toBe(true)
+  // Names and numbers only: no channel id anywhere in what is kept.
+  expect(JSON.stringify(await motions(page))).not.toContain(other)
+  await ctx.close()
+}, 60_000)

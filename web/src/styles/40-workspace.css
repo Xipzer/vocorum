@@ -360,3 +360,367 @@ svg.flip {
   }
 }
 
+
+/* The Workspace popover (WorkspacePopover.tsx): floats over the chat, never takes a column.
+   Panel and Cover are placed by the script (8px inside the chat, clear of the message box);
+   Full screen is the window. A phone has a bottom sheet. */
+.workspace-pop {
+  position: fixed;
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-1);
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-control);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.workspace-pop.full {
+  inset: 0;
+  z-index: 55;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.workspace-pop .panel-head {
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  border-bottom-color: var(--line-card);
+}
+.wsp-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+  margin-right: auto;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text-strong);
+  text-align: left;
+  cursor: pointer;
+}
+.wsp-title:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+.wsp-title:disabled {
+  cursor: default;
+}
+.wsp-title > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+/* A narrow header gives up the size and age first, then the name's end. */
+.wsp-title .look-name {
+  flex: 0 1 auto;
+  min-width: min(8em, 100%);
+}
+.wsp-meta {
+  flex: 0 100 auto;
+  min-width: 0;
+  margin-left: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A Panel too narrow for the size and age whole shows neither, not their first letters. */
+.workspace-pop.narrow .wsp-meta {
+  display: none;
+}
+.wsp-tools {
+  display: contents;
+}
+.wsp-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wsp-body > .look-body {
+  display: flex;
+  flex-direction: column;
+}
+.wsp-body.look-pdf > .look-body,
+.wsp-body.look-video > .look-body {
+  overflow: hidden;
+}
+.wsp-body .look-pdf,
+.wsp-body .look-media {
+  flex: 1;
+  min-height: 0;
+}
+.wsp-body .ws-table-wrap {
+  flex: 1;
+  min-height: 0;
+}
+.wsp-body .look-doc .markdown {
+  margin: 0 auto;
+}
+/* A page an agent wrote: its frame takes the whole body, edge to edge, on the page's own ground. */
+.wsp-body.look-page {
+  overflow: hidden;
+}
+.wsp-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: var(--bg-1);
+  color-scheme: dark;
+}
+/* A live site: the bar under the header (path, Reload, width), then the site. Drawn at a set
+   width it is scaled down to the room there is, from its top left, and never up. */
+.wss-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.wss-path {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  background: var(--bg-0);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+  font: 400 13px/16px var(--mono);
+  cursor: text;
+}
+.wss-origin {
+  flex: none;
+  color: var(--text-muted);
+}
+.wss-path input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-strong);
+  outline: none;
+}
+.wss-path:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wss-width {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-control);
+  background: var(--bg-0);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+}
+.wss-width .segment {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: 500 13px/16px var(--font);
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .wss-width .segment:hover {
+    color: var(--text-strong);
+  }
+}
+.wss-width .segment[aria-checked='true'] {
+  background: var(--fill-control-press);
+  color: var(--text-strong);
+}
+.wsp-body.look-site {
+  overflow: hidden;
+}
+.wss-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.wss-stage.sized {
+  display: block;
+  background: var(--bg-0);
+}
+.wss-stage.sized .wss-frame {
+  display: block;
+  flex: none;
+  transform-origin: top left;
+}
+/* While the Workspace is resized or its sheet dragged, the pointer must not fall into the page. */
+.workspace-pop.held .wsp-frame {
+  pointer-events: none;
+}
+/* A PDF that cannot be shown: said in the middle of its place, with its download under the words. */
+.look-nopdf {
+  height: 100%;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.look-nopdf p {
+  margin: 0;
+  font: 400 14px/20px var(--font);
+  color: var(--text);
+}
+.look-nopdf .button {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+  text-decoration: none;
+}
+/* Where a page cannot be shown: its download, the one thing to do, under the words. */
+.wsp-download {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 12px;
+  text-decoration: none;
+}
+.wsp-link-ask {
+  margin: 0 0 8px;
+  color: var(--text);
+}
+.wsp-link-url {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  background: var(--bg-1);
+  font: 400 13px/18px var(--mono);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.wsp-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.wsp-empty p {
+  margin: 0;
+  max-width: 40ch;
+}
+.wsp-resize {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.wsp-resize:hover,
+.workspace-pop.held .wsp-resize {
+  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px);
+}
+.workspace-pop.held {
+  user-select: none;
+}
+.workspace-pop.held .look-pdf {
+  pointer-events: none;
+}
+
+/* Phone: a bottom sheet at peek (40%), tall (90%) or full, dragged by its handle and header. */
+.workspace-pop.wsp-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 55;
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);
+}
+.workspace-pop.wsp-sheet.held {
+  transition: none;
+}
+.workspace-pop.wsp-sheet.at-full {
+  border-radius: 0;
+  border-top-width: 0;
+}
+.workspace-pop.wsp-sheet.at-full .wsp-grab-area {
+  padding-top: env(safe-area-inset-top);
+}
+.wsp-grab-area {
+  flex: none;
+  touch-action: none;
+  background: var(--bg-2);
+}
+.wsp-grab {
+  width: 36px;
+  height: 5px;
+  margin: 6px auto 0;
+  border-radius: 3px;
+  background: var(--line-raised);
+}
+.workspace-pop.wsp-sheet .wsp-body {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.workspace-pop.wsp-sheet .wsp-meta {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-pop.wsp-sheet {
+    transition: none;
+  }
+}
+
+/* The card of something the agent published and asked him to look at: a file's row in the chat,
+   its name opening it, Open on the row's right edge at the app's control height. */
+.ws-card .file-link {
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.ws-card-open {
+  flex: none;
+  height: var(--control);
+  padding: 0 var(--control-pad);
+  margin-left: 8px;
+}
+
+/* "Open in Workspace" on a picture in the chat: at its top right while the pointer is on it. */
+.media-cell .open-in-workspace {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-control);
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  opacity: 0;
+}
+.media-cell:hover .open-in-workspace,
+.media-cell .open-in-workspace:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .media-cell .open-in-workspace {
+    opacity: 1;
+  }
+}
+.file-row .open-in-workspace {
+  flex: none;
+  color: var(--text-muted);
+}

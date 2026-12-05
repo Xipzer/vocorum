@@ -24,6 +24,9 @@ import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route, WebSocketRoute } from 'playwright-core'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'two'
 const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['HUB_SCREENSHOTS']
@@ -63,6 +66,8 @@ class HubFields {
   readonly supported = new Set<string>()
   readonly queues = new Map<string, Queue>()
   readonly sleeps = new Map<string, Sleep>()
+  // Whether a thread's queued messages merge by themselves, as its machine said; absent: not said.
+  readonly mergeAuto = new Map<string, boolean>()
   readonly scripted = new Map<string, 'started' | 'unanswered' | 'gone' | 'not-current'>()
   readonly onMessages = new Map<string, Record<string, unknown>>()
   readonly sending = new Map<string, string>()
@@ -138,8 +143,8 @@ class HubFields {
     })
     await context.route(/\/client\/threads\/\d+\/queue\/actions$/, async (route) => {
       const id = /threads\/(\d+)\/queue/.exec(route.request().url())![1]!
-      const { item, action } = route.request().postDataJSON() as { item: string; action: 'remove' | 'first' | 'retry' }
-      const result = await this.act(id, item, action)
+      const { item, action } = route.request().postDataJSON() as { item: string; action: 'remove' | 'first' | 'retry' | 'merge' }
+      const result = action === 'merge' ? await this.merge(id, item as 'all' | 'auto-on' | 'auto-off') : await this.act(id, item, action)
       if (result === 'not-current') return route.fulfill({ status: 409, json: { error: 'The list has changed', reason: 'not-current' } })
       await route.fulfill({ json: { custom_id: `queue:${action}:${item}`, result } })
     })
@@ -163,7 +168,7 @@ class HubFields {
   // The read and the event, as the hub sends them.
   wire(threadId: string) {
     const q = this.queues.get(threadId) ?? { items: [], total: 0, reportedAt: 0, vouched: true }
-    return { channel_id: threadId, machine: 'studio', items: q.items.slice(0, 50), total: q.total, sleep: this.sleeps.get(threadId) ?? null, reportedAt: q.reportedAt, vouched: q.vouched, ...(q.why && { why: q.why }) }
+    return { channel_id: threadId, machine: 'studio', items: q.items.slice(0, 50), total: q.total, sleep: this.sleeps.get(threadId) ?? null, reportedAt: q.reportedAt, vouched: q.vouched, ...(q.why && { why: q.why }), merge_auto: this.mergeAuto.get(threadId) ?? null }
   }
   push(t: string, d: unknown) {
     for (const ws of this.sockets) ws.send(JSON.stringify({ t, d }))
@@ -207,6 +212,28 @@ class HubFields {
       if (m) this.push('MESSAGE_UPDATE', this.message(m))
     }
     await this.report(threadId, q.items.filter((i) => i !== item))
+  }
+  // The bot's queue:merge:<what>: every waiting item leaves as delivered and one new item, with no
+  // message of its own, takes their place; or the thread merges by itself from now on, or not.
+  readonly merged: string[] = []
+  async merge(threadId: string, what: 'all' | 'auto-on' | 'auto-off') {
+    this.merged.push(what)
+    const scripted = this.scripted.get(`merge:${what}`)
+    this.scripted.delete(`merge:${what}`)
+    if (scripted === 'unanswered') {
+      await new Promise((resolve) => setTimeout(resolve, 3000))
+      return 'unanswered'
+    }
+    if (scripted) return scripted
+    if (what !== 'all') {
+      this.mergeAuto.set(threadId, what === 'auto-on')
+      await this.report(threadId, this.queues.get(threadId)?.items ?? [])
+      return 'done'
+    }
+    const q = this.queues.get(threadId)!
+    for (const item of q.items) if (item.messageId) await this.leave(threadId, item.id, 'delivered')
+    await this.report(threadId, [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: q.items.map((i) => i.text ?? '').filter(Boolean).join('\n\n') || 'Your 4 messages, merged', queuedAt: Date.now() }])
+    return 'done'
   }
   async act(threadId: string, itemId: string, action: 'remove' | 'first' | 'retry') {
     const q = this.queues.get(threadId)!
@@ -797,8 +824,9 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
         await page.locator('.composer textarea').fill('')
       } else {
         // Three ways after the emoji, inside the box at its right end, the emoji's size and on its
-        // line; muted until there is something to send. No send button.
-        expect(await ways(page)).toEqual([['Interrupt', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+        // line. With nothing to send the first is muted; Queue and Fork can be chosen for the next
+        // Enter. No send button.
+        expect(await ways(page)).toEqual([['Interrupt', 'true'], ['Queue', null], ['Fork', null]])
         await page.locator('.composer textarea').fill(text)
         const [emoji, group, footer] = [await box(page.locator('.composer .emoji-button')), await box(inline(page)), await box(page.locator('.footer'))]
         expect(group.x).toBeGreaterThan(emoji.right - 1)
@@ -848,7 +876,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       await desktop.locator('.message .queue-tag', { hasText: 'Queued' }).waitFor()
       expect(await desktop.locator('.composer textarea').inputValue()).toBe('')
       expect(await desktop.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA')
-      expect(await ways(desktop)).toEqual([['Interrupt', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+      expect(await ways(desktop)).toEqual([['Interrupt', 'true'], ['Queue', null], ['Fork', null]])
       // The bot's next report has it: the line counts it.
       const id = (await desktop.locator('.message', { hasText: text }).last().getAttribute('id'))!.slice(2)
       await fields.queued(ids.working, id)
@@ -943,7 +971,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
       expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
       // No run: the box offers Send and Fork, as in any idle thread that takes it.
-      if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+      if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
       expect(await fits(page)).toBe(true)
 
       await go(page, 'queue')
@@ -1093,6 +1121,94 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
   }
 }, 240_000)
 
+test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merge by themselves, and the merged item like the others', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const phone = view === 'phone'
+    const { context, page } = await open(view)
+    const list = page.locator('.queue-list')
+    const openList = async () => { const b = strip(page).locator('.strip-count'); await (phone ? b.tap() : b.click()); await list.waitFor() }
+    const press = (b: ReturnType<Page['locator']>) => (phone ? b.tap() : b.click())
+    try {
+      // The machine has not said whether it merges: no switch. One item: no Merge now.
+      fields.mergeAuto.delete(ids.queue)
+      await fields.report(ids.queue, queueItems().slice(2, 3))
+      await go(page, 'queue')
+      await openList()
+      expect(await list.getByRole('button', { name: 'Merge now' }).count()).toBe(0)
+      expect(await list.getByRole('switch').count()).toBe(0)
+      await page.keyboard.press('Escape')
+      await list.waitFor({ state: 'detached' })
+
+      // Four waiting, the machine merges by hand: Merge now at the head's right edge, the switch off.
+      fields.mergeAuto.set(ids.queue, false)
+      await fields.report(ids.queue, queueItems())
+      await openList()
+      await page.waitForTimeout(350)
+      const merge = list.getByRole('button', { name: 'Merge now' })
+      const head = list.locator('.queue-head')
+      const [m, h] = [await box(merge), await box(head)]
+      // A row button at the head's right edge: 32px on a desktop, 36px drawn on a phone with a 44pt touch area.
+      expect(m.height).toBe(phone ? 36 : 32)
+      expect(Math.abs(h.right - m.right - (phone ? 16 : 8))).toBeLessThanOrEqual(1)
+      if (phone) expect(await merge.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
+      const toggle = list.getByRole('switch', { name: 'Merge by themselves' })
+      expect(await toggle.getAttribute('aria-checked')).toBe('false')
+      expect(await list.locator('.queue-auto-label').innerText()).toBe('Merge by themselves')
+      // The switch at the row's right edge, under the list.
+      const [t, row] = [await box(toggle), await box(list.locator('.queue-auto'))]
+      expect([t.width, t.height]).toEqual([40, 24])
+      expect(Math.abs(row.right - t.right - 8)).toBeLessThanOrEqual(1)
+      expect(t.y).toBeGreaterThan((await box(list.locator('.queue-rows'))).bottom - 1)
+      await page.mouse.move(0, 0)
+      await still(page, `merge-list-${view}`)
+      // The OG theme draws it with its own colours (theme tokens only).
+      if (shots) {
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'og' })
+        await still(page, `merge-list-${view}-og`)
+        await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
+      }
+
+      // Merge now: the press goes as the bot's queue:merge:all; the items leave and one merged item waits.
+      const acted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${ids.queue}/queue/actions`))
+      await press(merge)
+      expect((await acted).postDataJSON()).toEqual({ item: 'all', action: 'merge' })
+      await expect.poll(() => list.locator('.queue-row').count()).toBe(1)
+      expect(await list.locator('.queue-who').allInnerTexts()).toEqual(['You'])
+      expect(await list.locator('.queue-text').innerText()).toMatch(/^Rebase onto main/)
+      // One waits: no Merge now; it has no message to jump to, and Remove still works on it.
+      expect(await merge.count()).toBe(0)
+      expect(await list.locator('.queue-main[role="button"]').count()).toBe(0)
+      if (!phone) await list.locator('.queue-row').hover()
+      expect(await list.locator('.queue-row').getByRole('button', { name: 'Remove' }).count()).toBe(1)
+      await page.locator(`#m-${sent['queued']} .queue-tag`).waitFor({ state: 'detached' })
+      await page.mouse.move(0, 0)
+      await still(page, `merge-merged-${view}`)
+
+      // The switch: on, as the bot's queue:merge:auto-on, and the machine's word sets it; then off again.
+      await press(toggle)
+      await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true')
+      expect(fields.merged.slice(-1)).toEqual(['auto-on'])
+      await press(toggle)
+      await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
+      expect(fields.merged.slice(-1)).toEqual(['auto-off'])
+
+      // No answer: the head says so, and the switch is as the machine last said.
+      if (!phone) {
+        fields.script(ids.queue, 'merge:auto-on', 'unanswered')
+        await press(toggle)
+        await list.locator('.queue-merge-note', { hasText: 'Waiting for the agent' }).waitFor()
+        await list.locator('.queue-merge-note', { hasText: "The agent didn't answer. Try again." }).waitFor({ timeout: 6000 })
+        expect(await toggle.getAttribute('aria-checked')).toBe('false')
+      }
+      await page.keyboard.press('Escape')
+    } finally {
+      fields.mergeAuto.delete(ids.queue)
+      await fields.report(ids.queue, queueItems())
+      await context.close()
+    }
+  }
+}, 120_000)
+
 test.skipIf(!full)('tags: where each queued and fork message stands, after its time', async () => {
   // The phone first: the desktop walk goes on to change what the tags say.
   for (const view of ['phone', 'desktop'] as const) {
@@ -1142,7 +1258,7 @@ test.skipIf(!full)('tags: where each queued and fork message stands, after its t
   }
 }, 120_000)
 
-test.skipIf(!full)('V3: the request ledger on the board, docked, wide and on a phone', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !full)('V3: the request ledger on the board, docked, wide and on a phone', async () => {
   for (const view of ['desktop', 'wide', 'phone'] as const) {
     const { context, page } = await open(view)
     const region = page.getByRole('region', { name: 'Agent board' })
@@ -1268,7 +1384,7 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the box keeps its place a
         expect(await working(page).count()).toBe(0)
         expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
         if (!phone) {
-          expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+          expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
           await input.fill('Which of the two badges is stale?')
           expect(await ways(page)).toEqual([['Send', null], ['Queue', 'true'], ['Fork', null]])
           // Queue cannot be used: a click sends nothing, and its tooltip says why.
@@ -1325,7 +1441,7 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the box keeps its place a
       expect(fields.sent.at(-1)).toMatchObject({ content: 'Which of the two badges is stale?', delivery: 'fork' })
       await page.locator(`#m-${sentId} .queue-tag`, { hasText: 'Starting a fork' }).waitFor()
       // A fork never starts a turn here: the ways stay Send, Queue greyed and Fork.
-      if (!phone) await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+      if (!phone) await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
       expect(await working(page).count()).toBe(0)
       await page.mouse.move(0, 0)
       await still(page, `fork-open-before-${view}`)
@@ -1805,7 +1921,7 @@ test.skipIf(!after)('the working line: steady through typing gaps, timed from th
     const over = (await device.json<{ sessions: Array<Record<string, unknown>> }>('/client/overview')).sessions.find((x) => x['id'] === ids.working)!
     fields.push('SESSION_STATE', { ...fields.summary({ ...over, state: 'idle', runStartedAt: null }), server_time_ms: NOW })
     await line().waitFor({ state: 'detached', timeout: 15_000 })
-    await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+    await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
   } finally {
     fields.held.delete(ids.working)
     await context.close()
@@ -1876,6 +1992,84 @@ test.skipIf(!after)('hold: the ways never stay up after the hold is over', async
     expect(await menu.count()).toBe(0)
     expect(posts()).toBe(before)
   } finally {
+    await context.close()
+  }
+}, 120_000)
+
+// The send ways as toggles on a computer: clicked with an empty box, a way is picked for the thread
+// (pressed, and the box says so). It stays picked, through sends and leaving the thread, on this
+// device, until a click on it unpicks it; while it cannot be used the box is on the plain send.
+test.skipIf(!after)('toggle: on a computer a way clicked with an empty box is picked for the thread and stays until unpicked', async () => {
+  const { context, page } = await open('desktop')
+  const snap = async (name: string) => { if (shots && process.env['TOGGLE_SHOTS']) { await page.mouse.move(0, 0); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, `${process.env['TOGGLE_SHOTS']}-${name}.png`), animations: 'disabled' }) } }
+  try {
+    await go(page, 'working')
+    const input = page.locator('.composer textarea')
+    const way = (name: string) => inline(page).getByRole('button', { name, exact: true })
+    const pressed = () => inline(page).getByRole('button').evaluateAll((all) => all.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('aria-label')))
+    const posts = () => fields.sent.length
+    const said = await input.getAttribute('placeholder')
+    expect(said).toMatch(/^Message /)
+    expect(await pressed()).toEqual([])
+    await snap('toggle-idle')
+
+    // An empty box: a click on Queue sends nothing and picks it. The box says what Enter will do.
+    const before = posts()
+    await way('Queue').click()
+    expect(posts()).toBe(before)
+    expect(await pressed()).toEqual(['Queue'])
+    expect(await input.getAttribute('placeholder')).toBe(said!.replace(/^Message/, 'Queue a message to'))
+    await snap('toggle-queue-empty')
+    // A click on the pressed one unpicks it; another way takes its place.
+    await way('Queue').click()
+    expect(await pressed()).toEqual([])
+    expect(await input.getAttribute('placeholder')).toBe(said)
+    await way('Queue').click()
+    await way('Fork').click()
+    expect(await pressed()).toEqual(['Fork'])
+    expect(await input.getAttribute('placeholder')).toBe(said!.replace(/^Message/, 'Ask in a fork of'))
+    await way('Queue').click()
+    expect(await pressed()).toEqual(['Queue'])
+
+    // Every Enter goes that way, and it stays picked.
+    await input.fill('When that passes, write the numbers into docs/performance.md')
+    await snap('toggle-queue-typing')
+    for (const [n, words] of [[1, 'When that passes, write the numbers into docs/performance.md'], [2, 'And the phone numbers too']] as const) {
+      if (n === 2) await input.fill(words)
+      await input.press('Enter')
+      await expect.poll(posts).toBe(before + n)
+      expect(fields.sent.at(-1)).toMatchObject({ content: words, delivery: 'queue' })
+      expect(await pressed()).toEqual(['Queue'])
+    }
+
+    // With words in the box a click still sends at once, that way, and the pick stays.
+    await input.fill('Fork this one off')
+    await way('Fork').click()
+    await expect.poll(posts).toBe(before + 3)
+    expect(fields.sent.at(-1)).toMatchObject({ content: 'Fork this one off', delivery: 'fork' })
+    expect(await pressed()).toEqual(['Queue'])
+
+    // It stays through leaving the thread and a reload, and is this thread's only.
+    await go(page, 'calm')
+    expect(await pressed()).toEqual([])
+    await go(page, 'working')
+    expect(await pressed()).toEqual(['Queue'])
+    await page.reload()
+    await input.waitFor()
+    await expect.poll(pressed, { timeout: 5000 }).toEqual(['Queue'])
+    await snap('toggle-queue-kept')
+    await way('Queue').click()
+    expect(await pressed()).toEqual([])
+    expect(await page.evaluate((id) => localStorage.getItem(`sendway:${id}`), ids.working)).toBeNull()
+
+    // Where it cannot be used the box is on the plain send: Queue picked in a thread with no run to
+    // wait behind shows nothing pressed, and Enter sends plainly.
+    await page.evaluate((id) => localStorage.setItem(`sendway:${id}`, 'queue'), ids.calm)
+    await go(page, 'calm')
+    expect(await pressed()).toEqual([])
+    expect(await input.getAttribute('placeholder')).toMatch(/^Message /)
+  } finally {
+    await page.evaluate((all) => { for (const id of all) localStorage.removeItem(`sendway:${id}`) }, [ids.working, ids.calm]).catch(() => {})
     await context.close()
   }
 }, 120_000)

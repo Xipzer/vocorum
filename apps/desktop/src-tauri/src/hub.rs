@@ -131,7 +131,16 @@ impl Hub {
       .redirect(reqwest::redirect::Policy::none())
       .no_proxy()
       .connect_timeout(Duration::from_secs(8))
-      .pool_idle_timeout(Duration::from_secs(60))
+      // When the phone's network changes (Wi-Fi off, Tailscale carrying on over cellular), a kept
+      // connection can be dead with nothing to say so, and a request on it waited minutes for TCP
+      // to give up (4 Dec 23:34: 2 min 38 s with nothing reaching the hub). A connection now proves
+      // itself every 10 s when quiet, so a dead one fails in about 25 s, and a kept connection is
+      // dropped after 30 s unused, so the next request opens a fresh one. No read timeout: a large
+      // upload hears nothing back until it is sent, which can take longer than any fixed limit.
+      .tcp_keepalive(Duration::from_secs(10))
+      .tcp_keepalive_interval(Duration::from_secs(5))
+      .tcp_keepalive_retries(3u32)
+      .pool_idle_timeout(Duration::from_secs(30))
       .pool_max_idle_per_host(4)
       .build()
       .map_err(|e| e.to_string())?;

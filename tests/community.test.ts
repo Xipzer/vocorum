@@ -4,6 +4,8 @@
 // moderation permissions) is reported. A later import never undoes the owner's changes.
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -16,6 +18,7 @@ const [OWNER, ALICE, BOB, CAROL, BOT] = ['1500000000000000901', '150000000000000
 const [MODS, ADMINS] = ['1500000000000000201', '1500000000000000202']
 const [CATEGORY, GENERAL, STAFF, FORUM, VOICE, PRIVATE, POST] = ['1500000000000000301', '1500000000000000302', '1500000000000000303', '1500000000000000304', '1500000000000000305', '1500000000000000306', '1500000000000000307']
 const EMOJI = '1500000000000000777'
+const BIG = 60 * 1024 * 1024 + 3
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b40000000049454e44ae426082', 'hex')
 
 const user = (id: string, username: string, bot = false) => ({ id, username, global_name: username[0]!.toUpperCase() + username.slice(1), avatar: null, bot })
@@ -72,6 +75,21 @@ beforeAll(async () => {
   fake = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x')
     if (url.pathname === `/emojis/${EMOJI}.png`) return res.writeHead(200, { 'content-type': 'image/png' }).end(PNG)
+    // A file past every old cap (25 and 50 MB), sent in pieces as a file server does.
+    if (url.pathname === '/files/big.bin') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(BIG) })
+      let left = BIG
+      const piece = Buffer.alloc(1024 * 1024, 7)
+      const more = () => {
+        while (left > 0) {
+          const n = Math.min(left, piece.length)
+          left -= n
+          if (!res.write(n === piece.length ? piece : piece.subarray(0, n))) return void res.once('drain', more)
+        }
+        res.end()
+      }
+      return more()
+    }
     let route = url.pathname.replace(/^\/api\/v10/, '')
     // Reactions: /channels/<c>/messages/<m>/reactions/<emoji> keyed by message.
     route = route.replace(/^\/channels\/\d+\/messages\/(\d+)\/reactions\//, '/channels/$1/reactions/')
@@ -234,4 +252,17 @@ test('a thread an agent of the hub works in is left alone: its Discord copy woul
   expect(await prisma.message.findUnique({ where: { id: '1500000000000002002' } })).toBeNull()
   expect(lines.some((line) => line.includes('1 threads left as they are'))).toBe(true)
   expect(report.guilds[G]!.gaps).toEqual({})
+})
+
+test('a file of any size comes across from Discord whole, never read into memory at once', async () => {
+  const base = process.env['VOCORUM_DISCORD_API']!
+  routes['/attachments/refresh-urls'] = { refreshed_urls: [] }
+  const file = { id: '1500000000000003001', filename: 'big.bin', size: BIG, url: `${new URL(base).origin}/files/big.bin` }
+  ;(routes[`/channels/${GENERAL}/messages`] as unknown[]).push(message('1500000000000003002', GENERAL, ALICE, 'the whole recording', { attachments: [file] }))
+  const report = await importDiscord(rest, config(), t.paths, { guilds: [G], log: () => {} })
+  expect(report.guilds[G]!.files_failed).toBe(0)
+  const row = await t.hub.store.getAttachment('1500000000000003001')
+  expect(row?.size).toBe(BIG)
+  // Nothing left behind in the job's folder.
+  expect(fs.readdirSync(path.join(t.paths.root, 'import')).filter((name) => name.startsWith('file-'))).toEqual([])
 })

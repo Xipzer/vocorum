@@ -87,15 +87,15 @@ test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matchin
   }) as { palette: DOMRect; composer: { width: number }; head: DOMRect; scroll: boolean; rows: Array<{ row: DOMRect; avatar?: DOMRect; name: DOMRect; description: DOMRect; app?: DOMRect; appText?: string; nameSize: string; descriptionSize: string }> }
   expect(Math.round(geometry.head.height)).toBe(43)
   expect(Math.round(geometry.palette.width)).toBe(Math.round(geometry.composer.width) - 16)
-  expect(geometry.palette.height).toBeLessThanOrEqual(491)
+  expect(geometry.palette.height).toBeLessThanOrEqual(507)
   expect(geometry.scroll).toBe(true)
   for (const r of geometry.rows) {
     expect(Math.round(r.row.height)).toBe(56)
     expect(Math.round(r.avatar!.width)).toBe(32)
-    expect(Math.round(r.avatar!.left - r.row.left)).toBe(8)
+    expect(Math.round(r.avatar!.left - r.row.left)).toBe(15)
     expect(Math.round(r.name.left - r.avatar!.right)).toBe(16)
     expect(r.description.top).toBeGreaterThanOrEqual(r.name.bottom - 1)
-    expect(Math.round(r.row.right - r.app!.right)).toBe(8)
+    expect(Math.round(r.row.right - r.app!.right)).toBe(15)
     expect(r.appText).toBeTruthy()
     expect([r.nameSize, r.descriptionSize]).toEqual(['16px', '12px'])
   }

@@ -2,10 +2,12 @@
 // per person (a ring while they speak), and a control bar to talk, deafen, set audio and
 // leave. While connected, a strip above the user panel says where, with the same controls.
 // The channel's own chat sits beside the call (Discord's "Show chat"): a pane on desktop, a
-// full-height panel on phones, where a pill under the header keeps the call in reach elsewhere.
+// full-height panel on phones, where a pill under the header keeps the call in reach elsewhere
+// (or, for a room an extension floats, a face that can be moved anywhere).
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { Avatar } from './Avatar.tsx'
+import { CallBubble } from './CallBubble.tsx'
 import type { Channel, HubState, VoiceState } from './api.ts'
 import { E } from './emoji.tsx'
 import { Icon } from './icons.tsx'
@@ -147,6 +149,19 @@ function Controls({ state, channel, here, chat }: { state: HubState; channel: Ch
   )
 }
 
+// A room an extension knows as its own: its stage, its chat and its bubble. Every extension's
+// hook runs on every render (the list never changes); the first room offered wins.
+function useOwnRoom(channel: Channel, state: HubState, here: boolean) {
+  return (
+    extensions
+      .map((e) => {
+        const room = e.useVoiceRoom?.({ channel, state, here }) ?? null
+        return !e.ownerOnly || state.hub_owner === true ? room : null
+      })
+      .find((room) => room !== null) ?? null
+  )
+}
+
 // The call screen for a voice channel.
 const CHAT_KEY = 'voice:chat'
 export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; state: HubState; onMenu: () => void; chat?: (onClose: () => void) => ReactNode }) {
@@ -157,15 +172,7 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   const [sheet, setSheet] = useState(false)
   const [audio, setAudio] = useState<SheetSpec | null>(null)
   const here = voice.channelId === channel.id && voice.status !== 'idle'
-  // A room an extension knows as its own: its stage, and its chat if it has one. Every
-  // extension's hook runs on every render (the list never changes); the first room offered wins.
-  const own =
-    extensions
-      .map((e) => {
-        const room = e.useVoiceRoom?.({ channel, state, here }) ?? null
-        return !e.ownerOnly || state.hub_owner === true ? room : null
-      })
-      .find((room) => room !== null) ?? null
+  const own = useOwnRoom(channel, state, here)
   const pane = own?.chat ? () => own.chat : chat
   // Beside the call, the choice is remembered on this device (apart for an extension's chat);
   // until one is made, the chat stays shut and its button opens it.
@@ -288,16 +295,28 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
   )
 }
 
-// Above the user panel while connected: where, and quick controls.
+// Above the user panel while connected: where, and quick controls. On a phone a room that floats
+// its call as a face has the face over the list too (CallPill), and no strip.
 export function VoiceStrip({ state, onOpen }: { state: HubState; onOpen: (id: string) => void }) {
   const voice = useVoice()
-  const on = Boolean(voice.channelId) && voice.status !== 'idle'
+  const connected = Boolean(voice.channelId) && voice.status !== 'idle'
+  const channel = state.channels.find((c) => c.id === voice.channelId)
+  return connected && channel ? <RoomStrip state={state} channel={channel} onOpen={onOpen} /> : <Strip state={state} channel={channel} on={connected} onOpen={onOpen} />
+}
+
+function RoomStrip({ state, channel, onOpen }: { state: HubState; channel: Channel; onOpen: (id: string) => void }) {
+  const phone = useMediaQuery(PHONE)
+  const floats = Boolean(useOwnRoom(channel, state, true)?.bubble) && phone
+  return <Strip state={state} channel={channel} on={!floats} onOpen={onOpen} />
+}
+
+function Strip({ state, channel, on, onOpen }: { state: HubState; channel: Channel | undefined; on: boolean; onOpen: (id: string) => void }) {
+  const voice = useVoice()
   // The channel list makes room for the strip.
   useEffect(() => {
     document.documentElement.dataset['voice'] = on ? 'on' : 'off'
   }, [on])
   if (!on) return null
-  const channel = state.channels.find((c) => c.id === voice.channelId)
   const guild = state.guilds?.find((g) => g.id === channel?.guild_id)?.name ?? state.guild.name
   const micOff = voice.mute || voice.listenOnly
   return (
@@ -325,13 +344,28 @@ export function VoiceStrip({ state, onOpen }: { state: HubState; onOpen: (id: st
 }
 
 // Phones, while connected and looking at anything but the room: the call under the header.
-// The room's name returns to it; mute and leave are in reach.
-export function CallPill({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
+// The room's name returns to it; mute and leave are in reach. `listed`: the channel list is over
+// the page; a pill is under it (the list has the strip), a face floats over it, the room's own
+// screen included, as the list covers that too.
+export function CallPill({ state, current, listed, onOpen }: { state: HubState; current: string | null; listed: boolean; onOpen: (id: string) => void }) {
   const voice = useVoice()
   const phone = useMediaQuery(PHONE)
   const id = voice.status === 'idle' ? null : voice.channelId
-  if (!phone || !id || id === current) return null
+  if (!phone || !id) return null
   const channel = state.channels.find((c) => c.id === id)
+  if (channel) return <CallDock state={state} channel={channel} away={id !== current} listed={listed} onOpen={onOpen} />
+  return id === current ? null : <Pill id={id} channel={channel} onOpen={onOpen} />
+}
+
+// A room an extension floats as a face gets its bubble; any other its pill.
+function CallDock({ state, channel, away, listed, onOpen }: { state: HubState; channel: Channel; away: boolean; listed: boolean; onOpen: (id: string) => void }) {
+  const bubble = useOwnRoom(channel, state, true)?.bubble
+  if (bubble) return away || listed ? <CallBubble spec={bubble} onOpen={() => onOpen(channel.id)} /> : null
+  return away ? <Pill id={channel.id} channel={channel} onOpen={onOpen} /> : null
+}
+
+function Pill({ id, channel, onOpen }: { id: string; channel: Channel | undefined; onOpen: (id: string) => void }) {
+  const voice = useVoice()
   const micOff = voice.mute || voice.listenOnly
   return (
     <div className="voice-strip call-pill" role="group" aria-label="Voice call" data-swipe="off">

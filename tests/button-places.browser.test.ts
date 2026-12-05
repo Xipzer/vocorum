@@ -1,6 +1,7 @@
-// Buttons sit where Discord puts them: on the line of the text they act on, at its right edge, or
-// in a row of buttons; never alone on a line under a sentence. They are drawn at Discord's sizes:
-// 32px on a desktop, 36px on a phone with a 44pt touch area round them.
+// Buttons sit where Discord puts them on a desktop: on the line of the text they act on, at its
+// right edge, or in a row of buttons. On a phone, and for a failed run's Resume at every width,
+// they take their own row under the text, which can run to several lines there. They are drawn
+// at Discord's sizes: 32px on a desktop, 36px on a phone with a 44pt touch area round them.
 // FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
 
 import fs from 'node:fs'
@@ -43,11 +44,12 @@ async function settings(p: Page, size: Size, section: string, server = false) {
 }
 
 // Each scene: where to go, the buttons, the text they belong with (null: a row of buttons), and what the still shows.
+const device = (p: Page) => p.locator('.settings-list-row', { has: p.locator('.settings-actions') }).first()
 const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>; buttons: (p: Page) => Locator; text: ((p: Page) => Locator) | null; crop: (p: Page) => Locator }> = [
   {
     name: 'resume',
     open: (p) => f.go(p, `#/c/${failed.id}`),
-    buttons: (p) => p.locator('.resume-controls .button'),
+    buttons: (p) => p.locator('.resume-buttons .button'),
     text: (p) => p.locator('.resume-why'),
     crop: (p) => p.locator('.resume-row'),
   },
@@ -100,17 +102,44 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
     text: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }).locator('.settings-label'),
     crop: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }),
   },
+  {
+    name: 'device-row',
+    open: (p, size) => settings(p, size, 'Devices'),
+    buttons: (p) => device(p).locator('.settings-actions .button'),
+    text: (p) => device(p).locator('.settings-item-note'),
+    crop: (p) => device(p),
+  },
+  {
+    name: 'sign-out-confirm',
+    open: async (p, size) => {
+      await settings(p, size, 'Devices')
+      const out = device(p).getByRole('button', { name: 'Sign out' })
+      await out.waitFor()
+      await (size === 'phone' ? out.tap() : out.click())
+    },
+    buttons: (p) => p.locator('.settings-confirm .button'),
+    text: (p) => p.locator('.settings-confirm > span'),
+    crop: (p) => p.locator('.settings-confirm'),
+  },
+  {
+    name: 'column-widths',
+    open: (p, size) => settings(p, size, 'Appearance'),
+    buttons: (p) => p.locator('.settings-item', { hasText: 'Column widths' }).locator('.settings-item-control .button'),
+    text: (p) => p.locator('.settings-item', { hasText: 'Column widths' }).locator('.settings-item-note'),
+    crop: (p) => p.locator('.settings-item', { hasText: 'Column widths' }),
+  },
 ]
 
 const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } }))
 
-test.skipIf(!behaviour)('buttons share a line with their text, or a row with each other, at Discord\'s sizes', async () => {
+test.skipIf(!behaviour)('buttons share a line with their text on a desktop and take a row under it on a phone, at Discord\'s sizes', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
       const p = await f.page(size)
       await s.open(p, size)
       const buttons = s.buttons(p)
       await buttons.first().waitFor()
+      await buttons.first().scrollIntoViewIfNeeded()
       // At rest: a settings page slides in on a phone, and a button measured or touched mid-slide is
       // somewhere else a frame later. Nothing finite still animating, the button still for two frames.
       await buttons.first().evaluate(async (el) => {
@@ -135,10 +164,20 @@ test.skipIf(!behaviour)('buttons share a line with their text, or a row with eac
       }
       for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(size === 'phone' ? 36 : 32)
       if (s.text) {
-        // On the text's line: some line of the text overlaps the button, and the button ends the line.
         const text = await boxes(s.text(p))
-        expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
-        expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
+        if (size === 'phone' || s.name === 'resume') {
+          // Under the text: every button starts below the text's last line, the row's buttons side by
+          // side (a failed run's stacked at full width on a phone), lined up with the text's start.
+          for (const b of drawn) expect(b.top, `${s.name} ${size}: under its text`).toBeGreaterThanOrEqual(Math.max(...text.map((t) => t.bottom)))
+          if (s.name !== 'resume') {
+            for (const b of drawn) expect(Math.round(b.top), `${s.name} ${size}: one row`).toBe(Math.round(drawn[0]!.top))
+            expect(Math.abs(drawn[0]!.left - Math.min(...text.map((t) => t.left))), `${s.name} ${size}: at the text's start`).toBeLessThanOrEqual(1)
+          }
+        } else {
+          // On the text's line: some line of the text overlaps the button, and the button ends the line.
+          expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
+          expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
+        }
       } else {
         // A row: every button on the first one's line.
         for (const b of drawn) expect(Math.round(b.top), `${s.name} ${size}: one row`).toBe(Math.round(drawn[0]!.top))
@@ -152,7 +191,7 @@ test.skipIf(!behaviour)('buttons share a line with their text, or a row with eac
       await p.context().close()
     }
   }
-}, 180_000)
+}, 300_000)
 
 test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {
   const p = await f.page('phone')
@@ -183,6 +222,7 @@ test.skipIf(!stills)('stills: each scene, cropped to its buttons', async () => {
       await s.open(p, size)
       const crop = s.crop(p).first()
       await crop.waitFor()
+      await crop.scrollIntoViewIfNeeded()
       await p.mouse.move(0, 0).catch(() => {})
       await p.waitForTimeout(400)
       const b = (await crop.boundingBox())!
@@ -192,4 +232,4 @@ test.skipIf(!stills)('stills: each scene, cropped to its buttons', async () => {
       await p.context().close()
     }
   }
-}, 240_000)
+}, 360_000)

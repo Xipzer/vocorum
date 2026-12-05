@@ -8,7 +8,6 @@ export const JSON_LIMIT = 1024 * 1024
 // What a person writes (a message, a post, a scheduled message) has no length limit on Vocorum;
 // this only bounds one request's memory: 64 MiB of text.
 export const TEXT_LIMIT = 64 * 1024 * 1024
-export const UPLOAD_LIMIT = 25 * 1024 * 1024
 
 export async function readBody(req: http.IncomingMessage, limit: number): Promise<Buffer> {
   const declared = Number(req.headers['content-length'] ?? 0)

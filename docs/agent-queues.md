@@ -50,6 +50,10 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   `fork_thread`, only for a message sent with a delivery in this thread. A message that left with no
   outcome has none: the app says it is not known whether it ran.
 - `sleep` until a time, or null.
+- `merge_auto` (optional): whether the thread's queued messages merge into one by themselves. Devices
+  read it as `merge_auto` (null when the machine has not said). Merging is asked for with the buttons
+  `queue:merge:all`, `queue:merge:auto-on` and `queue:merge:auto-off`; a device asks for them with
+  `POST /client/threads/:id/queue/actions {action: "merge", item: "all" | "auto-on" | "auto-off"}`.
 - At connect, after the hello: `PUT /hub/queues {threads: [{thread, seq, items, left, sleep}, ...]}`
   with every thread that has a list or a sleep. The machine's other lists are empty from then.
   Answers `{threads, emptied, refused: [{thread, status, message}]}`.

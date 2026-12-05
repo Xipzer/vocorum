@@ -16,6 +16,89 @@
   .sidebar.open {
     transform: translateX(0);
   }
+  /* Prototype behind a switch (nav-scroll.ts): the list and the chat side by side in one
+     sideways scroller that snaps to either, so a swipe between them is the system's scroll. The
+     list drifts and dims beneath the chat with the scroll position, as it does on a tap; the
+     chat's edge casts its shadow while it moves. */
+  /* A sideways pull that reaches the page is never the browser's Back. */
+  html[data-nav-scroll],
+  html[data-nav-scroll] body {
+    overscroll-behavior-x: none;
+  }
+  html[data-nav-scroll] .app {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: none;
+    scrollbar-width: none;
+    scroll-timeline: --nav inline;
+  }
+  html[data-nav-scroll] .app::-webkit-scrollbar {
+    display: none;
+  }
+  /* With chats on the stack a swipe back goes to the one before (App.tsx), not the list. */
+  html[data-nav-scroll][data-nav-held] .app {
+    overflow-x: hidden;
+  }
+  html[data-nav-scroll] .app > .sidebar {
+    position: relative;
+    inset: auto;
+    flex: 0 0 100%;
+    z-index: 0;
+    transform: none;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  html[data-nav-scroll] .app > .chat {
+    flex: 0 0 100%;
+    z-index: 1;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  /* Code and tables scroll sideways on their own and never hand the swipe on to the scroller;
+     the message box and its sheets keep a sideways drag too. */
+  html[data-nav-scroll] .app :is(pre, [class*='table-wrap'], .look-body, .rail) {
+    overscroll-behavior-x: contain;
+  }
+  /* The list and the messages keep their pull at the ends to themselves only up and down. */
+  html[data-nav-scroll] .app :is(.channel-list, .messages, .step-text) {
+    overscroll-behavior-x: auto;
+  }
+  html[data-nav-scroll] .app :is(.composer, [data-swipe='off']) {
+    touch-action: pan-y;
+  }
+  @supports (animation-timeline: scroll()) {
+    /* What is in the list drifts, not the list itself: the list is where the scroller snaps, and
+       a snap point that moved with the scroll would be chased and never reached. */
+    html[data-nav-scroll] .app > .sidebar > * {
+      animation: nav-scroll-list linear both;
+      animation-timeline: --nav;
+    }
+    html[data-nav-scroll] .app > .sidebar::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 100;
+      animation: nav-scroll-dim linear both;
+      animation-timeline: --nav;
+    }
+    html[data-nav-scroll] .app > .chat::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -32px;
+      width: 32px;
+      background: linear-gradient(to left, rgb(0 0 0 / 0.35), transparent);
+      opacity: 0;
+      pointer-events: none;
+      animation: nav-scroll-edge linear both;
+      animation-timeline: --nav;
+    }
+  }
   /* While a conversation is pushed or popped (App.tsx navSlide) it travels over the list. */
   html[data-stack] .app > .chat {
     z-index: 31;
@@ -130,6 +213,33 @@
   }
   .forward-list {
     height: 40dvh;
+  }
+}
+/* Over the scroll from the list (0) to the chat: the list, which the scroll moves the whole way,
+   is held back to 30% of it and dimmed as on a tap (App.tsx navFrame); the list is the screen's
+   width, so 70vw is 70% of it, whatever the width of each part of it that drifts. At rest on the chat it is
+   let go the whole way, off screen as without the scroller: under the chat nothing in it counts
+   as on screen (a row's breathing mark, its visibility checks). */
+@keyframes nav-scroll-list {
+  99.5% {
+    transform: translateX(70vw);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes nav-scroll-dim {
+  to {
+    opacity: 0.45;
+  }
+}
+@keyframes nav-scroll-edge {
+  2%,
+  98% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 @keyframes sheet-in {

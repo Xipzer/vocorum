@@ -14,14 +14,17 @@ import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import { maskSecrets } from './workspace-board.ts'
+import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
+import { readJson } from './http.ts'
 
 export const WORKSPACE_FEATURE = 'workspace-items'
-export const ITEM_KINDS = ['html', 'doc'] as const
+export const SITES_FEATURE = 'workspace-sites'
+export const ITEM_KINDS = ['html', 'doc', 'site'] as const
 export type ItemKind = (typeof ITEM_KINDS)[number]
 // page_url (pages only): the version shown live, for a sandboxed frame: a path on the hub's
 // workspace_origin. url: the file itself, as a download.
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
-export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null }
+export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null }
 
 const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const ACTION_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
@@ -51,7 +54,11 @@ export class WorkspaceItems {
   // restart nobody waits for the answer, and the click's interaction has expired).
   private actions = new Map<string, Action>()
 
-  constructor(private readonly hub: Hub) {}
+  readonly sites: WorkspaceSites
+
+  constructor(private readonly hub: Hub) {
+    this.sites = new WorkspaceSites(hub)
+  }
 
   // The origin pages and the kit are served from, as a prefix for page_url and /kit/. Empty: the
   // hub's own origin (pages are origin-less there through their sandbox policy).
@@ -62,6 +69,7 @@ export class WorkspaceItems {
   }
 
   async init() {
+    await this.sites.init()
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_items (thread TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, machine TEXT NOT NULL, v INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (thread, id))')
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_versions (thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, attachment TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, id, v))')
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_seen (device TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (device, thread, id))')
@@ -85,7 +93,7 @@ export class WorkspaceItems {
         const url = this.hub.attachments.url(file.id, file.filename)
         list.push({ v: Number(version['v']), at: new Date(Number(version['at'])).toISOString(), size: file.size, content_type: file.contentType, filename: file.filename, url, ...(file.contentType === 'text/html' && { page_url: pageUrl(url.slice(url.indexOf('/attachments/'))) }) })
       }
-      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null })
+      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }) })
     }
     return { thread_id: thread, items: out }
   }
@@ -135,6 +143,7 @@ export class WorkspaceItems {
     const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ?', args: [thread] })).rows.map((r) => String(r['attachment']))
     for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ?`, args: [thread] })
     for (const file of files) await this.drop(file)
+    await this.sites.removed(thread)
   }
 
   private async drop(attachment: string) {
@@ -184,6 +193,7 @@ export class WorkspaceItems {
       const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ? AND id = ?', args: [thread, id] })).rows.map((r) => String(r['attachment']))
       for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
       for (const file of files) await this.drop(file)
+      await this.sites.close(thread, id)
       this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread })
       return { id, closed: true }
     }
@@ -191,6 +201,7 @@ export class WorkspaceItems {
     if (channel.archived) throw new HttpError(409, 'This thread is archived')
     const kind = ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${ITEM_KINDS.join(', ')}`))
     if (before && before['kind'] !== kind) bad('An item keeps its kind: publish under another id')
+    if (kind === 'site') return this.publishSite(req, thread, id, machine, before)
     const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
     if (kind === 'html' ? type !== 'text/html' : !DOC_TYPES.test(type)) bad(kind === 'html' ? 'A page is sent as text/html' : 'A document is Markdown, plain text, CSV, JSON, PDF, an image, audio or video')
     let title: string
@@ -221,6 +232,34 @@ export class WorkspaceItems {
     const show = req.headers['x-ws-show'] === '1'
     await this.announce({ thread, id, kind, title, v, machine, at, show })
     return { id, v, url: file.url, ...(kind === 'html' && { page_url: pageUrl(file.url) }) }
+  }
+
+  // A site: JSON {port, path?, title?} instead of a file. Each publish is a new version of the item
+  // (the port or path it points at may change); its hub link stays the same.
+  private async publishSite(req: http.IncomingMessage, thread: string, id: string, machine: string, before: Record<string, unknown> | undefined) {
+    const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+    if (type && type !== 'application/json') bad('A site is sent as JSON: {"port": 5173, "path": "/"}')
+    const body = type ? await readJson(req) : (req.resume(), {} as Record<string, unknown>)
+    let title = typeof body['title'] === 'string' ? body['title'].replace(/\s+/g, ' ').trim() : ''
+    title ||= before ? String(before['title']) : id
+    if (maskSecrets(title) !== title) throw new HttpError(422, 'The title holds what looks like a secret')
+    if (body['port'] === undefined && before) {
+      const kept = await this.sites.of(thread, id)
+      if (kept) body['port'] = kept.port
+    }
+    const site = await this.sites.publish(thread, id, machine, body)
+    const v = (before ? Number(before['v']) : 0) + 1
+    const at = Date.now()
+    await this.db.execute({ sql: 'INSERT INTO workspace_items (thread, id, kind, title, machine, v, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread, id) DO UPDATE SET title = excluded.title, v = excluded.v, updated_at = excluded.updated_at', args: [thread, id, 'site', title, machine, v, at] })
+    await this.announce({ thread, id, kind: 'site', title, v, machine, at, show: req.headers['x-ws-show'] === '1', site })
+    return { id, v, url: site.url, site }
+  }
+
+  // A site started or stopped answering: its readers hear it, nothing becomes unread.
+  async siteChanged(thread: string, id: string, site: SiteInfo) {
+    const row = (await this.db.execute({ sql: 'SELECT title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+    if (!row) return
+    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: 'site', title: String(row['title']), v: Number(row['v']), machine: String(row['machine']), updated_at: new Date(Number(row['updated_at'])).toISOString(), site }, { channelId: thread })
   }
 
   // GET /w/:file/:name (a page, shown live) and /kit/... (the starter kit pages build on). Neither
@@ -288,16 +327,16 @@ export class WorkspaceItems {
   // that version, as a message of the agent's, so it sits where the agent said it and marks the
   // thread unread; once per version. Without it nothing is posted and nothing becomes unread. The
   // card's text reads on its own where the card is not drawn (Discord).
-  private async announce(item: { thread: string; id: string; kind: ItemKind; title: string; v: number; machine: string; at: number; show: boolean }) {
-    const { thread, id, kind, title, v, machine, at, show } = item
-    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind, title, v, machine, updated_at: new Date(at).toISOString(), ...(show && { show: true }) }, { channelId: thread })
+  private async announce(item: { thread: string; id: string; kind: ItemKind; title: string; v: number; machine: string; at: number; show: boolean; site?: SiteInfo }) {
+    const { thread, id, kind, title, v, machine, at, show, site } = item
+    this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind, title, v, machine, updated_at: new Date(at).toISOString(), ...(site && { site }), ...(show && { show: true }) }, { channelId: thread })
     if (!show) return false
     const first = (await this.db.execute({ sql: 'UPDATE workspace_items SET shown_v = ? WHERE thread = ? AND id = ? AND shown_v < ?', args: [v, thread, id, v] })).rowsAffected > 0
     if (first) {
       await this.hub.twin.simulateUserMessage({
         channelId: thread,
         userId: this.hub.options.config.botUserId,
-        content: `${kind === 'html' ? 'Page' : 'Document'}: ${title}`,
+        content: `${kind === 'html' ? 'Page' : kind === 'site' ? 'Site' : 'Document'}: ${title}`,
         extra: { workspace: { item: id, v, kind, title } },
       })
     }

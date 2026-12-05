@@ -91,3 +91,55 @@ signed link opens it; a document is never served as a page.
 `GET /kit/v<N>/<file>` serves the built kit (`web/workspace-kit`), only files its manifest lists,
 with `Access-Control-Allow-Origin: *` (a page with no origin needs it for fonts) and cached for good:
 a version's files never change. `/kit/latest/<file>` redirects to the newest version.
+
+## Sites: a web app an agent runs
+
+A dev server or web app an agent started on its machine is shown live. The bot publishes it with
+no file: `PUT /hub/workspace/:thread/items/:id` with `x-ws-kind: site` and JSON
+`{port, path?, title?}`, where `port` is where the site listens on the agent's machine. The item
+answers `{id, v, url, site}` and reads in the list with `versions: []` and
+`site: {status, port, path, url, checked_at}`: `status` is `running`, `stopped` (nothing answers
+on that port) or `unknown` (not tried yet). A status change comes as `WORKSPACE_ITEM` with the
+new `site`; nothing becomes unread. `x-ws-show: 1` posts one card, as for pages.
+
+The hub gives each site a port of its own on its private address (from `privateListener.sitePorts`,
+default 47500 to 47999), kept for good for that thread and id: `url`
+(`https://<private address>:<site port><path>`) never changes, whatever port the site moves to on
+the machine, across restarts and after the agent's session is compacted. A DELETE stops serving
+it; publishing the same id again brings back the same link. The site port answers only people
+whose Tailscale login the hub knows and who can read the thread; it has no session of its own and
+needs none. Requests reach the site through the machine's bot (`sites.relay`), never anything
+else on that machine; WebSockets pass through.
+
+The site is served on the hub's address, not its names, so the browser takes it for another site:
+the hub's own cookies are never sent to it and it cannot set them (they are also stripped from
+what passes both ways). In Safari a frame of another site gets no cookies, so a site that keeps a
+login in a cookie stays logged in only when opened in its own tab, or in the apps (which show it
+first-party).
+
+`GET /hub/workspace/sites` (a bot): every item its machine published, in every thread,
+`{items: [{thread, id, kind, title, v, updated_at, site?}]}`, so an agent finds what it launched
+and its link after compaction. `GET /client/workspace` (a device): the same for every thread the
+person can read, with `machine` and `thread_name`. Feature: `workspace-sites`. The app page's
+policy lets it frame `https://<private address>:*` (any site port), and nothing else new.
+
+### The relay (a machine's bot)
+
+The hub reaches a site through the machine's bot, over a socket of the bot's own (the gateway is
+rate limited, so pages never go over it). When a site is opened and the machine has no relay
+socket, the hub sends its bot the gateway dispatch `SITE_RELAY {}`; the bot opens
+`GET /hub/workspace/relay` (WebSocket, `authorization: Bot <credential>`), and may close it after
+ten idle minutes. A newer socket replaces an older one. Each request is a stream; stream ids are
+the hub's, odd, per socket:
+
+- hub to bot: `{"t": "SITE_OPEN", "d": {stream, port, method, path, headers, inject?}}`, or
+  `SITE_UPGRADE` with the same fields for a WebSocket. `inject: "nav"` on a page loaded into the
+  Workspace's frame (`sec-fetch-dest: iframe`): the bot may add its Back/Forward script to that
+  HTML response; never otherwise;
+- bot to hub: `{"t": "SITE_HEAD", "d": {stream, status, headers}}` (101 for an accepted upgrade);
+- both ways: body bytes as binary frames, 4 bytes stream id (uint32 big-endian) then the bytes;
+- both ways: `{"t": "SITE_END", "d": {stream, error?}}`, no more bytes; `error: "refused"` when
+  nothing listens on the port (the site then reads as stopped).
+
+The bot connects only to `127.0.0.1:<port>`, and only for a port it published. The hub has stripped
+its own cookies from what it sends. A reference bot side is in `tests/workspace-sites.test.ts`.

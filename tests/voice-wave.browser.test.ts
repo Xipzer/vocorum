@@ -132,6 +132,34 @@ for (const view of ['desktop', 'phone'] as const) {
         // Discord's levels, not stretched to the loudest: speech sits mid-height.
         expect(Math.max(...drawn.map((b) => b.h))).toBeLessThan(20)
         expect(await row.locator('.voice-time').textContent()).toBe('0:36')
+        // Discord's pill: 421 x 48 (or the width there is), round ends, the play disc 32px and 8px
+        // in, in the accent; then the bars, the time, a 32 x 16 speed key and the speaker.
+        const pill = await row.locator('.voice-message').evaluate((el) => {
+          const r = el.getBoundingClientRect(), s = getComputedStyle(el)
+          const at = (q: string) => { const b = el.querySelector(q)!.getBoundingClientRect(); return { x: Math.round(b.left - r.left), y: Math.round(b.top - r.top), w: Math.round(b.width), h: Math.round(b.height) } }
+          const play = getComputedStyle(el.querySelector('.voice-play')!)
+          return { w: Math.round(r.width), h: Math.round(r.height), radius: s.borderTopLeftRadius, room: el.parentElement!.getBoundingClientRect().width, play: at('.voice-play'), wave: at('.voice-wave'), speed: at('.voice-speed'), volume: at('.voice-volume'), disc: play.backgroundColor, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), speedText: el.querySelector('.voice-speed')!.textContent }
+        })
+        expect([pill.w, pill.h, pill.radius]).toEqual([Math.round(Math.min(421, pill.room)), 48, '24px'])
+        expect(pill.play).toEqual({ x: 8, y: 8, w: 32, h: 32 })
+        expect(pill.wave.x).toBe(52)
+        expect([pill.speed.w, pill.speed.h, pill.speedText]).toEqual([32, 16, '1X'])
+        expect(pill.w - (pill.volume.x + pill.volume.w)).toBe(12)
+        expect(pill.disc).not.toBe('rgba(0, 0, 0, 0)')
+        // The colours are the theme's: Vocorum's own tokens, and Discord's measured ones under OG.
+        const paint = () => row.locator('.voice-message').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow, getComputedStyle(el.querySelector('.voice-play')!).backgroundColor, getComputedStyle(el.querySelector('.voice-speed')!).backgroundColor])
+        const vocorum = await paint()
+        expect(vocorum[2]).toBe('rgb(0, 210, 255)')
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'og' })
+        expect(await paint()).toEqual(['rgb(41, 41, 45)', 'rgb(54, 54, 59) 0px 0px 0px 1px inset', 'rgb(88, 101, 242)', 'rgb(54, 54, 59)'])
+        await shoot(page, view, 'idle-og')
+        await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
+        expect(await paint()).toEqual(vocorum)
+        // The speaker mutes the note and says so.
+        await row.getByRole('button', { name: 'Mute voice note' }).click()
+        expect(await row.locator('audio').evaluate((a) => (a as HTMLAudioElement).muted)).toBe(true)
+        await row.getByRole('button', { name: 'Unmute voice note' }).click()
+        expect(await row.locator('audio').evaluate((a) => (a as HTMLAudioElement).muted)).toBe(false)
       }
 
       // Playing: the bars fill and the clock counts down.

@@ -12,6 +12,10 @@
   --sheet: #28282d;
   --group: #202024;
   --group-line: #2c2c30;
+  /* A voice message's pill as Discord draws it: #29292d with a #36363b edge, the speed key #36363b. */
+  --voice-pill: #29292d;
+  --voice-pill-line: #36363b;
+  --voice-key: #36363b;
   /* State fills over any surface: list hover #222225 and selected #2c2c30 on #121214,
      message and member hover #29292d on #1a1a1e, menu hover #35353b on #28282d. */
   --fill-hover: rgb(255 255 255 / 0.068);

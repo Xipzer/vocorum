@@ -3,6 +3,8 @@
 // the client API, attachment store and PWA for the owner's devices. Loopback,
 // plus an optional HTTPS listener on one private address (private-listener.ts).
 
+import { RELAY_PATH, WorkspaceRelay } from './workspace-relay.ts'
+import { rebuildOldWaveforms } from './voice-waveforms.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -143,6 +145,11 @@ export class Hub {
   private readonly adminToken: string
   // Registered token key -> machine.
   private activeBotTokens = new Map<string, string>()
+  // Connected bot tokens (by key) and their machine.
+  get botTokens(): ReadonlyMap<string, string> {
+    return this.activeBotTokens
+  }
+  readonly siteRelay: WorkspaceRelay
   // Bot token -> its own bot user, for machines that have one.
   private botUsers = new Map<string, string>()
   // The hub's guilds (spaces), primary first. Refreshed on start and reload.
@@ -285,6 +292,8 @@ export class Hub {
     this.liveRuns = new LiveRuns(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
+    this.siteRelay = new WorkspaceRelay(this)
+    this.workspace.sites.relay = this.siteRelay
     this.planUsage = new PlanUsage(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
@@ -414,7 +423,10 @@ export class Hub {
     this.updates.start()
     this.uiBundles.start()
     this.liveRuns.start()
+    // Voice notes recorded before Discord's loudness scale get its waveform, once (voice-waveforms.ts).
+    void rebuildOldWaveforms(this).catch((error) => console.error('[voice]', error))
     await timed('private listener', () => this.privateListener?.start())
+    await timed('workspace sites', () => this.workspace.sites.start())
     await timed('schedules', () => this.schedules.start())
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
@@ -440,6 +452,7 @@ export class Hub {
     this.uiBundles.stop()
     this.liveRuns.stop()
     await this.files.stop()
+    this.siteRelay.close()
     await this.privateListener?.stop()
     this.search.stop()
     this.notifications.stop()
@@ -691,6 +704,7 @@ export class Hub {
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
+        if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
@@ -732,7 +746,7 @@ export class Hub {
         res.writeHead(303, { location: '/#/share-again', 'cache-control': 'no-store' }).end()
         return
       }
-      return await serveStatic(req, res, pathname, this.api.webDir)
+      return await serveStatic(req, res, pathname, this.api.webDir, this.workspace.sites.frameOrigins())
     } catch (error) {
       sendError(res, error)
     }
@@ -921,6 +935,10 @@ export class Hub {
     }
     if (pathname === '/client/voice') {
       void this.voice.upgrade(req, socket, head)
+      return true
+    }
+    if (pathname === RELAY_PATH) {
+      this.siteRelay.upgradeBot(req, socket, head)
       return true
     }
     if (pathname !== '/client/events') return false

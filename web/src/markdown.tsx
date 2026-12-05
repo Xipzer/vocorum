@@ -694,12 +694,6 @@ export function MdTable({ block, ctx, id, boxed = false }: { block: { head: stri
 }
 
 // Numbered items before item j at its depth, back to its parent.
-function siblingsBefore(items: Array<{ depth: number; n: number | null }>, j: number): number {
-  let count = 0
-  for (let i = j - 1; i >= 0 && items[i]!.depth >= items[j]!.depth; i--) if (items[i]!.depth === items[j]!.depth && items[i]!.n !== null) count++
-  return count
-}
-
 // Messages of only emoji (up to 30) show them large, as Discord does.
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[\u{1F3FB}-\u{1F3FF}\u200d\uFE0F\u20E3]|<a?:\w+:\d+>|\s)+$/u
 function isJumbo(text: string) {
@@ -782,11 +776,11 @@ export const Markdown = memo(function Markdown({ text, ctx, runFooter = false }:
               <Tag key={key} start={block.ordered ? block.start : undefined}>
                 {block.items.map((item, j) => (
                   // A bullet nested under a numbered item stays a bullet and does not take a number;
-                  // numbered items count on from the list's start, per depth.
+                  // each numbered item shows the number typed, where Discord counts on from the first.
                   <li
                     key={j}
                     style={{ marginLeft: item.depth * 16, listStyleType: block.ordered && item.n === null ? 'disc' : undefined }}
-                    value={block.ordered && item.n !== null ? (item.depth ? 1 : block.start) + siblingsBefore(block.items, j) : undefined}
+                    value={block.ordered && item.n !== null ? item.n : undefined}
                   >
                     {inline(item.text, ctx, `${key}-${j}`)}
                   </li>

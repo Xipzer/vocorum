@@ -79,6 +79,26 @@ const scans = () => page.evaluate(() => (window as unknown as { emojiScans: { co
 // How often the app drew a part, from its own stall log.
 const draws = (part: 'app' | 'message' | 'sidebar' | 'workspace' | 'overview-row') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
 const rowDraws = () => draws('message')
+// Counting starts and ends on a quiet page: a full second in which nothing was drawn, no hub event
+// was applied and no text was scanned. On a loaded host the page's own work (a late answer, the
+// first paint) lands seconds after the step that caused it, and a fixed wait counted it as the
+// next step's. Gives up after 20 s and counts anyway: a page that never goes quiet fails on its own.
+async function quiet() {
+  let last = ''
+  let since = Date.now()
+  const end = Date.now() + 20_000
+  while (Date.now() < end) {
+    const now = await page.evaluate(() => {
+      const log = (window as unknown as { perfLog: () => { draws: Record<string, number>; totals: Record<string, { n: number }> } }).perfLog()
+      return JSON.stringify([log.draws, Object.entries(log.totals).map(([k, v]) => [k, v.n]), (window as unknown as { emojiScans: { count: number } }).emojiScans.count])
+    })
+    if (now !== last) [last, since] = [now, Date.now()]
+    else if (Date.now() - since >= 1000) return
+    await page.waitForTimeout(150)
+  }
+}
+// How many hub events of a kind the page has applied, from its stall log.
+const heard = (type: string) => page.evaluate((type) => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals[type]?.n ?? 0, type)
 
 test.skipIf(!ready)('a message or presence change elsewhere does not make the open chat read its text again; a rename still updates mentions', async () => {
   const named = await demo.kimaki.threads.create({ name: 'Before the rename' })
@@ -89,7 +109,7 @@ test.skipIf(!ready)('a message or presence change elsewhere does not make the op
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
   const chip = page.locator('.messages .channel-chip', { hasText: 'Before the rename' })
   await chip.waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   const opened = await scans()
   expect(opened).toBeGreaterThan(20)
 
@@ -98,7 +118,7 @@ test.skipIf(!ready)('a message or presence change elsewhere does not make the op
   for (let i = 0; i < 3; i++) await demo.website.send(`Elsewhere ${i} — unrelated ✅`)
   await page.locator('.sidebar .channel.unread', { hasText: 'website' }).waitFor()
   demo.bot.user!.setPresence({ activities: [{ name: 'Working in 2 threads', type: 4, state: 'Working in 2 threads' }], status: 'online' })
-  await page.waitForTimeout(600)
+  await quiet()
   expect((await scans()) - opened).toBe(0)
 
   // A name the text resolves did change: the mention follows it.
@@ -113,7 +133,7 @@ test.skipIf(!ready)('an agent typing in the open chat shows who is working witho
   // Park the pointer outside the list: when the typing line takes space, rows move under a still
   // pointer and the hovered row (with its toolbar) changes, which is a correct redraw of two rows.
   await page.mouse.move(2, 2)
-  await page.waitForTimeout(600)
+  await quiet()
   const before = await rowDraws()
   expect(before).toBeGreaterThan(20)
   // Typing arrives every few seconds while an agent works; the indicator outlives each by 10 s.
@@ -133,16 +153,16 @@ test.skipIf(!ready)('an agent typing in the open chat shows who is working witho
 test.skipIf(!ready)('a new message redraws only its own row; one elsewhere redraws none', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   let before = await rowDraws()
   for (let i = 0; i < 3; i++) await demo.website.send(`Somewhere else ${i} — ✅`)
   await page.locator('.sidebar .channel.unread', { hasText: 'website' }).waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   expect((await rowDraws()) - before).toBe(0)
   before = await rowDraws()
   await demo.kimaki.send('A new line here — ✅')
   await page.locator('.messages .message', { hasText: 'A new line here' }).waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   // A few rows at the end (the new one, its neighbour as they group), never the whole chat:
   // before rows were memoised this was every row in the chat for every message anywhere.
   expect((await rowDraws()) - before).toBeLessThanOrEqual(3)
@@ -153,12 +173,11 @@ test.skipIf(!ready)('a message elsewhere does not draw the app: the newest messa
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
   await demo.website.send('Unread from here on')
   await page.locator('.sidebar .channel.unread', { hasText: 'website' }).waitFor()
-  await page.waitForTimeout(600)
-  const heard = () => page.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals['MESSAGE_CREATE']?.n ?? 0)
-  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard() }
+  await quiet()
+  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard('MESSAGE_CREATE') }
   for (let i = 0; i < 3; i++) await demo.website.send(`More elsewhere ${i}`)
-  await expect.poll(async () => (await heard()) - before.heard).toBe(3)
-  await page.waitForTimeout(300)
+  await expect.poll(async () => (await heard('MESSAGE_CREATE')) - before.heard).toBe(3)
+  await quiet()
   // Each one moved the channel's last message id inside the state, and the app with the open chat was drawn for it.
   expect((await draws('app')) - before.app).toBe(0)
   expect((await draws('sidebar')) - before.list).toBe(0)
@@ -167,14 +186,13 @@ test.skipIf(!ready)('a message elsewhere does not draw the app: the newest messa
 test.skipIf(!ready)('someone else\'s presence does not draw the app or the channel list: presence is kept apart from the state', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
-  await page.waitForTimeout(600)
-  const heard = () => page.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals['PRESENCE_UPDATE']?.n ?? 0)
-  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard() }
+  await quiet()
+  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard('PRESENCE_UPDATE') }
   for (let i = 0; i < 3; i++) {
     demo.bot.user!.setPresence({ activities: [{ name: `Working on step ${i}`, type: 4, state: `Working on step ${i}` }], status: 'online' })
-    await expect.poll(async () => (await heard()) - before.heard).toBeGreaterThan(i)
+    await expect.poll(async () => (await heard('PRESENCE_UPDATE')) - before.heard).toBeGreaterThan(i)
   }
-  await page.waitForTimeout(300)
+  await quiet()
   expect((await draws('app')) - before.app).toBe(0)
   expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)
@@ -182,7 +200,7 @@ test.skipIf(!ready)('someone else\'s presence does not draw the app or the chann
 test.skipIf(!ready)('a message in the open thread, read as it lands, never shows its row as unread', async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   // The thread is read to begin with: a row that is unread throughout would change no class either.
   const row = page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' })
   await expect.poll(() => row.getAttribute('class')).not.toMatch(/\bunread\b/)
@@ -197,7 +215,7 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
     await demo.thread.send(`Read as it lands ${i}`)
     await page.locator('.messages .message', { hasText: `Read as it lands ${i}` }).waitFor()
   }
-  await page.waitForTimeout(600)
+  await quiet()
   const classes = await page.evaluate(() => (window as unknown as { rowClasses: string[] }).rowClasses)
   expect(classes.filter((c) => /\bunread\b/.test(c))).toEqual([])
   expect(await row.getAttribute('class')).not.toMatch(/\bunread\b/)
@@ -206,14 +224,14 @@ test.skipIf(!ready)('a message in the open thread, read as it lands, never shows
 test.skipIf(!ready)('a session\'s messages draw its own row, not the whole channel list', async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   const before = await draws('sidebar')
   // Each one changes the thread's session on the hub (its last message), which the app hears of.
   for (let i = 0; i < 3; i++) {
     await demo.thread.send(`Session line ${i}`)
     await page.locator('.messages .message', { hasText: `Session line ${i}` }).waitFor()
   }
-  await page.waitForTimeout(600)
+  await quiet()
   expect((await draws('sidebar')) - before).toBe(0)
 }, 60_000)
 
@@ -222,20 +240,23 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
   await other.send('Starting on the other task')
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').last().waitFor()
-  // As it opens the panel asks the hub for the thread's linked sessions, and is drawn again when
-  // the answer is in. That draw is its own: counting starts after it, however late a busy hub answers.
-  const links = page.waitForResponse((r) => new URL(r.url()).pathname === `/client/channels/${demo.thread.id}/links`)
   await page.getByLabel('Workspace', { exact: true }).click()
-  await page.locator('.side-panel', { hasText: 'Workspace' }).waitFor()
-  await (await links).finished()
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-  await page.waitForTimeout(600)
+  await page.locator('.workspace-pop').waitFor()
+  // The popover may ask the hub for the thread's links as it opens; its draws settle before counting.
+  await quiet()
   const before = await draws('workspace')
   expect(before).toBeGreaterThan(0)
   // Each message changes that thread's session, and so the session map every part of the app can read.
+  const messages = await heard('MESSAGE_CREATE')
   for (let i = 0; i < 3; i++) await other.send(`Elsewhere, step ${i}`)
-  await page.locator('.sidebar .channel', { hasText: 'Another session' }).waitFor()
-  await page.waitForTimeout(600)
+  await expect.poll(async () => (await heard('MESSAGE_CREATE')) - messages).toBe(3)
+  // A unit on the hub machine that no thread owns changes: the panel shows this thread's services only.
+  // (The test hub watches the real machine's units, so such a change also came at random, and on a
+  // loaded host it fell inside this count.)
+  const services = await heard('SERVICES_CHANGED')
+  hub.events.send('SERVICES_CHANGED', { changed: [{ unit: 'render-cost-probe.service', kind: 'service', description: 'Not this thread', status: 'running', sub: 'running', pid: 1, since: null, restarts: 0, enabled: true, threads: [], timer: false }], removed: [] }, { hubOwner: true, takes: 'services-delta' })
+  await expect.poll(async () => (await heard('SERVICES_CHANGED')) - services).toBe(1)
+  await quiet()
   expect((await draws('workspace')) - before).toBe(0)
   await demo.thread.send('Here, a result')
   await page.locator('.messages .message', { hasText: 'Here, a result' }).waitFor()
@@ -245,13 +266,13 @@ test.skipIf(!ready)('an agent working in another thread does not draw the open W
 test.skipIf(!ready)('seen from the Overview, messages elsewhere and other people\'s presence draw no row of it or of the channel list', async () => {
   await visit(page, `${origin}/#/overview`)
   await page.locator('.ov-item').first().waitFor()
-  await page.waitForTimeout(600)
+  await quiet()
   const before = { rows: await draws('overview-row'), list: await draws('sidebar') }
   expect(before.rows).toBeGreaterThan(0)
   // A channel already unread gets more messages, and a bot (not the viewer, not in a call) changes what it is doing.
   for (let i = 0; i < 3; i++) await demo.website.send(`Still elsewhere ${i}`)
   demo.bot.user!.setPresence({ activities: [{ name: 'Working in 3 threads', type: 4, state: 'Working in 3 threads' }], status: 'online' })
-  await page.waitForTimeout(800)
+  await quiet()
   expect((await draws('overview-row')) - before.rows).toBe(0)
   expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)

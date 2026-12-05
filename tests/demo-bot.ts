@@ -93,8 +93,14 @@ export async function startDemoBot(hub: Hub) {
   // Board choices, as an agent receives them: a button click on the board's message.
   const boardClicks: Array<{ customId: string; message: string; user: string }> = []
   const boardAnswer = { mode: 'prompt' as 'prompt' | 'slow' | 'silent', delayMs: 1500 }
+  // What a Workspace page asked of its agent: the click the hub makes for it (ws:<item>:<v>:<action>).
+  const workspaceClicks: string[] = []
+  const workspaceAnswer = { silent: false }
   bot.on('interactionCreate', async (interaction) => {
-    if (interaction.isButton() && interaction.customId.startsWith('board:')) {
+    if (interaction.isButton() && interaction.customId.startsWith('ws:')) {
+      workspaceClicks.push(interaction.customId)
+      if (!workspaceAnswer.silent) await interaction.deferUpdate().catch(() => {})
+    } else if (interaction.isButton() && interaction.customId.startsWith('board:')) {
       boardClicks.push({ customId: interaction.customId, message: interaction.message.id, user: interaction.user.id })
       // A test can make the agent slow to acknowledge, or silent.
       if (boardAnswer.mode === 'silent') return
@@ -143,5 +149,5 @@ export async function startDemoBot(hub: Hub) {
     await thread.send(`Got it: ${message.content || 'your voice message'}\n-# *kimaki ⋅ main ⋅ <1s ⋅ 12% ⋅ claude-opus-5-5*`).catch(() => {})
   })
 
-  return { bot, credential: `${minted.clientId}:${minted.secret}`, kimaki, website, thread, boardClicks, boardAnswer, stop: () => bot.destroy() }
+  return { bot, credential: `${minted.clientId}:${minted.secret}`, kimaki, website, thread, boardClicks, boardAnswer, workspaceClicks, workspaceAnswer, stop: () => bot.destroy() }
 }

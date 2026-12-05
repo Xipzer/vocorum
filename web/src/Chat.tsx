@@ -12,7 +12,7 @@ import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.t
 import { Components, unshown, type Interact } from './components.tsx'
 import { clickedLabel, markChosen } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
-import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
+import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
@@ -24,6 +24,7 @@ import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, type Gap, mentionTotal, sessionCounts } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
+import { useUnseenAsk } from './workspace-items.ts'
 import { FirstSteps } from './FirstSteps.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { extensions } from './extensions.tsx'
@@ -66,9 +67,10 @@ const LOADING = 1 << 7
 const DEFER_TTL_MS = 15 * 60_000
 const SPEEDS = [1, 1.5, 2]
 
-// Discord's voice message: bars from the waveform for the width there is, filling as it plays
-// (read each frame, not on the media clock's quarter-second ticks), a click or drag on them
-// to seek, and the time left once started.
+// Discord's voice message, in its pill: a round play button in the accent, bars from the waveform
+// for the width there is, filling as it plays (read each frame, not on the media clock's
+// quarter-second ticks), a click or drag on them to seek, the time left once started, the speed
+// and the volume (a click mutes it).
 function VoiceMessage({ url, duration, waveform }: { url: string; duration?: number; waveform?: string }) {
   const audio = useRef<HTMLAudioElement>(null)
   const wave = useRef<HTMLDivElement>(null)
@@ -78,6 +80,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
   const [at, setAt] = useState(0)
   const [length, setLength] = useState(duration ?? 0)
   const [speed, setSpeed] = useState(0)
+  const [muted, setMuted] = useState(false)
   const bytes = useMemo(() => waveformBytes(waveform), [waveform])
   const bars = useMemo(() => waveBars(bytes, count), [bytes, count])
   useLayoutEffect(() => {
@@ -126,7 +129,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
   return (
     <div className="voice-message">
       <button className="voice-play" onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(() => setFailed(true)))} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
-        <Icon name={playing ? 'pause' : 'play'} size={14} />
+        <Icon name={playing ? 'pause' : 'play'} size={16} />
       </button>
       <div
         ref={wave}
@@ -165,11 +168,15 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
         }}
         aria-label="Playback speed"
       >
-        {SPEEDS[speed]}×
+        {SPEEDS[speed]}X
+      </button>
+      <button className="voice-volume" onClick={() => setMuted(!muted)} aria-label={muted ? 'Unmute voice note' : 'Mute voice note'} aria-pressed={muted}>
+        <Icon name={muted ? 'speaker-off' : 'speaker'} size={20} />
       </button>
       <audio
         ref={audio}
         src={url}
+        muted={muted}
         onError={() => setFailed(true)}
         preload="none"
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && setLength(e.currentTarget.duration)}
@@ -910,7 +917,7 @@ const MessageItem = memo(function MessageItem({
             <div className="subtext">Esc to cancel, Enter to save</div>
           </div>
         ) : (
-          spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : chosen ? (before ? <Markdown text={before.content} ctx={ctx} runFooter /> : null) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
+          message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : chosen ? (before ? <Markdown text={before.content} ctx={ctx} runFooter /> : null) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && (!message.author.bot || used) && (
           <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}>
@@ -1099,7 +1106,7 @@ export function SearchField({ onSearch, guildId }: { onSearch: () => void; guild
   const guild = useStore((d) => (guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (d.state?.guild.id === guildId ? d.state.guild.name : null)) : null))
   return (
     <button className="search-field desk-only" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? '⌘F' : 'Ctrl F'})`}>
-      <span>{guild ? `Search ${guild}` : 'Search'}</span>
+      <span className="search-label">{guild ? `Search ${guild}` : 'Search'}</span>
       <Icon name="search" size={16} />
     </button>
   )
@@ -1393,7 +1400,10 @@ export function Chat({
 }) {
   const entry = useStore((d) => d.messages[channel.id])
   // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
-  const asked = useAsked(channel.id)
+  // Asked on this page just now, or by a card in the chat whose version he has not opened since.
+  const askedNow = useAsked(channel.id)
+  const askedBefore = useUnseenAsk(channel.id, entry?.list)
+  const asked = askedNow || askedBefore
   const waiting = workspaceWaiting(entry?.list, state.me.id) || asked
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.

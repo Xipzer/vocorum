@@ -13,9 +13,24 @@ const WINDOW_MS = 900
 // For a sheet that takes the keyboard's place (the + sheet): how tall the last keyboard was
 // (0 before any), and a way to say the keyboard was sent away from code, so the layout follows
 // at once and not on the next check.
+// Before the first keyboard of a launch it is the last one this device showed at this width,
+// remembered: the sheet then stands where the keyboard will, and the box does not move when the
+// keyboard takes its place. (A guess of the common height was some points out on some phones.)
+const HEIGHT_KEY = () => `vocorum.keyboard-height.${window.innerWidth}`
 let lastHeight = 0
+let lastWidth = -1
 let settle = () => {}
-export const keyboardHeight = () => lastHeight
+const remember = (height: number) => {
+  lastHeight = height
+  lastWidth = window.innerWidth
+  try { if (localStorage.getItem(HEIGHT_KEY()) !== String(height)) localStorage.setItem(HEIGHT_KEY(), String(height)) } catch { /* private mode */ }
+}
+export const keyboardHeight = () => {
+  if (lastHeight > 0 && lastWidth === window.innerWidth) return lastHeight
+  let kept = 0
+  try { kept = Number(localStorage.getItem(HEIGHT_KEY())) || 0 } catch { /* private mode */ }
+  return kept > 0 ? kept : lastHeight
+}
 export const settleKeyboard = () => settle()
 /** The app's shell moves the window with the keyboard (it marks the page with data-kb, and its app
  *  info lists the feature); elsewhere the keyboard lies over the page and this file docks it. */
@@ -59,6 +74,8 @@ export function keyboardStandInYield() {
   yielding = window.setTimeout(() => { yielding = 0; stand = 0; follow() }, 700)
 }
 const SHEET_MOVE = { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+// How long before its first move the keyboard's curve, rising, is in effect begun (traces).
+const KEYBOARD_LEAD = 28
 
 // The iPhone app's overlay keyboard (its app info lists "keyboard-overlay"): asked for with a meta
 // the app reads, the web view keeps the whole screen (100dvh and the window stay as they are) and
@@ -140,7 +157,7 @@ export function installKeyboardOverlay() {
     const own = kb === keyboard
     if (!own) {
       keyboard = kb
-      if (kb > 0) lastHeight = kb
+      if (kb > 0) remember(kb)
       sheets(kb)
     }
     window.dispatchEvent(new Event(KEYBOARD_EVENT))
@@ -148,6 +165,7 @@ export function installKeyboardOverlay() {
     if (height === shown) return rested()
     shown = height
     const mine = ++move
+    start = null
     const footer = document.querySelector<HTMLElement>('.app .chat > .footer') ?? undefined
     const rest = footer ? Math.max(0, (parseFloat(getComputedStyle(footer).paddingBottom) || 10) - 10) : 0
     const from = lifted(footer), to = Math.max(0, height - rest)
@@ -172,9 +190,30 @@ export function installKeyboardOverlay() {
     // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
     // so it is drawn first where the keyboard already is. An announcement from long ago (the
     // sheet's own move, a page that was held up) dates nothing.
-    const late = own ? 0 : wall - Number(root.dataset['kbAt'])
+    const said = Number(root.dataset['kbAt'])
+    const late = own ? 0 : wall - said
     const began = heard - (late > 0 && late < 150 ? late : 0)
-    for (const a of runs) a.startTime = began
+    // Coming up, the keyboard sets off some time after it is announced: 10 to 30 ms, and about
+    // 90 ms the first time after the app starts, then plays its curve as if begun about 28 ms
+    // before its first move (Simulator traces). An app that says when it first moved
+    // (data-kb-moving) has the box wait for that, still, and set off on the same curve from the
+    // same moment, so the box is never ahead of it. Going down the keyboard keeps to its
+    // announcement, and so does the box. With no word within 150 ms it goes as announced.
+    const waits = !own && runs.length > 0 && height > from && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
+    if (!waits) for (const a of runs) a.startTime = began
+    else {
+      for (const a of runs) { a.pause(); a.currentTime = 0 }
+      const off = (moving: number | null) => {
+        if (start !== off) return
+        start = null
+        window.clearTimeout(timer)
+        const since = moving === null ? (late > 0 && late < 150 ? said : wall) : Math.max(said, moving - KEYBOARD_LEAD)
+        const at = performance.now() - (Date.now() - since)
+        for (const a of runs) if (a.playState === 'paused') a.startTime = at
+      }
+      start = off
+      const timer = window.setTimeout(() => off(null), 150)
+    }
     const done = () => {
       if (move !== mine) return
       if (to > spacer) trade(to, 0)
@@ -183,7 +222,15 @@ export function installKeyboardOverlay() {
     if (!runs.length) return done()
     void Promise.all(runs.map((a) => a.finished)).then(done, () => {})
   }
-  const watch = new MutationObserver(go)
+  // A move waiting for the keyboard to be seen moving (go above).
+  let start: ((moving: number | null) => void) | null = null
+  const watch = new MutationObserver((records) => {
+    if (records.some((r) => r.attributeName === 'data-kb-moving')) {
+      const moving = Number(root.dataset['kbMoving'])
+      if (start && moving >= Number(root.dataset['kbAt'])) start(moving)
+    }
+    if (records.some((r) => r.attributeName !== 'data-kb-moving')) go()
+  })
   void appReady.then(() => {
     if (!appCan('keyboard-overlay') || keyboardOverlay()) return
     const meta = Object.assign(document.createElement('meta'), { name: 'vocorum-keyboard', content: 'overlay' })
@@ -194,7 +241,7 @@ export function installKeyboardOverlay() {
     place({ lift, list: 0, spacer: lift })
     rested()
     follow = go
-    watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb'] })
+    watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb', 'data-kb-moving'] })
   })
   return () => { watch.disconnect(); follow = () => {} }
 }
@@ -219,7 +266,7 @@ export function installKeyboardDock() {
     // page is docked.
     if (shellSizes() || window.innerHeight - vv.height < THRESHOLD) {
       const fell = innerBaseline - window.innerHeight
-      if (isField(document.activeElement) && fell >= THRESHOLD) lastHeight = fell
+      if (isField(document.activeElement) && fell >= THRESHOLD) remember(fell)
       if (root.dataset['keyboard']) {
         delete root.dataset['keyboard']
         root.style.removeProperty('--app-height')
@@ -236,7 +283,7 @@ export function installKeyboardDock() {
     if (open) {
       root.dataset['keyboard'] = 'open'
       root.style.setProperty('--app-height', `${vv.height}px`)
-      lastHeight = Math.max(0, baseline - vv.height)
+      remember(Math.max(0, baseline - vv.height))
       root.style.setProperty('--kb-height', `${lastHeight}px`)
       if (window.scrollY !== 0 || vv.offsetTop !== 0) window.scrollTo(0, 0)
     } else {

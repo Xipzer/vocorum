@@ -193,23 +193,33 @@
   font: 500 13px/18px var(--font);
   margin-left: 6px;
 }
+/* Discord's voice message pill, as measured in its app: 421 x 48 with a 1px edge, the play button
+   a 32px disc 8px in, then 12px between the parts. Colours are the theme's: Discord's under OG. */
 .voice-message {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 340px;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 421px;
   max-width: 100%;
+  height: 48px;
+  padding: 0 12px 0 8px;
+  border-radius: 24px;
+  background: var(--voice-pill);
+  box-shadow: inset 0 0 0 1px var(--voice-pill-line);
 }
 .voice-play {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--bg-4);
-  color: var(--text-strong);
+  background: var(--accent);
+  color: var(--accent-ink);
   flex: none;
   display: grid;
   place-items: center;
 }
+.voice-play svg { margin-left: 1px; }
+.voice-play[aria-label^='Pause'] svg { margin-left: 0; }
 /* Discord's bars: 2px at a 6px pitch, 2px (a dot) to 24px tall, as many as fit. */
 .voice-wave {
   flex: 1;
@@ -233,14 +243,28 @@
 }
 .voice-time,
 .voice-speed {
-  font: 400 12px/16px var(--font);
+  font: 400 14px/16px var(--font);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  flex: none;
 }
+/* Speed: a 32 x 16 key; volume: the speaker, 20px. */
 .voice-speed {
-  font-weight: 500;
-  min-width: 28px;
+  font: 600 11px/16px var(--font);
+  width: 32px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--voice-key);
 }
+.voice-volume {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+}
+.voice-speed:hover, .voice-volume:hover { color: var(--text-strong); }
 .ephemeral {
   font: 400 12px/16px var(--font);
   color: var(--text-faint);

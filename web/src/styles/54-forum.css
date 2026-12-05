@@ -76,7 +76,10 @@
    down to a few letters. The search action stays in the same place. */
 @container chat (min-width: 761px) and (max-width: 960px) {
   .chat-header:has(.crumb-parent) .search-field { width: 32px; padding: 0; justify-content: center; background: transparent; border-color: transparent; }
-  .chat-header:has(.crumb-parent) .search-field span { display: none; }
+  /* By its class, not "span": after a :has() a bare tag makes the browser restyle every span on the
+     page whenever anything under the header might have changed it (each keystroke in the message
+     box restyled the channel list's 880 names). */
+  .chat-header:has(.crumb-parent) .search-field .search-label { display: none; }
 }
 .channel .hash > svg {
   display: block;

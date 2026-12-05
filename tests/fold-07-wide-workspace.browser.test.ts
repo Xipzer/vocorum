@@ -1,6 +1,5 @@
 // Row 7 of the fold defaults: on a screen 3200px wide and up a session thread opens without a
-// Workspace column beside it, unless chosen in Settings (Appearance > Layout), where it can also
-// be turned back on after closing it. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
+// Workspace column beside it. Since the Workspace became a popover the column cannot be chosen. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
@@ -22,8 +21,10 @@ afterAll(async () => { if (ready) await f.stop() })
 
 const workspace = (p: Page) => p.getByRole('complementary', { name: 'Workspace' })
 
-test.skipIf(!behaviour)('a session opens without a Workspace column until chosen in Settings, and closing the column turns it off', async () => {
-  const p = await f.page(WIDE)
+test.skipIf(!behaviour)('a session opens without a Workspace column, and Settings no longer offers one', async () => {
+  // The Workspace is a popover over the chat now (workspace-popover.browser.test.ts): the column
+  // and its Settings row are gone, also where the column had been chosen before.
+  const p = await f.page(WIDE, { wideWorkspace: 'on' })
   await f.go(p, `#/c/${work.id}`)
   await p.locator('.app > .chat .composer textarea').waitFor()
   await p.waitForTimeout(500)
@@ -31,12 +32,8 @@ test.skipIf(!behaviour)('a session opens without a Workspace column until chosen
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
   await p.getByRole('menuitem', { name: 'User settings' }).or(p.getByText('User settings')).first().click()
   await p.locator('.settings-nav-item', { hasText: 'Appearance' }).click()
-  await p.getByRole('switch', { name: 'Workspace beside every session' }).click()
-  await p.keyboard.press('Escape')
-  await workspace(p).waitFor()
-  await workspace(p).getByRole('button', { name: 'Close', exact: true }).click()
-  await workspace(p).waitFor({ state: 'detached' })
-  expect(await p.evaluate(() => localStorage.getItem('wideWorkspace'))).toBeNull()
+  await p.getByText('Column widths').waitFor()
+  expect(await p.getByRole('switch', { name: 'Workspace beside every session' }).count()).toBe(0)
   await p.context().close()
 }, 60_000)
 

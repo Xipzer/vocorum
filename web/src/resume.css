@@ -33,28 +33,11 @@
   line-height: 20px;
 }
 .resume-act {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
   padding-left: 22px;
 }
 .resume-why {
   color: var(--text-muted);
   font: 400 13px/18px var(--font);
-}
-.resume-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.resume-controls .button {
-  padding: 0 14px;
-}
-.resume-controls .select {
-  width: 240px;
-  margin: 0;
 }
 .resume-row .markdown {
   color: var(--text-muted);
@@ -64,35 +47,13 @@
   .resume-error-text {
     -webkit-line-clamp: 2;
   }
-  /* One Resume button sits at the right edge of the line that explains it, 36px drawn with a
-     44pt touch area; a model picker or several buttons take their own row under it. */
-  .resume-act {
-    flex-wrap: nowrap;
-    gap: 12px;
-  }
-  .resume-why {
-    flex: 1;
-    min-width: 0;
-  }
-  .resume-controls {
-    flex: none;
-  }
-  .resume-act:has(.select, .button + .button) {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .resume-act:has(.select, .button + .button) .resume-controls,
-  .resume-controls .select {
-    width: 100%;
-  }
-  .resume-act:has(.button + .button) .resume-controls {
-    justify-content: flex-end;
-  }
-  .resume-controls .button {
+  /* The failure row's buttons, on their own row under the sentence, are drawn 36px with a 44pt
+     touch area. */
+  .resume-row:not(.resume-wait) .resume-buttons .button {
     position: relative;
     height: 36px;
   }
-  .resume-controls .button::after {
+  .resume-row:not(.resume-wait) .resume-buttons .button::after {
     content: '';
     position: absolute;
     inset: -4px 0;

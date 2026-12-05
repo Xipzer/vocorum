@@ -1,0 +1,259 @@
+// Workspace sites (docs/workspace-items.md, "Sites"): a web app or dev server an agent runs on its
+// own machine, shown live in the Workspace. The hub gives each site a port of its own on the
+// private address, kept for good for (thread, item), so its link never changes: after a restart,
+// a new port on the agent's machine or a compacted session it is the same. A request there is
+// passed to the site through the machine's hub bot (a relay over the connection the bot already
+// holds), never to anything else. Who may open it: a person whose Tailscale login the hub knows
+// and who can read the thread. No cookie and no signed link: the address is another site to the
+// browser (the hub app lives at its names), which keeps the hub's own cookies out of reach, and
+// WebKit sends no cookie to a cross-site frame anyway.
+
+import type http from 'node:http'
+import type { Duplex, Readable } from 'node:stream'
+import { HttpError } from './auth.ts'
+import { LOCAL_COOKIE, SESSION_COOKIE } from './auth.ts'
+import type { Hub } from './hub.ts'
+
+export type SiteStatus = 'running' | 'stopped' | 'unknown'
+export type SiteInfo = { status: SiteStatus; port: number; path: string; url: string | null; checked_at: string | null }
+// inject 'nav': a page shown in the Workspace's frame, where the bot adds its Back/Forward script.
+export type SiteRequest = { method: string; path: string; headers: http.IncomingHttpHeaders; inject?: 'nav' }
+export type SiteResponse = { status: number; headers: Record<string, string | string[]>; body: Readable }
+// How a request reaches a site on an agent's machine. `refused`: nothing listens on that port.
+export type SiteRelay = {
+  request(machine: string, port: number, request: SiteRequest, body: Readable): Promise<SiteResponse | 'refused' | 'offline'>
+  upgrade(machine: string, port: number, request: SiteRequest, socket: Duplex, head: Buffer): Promise<'ok' | 'refused' | 'offline'>
+}
+
+type Row = { thread: string; id: string; machine: string; port: number; target: number; path: string; status: SiteStatus; checked_at: number | null }
+
+const HUB_COOKIES = new Set([SESSION_COOKIE, LOCAL_COOKIE])
+// Hop-by-hop headers are the connection's own, never passed on.
+const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'proxy-authorization', 'proxy-authenticate'])
+
+const bad = (message: string): never => {
+  throw new HttpError(400, message)
+}
+
+// The hub's cookies never reach a site, and a site never sets one of them.
+export function withoutHubCookies(cookie: string | undefined) {
+  if (!cookie) return undefined
+  const kept = cookie.split(/;\s*/).filter((pair) => pair && !HUB_COOKIES.has(pair.split('=')[0]!.trim()))
+  return kept.length ? kept.join('; ') : undefined
+}
+
+function sent(headers: http.IncomingHttpHeaders): http.IncomingHttpHeaders {
+  const out: http.IncomingHttpHeaders = {}
+  for (const [name, value] of Object.entries(headers)) if (!HOP.has(name) && name !== 'cookie') out[name] = value
+  const cookie = withoutHubCookies(typeof headers.cookie === 'string' ? headers.cookie : undefined)
+  if (cookie) out.cookie = cookie
+  return out
+}
+
+function returned(headers: Record<string, string | string[]>) {
+  const out: Record<string, string | string[]> = {}
+  for (const [name, value] of Object.entries(headers)) {
+    const key = name.toLowerCase()
+    if (HOP.has(key)) continue
+    if (key === 'set-cookie') {
+      const kept = (Array.isArray(value) ? value : [value]).filter((line) => !HUB_COOKIES.has(line.split('=')[0]!.trim()))
+      if (kept.length) out[key] = kept
+      continue
+    }
+    out[key] = value
+  }
+  return out
+}
+
+export class WorkspaceSites {
+  // Set by whatever carries requests to the agents' machines (the hub bots' relay). Replaceable in tests.
+  relay: SiteRelay | null = null
+
+  constructor(private readonly hub: Hub) {}
+
+  private get db() {
+    return this.hub.store.db
+  }
+
+  async init() {
+    await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_sites (thread TEXT NOT NULL, id TEXT NOT NULL, machine TEXT NOT NULL, port INTEGER NOT NULL UNIQUE, target INTEGER NOT NULL, path TEXT NOT NULL, status TEXT NOT NULL, checked_at INTEGER, open INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (thread, id))')
+  }
+
+  // Every open site gets its port back at start.
+  async start() {
+    for (const row of await this.rows('WHERE open = 1')) await this.listen(row).catch((error) => console.error(`[workspace] site port ${row.port} could not open:`, error instanceof Error ? error.message : error))
+  }
+
+  private async rows(where: string, args: Array<string | number> = []): Promise<Row[]> {
+    return (await this.db.execute({ sql: `SELECT thread, id, machine, port, target, path, status, checked_at FROM workspace_sites ${where}`, args })).rows.map((r) => ({
+      thread: String(r['thread']),
+      id: String(r['id']),
+      machine: String(r['machine']),
+      port: Number(r['port']),
+      target: Number(r['target']),
+      path: String(r['path']),
+      status: String(r['status']) as SiteStatus,
+      checked_at: r['checked_at'] == null ? null : Number(r['checked_at']),
+    }))
+  }
+
+  // What the app page may frame: its private address on any port (a site's port is given later).
+  frameOrigins() {
+    const listener = this.hub.privateListener
+    if (!listener) return []
+    return [`https://${listener.address.includes(':') ? `[${listener.address}]` : listener.address}:*`]
+  }
+
+  url(row: { port: number; path: string }) {
+    const listener = this.hub.privateListener
+    if (!listener) return null
+    const host = listener.address.includes(':') ? `[${listener.address}]` : listener.address
+    return `https://${host}:${row.port}${row.path}`
+  }
+
+  info(row: Row): SiteInfo {
+    return { status: row.status, port: row.target, path: row.path, url: this.url(row), checked_at: row.checked_at === null ? null : new Date(row.checked_at).toISOString() }
+  }
+
+  async of(thread: string, id: string): Promise<SiteInfo | null> {
+    const [row] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
+    return row ? this.info(row) : null
+  }
+
+  // What a bot sent with x-ws-kind: site: {port, path?}. Keeps the item's hub port, or gives it the
+  // first free one in the range.
+  async publish(thread: string, id: string, machine: string, body: Record<string, unknown>) {
+    const target = Number.isInteger(body['port']) && (body['port'] as number) > 0 && (body['port'] as number) < 65536 ? (body['port'] as number) : bad('port is the port the site listens on, on the agent machine (1 to 65535)')
+    const raw = body['path'] === undefined ? '/' : typeof body['path'] === 'string' ? body['path'] : bad('path is text')
+    const sitePath = raw.startsWith('/') && !/[\s\\]/.test(raw) && !raw.startsWith('//') ? raw : bad('path starts with / and holds no spaces')
+    const listener = this.hub.privateListener
+    if (!listener) throw new HttpError(409, 'This hub has no private address, so it cannot show a site')
+    const write = (port: number) =>
+      this.db.execute({
+        sql: "INSERT INTO workspace_sites (thread, id, machine, port, target, path, status, checked_at, open) VALUES (?, ?, ?, ?, ?, ?, 'unknown', NULL, 1) ON CONFLICT(thread, id) DO UPDATE SET machine = excluded.machine, target = excluded.target, path = excluded.path, status = 'unknown', checked_at = NULL, open = 1",
+        args: [thread, id, machine, port, target, sitePath],
+      })
+    const [before] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
+    if (before) {
+      await write(before.port)
+    } else {
+      // The first port of the range that no site has and nothing else on this computer holds.
+      const [first, last] = listener.sitePorts
+      const taken = new Set((await this.db.execute('SELECT port FROM workspace_sites')).rows.map((r) => Number(r['port'])))
+      let given = false
+      for (let port = first; port <= last && !given; port++) {
+        if (taken.has(port)) continue
+        await write(port)
+        const [row] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
+        given = await this.listen(row!).then(() => true, async (error: NodeJS.ErrnoException) => {
+          await this.db.execute({ sql: 'DELETE FROM workspace_sites WHERE thread = ? AND id = ?', args: [thread, id] })
+          if (error?.code !== 'EADDRINUSE') throw error
+          return false
+        })
+      }
+      if (!given) throw new HttpError(507, `Every site port (${first} to ${last}) is in use: close a site or widen privateListener.sitePorts`)
+    }
+    const [row] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
+    await this.listen(row!)
+    return this.info(row!)
+  }
+
+  // The item closed: its port stops answering but stays its own, so the same id publishes to the same link.
+  async close(thread: string, id: string) {
+    const [row] = await this.rows('WHERE thread = ? AND id = ?', [thread, id])
+    if (!row) return
+    await this.db.execute({ sql: 'UPDATE workspace_sites SET open = 0 WHERE thread = ? AND id = ?', args: [thread, id] })
+    await this.hub.privateListener?.closeSite(row.port)
+  }
+
+  // The thread is gone: its sites and their ports go too.
+  async removed(thread: string) {
+    for (const row of await this.rows('WHERE thread = ?', [thread])) await this.hub.privateListener?.closeSite(row.port)
+    await this.db.execute({ sql: 'DELETE FROM workspace_sites WHERE thread = ?', args: [thread] })
+  }
+
+  private async listen(row: Row) {
+    await this.hub.privateListener?.listenSite(
+      row.port,
+      (req, res) => void this.request(row.port, req, res).catch((error: { status?: number; message?: string }) => this.fail(res, typeof error?.status === 'number' ? error.status : 502, error?.message ?? 'The site did not answer')),
+      (req, socket, head) => void this.upgrade(row.port, req, socket, head).catch(() => socket.destroy()),
+    )
+  }
+
+  // Who may open a site: a person whose Tailscale login the hub knows and who can read its thread.
+  // Replaceable in tests (there is no tailnet there).
+  admit = async (req: http.IncomingMessage, thread: string): Promise<boolean> => {
+    const listener = this.hub.privateListener
+    if (!listener) return false
+    const login = await listener.checkPeer(req)
+    const user = typeof login === 'string' ? this.hub.tailscaleLogins.get(login) : undefined
+    return Boolean(user && (await this.hub.access.visibleChannels(user)).has(thread))
+  }
+
+  private async current(port: number, req: http.IncomingMessage) {
+    const [row] = await this.rows('WHERE port = ? AND open = 1', [port])
+    if (!row) throw new HttpError(404, 'No site here')
+    if (!(await this.admit(req, row.thread))) throw new HttpError(403, 'This device may not open this site')
+    return row
+  }
+
+  private async request(port: number, req: http.IncomingMessage, res: http.ServerResponse) {
+    const row = await this.current(port, req)
+    if (!this.relay) return this.fail(res, 502, 'The agent machine has not connected its sites yet')
+    // A document loaded into a frame (the Workspace's): the bot adds the script that tells the view where the site is.
+    const framed = req.headers['sec-fetch-dest'] === 'iframe' && req.method === 'GET'
+    const answer = await this.relay.request(row.machine, row.target, { method: req.method ?? 'GET', path: req.url ?? '/', headers: sent(req.headers), ...(framed && { inject: 'nav' as const }) }, req)
+    if (answer === 'offline') return this.fail(res, 502, 'The agent machine is not connected')
+    await this.mark(row, answer === 'refused' ? 'stopped' : 'running')
+    if (answer === 'refused') return this.fail(res, 502, `Nothing answers on port ${row.target} on the agent machine: the site is stopped`)
+    res.writeHead(answer.status, returned(answer.headers))
+    answer.body.on('error', () => res.destroy()).pipe(res)
+  }
+
+  private async upgrade(port: number, req: http.IncomingMessage, socket: Duplex, head: Buffer) {
+    const row = await this.current(port, req).catch(() => null)
+    if (!row || !this.relay) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
+    const headers = sent(req.headers)
+    headers.connection = 'Upgrade'
+    headers.upgrade = String(req.headers.upgrade ?? 'websocket')
+    const answer = await this.relay.upgrade(row.machine, row.target, { method: req.method ?? 'GET', path: req.url ?? '/', headers }, socket, head)
+    if (answer !== 'ok') socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
+    if (answer !== 'offline') await this.mark(row, answer === 'ok' ? 'running' : 'stopped')
+  }
+
+  // Readers hear when a site starts or stops answering; nothing becomes unread.
+  private async mark(row: Row, status: SiteStatus) {
+    const now = Date.now()
+    await this.db.execute({ sql: 'UPDATE workspace_sites SET status = ?, checked_at = ? WHERE thread = ? AND id = ?', args: [status, now, row.thread, row.id] })
+    if (status === row.status) return
+    row.status = status
+    row.checked_at = now
+    await this.hub.workspace.siteChanged(row.thread, row.id, this.info(row))
+  }
+
+  private fail(res: http.ServerResponse, status: number, message: string) {
+    if (res.headersSent) return void res.destroy()
+    const text = `<!doctype html><meta charset="utf-8"><title>Site</title><body style="font:15px system-ui;margin:2em;color:#555">${message.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}</body>`
+    res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(text)
+  }
+
+  // GET /hub/workspace/sites (a machine's bot): everything it published, every thread, so an
+  // agent after compaction finds what it launched and its link.
+  async registry(machine: string) {
+    const items = (await this.db.execute({ sql: 'SELECT thread, id, kind, title, v, updated_at FROM workspace_items WHERE lower(machine) = lower(?) ORDER BY updated_at DESC', args: [machine] })).rows
+    return { items: await Promise.all(items.map((r) => this.entry(r))) }
+  }
+
+  // GET /client/workspace: what this person can read, with the thread's name and machine.
+  async list(userId: string) {
+    const visible = await this.hub.access.visibleChannels(userId)
+    const items = (await this.db.execute('SELECT thread, id, kind, title, machine, v, updated_at FROM workspace_items ORDER BY updated_at DESC')).rows.filter((r) => visible.has(String(r['thread'])))
+    const names = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...new Set(items.map((r) => String(r['thread'])))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']))
+    return { items: await Promise.all(items.map(async (r) => ({ ...(await this.entry(r)), machine: String(r['machine']), thread_name: names.get(String(r['thread'])) ?? '' }))) }
+  }
+
+  private async entry(r: Record<string, unknown>) {
+    const thread = String(r['thread']), id = String(r['id']), kind = String(r['kind'])
+    return { thread, id, kind, title: String(r['title']), v: Number(r['v']), updated_at: new Date(Number(r['updated_at'])).toISOString(), ...(kind === 'site' && { site: await this.of(thread, id) }) }
+  }
+}

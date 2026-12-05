@@ -16,18 +16,20 @@ import { byId, machineName, snowflakeGt, store, useAgentName, useLinkedSessions,
 import { displayName, plain } from './text.ts'
 import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
 import { Switch } from './SettingsKit.tsx'
+import { native } from './native.ts'
 import { isPhone } from './viewport.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
-type Kind = 'image' | 'video' | 'audio' | 'markdown' | 'table' | 'code' | 'pdf' | 'file'
-type Version = { attachment: Attachment; message: Message }
-type Output = { key: string; name: string; kind: Kind; versions: Version[] }
+export type Kind = 'image' | 'video' | 'audio' | 'markdown' | 'table' | 'code' | 'pdf' | 'file'
+// A file in the thread has the message it came in; an item an agent published (workspace-items.ts) has only its time.
+type Version = { attachment: Attachment; message?: Message; at: number }
+export type Output = { key: string; name: string; kind: Kind; versions: Version[] }
 
 const MAX_PAGES = 12
 const FOOTER = /^(-#|>) \*?[^\n]*⋅[^\n]*\d+%[^\n]*?\*?(\s*<@!?\d+>)?\s*$/m
 
-function kindOf(a: Attachment): Kind {
+export function kindOf(a: Attachment): Kind {
   const name = a.filename.toLowerCase()
   const type = a.content_type ?? ''
   if (type.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/.test(name)) return 'image'
@@ -41,7 +43,7 @@ function kindOf(a: Attachment): Kind {
 }
 
 // hero.png, hero-2.png, hero (1).png and hero-v3.png are versions of one output.
-const stem = (name: string) =>
+export const stem = (name: string) =>
   name
     .toLowerCase()
     .replace(/^spoiler_/, '')
@@ -53,12 +55,13 @@ function hasOpen(components: Component[] | undefined): boolean {
 }
 
 const time = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
-function ago(id: string) {
-  const m = Math.round((Date.now() - time(id)) / 60_000)
+export const ago = (id: string) => agoAt(time(id))
+export function agoAt(at: number) {
+  const m = Math.round((Date.now() - at) / 60_000)
   if (m < 1) return 'just now'
   if (m < 60) return `${m}m`
   if (m < 1440) return `${Math.round(m / 60)}h`
-  return new Date(time(id)).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
 }
 
 // First real paragraph of a message, for the Now line.
@@ -93,15 +96,17 @@ export function useOutputs(channelId: string, boardMessage: string | null = null
         const kind = kindOf(attachment)
         const key = `${kind}:${stem(attachment.filename)}`
         const group = groups.get(key) ?? { key, name: attachment.filename.replace(/^SPOILER_/, ''), kind, versions: [] }
-        group.versions.push({ attachment, message })
+        group.versions.push({ attachment, message, at: time(message.id) })
         group.name = attachment.filename.replace(/^SPOILER_/, '')
         groups.set(key, group)
       }
     }
-    return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message.id, b.versions.at(-1)!.message.id) ? -1 : 1))
+    return [...groups.values()].sort((a, b) => (snowflakeGt(a.versions.at(-1)!.message!.id, b.versions.at(-1)!.message!.id) ? -1 : 1))
   }, [list, boardMessage])
   return { list, outputs, loading: Boolean(entry?.hasMore && pages > 0), more: Boolean(entry?.hasMore), loadEarlier: () => setPages(MAX_PAGES) }
 }
+
+const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
 type WorkspaceProps = { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onServices: () => void }
 
@@ -119,7 +124,8 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
   const agent = useAgentName(channelId)
   const linkedThreads = useLinkedThreads(channelId)
   const links = useStore((d) => d.linked[channelId])
-  const services = useStore((d) => d.services)
+  // Only this thread's services: the hub's list changes whenever any unit on the machine does.
+  const threadServices = useStore((d) => (d.services ?? []).filter((s) => s.threads.includes(channelId)), sameItems)
   const session = useStore((d) => d.sessions[channelId])
   const linkedSessions = useLinkedSessions(channelId)
   const [boardMessage, setBoardMessage] = useState<string | null>(null)
@@ -135,7 +141,6 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
   const waiting = list.filter((m) => m.author.bot && (hasOpen(m.components) || (me && m.content.includes(`<@${me}>`) && !FOOTER.test(m.content)))).reverse()
   const pinned = [...list].reverse().find((m) => m.pinned && m.author.bot)
   const latest = [...list].reverse().find((m) => m.author.bot && gist(m))
-  const threadServices = (services ?? []).filter((s) => s.threads.includes(channelId))
   const open = look ? outputs.find((o) => o.key === look.key) : null
 
   if (open) return <Look output={open} v={look!.v} ctx={ctx} onV={(v) => setLook({ key: open.key, v })} onBack={() => setLook(null)} onClose={onClose} onJump={(m) => onJump(channelId, m.id)} />
@@ -197,7 +202,7 @@ const WorkspaceBody = memo(function WorkspaceBody({ channelId, ctx, onClose, onJ
                   <Icon name="file" size={18} />
                   <span className="ws-row-text">{o.name}</span>
                   {o.versions.length > 1 && <span className="ws-versions num">v{o.versions.length}</span>}
-                  <span className="ws-meta num">{ago(last.message.id)}</span>
+                  <span className="ws-meta num">{agoAt(last.at)}</span>
                 </button>
               )
             })}
@@ -279,7 +284,7 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   )
 }
 
-function useText(url: string | null) {
+export function useText(url: string | null) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     setText(null)
@@ -294,6 +299,31 @@ function useText(url: string | null) {
     }
   }, [url])
   return text
+}
+
+// The address that asks the hub for a PDF to show in place; any other link to the file downloads it.
+const inPlace = (url: string) => `${url}${url.includes('?') ? '&' : '?'}inline=1`
+
+// Whether a PDF can be shown in place: the browser has a PDF viewer, the page may embed one (the
+// apps allow no embedded documents) and the hub sends the file as a PDF to show (a hub from before
+// that, or a file that only calls itself a PDF, is sent as a download). A download draws nothing in
+// an embed, with no error to catch, so its headers are asked first.
+function usePdfShown(url: string | null): 'yes' | 'no' | null {
+  const [shown, setShown] = useState<'yes' | 'no' | null>(null)
+  useEffect(() => {
+    setShown(null)
+    if (!url) return
+    if (native || (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled === false) return setShown('no')
+    let live = true
+    void fetch(url, { method: 'HEAD', credentials: 'same-origin' }).then(
+      (r) => live && setShown(r.ok && (r.headers.get('content-type') ?? '').startsWith('application/pdf') && !(r.headers.get('content-disposition') ?? '').startsWith('attachment') ? 'yes' : 'no'),
+      () => live && setShown('no'),
+    )
+    return () => {
+      live = false
+    }
+  }, [url])
+  return shown
 }
 
 function parseCsv(text: string, sep: string) {
@@ -373,7 +403,9 @@ function Table({ rows }: { rows: string[][] }) {
   )
 }
 
-function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onBack: () => void; onClose: () => void; onJump: (m: Message) => void }) {
+// One output at full size: the tools for its header and its body. The Workspace popover
+// (WorkspacePopover.tsx) and the old side panel's Look both draw it.
+export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
   const url = attachment.url
@@ -382,55 +414,48 @@ function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output
   const [viewer, setViewer] = useState<number | null>(null)
   const textKinds: Kind[] = ['markdown', 'table', 'code']
   const text = useText(textKinds.includes(output.kind) ? url : null)
+  const pdf = usePdfShown(output.kind === 'pdf' ? inPlace(url) : null)
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
   const prev = v > 0 ? output.versions[v - 1]! : null
   const n = output.versions.length
-  return (
-    <aside className={`side-panel workspace look look-${output.kind}`} role="complementary" aria-label={output.name}>
-      <header className="panel-head">
-        <button className="icon-button look-back" onClick={onBack} aria-label="Back to workspace" title="Back">
-          <Icon name="back" size={22} />
+  const tools = (
+    <>
+      {n > 1 && (
+        <span className="look-versions" role="group" aria-label="Versions">
+          <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
+            <Icon name="chevron" size={16} className="flip" />
+          </button>
+          <span className="num">
+            v{v + 1}/{n}
+          </span>
+          <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
+            <Icon name="chevron" size={16} />
+          </button>
+        </span>
+      )}
+      {output.kind === 'image' && prev && (
+        <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
+          <Icon name="sidebar" size={20} />
         </button>
-        <div className="panel-title look-title">
-          <span className="look-name">{output.name}</span>
-          <span className="ws-meta num">
-            {bytes(attachment.size)} · {ago(message.id)}
-          </span>
-        </div>
-        {n > 1 && (
-          <span className="look-versions" role="group" aria-label="Versions">
-            <button className="icon-button" disabled={v === 0} onClick={() => onV(v - 1)} aria-label="Older version" title="Older version">
-              <Icon name="chevron" size={16} className="flip" />
-            </button>
-            <span className="num">
-              v{v + 1}/{n}
-            </span>
-            <button className="icon-button" disabled={v === n - 1} onClick={() => onV(v + 1)} aria-label="Newer version" title="Newer version">
-              <Icon name="chevron" size={16} />
-            </button>
-          </span>
-        )}
-        {output.kind === 'image' && prev && (
-          <button className="icon-button" aria-pressed={compare} onClick={() => setCompare(!compare)} aria-label="Compare with the previous version" title="Compare with the previous version">
-            <Icon name="sidebar" size={20} />
-          </button>
-        )}
-        {(output.kind === 'markdown' || (ext === 'json' && rows)) && (
-          <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={output.kind === 'markdown' ? 'Show the markdown source' : 'Show the JSON source'} title="Show source">
-            <Icon name="file" size={20} />
-          </button>
-        )}
+      )}
+      {(output.kind === 'markdown' || (ext === 'json' && rows)) && (
+        <button className="icon-button" aria-pressed={source} onClick={() => setSource(!source)} aria-label={output.kind === 'markdown' ? 'Show the markdown source' : 'Show the JSON source'} title="Show source">
+          <Icon name="file" size={20} />
+        </button>
+      )}
+      {message && (
         <button className="icon-button" onClick={() => onJump(message)} aria-label="Show in the thread" title="Show in the thread">
           <Icon name="chat" size={20} />
         </button>
-        <a className="icon-button" href={url} download={attachment.filename} aria-label="Download" title="Download">
-          <Icon name="download" size={20} />
-        </a>
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close">
-          <Icon name="close" size={18} />
-        </button>
-      </header>
+      )}
+      <a className="icon-button" href={url} download={attachment.filename} aria-label="Download" title="Download">
+        <Icon name="download" size={20} />
+      </a>
+    </>
+  )
+  const body = (
+    <>
       <div className="look-body">
         {output.kind === 'image' &&
           (compare && prev ? (
@@ -447,7 +472,16 @@ function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output
           ))}
         {output.kind === 'video' && <video className="look-media" src={url} controls preload="metadata" />}
         {output.kind === 'audio' && <audio className="look-audio" src={url} controls preload="metadata" />}
-        {output.kind === 'pdf' && <object className="look-pdf" data={url} type="application/pdf" aria-label={output.name} />}
+        {output.kind === 'pdf' && pdf === 'yes' && <object className="look-pdf" data={inPlace(url)} type="application/pdf" aria-label={output.name} />}
+        {output.kind === 'pdf' && pdf === 'no' && (
+          <div className="look-nopdf">
+            <Icon name="file" size={28} />
+            <p>This PDF cannot be shown here.</p>
+            <a className="button medium primary" href={url} download={attachment.filename}>
+              Download {attachment.filename}
+            </a>
+          </div>
+        )}
         {output.kind === 'file' && (
           <a className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />
@@ -462,7 +496,8 @@ function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output
         )}
         {text !== null && output.kind === 'markdown' && !source && (
           <div className="look-doc">
-            <Markdown text={text} ctx={ctx} />
+            {/* A board's front matter (panel, title, v) is for the hub, not the reader. */}
+            <Markdown text={text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '')} ctx={ctx} />
           </div>
         )}
         {rows && (output.kind === 'table' || !source) && <Table key={attachment.id} rows={rows}/>}
@@ -473,6 +508,31 @@ function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output
         )}
       </div>
       {viewer !== null && <Lightbox items={output.versions.map((x) => ({ url: x.attachment.url, name: x.attachment.filename, size: x.attachment.size, width: x.attachment.width, height: x.attachment.height }))} start={viewer} onClose={() => setViewer(null)} />}
+    </>
+  )
+  return { version, tools, body }
+}
+
+function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output; v: number; ctx: MarkdownContext; onV: (v: number) => void; onBack: () => void; onClose: () => void; onJump: (m: Message) => void }) {
+  const { version, tools, body } = useLook({ output, v, ctx, onV, onJump })
+  return (
+    <aside className={`side-panel workspace look look-${output.kind}`} role="complementary" aria-label={output.name}>
+      <header className="panel-head">
+        <button className="icon-button look-back" onClick={onBack} aria-label="Back to workspace" title="Back">
+          <Icon name="back" size={22} />
+        </button>
+        <div className="panel-title look-title">
+          <span className="look-name">{output.name}</span>
+          <span className="ws-meta num">
+            {bytes(version.attachment.size)} · {agoAt(version.at)}
+          </span>
+        </div>
+        {tools}
+        <button className="icon-button panel-close" onClick={onClose} aria-label="Close">
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      {body}
     </aside>
   )
 }

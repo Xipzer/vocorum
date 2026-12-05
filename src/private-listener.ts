@@ -452,7 +452,42 @@ export class PrivateListener {
     this.waiting = false
   }
 
+  // A port of its own for a Workspace site, on the private address only, behind the same network
+  // gate and certificate (it names the address). Nothing on loopback. Resolves once it listens.
+  private sites = new Map<number, https.Server>()
+  async listenSite(port: number, onRequest: (req: http.IncomingMessage, res: http.ServerResponse) => void, onUpgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void) {
+    if (this.sites.has(port)) return
+    const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2' })
+    this.guard(server)
+    server.on('request', onRequest)
+    server.on('upgrade', onUpgrade)
+    await new Promise<void>((resolve, reject) => server.once('error', reject).listen(port, this.config.address, () => {
+      server.off('error', reject)
+      resolve()
+    }))
+    this.sites.set(port, server)
+  }
+
+  async closeSite(port: number) {
+    const server = this.sites.get(port)
+    if (!server) return
+    this.sites.delete(port)
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve())
+      server.closeAllConnections()
+    })
+  }
+
+  get address() {
+    return this.config.address
+  }
+
+  get sitePorts(): [number, number] {
+    return this.config.sitePorts ?? [47500, 47999]
+  }
+
   async stop() {
+    for (const port of [...this.sites.keys()]) await this.closeSite(port)
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     this.unbound = []

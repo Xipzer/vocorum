@@ -32,10 +32,13 @@ export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
 export type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }; text?: string; queuedAt: number; undelivered?: string }
 /** items: the first ones only; total counts them all. vouched: the hub can stand behind the
- *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can. */
-export type ThreadQueue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
+ *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can.
+ *  mergeAuto: whether queued messages merge into one by themselves; null when the machine has not said. */
+export type ThreadQueue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted'; mergeAuto: boolean | null }
 export type Sleep = { until: number; reason: string }
 export type QueueAction = 'remove' | 'first' | 'retry'
+/** Asked of the whole list, not an item: merge what waits now, or merge by themselves from now on or not. */
+export type QueueMerge = 'all' | 'auto-on' | 'auto-off'
 /** What came back. started: the item had already begun, nothing was done. gone: it was no
  *  longer in the list. unanswered: the bot did not answer in time. changed: the hub refused it
  *  because the list it was asked on is not the current one, or an action on it still waits. */
@@ -112,7 +115,8 @@ export function readQueue(v: unknown): ThreadQueue | null {
   const items = o['items'].map(readItem).filter((i): i is QueueItem => i !== null)
   const total = typeof o['total'] === 'number' && Number.isInteger(o['total']) && o['total'] >= items.length ? o['total'] : items.length
   const why = o['why'] === 'offline' || o['why'] === 'restarted' ? o['why'] : undefined
-  return { items, total, reportedAt, vouched: o['vouched'] !== false, ...(why && { why }) }
+  const mergeAuto = typeof o['merge_auto'] === 'boolean' ? o['merge_auto'] : null
+  return { items, total, reportedAt, vouched: o['vouched'] !== false, ...(why && { why }), mergeAuto }
 }
 /** The change event: which thread, and its queue. */
 export function readQueueEvent(v: unknown): { threadId: string; queue: ThreadQueue } | null {
@@ -125,8 +129,9 @@ export function readQueueEvent(v: unknown): { threadId: string; queue: ThreadQue
 
 export const fetchQueue = async (threadId: string) => readQueue(await call<unknown>(queuePath(threadId)))
 /** An action on one item; the hub passes it to the thread's bot and says what came back. */
-export async function sendQueueAction(threadId: string, itemId: string, action: QueueAction): Promise<QueueResult> {
+export async function sendQueueAction(threadId: string, itemId: string, action: QueueAction | 'merge'): Promise<QueueResult> {
   try {
+    // A merge is pressed as the bot's button queue:merge:<all|auto-on|auto-off>: the action, and the word in the item's place.
     const result = raw(await call<unknown>(actionPath(threadId), { method: 'POST', json: { item: itemId, action } }))['result']
     return result === 'done' || result === 'started' || result === 'gone' ? result : 'unanswered'
   } catch (error) {

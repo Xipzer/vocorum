@@ -187,7 +187,7 @@ check('a reply that grows after it arrives (an edit adds a picture that loads la
   const row = replyRow(p, 'Weekly report is ready')
   await row.waitFor()
   await row.locator('.embed-card').waitFor()
-  await expect.poll(() => row.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 8000 }).toBe(true)
+  await expect.poll(() => row.locator('img[alt="Builds this week"]').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 8000 }).toBe(true)
   const id = await row.getAttribute('id')
   await expect.poll(() => inView(p, `#${id}`)).toBe(true)
   await expect.poll(() => fromEnd(p)).toBeLessThanOrEqual(3)

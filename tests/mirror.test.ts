@@ -3,6 +3,7 @@
 // the hub never get mirrored messages (no prompt runs twice); a message typed
 // in the hub reaches the machine and its Discord echo links back.
 
+import { Readable } from 'node:stream'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
@@ -443,4 +444,42 @@ test('a rename passed on with ?known=1 changes what the hub has and never makes 
   // Without it, as on adoption, the thread is made.
   expect((await put(`/channels/${UNKNOWN}`, { id: UNKNOWN, guild_id: GUILD, type: 11, name: 'Adopted', parent_id: CH })).status).toBe(200)
   expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: UNKNOWN } })).not.toBeNull()
+})
+
+test('live: a file of any size is written to the hub as it arrives', async () => {
+  const CH = '920000000000000115'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'big files' })
+  const size = 60 * 1024 * 1024 + 5
+  const before = t.hub.mirror.download
+  // As fetch hands it over: a stream of pieces, past every old cap.
+  t.hub.mirror.download = async () => Readable.from((function* () {
+    let left = size
+    while (left > 0) {
+      const n = Math.min(left, 1024 * 1024)
+      left -= n
+      yield Buffer.alloc(n, 9)
+    }
+  })())
+  try {
+    const big = { id: '990000000000000120', filename: 'capture.mov', content_type: 'video/quicktime', url: 'https://cdn.discordapp.com/attachments/1/2/capture.mov?ex=1' }
+    expect((await put('/messages/980000000000000120', { channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: 'the screen capture', attachments: [big] })).status).toBe(200)
+    const [copy] = (await phone.json(`/client/channels/${CH}/messages`)).messages.find((m: { id: string }) => m.id === '980000000000000120').attachments
+    expect(copy.url).toMatch(/^\/attachments\/990000000000000120\/capture\.mov\?ex=/)
+    expect((await t.hub.store.getAttachment('990000000000000120'))?.size).toBe(size)
+  } finally {
+    t.hub.mirror.download = before
+  }
+})
+
+test('import: a copied file of any size is written as it arrives', async () => {
+  const CH = '920000000000000116'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'old big files' })
+  const admin = (path: string, body: string | Buffer, type = 'application/json') =>
+    fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': type }, body })
+  const old = { id: '980000000000000121', channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: 'old capture', timestamp: '2026-11-01T10:00:00.000Z', attachments: [{ id: '990000000000000121', filename: 'old.mov', content_type: 'video/quicktime', url: 'https://cdn.discordapp.com/attachments/1/2/old.mov?ex=1' }] }
+  expect((await admin('messages', JSON.stringify([old]))).status).toBe(200)
+  const body = Buffer.alloc(60 * 1024 * 1024 + 7, 3)
+  const copied = (await (await admin(`attachments/${old.id}/990000000000000121`, body, 'application/octet-stream')).json()) as { url: string }
+  expect(copied.url).toMatch(/\/attachments\/990000000000000121\/old\.mov\?ex=/)
+  expect((await t.hub.store.getAttachment('990000000000000121'))?.size).toBe(body.length)
 })

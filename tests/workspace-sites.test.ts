@@ -1,0 +1,306 @@
+// Workspace sites (src/workspace-sites.ts): an agent's web app shown live. Each site gets a port of
+// its own on the private address, kept for good, and its requests go to the agent's machine
+// through a relay; the hub's own cookies never reach the site and the site cannot set them.
+import fs from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { once } from 'node:events'
+import { ChannelType, Client, GatewayIntentBits, type CategoryChannel, type TextChannel, type ThreadChannel } from 'discord.js'
+import WebSocket, { WebSocketServer } from 'ws'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { initHub } from '../src/config.ts'
+import { Hub } from '../src/hub.ts'
+import { WorkspaceSites, type SiteRelay } from '../src/workspace-sites.ts'
+import { LOGIN, TestDevice, startTestHub, waitFor } from './helpers.ts'
+
+const machine = 'fixture-runner'
+let t: Awaited<ReturnType<typeof startTestHub>>, hub: Hub, owner: TestDevice
+let bot: Client<true>, token: string, parent: TextChannel, events: WebSocket
+const frames: Array<{ t: string; d: Record<string, unknown> }> = []
+let allowed = true
+// The agent's dev server, on this machine: what it was sent, and a socket it echoes on.
+const seen: http.IncomingHttpHeaders[] = []
+let site: http.Server, sitePort: number
+const injected: Array<string | null> = []
+const first = 40000 + Math.floor(Math.random() * 20000)
+
+const put = (thread: string, id: string, body: unknown) =>
+  fetch(`${hub.localUrl}/hub/workspace/${thread}/items/${id}`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'x-ws-kind': 'site', 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const ca = () => fs.readFileSync(path.join(t.paths.ca, 'ca.crt'))
+function get(url: string, headers: Record<string, string> = {}) {
+  return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    https.get(url, { ca: ca(), headers }, (res) => {
+      let body = ''
+      res.on('data', (chunk) => (body += chunk)).on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+// Stands in for the machine's bot: straight to 127.0.0.1 on this computer.
+const relay: SiteRelay = {
+  request: (_machine, port, request, body) => {
+    injected.push(request.inject ?? null)
+    return (
+    new Promise((resolve) => {
+      const out = http.request({ host: '127.0.0.1', port, method: request.method, path: request.path, headers: request.headers }, (res) => resolve({ status: res.statusCode!, headers: res.headers as Record<string, string | string[]>, body: res }))
+      out.on('error', (error: NodeJS.ErrnoException) => resolve(error.code === 'ECONNREFUSED' ? 'refused' : 'offline'))
+      body.pipe(out)
+    }))
+  },
+  upgrade: (_machine, port, request, socket, head) =>
+    new Promise((resolve) => {
+      const out = net.connect(port, '127.0.0.1', () => {
+        out.write(`${request.method} ${request.path} HTTP/1.1\r\n${Object.entries(request.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`)
+        out.write(head)
+        out.pipe(socket).pipe(out)
+        resolve('ok')
+      })
+      out.on('error', () => resolve('refused'))
+    }),
+}
+
+async function session(name: string) {
+  const project = (await bot.channels.fetch(parent.id)) as TextChannel
+  const thread = (await project.threads.create({ name })) as ThreadChannel
+  await thread.send('Working on it')
+  await waitFor(() => hub.sessions.summaryOf(thread.id)?.machine === machine)
+  return thread
+}
+
+beforeAll(async () => {
+  vi.stubEnv('VOCORUM_KIMAKI_DIRS', path.join(os.tmpdir(), 'no-workspace-peers-fixture'))
+  vi.stubEnv('VOCORUM_SYSTEMCTL', '/bin/false')
+  t = await startTestHub({ extensions: [] })
+  await t.hub.stop()
+  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: null, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'], sitePorts: [first, first + 39] } })
+  hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web`, extensions: [] })
+  await hub.start()
+  hub.workspace.sites.relay = relay
+  hub.workspace.sites.admit = async () => allowed
+  owner = new TestDevice(hub)
+  await owner.pair(await hub.store.createPairing('desk'))
+  const bots = await hub.store.addBot(machine)
+  token = `${bots.clientId}:${bots.secret}`
+  await hub.reload()
+  events = new WebSocket(`ws://127.0.0.1:${hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  events.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+  await waitFor(() => frames.some((f) => f.t === 'HELLO'))
+  bot = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent], rest: { api: `${hub.localUrl}/api` } }) as Client<true>
+  const ready = once(bot, 'clientReady')
+  await bot.login(token)
+  await ready
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const category = (await guild.channels.create({ name: `Kimaki ${machine}`, type: ChannelType.GuildCategory })) as CategoryChannel
+  parent = (await guild.channels.create({ name: 'sample-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
+  site = http.createServer((req, res) => {
+    seen.push(req.headers)
+    res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] }).end(`<h1>dev app ${req.url}</h1>`)
+  })
+  const sockets = new WebSocketServer({ server: site })
+  sockets.on('connection', (ws) => ws.on('message', (data) => ws.send(`echo ${data}`)))
+  await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve))
+  sitePort = (site.address() as net.AddressInfo).port
+}, 60_000)
+
+afterAll(async () => {
+  events?.close()
+  site?.close()
+  await bot?.destroy()
+  await hub?.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+  vi.unstubAllEnvs()
+})
+
+test('a site gets a port of its own, is served through the relay, and the hub cookies never cross', async () => {
+  const thread = await session('dev server')
+  const res = await put(thread.id, 'app', { port: sitePort, path: '/dashboard', title: 'Dev app' })
+  expect(res.status).toBe(200)
+  const published = (await res.json()) as { v: number; url: string; site: { status: string; port: number; path: string } }
+  expect(published).toMatchObject({ v: 1, url: `https://127.0.0.1:${first}/dashboard`, site: { status: 'unknown', port: sitePort, path: '/dashboard' } })
+  await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['id'] === 'app' && (f.d['site'] as { url?: string })?.url === published.url))
+
+  const page = await get(published.url, { cookie: '__Host-hub_session=secret; hub_local_session=also; app=1' })
+  expect([page.status, page.body]).toEqual([200, '<h1>dev app /dashboard</h1>'])
+  // The site saw its own cookie, never the hub's; and it cannot set the hub's.
+  expect(seen.at(-1)!.cookie).toBe('app=1')
+  expect(page.headers['set-cookie']).toEqual(['app=1; Path=/'])
+  await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['id'] === 'app' && (f.d['site'] as { status?: string })?.status === 'running'))
+  const [item] = (await owner.json(`/client/threads/${thread.id}/workspace`)).items
+  expect(item).toMatchObject({ id: 'app', kind: 'site', title: 'Dev app', versions: [], site: { status: 'running', url: published.url } })
+
+  // Its socket (a dev server's live reload) passes through.
+  const ws = new WebSocket(`wss://127.0.0.1:${first}/hmr`, { ca: ca() })
+  await once(ws, 'open')
+  ws.send('ping')
+  const [echo] = await once(ws, 'message')
+  expect(String(echo)).toBe('echo ping')
+  ws.close()
+
+  // Someone the hub does not let read the thread gets nothing.
+  allowed = false
+  expect((await get(published.url)).status).toBe(403)
+  allowed = true
+})
+
+test('the link never changes: a new port on the machine, a closed item published again', async () => {
+  const thread = await session('moving server')
+  const one = (await (await put(thread.id, 'web', { port: 1 })).json()) as { url: string }
+  // Nothing listens on port 1: the site reads as stopped.
+  const stopped = await get(one.url)
+  expect(stopped.status).toBe(502)
+  expect(stopped.body).toContain('the site is stopped')
+  expect((await hub.workspace.sites.of(thread.id, 'web'))!.status).toBe('stopped')
+  const two = (await (await put(thread.id, 'web', { port: sitePort })).json()) as { url: string; v: number }
+  expect(two).toMatchObject({ url: one.url, v: 2 })
+  expect((await get(two.url)).status).toBe(200)
+  const closed = await fetch(`${hub.localUrl}/hub/workspace/${thread.id}/items/web`, { method: 'DELETE', headers: { authorization: `Bot ${token}` } })
+  expect(closed.status).toBe(200)
+  // Closed: the port no longer answers (refused, or reset if a kept connection was cut).
+  await expect(get(one.url)).rejects.toThrow(/ECONNREFUSED|ECONNRESET/)
+  const again = (await (await put(thread.id, 'web', { port: sitePort })).json()) as { url: string }
+  expect(again.url).toBe(one.url)
+})
+
+test('the bot lists all it launched, every thread; a device lists what it can read', async () => {
+  const registry = (await (await fetch(`${hub.localUrl}/hub/workspace/sites`, { headers: { authorization: `Bot ${token}` } })).json()) as { items: Array<{ thread: string; id: string; kind: string; site?: { url: string } }> }
+  expect(registry.items.map((i) => i.id).sort()).toEqual(['app', 'web'])
+  expect(registry.items.every((i) => i.kind === 'site' && i.site?.url.startsWith('https://127.0.0.1:'))).toBe(true)
+  const mine = (await owner.json('/client/workspace')) as { items: Array<{ id: string; machine: string; thread_name: string }> }
+  expect(mine.items.map((i) => [i.id, i.machine, i.thread_name]).sort()).toEqual([['app', machine, 'dev server'], ['web', machine, 'moving server']])
+})
+
+test('bad input, a full range, and the real gate refuse', async () => {
+  const thread = await session('limits')
+  expect((await put(thread.id, 'x', { port: 'five' })).status).toBe(400)
+  expect((await put(thread.id, 'x', { port: 80, path: 'no-slash' })).status).toBe(400)
+  // Sites take the range's free ports (a port something else on this computer holds is skipped)
+  // until none is left; then the hub says so.
+  const given: string[] = []
+  let status = 200
+  while (status === 200 && given.length < 50) {
+    const res = await put(thread.id, `fill-${given.length}`, { port: sitePort })
+    status = res.status
+    if (status === 200) given.push(((await res.json()) as { url: string }).url)
+  }
+  expect(status).toBe(507)
+  expect(new Set(given).size).toBe(given.length)
+  // Without the test's stand-in, a connection that is not a known Tailscale login is refused.
+  const gate = hub.workspace.sites.admit
+  hub.workspace.sites.admit = new WorkspaceSites(hub).admit
+  expect((await get(given[0]!)).status).toBe(403)
+  // The ports back, for the tests after this one.
+  await hub.workspace.sites.removed(thread.id)
+  hub.workspace.sites.admit = gate
+})
+
+// What a machine's bot does (the reference for Kimaki's side): on SITE_RELAY it opens the relay
+// socket and passes each stream to 127.0.0.1:<port>, and nowhere else.
+function botSide() {
+  let ws: WebSocket | null = null
+  const bodies = new Map<number, http.ClientRequest | net.Socket>()
+  const send = (t: string, d: Record<string, unknown>) => ws?.send(JSON.stringify({ t, d }))
+  const data = (stream: number, chunk: Buffer) => {
+    const frame = Buffer.alloc(4 + chunk.length)
+    frame.writeUInt32BE(stream, 0)
+    chunk.copy(frame, 4)
+    ws?.send(frame)
+  }
+  const open = () => {
+    ws = new WebSocket(`ws://127.0.0.1:${hub.port}/hub/workspace/relay`, { headers: { authorization: `Bot ${token}` } })
+    ws.on('message', (raw: Buffer, binary: boolean) => {
+      if (binary) {
+        const target = bodies.get(raw.readUInt32BE(0))
+        target?.write(raw.subarray(4))
+        return
+      }
+      const { t, d } = JSON.parse(String(raw)) as { t: string; d: { stream: number; port: number; method: string; path: string; headers: Record<string, string> } }
+      if (t === 'SITE_END') {
+        const target = bodies.get(d.stream)
+        bodies.delete(d.stream)
+        target?.end()
+      } else if (t === 'SITE_OPEN') {
+        const out = http.request({ host: '127.0.0.1', port: d.port, method: d.method, path: d.path, headers: d.headers }, (res) => {
+          send('SITE_HEAD', { stream: d.stream, status: res.statusCode, headers: res.headers })
+          res.on('data', (chunk: Buffer) => data(d.stream, chunk)).on('end', () => send('SITE_END', { stream: d.stream }))
+        })
+        out.on('error', (error: NodeJS.ErrnoException) => send('SITE_END', { stream: d.stream, error: error.code === 'ECONNREFUSED' ? 'refused' : error.message }))
+        bodies.set(d.stream, out)
+      } else if (t === 'SITE_UPGRADE') {
+        const socket = net.connect(d.port, '127.0.0.1')
+        bodies.set(d.stream, socket)
+        socket.on('error', () => send('SITE_END', { stream: d.stream, error: 'refused' }))
+        socket.on('connect', () => socket.write(`${d.method} ${d.path} HTTP/1.1\r\n${Object.entries(d.headers).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n`))
+        let headBuf = Buffer.alloc(0), headDone = false
+        socket.on('data', (chunk: Buffer) => {
+          if (headDone) return data(d.stream, chunk)
+          headBuf = Buffer.concat([headBuf, chunk])
+          const end = headBuf.indexOf('\r\n\r\n')
+          if (end < 0) return
+          headDone = true
+          const [status, ...lines] = headBuf.subarray(0, end).toString().split('\r\n')
+          const headers = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf(':')).toLowerCase(), l.slice(l.indexOf(':') + 1).trim()]))
+          send('SITE_HEAD', { stream: d.stream, status: Number(status!.split(' ')[1]), headers })
+          if (headBuf.length > end + 4) data(d.stream, headBuf.subarray(end + 4))
+        })
+        socket.on('close', () => send('SITE_END', { stream: d.stream }))
+      }
+    })
+  }
+  bot.on('raw', (packet: { t?: string }) => {
+    if (packet.t === 'SITE_RELAY' && (!ws || ws.readyState !== WebSocket.OPEN)) open()
+  })
+  return () => ws?.close()
+}
+
+test('through the relay: the hub asks the bot to connect, and pages and sockets go over its own socket', async () => {
+  const stop = botSide()
+  hub.workspace.sites.relay = hub.siteRelay
+  try {
+    const thread = await session('relayed')
+    const { url } = (await (await put(thread.id, 'relayed', { port: sitePort, path: '/r' })).json()) as { url: string }
+    const page = await get(url, { cookie: '__Host-hub_session=secret; app=2' })
+    expect([page.status, page.body]).toEqual([200, '<h1>dev app /r</h1>'])
+    expect(seen.at(-1)!.cookie).toBe('app=2')
+    expect(page.headers['set-cookie']).toEqual(['app=1; Path=/'])
+    // A body sent up reaches the site whole (a form, an upload).
+    const posted = await new Promise<number>((resolve, reject) => {
+      const out = https.request(url, { method: 'POST', ca: ca(), headers: { 'content-type': 'application/octet-stream' } }, (res) => (res.resume(), resolve(res.statusCode!)))
+      out.on('error', reject)
+      out.end(Buffer.alloc(3 * 1024 * 1024, 1))
+    })
+    expect(posted).toBe(200)
+    const ws = new WebSocket(`wss://${new URL(url).host}/hmr`, { ca: ca() })
+    await once(ws, 'open')
+    ws.send('over the relay')
+    const [echo] = await once(ws, 'message')
+    expect(String(echo)).toBe('echo over the relay')
+    ws.close()
+    // Nothing on the port: refused by the bot, and the site reads as stopped.
+    await put(thread.id, 'relayed', { port: 1 })
+    expect((await get(url)).status).toBe(502)
+    expect((await hub.workspace.sites.of(thread.id, 'relayed'))!.status).toBe('stopped')
+  } finally {
+    stop()
+    hub.workspace.sites.relay = relay
+  }
+})
+
+test('the app page may frame its sites, and only the private address', async () => {
+  const res = await owner.fetch('/')
+  expect(res.headers.get('content-security-policy')).toContain("frame-src 'self' https://127.0.0.1:* https://www.youtube-nocookie.com")
+  // The hub answers that it shows sites.
+  expect((await owner.json('/client/state')).features).toContain('workspace-sites')
+})
+
+test('a page loaded into a frame asks the bot for its navigation script; anything else does not', async () => {
+  const thread = await session('framed')
+  const { url } = (await (await put(thread.id, 'framed', { port: sitePort })).json()) as { url: string }
+  injected.length = 0
+  await get(url, { 'sec-fetch-dest': 'iframe' })
+  await get(url, { 'sec-fetch-dest': 'document' })
+  await get(url)
+  expect(injected).toEqual(['nav', null, null])
+})

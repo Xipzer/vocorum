@@ -8,10 +8,11 @@
 // instead of showing it twice. The archive import uses the same code.
 
 import type http from 'node:http'
+import { Readable } from 'node:stream'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { HttpError } from './auth.ts'
-import { match, readBody, readJson, UPLOAD_LIMIT } from './http.ts'
+import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
 import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
 import type { Hub } from './hub.ts'
@@ -72,15 +73,17 @@ export class Mirror {
     return out
   }
 
-  // A file from Discord's CDN (only there: never an arbitrary URL), or null when
-  // it is gone, too big or unreachable. Replaceable in tests.
-  download = async (url: string | undefined): Promise<Buffer | null> => {
+  // A file from Discord's CDN (only there: never an arbitrary URL), as a stream written straight
+  // to disk whatever its size, or null when it is gone or unreachable. Replaceable in tests.
+  download = async (url: string | undefined): Promise<Buffer | NodeJS.ReadableStream | null> => {
     if (!isDiscordCdn(url)) return null
     try {
-      const res = await fetch(url!, { redirect: 'error', signal: AbortSignal.timeout(60_000) })
-      if (!res.ok || Number(res.headers.get('content-length') ?? 0) > UPLOAD_LIMIT * 2) return null
-      const data = Buffer.from(await res.arrayBuffer())
-      return data.length > UPLOAD_LIMIT * 2 ? null : data
+      // Time to answer, not to finish: a large file takes as long as it takes.
+      const answered = new AbortController()
+      const timer = setTimeout(() => answered.abort(), 60_000)
+      const res = await fetch(url!, { redirect: 'error', signal: answered.signal }).finally(() => clearTimeout(timer))
+      if (!res.ok || !res.body) return null
+      return Readable.fromWeb(res.body as import('node:stream/web').ReadableStream)
     } catch {
       return null
     }
@@ -289,7 +292,15 @@ export class Mirror {
       }
       // Discord's id, unless the hub already has a file under it (never overwrite another message's file).
       const free = /^\d{1,20}$/.test(a.id) && !(await this.hub.store.getAttachment(a.id))
-      const saved = await this.hub.attachments.save({ id: free ? a.id : generateSnowflake(), filename: a.filename, contentType: a.content_type ?? 'application/octet-stream', data, uploadedBy: 'mirror', durationSecs: a.duration_secs ?? null, waveform: a.waveform ?? null })
+      const fileId = free ? a.id : generateSnowflake()
+      const saved = !Buffer.isBuffer(data)
+        ? await this.hub.attachments.saveStream(data, { id: fileId, filename: a.filename, contentType: a.content_type ?? 'application/octet-stream', uploadedBy: 'mirror' }).catch(() => null)
+        : await this.hub.attachments.save({ id: fileId, filename: a.filename, contentType: a.content_type ?? 'application/octet-stream', data, uploadedBy: 'mirror', durationSecs: a.duration_secs ?? null, waveform: a.waveform ?? null })
+      // Cut off half way: the message keeps Discord's link, and a later copy tries again.
+      if (!saved) {
+        attachments.push(a)
+        continue
+      }
       attachments.push({ ...a, id: saved.id, url: saved.url, proxy_url: saved.url, size: saved.size })
     }
     if (voice && same && before.attachments === JSON.stringify(attachments) && before.extra === JSON.stringify(extra)) return { change: 'same' }
@@ -509,7 +520,7 @@ export class Mirror {
     const attachment = /^\/admin\/mirror\/attachments\/(\d{1,20})\/(\d{1,20})(\/missing)?$/.exec(pathname)
     if (attachment) {
       const id = attachment[1]!, sourceId = attachment[2]!
-      const data = attachment[3] ? null : await readBody(req, UPLOAD_LIMIT * 2)
+      const missing = Boolean(attachment[3])
       return this.withMessage(id, async () => {
         const message = await this.prisma.message.findUnique({ where: { id } })
         if (!message) throw new HttpError(404, 'Unknown message')
@@ -520,6 +531,8 @@ export class Mirror {
         if (index < 0) throw new HttpError(404, 'Unknown attachment')
         const original = list[index]!
         if (audio === original) {
+          // A voice note is read whole: it is converted here.
+          const data = missing ? null : await readBody(req, Number.MAX_SAFE_INTEGER)
           const input = { id, flags: message.flags, voice_note: { ...extra.voice_note, attachment_id: sourceId }, attachments: [{ ...original, id: sourceId }] }
           const voice = await projectVoice(this.hub, input, message, data ? new Map([[sourceId, data]]) : new Map())
           if (!voice?.file) throw new HttpError(400, 'Invalid voice attachment')
@@ -527,12 +540,12 @@ export class Mirror {
           await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), extra: JSON.stringify({ ...extra, voice_note: voice.note }) } })
           return voice.note.attachment_id ? { url: voice.file.url } : { missing: true }
         }
-        if (data) {
-          const saved = await this.hub.attachments.save({ id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', data, uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null })
+        if (!missing) {
+          const saved = await this.hub.attachments.saveStream(req, { id: sourceId, filename: original.filename, contentType: original.content_type ?? 'application/octet-stream', uploadedBy: 'mirror', durationSecs: original.duration_secs ?? null, waveform: original.waveform ?? null })
           list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size }
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
         await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })
-        return data ? { url: list[index]!.url } : { missing: true }
+        return missing ? { missing: true } : { url: list[index]!.url }
       })
     }
     const guildIcon = /^\/admin\/mirror\/guilds\/(\d{1,20})\/icon$/.exec(pathname)
@@ -626,7 +639,7 @@ export class Mirror {
   private async readMessage(req: http.IncomingMessage): Promise<{ message: DiscordMessage; files: Map<string, Buffer> }> {
     const type = req.headers['content-type'] ?? ''
     if (!type.startsWith('multipart/form-data')) return { message: await readJson<DiscordMessage>(req), files: new Map() }
-    const raw = await readBody(req, UPLOAD_LIMIT * 4)
+    const raw = await readBody(req, Number.MAX_SAFE_INTEGER)
     const form = await new Response(new Uint8Array(raw), { headers: { 'content-type': type } }).formData().catch(() => {
       throw new HttpError(400, 'Bad multipart body')
     })

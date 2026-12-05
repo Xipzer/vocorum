@@ -17,7 +17,7 @@ import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/serve
 import { toOggOpus } from './attachments.ts'
 import { HttpError } from './auth.ts'
 import { sendDownload } from './app-releases.ts'
-import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT, UPLOAD_LIMIT } from './http.ts'
+import { endJson, match, readBody, readJson, sendJson, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
@@ -27,7 +27,7 @@ import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
-import { WORKSPACE_FEATURE } from './workspace-items.ts'
+import { SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
@@ -132,6 +132,8 @@ export class ClientApi {
         throw error
       }
     }
+    // Every item in every thread this person can read (pages, documents, sites), newest first.
+    if (method === 'GET' && pathname === '/client/workspace') return send(200, await this.hub.workspace.sites.list(v.userId))
     // What agents put beside the thread (workspace-items.ts): its items and all their versions.
     if (method === 'GET' && (params = match('/client/threads/:id/workspace', pathname))) {
       await this.channel(v, params['id']!)
@@ -179,6 +181,18 @@ export class ClientApi {
       return sendDownload(req, res, file, name)
     }
     if (method === 'GET' && pathname === '/client/overview') return send(200, await this.overview(v))
+    // A device's own stall log (web/src/perf.ts: event names, timings, counts; no text, no ids),
+    // kept so how the app runs on a phone can be read on the hub's machine. One file per device, the
+    // latest only, in <root>/perf/; nothing reads it back over the network.
+    if (method === 'PUT' && pathname === '/client/perf') {
+      const log = await readJson(req, 512 * 1024)
+      const dir = path.join(this.hub.options.paths.root, 'perf')
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const file = path.join(dir, `${v.device.id.replace(/[^\w-]/g, '')}.json`)
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify({ device: v.device.name, at: new Date().toISOString(), agent: String(req.headers['user-agent'] ?? '').slice(0, 200), log }))
+      fs.renameSync(`${file}.tmp`, file)
+      return send(204, undefined)
+    }
     if (method === 'PUT' && pathname === '/client/read') {
       const body = await readJson(req)
       const visible = await this.hub.access.visibleChannels(v.userId)
@@ -473,7 +487,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
@@ -1016,13 +1030,12 @@ export class ClientApi {
   async upload(req: http.IncomingMessage, device: DeviceRow) {
     const contentType = req.headers['content-type'] ?? ''
     if (!contentType.startsWith('multipart/form-data')) throw new HttpError(400, 'Expected multipart/form-data')
-    const raw = await readBody(req, UPLOAD_LIMIT + 64 * 1024)
+    const raw = await readBody(req, Number.MAX_SAFE_INTEGER)
     const form = await new Response(new Uint8Array(raw), { headers: { 'content-type': contentType } }).formData().catch(() => {
       throw new HttpError(400, 'Bad multipart body')
     })
     const file = form.get('file')
     if (!file || typeof file === 'string') throw new HttpError(400, 'file is required')
-    if (file.size > UPLOAD_LIMIT) throw new HttpError(413, 'File too large (25 MB max)')
     let data: Buffer = Buffer.from(await file.arrayBuffer())
     let type = file.type || 'application/octet-stream'
     let filename = file.name || 'file'

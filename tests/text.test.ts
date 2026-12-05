@@ -22,6 +22,17 @@ test('a message with no text of its own is summed up by what its components say,
   expect(summary(base)).toBe('Message')
 })
 
+test('a one-line preview keeps list markers: typed numbers and bullets, items run on with " · "', async () => {
+  const { plain, summary } = await import('../web/src/text.ts')
+  const base = { content: '', attachments: [], flags: 0, components: [] }
+  expect(summary({ ...base, content: '6. B\n7. A\n8. Yes? Does it **work**\n14. C\n18. D\n20. E' })).toBe('6. B · 7. A · 8. Yes? Does it work · 14. C · 18. D · 20. E')
+  expect(plain('My answers:\n- one\n* two\n\n- three\nThanks')).toBe('My answers: • one · • two · • three Thanks')
+  expect(plain('1. a\n  - b\n2. c')).toBe('1. a · • b · 2. c')
+  expect(plain('> 3. quoted')).toBe('3. quoted')
+  expect(plain('## Plan\n-# small print\n> quote\n**bold** 2 * 3')).toBe('Plan small print quote bold 2 * 3')
+  expect(plain('*just italic*')).toBe('just italic')
+})
+
 test('a page moves to a newer build only when that costs the person nothing', async () => {
   const { entryOf, mayReload } = await import('../web/src/fresh.ts')
   expect(entryOf('<head><script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-AbC123.js"></script></head>')).toBe('/assets/index-AbC123.js')

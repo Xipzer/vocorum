@@ -11,6 +11,9 @@ import { startDemoBot } from './demo-bot.ts'
 import { LOGIN, pairedDevice, startTestHub, visit, waitFor, type TestDevice } from './helpers.ts'
 import type { BoardPage } from '../web/src/board-document.ts'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 const dist = process.env['VOCORUM_BOARD_WEB'] || path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
@@ -58,7 +61,7 @@ function fullBoard() {
   return text
 }
 
-test.skipIf(!ready)('a 1 MiB board of 200 typed blocks publishes and opens drawn in a reasonable time; the 201st block stays text', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !ready)('a 1 MiB board of 200 typed blocks publishes and opens drawn in a reasonable time; the 201st block stays text', async () => {
   const text = fullBoard()
   expect(Buffer.byteLength(text)).toBe(BOARD_BYTES)
   const route = `/client/threads/${demo.thread.id}/panels`

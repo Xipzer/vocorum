@@ -100,6 +100,17 @@
 .sheet.queue-sheet { max-width: none; padding: 0; overflow: hidden; }
 .queue-list { display: flex; flex-direction: column; min-width: 0; max-width: calc(100vw - 16px); }
 .queue-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px 8px; }
+/* Merge now: a row button at the head's right edge, 32px on a desktop. */
+.queue-head:has(.queue-merge) { align-items: center; padding-top: 8px; padding-bottom: 6px; padding-right: 8px; }
+.queue-merge { margin-left: auto; height: 32px; padding: 0 12px; font: 500 14px/18px var(--font); }
+.queue-merge[aria-disabled='true'] { opacity: 0.5; pointer-events: none; }
+.queue-merge-note { margin: 0 16px 6px; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.queue-merge-note.failed { color: var(--danger-text); }
+/* Merge by themselves: its words on the left, the switch at the right edge, under the list. */
+.queue-auto { display: flex; align-items: center; gap: 12px; margin: 0 8px 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line-raised); --set-switch: 40px; --set-knob: 18px; }
+.queue-auto-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.queue-auto-label { font: 500 14px/18px var(--font); color: var(--text-strong); }
+.queue-auto-sub { font: 400 12px/16px var(--font); color: var(--text-muted); }
 .queue-title { font: 600 12px/16px var(--font); color: var(--text-muted); }
 .queue-total { font: 400 12px/16px var(--font); color: var(--text-faint); }
 .queue-stale { margin: 0 8px 4px; padding: 6px 8px; border-radius: var(--r-inline); background: var(--fill-hover); font: 400 12px/16px var(--font); color: var(--text-muted); }
@@ -126,7 +137,8 @@
 .queue-why { color: var(--danger-text); }
 .queue-row[data-note='failed'] .queue-note { color: var(--danger-text); }
 .queue-row[data-note='started'] .queue-note { color: var(--warn); }
-.queue-note.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; align-self: flex-start; }
+.queue-note.shimmer, .queue-merge-note.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; align-self: flex-start; }
+.queue-merge-note.shimmer { width: fit-content; }
 .queue-row[data-note='started'] .queue-line { opacity: 0.6; }
 .queue-actions { flex: none; display: flex; gap: 2px; padding-top: 4px; }
 .queue-actions .icon-button { width: 28px; height: 28px; border-radius: 6px; }
@@ -155,6 +167,14 @@
 .sheet-layer.phone .sheet.queue-sheet { padding: 8px 0 max(16px, env(safe-area-inset-bottom)); overflow: hidden; display: flex; flex-direction: column; }
 .sheet-layer.phone .queue-list { max-width: none; min-height: 0; }
 .sheet-layer.phone .queue-head { padding: 0 20px 12px; }
+/* A phone: Merge now is 36px drawn with a 44pt touch area; the switch row has the list's margins. */
+.sheet-layer.phone .queue-head:has(.queue-merge) { padding: 0 16px 10px 20px; }
+.sheet-layer.phone .queue-merge { position: relative; height: 36px; font-size: 15px; }
+.sheet-layer.phone .queue-merge::after { content: ''; position: absolute; inset: -4px 0; }
+.sheet-layer.phone .queue-merge-note { margin: 0 20px 8px; font-size: 13px; line-height: 18px; }
+.sheet-layer.phone .queue-auto { margin: 4px 12px 8px; padding: 12px 8px 4px; }
+.sheet-layer.phone .queue-auto-label { font-size: 16px; line-height: 20px; }
+.sheet-layer.phone .queue-auto-sub { font-size: 13px; line-height: 18px; }
 .sheet-layer.phone .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }
 .sheet-layer.phone .queue-total { font-size: 15px; }
 .sheet-layer.phone .queue-stale { margin: 0 16px 8px; padding: 8px 12px; border-radius: var(--r-control); font-size: 13px; line-height: 18px; }
@@ -172,6 +192,6 @@
 .sheet-layer.phone .queue-actions .icon-button > svg { width: 22px; height: 22px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .queue-note.shimmer { animation: none; color: var(--text-muted); background: none; }
+  .queue-note.shimmer, .queue-merge-note.shimmer { animation: none; color: var(--text-muted); background: none; }
   .strip-count { transition: none; }
 }

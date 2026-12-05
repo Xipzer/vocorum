@@ -153,8 +153,10 @@ impl Events {
     let (mut write, mut read) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     self.0.lock().await.outbox = Some(tx);
-    // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change).
-    let mut idle = tokio::time::interval(Duration::from_secs(30));
+    // The hub's own pings keep it alive; this catches a silently dead link (sleep, Wi-Fi change):
+    // after two quiet 15 s rounds the socket is dropped and opened again, over whatever path the
+    // phone has now (it was 90 s).
+    let mut idle = tokio::time::interval(Duration::from_secs(15));
     idle.tick().await;
     let mut quiet = 0u8;
     loop {
@@ -175,7 +177,7 @@ impl Events {
         },
         _ = idle.tick() => {
           quiet += 1;
-          if quiet > 2 { return Err("no traffic for 90 seconds".into()); }
+          if quiet > 2 { return Err("no traffic for 45 seconds".into()); }
           write.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?;
         }
       }

@@ -738,6 +738,11 @@ export class DigitalDiscord {
     return this.server?.gateway.connectedTokens() ?? new Set()
   }
 
+  // A dispatch of the host's own to one client token's live connections (0 when none).
+  sendToGatewayToken(token: string, event: string, data: unknown): number {
+    return this.server?.gateway.sendToToken(token, event, data) ?? 0
+  }
+
   // Each connected client token's activity text (a bot's custom status), with when it was set.
   gatewayActivities(): Map<string, { text: string | null; at: number }> {
     return this.server?.gateway.connectedActivities() ?? new Map()

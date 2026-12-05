@@ -29,7 +29,9 @@ export const isDelivery = (v: unknown): v is Delivery => typeof v === 'string' &
 export const OUTCOMES = ['delivered', 'removed', 'dropped'] as const
 export type Outcome = (typeof OUTCOMES)[number]
 export const FROM_KINDS = ['person', 'agent', 'routine', 'button'] as const
-export const QUEUE_ACTIONS = ['remove', 'first', 'retry'] as const
+export const QUEUE_ACTIONS = ['remove', 'first', 'retry', 'merge'] as const
+// What merge applies to: every queued message now, or the thread's own setting to do it by itself.
+const MERGE_ITEMS = ['all', 'auto-on', 'auto-off'] as const
 export type QueueAction = (typeof QUEUE_ACTIONS)[number]
 // What the bot answers to an action: done; started (the item had begun, so nothing was done);
 // gone (it was no longer in the list).
@@ -40,10 +42,10 @@ const SWEEP_LIMIT = 4 * JSON_LIMIT
 export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string }
 export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string }
 export type Sleep = { until: number; reason: string }
-type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number }
+type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean }
 type Hello = { features: Set<string>; at: number; key: string }
 // One thread's report, read from a bot.
-type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown }
+type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
 
 const SNOWFLAKE = /^[1-9]\d{0,19}$/
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -82,8 +84,10 @@ export class AgentQueues {
   async init() {
     await this.db.execute(`CREATE TABLE IF NOT EXISTS agent_queues(thread TEXT NOT NULL, machine TEXT NOT NULL, seq INTEGER NOT NULL,
       items TEXT NOT NULL, total INTEGER NOT NULL, sleep TEXT, reported_at INTEGER NOT NULL, PRIMARY KEY(thread, machine))`)
+    // merge_auto: whether the thread's queued messages are merged into one by themselves (the machine says).
+    if (!(await this.db.execute('PRAGMA table_info(agent_queues)')).rows.some((r) => r['name'] === 'merge_auto')) await this.db.execute('ALTER TABLE agent_queues ADD COLUMN merge_auto INTEGER')
     for (const r of (await this.db.execute('SELECT * FROM agent_queues')).rows) {
-      this.put(String(r['thread']), String(r['machine']), { seq: Number(r['seq']), items: JSON.parse(String(r['items'])) as QueueItem[], total: Number(r['total']), sleep: r['sleep'] == null ? null : (JSON.parse(String(r['sleep'])) as Sleep), reportedAt: Number(r['reported_at']) })
+      this.put(String(r['thread']), String(r['machine']), { seq: Number(r['seq']), items: JSON.parse(String(r['items'])) as QueueItem[], total: Number(r['total']), ...(r['merge_auto'] != null && { mergeAuto: Number(r['merge_auto']) === 1 }), sleep: r['sleep'] == null ? null : (JSON.parse(String(r['sleep'])) as Sleep), reportedAt: Number(r['reported_at']) })
     }
   }
 
@@ -170,6 +174,8 @@ export class AgentQueues {
       items: row?.items ?? [],
       total: row?.total ?? 0,
       sleep: row?.sleep ?? null,
+      // Whether its queued messages merge by themselves; null when the machine has not said.
+      merge_auto: row?.mergeAuto ?? null,
       reportedAt: row?.reportedAt ?? null,
       vouched: Boolean(machine && row && this.vouched(machine, row)),
       // Why not: its bot is not connected (offline), or connected and not reported since (restarted).
@@ -316,16 +322,16 @@ export class AgentQueues {
       const messageId = before?.items.find((i) => i.id === l.id)?.messageId ?? l.messageId
       if (messageId) await this.outcome(thread, messageId, l.outcome, l.outcome === 'delivered' ? l.fork : undefined)
     }
-    const row: Row = { seq: report.seq, items, total: raw.length, sleep, reportedAt: Date.now() }
+    const row: Row = { seq: report.seq, items, total: raw.length, sleep, reportedAt: Date.now(), ...(report.mergeAuto !== undefined && { mergeAuto: report.mergeAuto }) }
     await this.store(thread, machine, row)
     return { stored: items.length, total: raw.length }
   }
 
   private async store(thread: string, machine: string, row: Row) {
     await this.db.execute({
-      sql: `INSERT INTO agent_queues(thread, machine, seq, items, total, sleep, reported_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(thread, machine) DO UPDATE SET seq = excluded.seq, items = excluded.items, total = excluded.total, sleep = excluded.sleep, reported_at = excluded.reported_at`,
-      args: [thread, machine, row.seq, JSON.stringify(row.items), row.total, row.sleep ? JSON.stringify(row.sleep) : null, row.reportedAt],
+      sql: `INSERT INTO agent_queues(thread, machine, seq, items, total, sleep, reported_at, merge_auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(thread, machine) DO UPDATE SET seq = excluded.seq, items = excluded.items, total = excluded.total, sleep = excluded.sleep, reported_at = excluded.reported_at, merge_auto = excluded.merge_auto`,
+      args: [thread, machine, row.seq, JSON.stringify(row.items), row.total, row.sleep ? JSON.stringify(row.sleep) : null, row.reportedAt, row.mergeAuto === undefined ? null : row.mergeAuto ? 1 : 0],
     })
     this.put(thread, machine, row)
   }
@@ -365,11 +371,11 @@ export class AgentQueues {
   /** Checks an action and returns what to click: the custom id, the machine, and a message of the hub bot's in the thread. */
   async click(thread: string, body: Record<string, unknown>) {
     const action = QUEUE_ACTIONS.find((a) => a === body['action']) ?? bad(`action must be one of ${QUEUE_ACTIONS.join(', ')}`)
-    const id = itemId(body['item'], 'item')
+    const id = action === 'merge' ? (MERGE_ITEMS.find((m) => m === body['item']) ?? bad(`a merge is for item ${MERGE_ITEMS.join(', ')}`)) : itemId(body['item'], 'item')
     const machine = this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase()
     const row = machine ? this.rows.get(thread)?.get(machine) : undefined
     if (!machine || !row || !this.vouched(machine, row)) throw new QueueRefused(409, 'The list is not current: its machine is offline or has not reported since it connected', 'not-current')
-    if (!row.items.some((i) => i.id === id)) throw new QueueRefused(404, 'No such item in the list', 'gone')
+    if (action !== 'merge' && !row.items.some((i) => i.id === id)) throw new QueueRefused(404, 'No such item in the list', 'gone')
     const customId = `queue:${action}:${id}`
     const key = `${thread}\0${customId}`
     if (this.waiting.has(key)) throw new QueueRefused(409, 'Waiting for the agent', 'waiting')
@@ -390,7 +396,7 @@ export class AgentQueues {
   }
 
   /** The tokens a machine's bot is connected with. */
-  tokensOf(machine: string, active: Map<string, string>) {
+  tokensOf(machine: string, active: ReadonlyMap<string, string>) {
     return new Set([...active].flatMap(([key, m]) => (m.toLowerCase() === machine ? [key] : [])))
   }
 }
@@ -419,7 +425,9 @@ function reportOf(body: Record<string, unknown>): Report {
   const items = body['items'] ?? []
   const left = body['left'] ?? []
   if (!Array.isArray(items) || !Array.isArray(left)) bad('items and left must be lists')
-  return { seq: seq as number, items: items as unknown[], left: left as unknown[], sleep: body['sleep'] }
+  const mergeAuto: unknown = body['merge_auto']
+  if (mergeAuto !== undefined && typeof mergeAuto !== 'boolean') bad('merge_auto must be true or false')
+  return { seq: seq as number, items: items as unknown[], left: left as unknown[], sleep: body['sleep'], ...(typeof mergeAuto === 'boolean' && { mergeAuto }) }
 }
 
 function fromOf(v: unknown): QueueFrom {

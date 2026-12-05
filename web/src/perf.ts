@@ -46,6 +46,10 @@ if (port)
 
 /** Counts one timing under its type, and keeps it with its circumstances if someone could feel it. */
 export function timed(type: string, ms: number, script = ms, batch = 1, split?: Record<string, number>) {
+  if (moving) {
+    moving.script += script
+    moving.marks.push([clock(), `${type} ${Math.round(script)} ms`])
+  }
   const total = (totals[type] ??= { n: 0, ms: 0, script: 0, max: 0, slow: 0 })
   total.n++
   total.ms += ms
@@ -102,6 +106,11 @@ export function eventSettled() {
 
 /** Called as each hub event is applied. Events applied in one task are timed together under the first. */
 export function eventApplied(type: string) {
+  if (moving) {
+    moving.events[type] = (moving.events[type] ?? 0) + 1
+    moving.marks.push([clock(), type])
+  }
+  countWhileTyping(type)
   if (!port) return
   batch++
   if (first) return
@@ -115,7 +124,10 @@ function save() {
   const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), script: Math.round(t.script), max: Math.round(t.max), slow: t.slow }]))
   try {
     const parts = Object.fromEntries(Object.entries(renders).map(([id, r]) => [id, { n: r.n, ms: Math.round(r.ms), max: Math.round(r.max) }]))
-    localStorage.setItem('perf', JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow }))
+    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, keys: keyLog() })
+    localStorage.setItem('perf', log)
+    // And to the hub, so a phone's log can be read where the hub runs (no text, no ids in it).
+    void fetch('/client/perf', { method: 'PUT', body: log, headers: { 'content-type': 'application/json' }, credentials: 'same-origin', keepalive: log.length < 60_000 }).catch(() => {})
   } catch {
     // Storage full or unavailable: the log is a diagnostic, never a reason to fail.
   }
@@ -131,7 +143,7 @@ if (port && typeof window !== 'undefined') {
 }
 
 /** For tests and the console (`perfLog()`). */
-export const perfLog = () => ({ since, totals, draws, slow })
+export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, keys: keyLog() })
 if (typeof window !== 'undefined') Object.assign(window, { perfLog })
 
 /** For tests: resolves when the event being timed has been measured (its next task ran). */
@@ -140,4 +152,178 @@ export const measured = () => new Promise<void>((resolve) => (first ? closed.pus
 /** For tests: measure with this clock instead of the page's. */
 export function useClock(now: () => number) {
   clock = now
+}
+
+// Motion: whether the screen kept moving while something moved on it. For each move of 150 ms or
+// more (an animate() call, a CSS animation or transition, a finger dragging), the frames the page
+// painted, the longest gap between two of them and the frames lost, and what landed meanwhile:
+// hub events by type, answers to the app's own requests by the shape of their route (no ids),
+// and the script those cost. A move that stutters only when an answer lands says the cause is the
+// work the answer brings, not the move. Names and numbers only, as the rest of the log.
+type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[] }
+type MotionTotal = { n: number; dropped: number; worst: number; janky: number; withAnswer: number; jankyWithAnswer: number }
+const motions: Motion[] = []
+const motionTotals: Record<string, MotionTotal> = {}
+const KEEP_MOTIONS = 100
+let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]> } | null = null
+let running = 0
+
+const nameOf = (el: Element | null) => {
+  if (!el) return 'page'
+  const classes = typeof el.className === 'string' ? el.className.split(/\s+/).filter((c) => c && !/\d{5,}/.test(c)).slice(0, 2) : []
+  return [el.tagName.toLowerCase(), ...classes].join('.')
+}
+const routeOf = (url: string) => {
+  try {
+    return new URL(url, location.href).pathname.replace(/\/\d{5,}/g, '/:id').replace(/\/[0-9a-f-]{20,}/gi, '/:id')
+  } catch {
+    return 'other'
+  }
+}
+
+function frame(now: number) {
+  if (!moving) return
+  moving.frames.push(now)
+  if (running > 0 || now < moving.ends) requestAnimationFrame(frame)
+  else finishMotion()
+}
+
+function startMotion(what: string, ms: number) {
+  const now = clock()
+  if (!moving) {
+    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [] }
+    requestAnimationFrame(frame)
+  } else moving.ends = Math.max(moving.ends, now + ms)
+}
+
+function finishMotion() {
+  const m = moving
+  moving = null
+  if (!m || m.frames.length < 3) return
+  const gaps = m.frames.slice(1).map((t, i) => t - m.frames[i]!)
+  // The display's frame, from the gaps it kept: 8.3 ms on his 120 Hz phone, 16.7 ms at 60.
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const beat = Math.max(4, sorted[Math.floor(sorted.length / 4)]!)
+  let dropped = 0
+  let worstAt = 0
+  for (let i = 0; i < gaps.length; i++) {
+    if (gaps[i]! > beat * 1.5) dropped += Math.round(gaps[i]! / beat) - 1
+    if (gaps[i]! > gaps[worstAt]!) worstAt = i
+  }
+  const worst = gaps[worstAt]!
+  const [from, to] = [m.frames[worstAt]!, m.frames[worstAt + 1]!]
+  const inWorst = m.marks.filter(([t]) => t >= from - 1 && t <= to + 1).map(([, label]) => label).slice(0, 8)
+  const answered = Object.keys(m.fetched).length > 0
+  const total = (motionTotals[m.what] ??= { n: 0, dropped: 0, worst: 0, janky: 0, withAnswer: 0, jankyWithAnswer: 0 })
+  total.n++
+  total.dropped += dropped
+  total.worst = Math.max(total.worst, Math.round(worst))
+  if (dropped > 0) total.janky++
+  if (answered) total.withAnswer++
+  if (dropped > 0 && answered) total.jankyWithAnswer++
+  const route = typeof location === 'undefined' ? '' : location.hash
+  const page = route.startsWith('#/c/') ? 'chat' : route.replace(/^#\/?/, '').split('/')[0] || 'home'
+  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst })
+  if (motions.length > KEEP_MOTIONS) motions.splice(0, motions.length - KEEP_MOTIONS)
+  dirty = true
+}
+
+// Moves end however they end: finished, cancelled, or the element gone.
+const ended = () => {
+  running = Math.max(0, running - 1)
+}
+const lengthOf = (a: Animation) => {
+  const end = a.effect?.getComputedTiming().endTime
+  return typeof end === 'number' && Number.isFinite(end) ? end : Infinity
+}
+
+if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof requestAnimationFrame !== 'undefined') {
+  const animate = Element.prototype.animate
+  Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+    const a = animate.apply(this, args)
+    const ms = lengthOf(a)
+    // A spinner runs for ever: it is not a move.
+    if (ms >= 150 && ms <= 3000) {
+      running++
+      startMotion(nameOf(this), ms)
+      a.finished.then(ended, ended)
+    }
+    return a
+  }
+  const css = (e: Event) => {
+    const el = e.target instanceof Element ? e.target : null
+    if (!el?.getAnimations) return
+    const name = (e as AnimationEvent).animationName ?? (e as TransitionEvent).propertyName
+    const a = el.getAnimations().find((x) => ('animationName' in x ? (x as CSSAnimation).animationName : (x as CSSTransition).transitionProperty) === name)
+    const ms = a ? lengthOf(a) : 0
+    if (!a || ms < 150 || ms > 3000) return
+    running++
+    startMotion(nameOf(el), ms)
+    a.finished.then(ended, ended)
+  }
+  document.addEventListener('animationstart', css, true)
+  document.addEventListener('transitionrun', css, true)
+  // A finger dragging something: from its first move to its lift.
+  let dragging = false
+  document.addEventListener('touchmove', () => {
+    if (dragging) return
+    dragging = true
+    running++
+    startMotion('drag', 0)
+  }, { capture: true, passive: true })
+  const lift = () => {
+    if (!dragging) return
+    dragging = false
+    ended()
+  }
+  document.addEventListener('touchend', lift, { capture: true, passive: true })
+  document.addEventListener('touchcancel', lift, { capture: true, passive: true })
+  // Answers to the app's own requests: when each landed, by route shape.
+  const fetch = window.fetch
+  window.fetch = function (...args: Parameters<typeof window.fetch>) {
+    const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].href : args[0].url
+    const answer = fetch.apply(this, args)
+    void answer.then(() => {
+      if (!moving) return
+      const route = routeOf(url)
+      moving.fetched[route] = (moving.fetched[route] ?? 0) + 1
+      moving.marks.push([clock(), `answer ${route}`])
+    }, () => {})
+    return answer
+  }
+}
+
+// Typing: each change to a text box, from the input event to the frame that shows it, and the
+// script before that frame. WebKit has no Event Timing API, so the page times it itself. Kept as
+// counts by how long it took, the parts drawn per keystroke, and the hub events that landed while
+// the box was being typed into: names and numbers only, never the text.
+const keys = { n: 0, ms: 0, script: 0, max: 0, slow: 0, over: { 8: 0, 16: 0, 33: 0, 50: 0, 100: 0 } as Record<number, number>, drawn: {} as Record<string, number>, events: {} as Record<string, number> }
+let typingUntil = 0
+const keyLog = () => ({ n: keys.n, ms: Math.round(keys.ms), script: Math.round(keys.script), max: Math.round(keys.max), slow: keys.slow, over: keys.over, drawnPerKey: Object.fromEntries(Object.entries(keys.drawn).map(([k, v]) => [k, keys.n ? Math.round((v / keys.n) * 100) / 100 : 0])), eventsWhileTyping: keys.events })
+const countWhileTyping = (type: string) => {
+  if (clock() < typingUntil) keys.events[type] = (keys.events[type] ?? 0) + 1
+}
+
+if (typeof document !== 'undefined' && typeof requestAnimationFrame !== 'undefined') {
+  document.addEventListener('input', (e) => {
+    const box = e.target
+    if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement || (box instanceof HTMLElement && box.isContentEditable))) return
+    const start = clock()
+    typingUntil = start + 2000
+    const drawnBefore = { ...draws }
+    let script = -1
+    // The app's handlers and React's render run before the next task; the frame after shows the key.
+    queueMicrotask(() => queueMicrotask(() => { script = clock() - start }))
+    requestAnimationFrame(() => {
+      const ms = clock() - start
+      keys.n++
+      keys.ms += ms
+      keys.script += script < 0 ? ms : script
+      if (ms > keys.max) keys.max = ms
+      if (ms >= SLOW_MS) keys.slow++
+      for (const limit of [8, 16, 33, 50, 100]) if (ms > limit) keys.over[limit] = (keys.over[limit] ?? 0) + 1
+      for (const [part, n] of Object.entries(draws)) if (n !== (drawnBefore[part] ?? 0)) keys.drawn[part] = (keys.drawn[part] ?? 0) + n - (drawnBefore[part] ?? 0)
+      dirty = true
+    })
+  }, true)
 }

@@ -10,13 +10,16 @@ import { startDemoBot } from './demo-bot.ts'
 import { LOGIN, pairedDevice, startTestHub, waitFor, visit } from './helpers.ts'
 import type { BoardPage } from '../web/src/board-document.ts'
 
+// The Workspace popover (phase 0) hides the old board panel and its typed blocks; phase 3 deletes them and these tests.
+const OLD_BOARD_HIDDEN = true
+
 const dist = process.env['VOCORUM_BOARD_WEB'] || path.resolve(import.meta.dirname, '../web/dist')
 function chromiumPath() {
   const cache = path.join(os.homedir(), '.cache/ms-playwright')
   return process.env['PLAYWRIGHT_CHROMIUM'] || (fs.existsSync(cache) && fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a,b) => Number(b.slice(9))-Number(a.slice(9))).map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(p => fs.existsSync(p))) || undefined
 }
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a published board survives edits, navigation and device-scoped visits without paging chat or sending corrections', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a published board survives edits, navigation and device-scoped visits without paging chat or sending corrections', async () => {
   const t = await startTestHub()
   await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
@@ -76,7 +79,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root,{recursive:true,force:true}) }
 },90_000)
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('evicted versions, a same-version clear and a missed socket update resolve from the authoritative board', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('evicted versions, a same-version clear and a missed socket update resolve from the authoritative board', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id, route = `/client/threads/${id}/panels`
@@ -154,7 +157,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('e
   } finally { resume?.(); await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root,{recursive:true,force:true}) }
 }, 90_000)
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('typed blocks widen the Workspace into a plane, draw inert, and the carrier leaves the chat', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('typed blocks widen the Workspace into a plane, draw inert, and the carrier leaves the chat', async () => {
   const { default: sharp } = await import('sharp')
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
@@ -270,7 +273,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('t
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 180_000)
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a board carrier arriving live leaves its thread read, unbadged and in place; the next message is news', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), owner = t.config.ownerUserId
@@ -308,7 +311,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 90_000)
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('live blocks redraw alone, actions reach the agent with a danger confirm, and open: true opens the desktop board once per turn', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('live blocks redraw alone, actions reach the agent with a danger confirm, and open: true opens the desktop board once per turn', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id
@@ -443,7 +446,7 @@ test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('l
   } finally { await browser.close(); await demo.stop(); await hub.stop(); fs.rmSync(t.paths.root, { recursive: true, force: true }) }
 }, 180_000)
 
-test.skipIf(!chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
+test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist, 'index.html')))('a choice waits for the agent: everyone sees it waiting, a silent agent releases it with a brief failure, an answer makes it stand', async () => {
   const t = await startTestHub(); await t.hub.stop()
   const hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: dist }); await hub.start()
   const demo = await startDemoBot(hub), id = demo.thread.id

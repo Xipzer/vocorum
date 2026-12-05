@@ -59,6 +59,10 @@
   --sheet: #0f0f13;
   --group: #17171c;
   --group-line: #24242b;
+  /* A voice message's pill, its edge and its speed key: the group's own in this theme. */
+  --voice-pill: var(--group);
+  --voice-pill-line: var(--group-line);
+  --voice-key: var(--group-line);
   --danger-text: #ff8a96;
   --text: #e3e3e9;
   --text-strong: #ffffff;
