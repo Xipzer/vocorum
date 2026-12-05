@@ -154,10 +154,12 @@ test.skipIf(!behaviour)('buttons share a line with their text on a desktop and t
       })
       const drawn = await boxes(buttons)
       if (s.name === 'message-buttons' && size === 'phone') {
-        // His choice (5 Dec): on a phone a message's buttons stay stacked, full-width bars.
-        for (const [i, b] of drawn.entries()) {
-          expect(Math.round(b.right - b.left), `${s.name} phone: full width`).toBe(Math.round(drawn[0]!.right - drawn[0]!.left))
-          if (i) expect(b.top, `${s.name} phone: stacked`).toBeGreaterThanOrEqual(drawn[i - 1]!.bottom)
+        // His choice (5 Dec, from Discord's iPhone app): a message's buttons are Discord's, each as
+        // wide as its label and 32pt tall, side by side, on a phone too.
+        const row = await p.locator('.message .action-row', { has: p.locator('.button') }).first().boundingBox()
+        for (const b of drawn) {
+          expect(Math.round(b.bottom - b.top), `${s.name} phone: 32 tall`).toBe(32)
+          expect(Math.round(b.right - b.left), `${s.name} phone: as wide as its label`).toBeLessThan(Math.round(row!.width))
         }
         await p.context().close()
         continue

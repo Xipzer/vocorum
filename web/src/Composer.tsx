@@ -1799,7 +1799,11 @@ export function Composer({
                   </svg>
                 </button>
               ) : (
-              <button className="icon-button send" {...(sendHold.props ?? sendPress)} onClick={() => sendHold.swallow() || void send()} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
+              <button className="icon-button send" {...(sendHold.props ?? { ...sendPress, onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+                // Send keeps the box's caret and its keyboard up, as on Discord: a touch does not take the focus.
+                if (e.pointerType !== 'mouse' && document.activeElement === textarea.current) e.preventDefault()
+                sendPress.onPointerDown(e)
+              } })} onClick={() => sendHold.swallow() || void send()} data-holding={sendHold.open || undefined} aria-label="Send" title={sendHold.props ? 'Send (hold for more ways)' : canSchedule ? 'Send (right-click to schedule)' : 'Send'}>
                 <SendGlyph />
                 {sendHold.props && <HoldHint on />}
               </button>

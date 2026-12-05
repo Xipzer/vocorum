@@ -1946,6 +1946,27 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
   await p2.mouse.move(1, 1)
   await p2.waitForTimeout(300)
   await p2.locator('.side-panel').last().screenshot({ path: path.join(shots, 'inbox-requests.png') })
+  // Approve is the theme's success (green) button, beside a neutral Deny, in both themes.
+  await p2.setViewportSize({ width: 1440, height: 900 })
+  const card = p2.locator('.request-card', { hasText: 'Robin reviews' })
+  for (const theme of ['vocorum', 'og']) {
+    await p2.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await p2.mouse.move(1, 1)
+    await p2.waitForTimeout(200)
+    await card.screenshot({ path: path.join(shots, `request-approve-${theme}.png`), animations: 'disabled' })
+    const look = await card.evaluate((el) => {
+      const probe = document.createElement('div')
+      probe.style.background = 'var(--success-button)'
+      el.append(probe)
+      const success = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      const [deny, approve] = [...el.querySelectorAll<HTMLElement>('.request-actions .button')].map((b) => ({ bg: getComputedStyle(b).backgroundColor, h: b.getBoundingClientRect().height }))
+      return { success, deny: deny!, approve: approve! }
+    })
+    expect(look.approve.bg, theme).toBe(look.success)
+    expect(look.deny.bg, theme).not.toBe(look.success)
+    expect(look.approve.h, theme).toBe(look.deny.h)
+  }
   await shot.close()
   await robin.getByRole('button', { name: 'Approve' }).click()
   await expect.poll(() => robin.getAttribute('class')).toContain('approved')

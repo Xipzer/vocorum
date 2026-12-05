@@ -221,11 +221,13 @@ fn mime(path: &str) -> &'static str {
 // "keyboard-overlay": the page may opt in with <meta name="vocorum-keyboard" content="overlay"> (Keyboard.swift).
 // "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace"];
+// "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites"];
 #[cfg(not(target_os = "ios"))]
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
-const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace"];
+// "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
+const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites"];
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
 /// there is none; "0.2.57-preview; macos" from a preview). Sent when the event socket opens (events.rs).

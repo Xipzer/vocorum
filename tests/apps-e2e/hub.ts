@@ -11,8 +11,10 @@ import { startDemoBot } from '../demo-bot.ts'
 
 export async function throwawayHub() {
   const t = await startTestHub()
+  // Workspace sites get ports of their own (site-probe.ts): four from a random place.
+  const sites = 40000 + Math.floor(Math.random() * 20000)
   await t.hub.stop()
-  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
+  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'], sitePorts: [sites, sites + 3] } })
   const hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
   await hub.start()
   const demo = await startDemoBot(hub)

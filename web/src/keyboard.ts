@@ -41,7 +41,15 @@ export const keyboardUp = () => (keyboardShell() ? document.documentElement.data
 /** The iPhone app keeps its web view the whole screen and the keyboard lies over it; the page
  *  moves its own layers in step (see installKeyboardOverlay). */
 export const keyboardOverlay = () => 'kbOverlay' in document.documentElement.dataset
-const px = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0
+// What the app wrote on the root, read from the root's own style where it is (it always writes
+// there): reading the computed style would first style the page again for the app's change,
+// before the box can set off. The duration may come in seconds.
+const px = (name: string) => {
+  const own = document.documentElement.style.getPropertyValue(name).trim()
+  const value = own || getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return (parseFloat(value) || 0) * (/\ds$/.test(value) && !value.endsWith('ms') ? 1000 : 1)
+}
+const curve = () => document.documentElement.style.getPropertyValue('--kb-curve').trim() || getComputedStyle(document.documentElement).getPropertyValue('--kb-curve').trim()
 /** How far the message box stands lifted over the keyboard, where the keyboard lies over the page:
  *  the keyboard's height less the home bar's room the box already keeps (0 elsewhere). */
 export function keyboardLift(height = keyboardOverlay() ? px('--kb-height') : 0) {
@@ -121,12 +129,26 @@ export function installKeyboardOverlay() {
       el.style.setProperty('--kb-list', `${at.list}px`)
       el.style.setProperty('--kb-spacer', `${at.spacer}px`)
     }
+    // And on each list itself: WebKit does not style a list again when the chat's values change
+    // (they reach it by an explicit inherit of a property that is not inherited), so the room
+    // traded for the lift was never laid out and the scroll fell back where it was before the
+    // keyboard: on the iPhone the chat jumped down after every keyboard open.
+    for (const el of lists()) {
+      el.style.setProperty('--kb-list', `${at.list}px`)
+      el.style.setProperty('--kb-spacer', `${at.spacer}px`)
+    }
   }
   // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box)
   // stands where the others rest: composer.css gives it these. They are on the root and
   // inherited, so they are written when a move is over and styling the page again holds nothing up.
+  // In a rule of their own (not inherited, composer.css): written on the root they were inherited
+  // by every element, and the whole page was styled again as each keyboard move ended.
+  const restRule = new CSSStyleSheet()
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, restRule]
+  let restText = ''
   const rested = () => {
-    for (const [name, value] of [['--kb-rest', `${at.spacer}px`], ['--kb-up', `${keyboard}px`]] as const) if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value)
+    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone > .sheet { --kb-rest: ${at.spacer}px; --kb-up: ${keyboard}px; }`
+    if (text !== restText) restRule.replaceSync((restText = text))
   }
   // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
   const sheets = (height: number) => {
@@ -177,7 +199,7 @@ export function installKeyboardOverlay() {
     if (kink > 0 && kink < 1) frames.push({ offset: kink, lift: 0 })
     frames.push({ offset: 1, lift: to })
     const spacer = Math.min(from, to)
-    const timing: KeyframeAnimationOptions = { ...(own ? SHEET_MOVE : { duration: px('--kb-duration') || 250, easing: getComputedStyle(root).getPropertyValue('--kb-curve').trim() || 'ease' }), fill: 'backwards', id: 'kb-move' }
+    const timing: KeyframeAnimationOptions = { ...(own ? SHEET_MOVE : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
     for (const el of boxes()) for (const a of el.getAnimations()) if (a.id === 'kb-move') a.cancel()
     trade(spacer, from - spacer)
     place({ lift: to, list: to - spacer })

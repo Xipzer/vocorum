@@ -217,9 +217,10 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
   await jump.waitFor()
   expect((await jump.evaluate((el) => el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(SCREEN.height - KEYBOARD)
   // A chat drawn with the keyboard still up has nothing written on it yet: it rests where the others do.
-  await page.evaluate(() => { const chat = document.querySelector<HTMLElement>('.app .chat')!; for (const name of ['--kb-lift', '--kb-list', '--kb-spacer']) chat.style.removeProperty(name) })
+  await page.evaluate(() => { for (const el of document.querySelectorAll<HTMLElement>('.app .chat, .app .chat > .chat-history')) for (const name of ['--kb-lift', '--kb-list', '--kb-spacer']) el.style.removeProperty(name) })
   expect(await boxBottom()).toBe(SCREEN.height - KEYBOARD - 10)
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-history')!, '::after').height)).toBe(`${LIFT}px`)
+  // The room at the list's end: its own bottom padding, 16px and the lift.
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-history')!).paddingBottom)).toBe(`${16 + LIFT}px`)
   // A sheet opened with the keyboard still up lies above it, and comes down with it.
   await page.locator('.chat-header .chat-title').tap()
   const sheet = page.locator('.sheet-layer.phone > .sheet')

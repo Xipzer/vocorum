@@ -348,3 +348,15 @@ test.skipIf(!ready)('phone: a tall draft with three files keeps the chat in view
     await page.context().close()
   }
 }, 240_000)
+
+test.skipIf(!ready)('phone: Send keeps the caret in the box and its keyboard up, as on Discord', async () => {
+  const page = await open(phones[0]!)
+  const box = page.locator('.composer textarea')
+  await box.tap()
+  await box.fill('Keep the keyboard up')
+  await page.getByRole('button', { name: 'Send', exact: true }).tap()
+  await page.locator('.message', { hasText: 'Keep the keyboard up' }).waitFor()
+  expect(await box.evaluate((el) => document.activeElement === el)).toBe(true)
+  expect(await box.inputValue()).toBe('')
+  await page.context().close()
+})

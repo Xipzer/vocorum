@@ -19,6 +19,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { throwawayHub } from './hub.ts'
 import { frameProbe, judgeProbe, publishProbe, type ProbeSeen } from './workspace-probe.ts'
+import { frameSite, judgeSite, publishSite, type SiteSeen } from './site-probe.ts'
 import type { AppRun } from './types.ts'
 
 const { values: args } = parseArgs({
@@ -189,6 +190,14 @@ try {
         return { ...seen, still: await invoke('auto_update') }
       })()`)
       return judgeProbe(seen, seen.still ? null : 'switched "Update automatically" off', Boolean(win))
+    })
+    await check("an agent's running web app shows in a frame of its own, socket included", async () => {
+      const site = await publishSite(hub)
+      try {
+        return judgeSite(await page.eval<SiteSeen>(frameSite(site.url)))
+      } finally {
+        site.stop()
+      }
     })
     // After the memory checks: a call leaves the webview's audio process running.
     // WebKitGTK under WSL has no audio device, and opening the microphone hangs its page there.

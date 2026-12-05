@@ -7,6 +7,7 @@ mod hub;
 mod photos;
 mod protocol;
 mod secrets;
+mod sites;
 #[cfg(desktop)]
 mod updates;
 mod uploads;
@@ -223,7 +224,8 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     .on_navigation(move |url| {
       // Apple's and Linux's web views ask here for frames too: a Workspace item's frame loads from
       // the app's second scheme (workspace.rs). Its pages are sandboxed and cannot navigate the window.
-      if own_origin(url) || workspace_origin_url(url) {
+      // A Workspace site's frame loads from its proxy on this device's loopback (sites.rs).
+      if own_origin(url) || workspace_origin_url(url) || sites::is_proxy(url) {
         return true;
       }
       open_elsewhere(&handle, url.clone());
@@ -503,6 +505,13 @@ async fn copy_image(_path: String) -> Result<(), String> {
   Err("Copy Image is not available here".into())
 }
 
+// A Workspace site's `url` on the hub, to the address the page frames: its proxy on this device (sites.rs).
+#[tauri::command]
+async fn site_frame(state: tauri::State<'_, State>, url: String) -> Result<String, String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  sites::frame(hub, &url).await
+}
+
 // The page tells the app where the hub serves Workspace items (workspace_origin in the hub's state).
 #[tauri::command]
 fn workspace_origin(state: tauri::State<'_, State>, origin: String) -> Result<(), String> {
@@ -778,7 +787,7 @@ pub fn run() {
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
     .register_asynchronous_uri_scheme_protocol(workspace::SCHEME, |ctx, request, responder| workspace::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),

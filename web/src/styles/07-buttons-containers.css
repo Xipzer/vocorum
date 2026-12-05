@@ -8,15 +8,6 @@
 .action-row + .action-row {
   margin-top: 6px;
 }
-/* An answered buttons message: the chosen button at full strength with a check and an
-   accent ring; the others stay greyed as disabled. */
-.action-row .button.chosen:disabled {
-  opacity: 1;
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.action-row .button.chosen > svg:first-child { color: var(--accent); }
-.action-row .button.primary.chosen > svg:first-child { color: currentColor; }
 .action-row .button.primary,
 .action-row .button.primary:hover:not(:disabled),
 .action-row .button.danger {
@@ -280,3 +271,73 @@
 .thinking .working-dots i { background: currentColor; }
 .thinking.failed { color: var(--danger-text); }
 
+
+/* Message buttons, as Discord's (measured on his iPhone 17 Pro Max: "Phone ready, go" 120 x 32pt,
+   13pt each side of the label, 8pt corners): sized to the label on every screen, in a row that
+   wraps; on a touch screen a press reaches 6pt above and below for a 44pt target. */
+.message .action-row .button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font: 500 14px/18px var(--font);
+}
+@media (pointer: coarse) {
+  .message .action-row .button::after {
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+}
+/* Waiting for the bot: the label gives way to three dots in the same box. */
+.button-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.button[aria-busy] .button-label {
+  visibility: hidden;
+}
+.button .button-dots {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: fit-content;
+  height: 8px;
+  gap: 4px;
+}
+.button .button-dots i {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+.button[aria-busy]:disabled {
+  opacity: 1;
+}
+/* No answer in time: Discord's red line under the buttons. */
+.interaction-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+  color: var(--danger-text);
+  font-size: inherit;
+  line-height: 20px;
+}
+.failed-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--danger-fill);
+  color: var(--text-strong);
+  font: 800 11px/1 var(--font);
+  font-style: normal;
+}
+/* A buttons message answered: the bot's one grey line in their place, "(edited)" on it. */
+.clicked-line .edited-tail {
+  display: inline;
+  margin: 0;
+}

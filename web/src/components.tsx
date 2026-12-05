@@ -2,7 +2,7 @@
 // Components V2 layout (Container with accent, TextDisplay, Section,
 // Separator, MediaGallery, File, Thumbnail).
 
-import { useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
@@ -29,10 +29,15 @@ export function safeUrl(url: unknown): string | undefined {
   return typeof url === 'string' && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url)) ? url : undefined
 }
 
+// A press waiting for the bot, for the whole message: the pressed button shows dots, every other
+// control is disabled at once and dims, as on Discord.
+const Pending = createContext<{ id: string | null; set: (id: string | null) => void }>({ id: null, set: () => {} })
+
 // Buttons keep the style the bot gave them, as in Discord: primary (accent), secondary
 // (neutral), success (green), danger (red); link buttons open the URL.
 export function Button({ c, interact, disabled, first }: { c: Component; interact: Interact; disabled: boolean; first: boolean }) {
-  const [busy, setBusy] = useState(false)
+  const pending = useContext(Pending)
+  const busy = pending.id !== null && pending.id === c['custom_id']
   const style = BUTTON_STYLES[c['style']] ?? 'secondary'
   if (style === 'link')
     return (
@@ -45,19 +50,23 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
   const kind = style === 'secondary' ? '' : style
   return (
     <button
-      className={`button ${kind}${busy ? ' busy' : ''}${c['chosen'] ? ' chosen' : ''}`}
-      disabled={disabled || c['disabled'] || busy}
+      className={`button ${kind}${busy ? ' busy' : ''}`}
+      disabled={disabled || c['disabled'] || pending.id !== null}
       onClick={async () => {
-        // One request in flight per button: a double click must not answer twice.
-        if (busy) return
-        setBusy(true)
-        await interact({ type: 'button', customId: c['custom_id'] }).finally(() => setBusy(false))
+        // One request in flight per message: a double click, or another button, must not answer too.
+        if (pending.id !== null) return
+        pending.set(c['custom_id'])
+        await interact({ type: 'button', customId: c['custom_id'] }).finally(() => pending.set(null))
       }}
-      aria-label={c['chosen'] ? `Chosen: ${c['label']}` : undefined}
+      aria-label={busy ? `${c['label']}, waiting for an answer` : undefined}
+      aria-busy={busy || undefined}
     >
-      {c['chosen'] && <Icon name="check" size={16} />}
-      {emojiLabel(c['emoji'])}
-      {c['label']}
+      {/* Waiting for the bot, as Discord: three dots in place of the label, the button as wide. */}
+      <span className="button-label">
+        {emojiLabel(c['emoji'])}
+        {c['label']}
+      </span>
+      {busy && <span className="working-dots button-dots" aria-hidden="true"><i /><i /><i /></span>}
     </button>
   )
 }
@@ -220,7 +229,13 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
 /** `files`: the message's attachments, which galleries and File components show in place. */
-export function Components({ components, ctx, interact, disabled = false, channelId, files = [] }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string; files?: Attachment[] }) {
+export function Components(props: Parameters<typeof ComponentList>[0]) {
+  const [id, set] = useState<string | null>(null)
+  const value = useMemo(() => ({ id, set }), [id])
+  return <Pending.Provider value={value}><ComponentList {...props} /></Pending.Provider>
+}
+
+function ComponentList({ components, ctx, interact, disabled = false, channelId, files = [] }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string; files?: Attachment[] }) {
   return (
     <>
       {components.map((c, index) => (

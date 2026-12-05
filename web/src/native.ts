@@ -147,3 +147,11 @@ export function workspaceUrl(origin: string, pageUrl: string): string {
   if (!appCan('workspace')) return origin + pageUrl
   return (info?.platform === 'windows' || info?.platform === 'android' ? 'https://hubws.invalid' : 'hubws://localhost') + pageUrl
 }
+
+// Workspace sites (an agent's running web app) are served on the hub's private address with its CA, which
+// the app's web view does not trust. The app frames each through a proxy of its own on this device's
+// loopback (sites.rs); without the feature the page shows Open in browser instead.
+/** Where a frame loads a Workspace site from in the app: its proxy on this device, given the item's `url`. */
+export async function siteFrame(url: string): Promise<string> {
+  return invoke<string>('site_frame', { url })
+}

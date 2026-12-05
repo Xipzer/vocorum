@@ -1181,7 +1181,7 @@ export function RequestCard({ request }: { request: HubRequest }) {
           <button className="button" disabled={busy !== null} onClick={() => act('deny')}>
             Deny
           </button>
-          <button className="button primary" disabled={busy !== null} onClick={() => act('approve')}>
+          <button className="button success" disabled={busy !== null} onClick={() => act('approve')}>
             <Icon name="key" size={16} />
             Approve
           </button>

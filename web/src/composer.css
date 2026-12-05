@@ -783,6 +783,8 @@
 @property --kb-lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --kb-spacer { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-rest { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-up { syntax: '<length>'; inherits: false; initial-value: 0px; }
 html[data-kb-overlay] .chat {
   --kb-lift: var(--kb-rest, 0px);
   --kb-spacer: var(--kb-rest, 0px);
@@ -797,11 +799,10 @@ html[data-kb-overlay] .chat > .chat-history {
   --kb-spacer: inherit;
   translate: 0 calc(-1 * var(--kb-list, 0px));
 }
-html[data-kb-overlay] .chat > .chat-history::after {
-  --kb-spacer: inherit;
-  content: '';
-  flex: none;
-  height: var(--kb-spacer, 0px);
+/* The room at the list's end is the list's own bottom padding, not a box after its last row: the
+   list is styled again when keyboard.ts writes on it, and a box inside it in WebKit was not. */
+html[data-kb-overlay] .chat > .chat-history {
+  padding-bottom: calc(16px + var(--kb-spacer, 0px));
 }
 /* Rising, the list's top passes under the header, which stays over it. */
 html[data-kb-overlay] .chat > .chat-header {

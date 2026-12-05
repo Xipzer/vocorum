@@ -81,6 +81,7 @@
   --link: #ff7ab8;
   --ok: #3fb68b;
   --success-button: #028546;
+  --success-ring: #298f55;
   /* Discord's filled buttons carry a 1px inner ring: the fill plus 8% white. */
   --button-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --warn: #e5a50a;
