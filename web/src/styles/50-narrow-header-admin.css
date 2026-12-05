@@ -40,7 +40,7 @@
   box-shadow: 0 0 0 2px var(--bg-0), 0 0 0 4px rgb(245 166 35 / 0.7);
 }
 .rail-item.admin.active .rail-pip {
-  background: var(--warn);
+  --pill-color: var(--warn);
 }
 .admin-mark {
   flex: none;

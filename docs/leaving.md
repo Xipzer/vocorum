@@ -56,6 +56,7 @@ Your data stays in the hub folder (`~/.vocorum`) unless you also pass `--delete-
 - **Delete the hub's passkey** in your password manager.
 - **Uninstall the Vocorum app** where you installed it.
 - **Tailscale:** revoke any computer shares you made for friends.
-- **The code:** delete the vocorum folder you cloned.
+- **The code:** delete the vocorum folder you cloned (`~/vocorum` if you used the install
+  script, and the Node.js it fetched: `~/.vocorum-node`, or `%LOCALAPPDATA%\vocorum-node` on Windows).
 
 Friends you invited keep nothing on your hub once it is gone. Their own devices still hold the certificate and passkey; tell them they can remove both the same way.

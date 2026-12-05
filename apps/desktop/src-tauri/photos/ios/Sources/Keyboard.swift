@@ -10,6 +10,14 @@
 // view keeps the full screen, the app holds its scroll view still (WebKit would pan it to the focused
 // box), and the page gets --kb-height (the keyboard's final height on screen, 0 when down) with the
 // duration and curve before the keyboard moves, so it can move its own layers in step on the GPU.
+// The page hears of a move some milliseconds after the keyboard set off, so each announcement also
+// says when it was made: data-kb-at on <html>, in the page's own Date.now() terms, written first.
+// (An attribute, not a property: a new value on the root's style has the whole page styled again.)
+// The keyboard does not always set off when it is announced (the first one after the app starts is
+// announced, then comes up some frames later), so data-kb-moving follows on every move: the time,
+// in the same terms, of the first screen frame on which the keyboard's top has moved, read from a
+// view held to the keyboard's guide. A move that never shows (the frame did not change) writes none
+// within a second.
 //
 // The keyboard's top corners are rounded, so the native views behind the web view show there. They
 // take the page's own background (its theme-color, else the body's colour), read again before each
@@ -49,6 +57,9 @@ final class Keyboard: NSObject {
     // The web view's own scroll view must not inset or scroll for the keyboard: it no longer
     // lies under it.
     webview.scrollView.contentInsetAdjustmentBehavior = .never
+    // Made now, not at the first announcement: a view added during the keyboard's first move would
+    // not move with it, and the first move is the one that starts late.
+    makeProbe()
     paint(Keyboard.fallback)
     DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.follow() }
     let center = NotificationCenter.default
@@ -119,6 +130,82 @@ final class Keyboard: NSObject {
     }
   }
 
+  // A 1-point view held to the keyboard's guide: its layer on screen is where the keyboard's top is.
+  private var probe: UIView?
+  private var watch: CADisplayLink?
+  private var watchFrom: CFTimeInterval = 0
+  private var watchStart: CGFloat = 0
+  private var watchSeen = false
+
+  private func keyboardTop() -> CGFloat? {
+    guard let probe = probe else { return nil }
+    return (probe.layer.presentation() ?? probe.layer).frame.minY
+  }
+
+  // Watches every screen frame from an announcement until the keyboard's top has moved (then
+  // data-kb-moving) and, in a Simulator build, for 600 ms in all (then data-kb-trace).
+  private func makeProbe() {
+    guard probe == nil, let parent = webview?.superview else { return }
+    do {
+      let view = UIView()
+      view.isUserInteractionEnabled = false
+      view.backgroundColor = .clear
+      view.translatesAutoresizingMaskIntoConstraints = false
+      parent.addSubview(view)
+      NSLayoutConstraint.activate([
+        view.topAnchor.constraint(equalTo: parent.keyboardLayoutGuide.topAnchor),
+        view.leadingAnchor.constraint(equalTo: parent.leadingAnchor),
+        view.widthAnchor.constraint(equalToConstant: 1),
+        view.heightAnchor.constraint(equalToConstant: 1),
+      ])
+      parent.layoutIfNeeded()
+      probe = view
+      watch = CADisplayLink(target: self, selector: #selector(frame(_:)))
+      watch?.isPaused = true
+      watch?.add(to: .main, forMode: .common)
+    }
+  }
+
+  private func startWatch() {
+    makeProbe()
+    guard probe != nil else { return }
+    watchFrom = CACurrentMediaTime()
+    // Where the keyboard's top is on the first screen frame after the announcement: read there, not
+    // here, where its layer may already stand at the end of the move.
+    watchStart = .nan
+    watchSeen = false
+    #if targetEnvironment(simulator)
+    trace = []
+    #endif
+    watch?.isPaused = false
+  }
+
+  @objc private func frame(_ link: CADisplayLink) {
+    let ms = Int(((CACurrentMediaTime() - watchFrom) * 1000).rounded())
+    let y = keyboardTop() ?? 0
+    if watchStart.isNaN { watchStart = y }
+    if !watchSeen && abs(y - watchStart) >= 1 {
+      watchSeen = true
+      let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+      webview?.evaluateJavaScript("document.documentElement.dataset.kbMoving = '\(now)'", completionHandler: nil)
+    }
+    #if targetEnvironment(simulator)
+    // Only in a build for the Simulator, for measuring (max/scripts/ios-keyboard-record.sh in
+    // Vocorum Max): the keyboard's top at each screen frame of the move, [[ms since announced, y], ...].
+    trace.append("[\(ms),\(Int(y.rounded()))]")
+    if ms > 600 {
+      webview?.evaluateJavaScript("document.documentElement.dataset.kbTrace = '[\(trace.joined(separator: ","))]'", completionHandler: nil)
+      link.isPaused = true
+    }
+    #else
+    if watchSeen || ms > 1000 { link.isPaused = true }
+    #endif
+  }
+
+  #if targetEnvironment(simulator)
+  private var trace: [String] = []
+  #endif
+
   @objc private func change(_ note: Notification) {
     guard let webview = webview, let window = webview.window else { return }
     let info = note.userInfo ?? [:]
@@ -129,14 +216,17 @@ final class Keyboard: NSObject {
     let open = note.name != UIResponder.keyboardWillHideNotification && onScreen.height > 80
     if note.name == UIResponder.keyboardWillShowNotification { follow() }
     let height = open ? Int(onScreen.height.rounded()) : 0
+    let at = Int64((Date().timeIntervalSince1970 * 1000).rounded())
     let script = """
       (() => { const r = document.documentElement; \
+      r.dataset.kbAt = '\(at)'; \
       r.style.setProperty('--kb-duration', '\(Int((duration * 1000).rounded()))ms'); \
       r.style.setProperty('--kb-curve', '\(curve(raw))'); \
       r.style.setProperty('--kb-height', '\(height)px'); \
       r.dataset.kb = '\(open ? "open" : "closed")' })()
       """
     webview.evaluateJavaScript(script, completionHandler: nil)
+    startWatch()
     if overlay { return }
     // The guide follows the keyboard; laying out inside the keyboard's own animation moves the
     // web view with it rather than after it.

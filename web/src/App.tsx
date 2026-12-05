@@ -15,13 +15,14 @@ import { ActivityPane, Overview } from './Overview.tsx'
 import { extensions, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
 import { can, P } from './perms.ts'
+import { FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, SearchPanel, ServicesPanel, ThreadsPanel, panelShut } from './Panels.tsx'
-import { below, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, beside, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
-import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useMachineName, useStore, mentionTotal, sessionCounts } from './store.ts'
+import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, sessionCounts } from './store.ts'
 import { alertActions, bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, type PlaceMark } from './TitleBar.tsx'
@@ -34,7 +35,9 @@ import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePanel } from './Workspace.tsx'
 import { BOARD_AUTO_OPEN, autoOpenBoard, boardForLocation, holdBoardShut, setBoardLocation, shouldAutoOpen } from './board-route.ts'
 import { boardAsks, clearAsked, markAsked } from './board-asks.ts'
+import { profileSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
+import { CreateChannelDialog } from './CreateChannel.tsx'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
@@ -217,7 +220,7 @@ function UserPanel({ state }: { state: HubState }) {
   const [accent, setAccent] = useState(localStorage.getItem('accent') ?? 'cyan')
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
-  const status = ownStatus(state)
+  const status = ownStatus(state, usePresence(state.me.id))
   const custom = liveCustom(state.user_status?.custom_status)
   // Drawn again when the custom status expires, whether or not the hub says so.
   const expires = custom?.expires_at
@@ -378,6 +381,13 @@ const navFrame = (p: number) => ({
   list: { transform: `translateX(${(p - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * p})` },
   page: { transform: `translateX(${p * 100}%)` },
 })
+// What a finger moves gets a layer of its own for as long as it is moved: the compositor then only
+// slides what is already drawn. Without one, each move of the finger has the whole chat (or the
+// list) drawn again before it can be shown where it now is, which is what made a swipe stutter
+// where a tap on Back, which the compositor runs by itself, did not.
+const LIFTED = 'transform, filter'
+const lift = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el && el.style.willChange !== LIFTED) el.style.willChange = LIFTED }
+const lower = (...els: Array<HTMLElement | null | undefined>) => { for (const el of els) if (el) el.style.willChange = '' }
 // The --nav token in ms (the build may write it in seconds).
 const navMs = () => {
   const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
@@ -459,6 +469,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       if (!list || !chat) return
       const p = Math.max(0, 1 + dx / window.innerWidth)
       root.dataset['stack'] = ''
+      lift(list, chat)
       list.style.transform = navFrame(p).list.transform
       list.style.filter = navFrame(p).list.filter
       chat.style.transform = navFrame(p).page.transform
@@ -470,6 +481,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       const [list, chat] = parts()
       const clear = () => {
         for (const el of [list, chat]) if (el) el.style.transform = el.style.filter = ''
+        lower(list, chat)
         delete root.dataset['stack']
       }
       if (motion() === 'auto') return void (done && onClose())
@@ -518,10 +530,20 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     }
     const skip = (el: EventTarget | null) => !(el instanceof Element) || Boolean(el.closest('.codeblock, pre, .sheet-layer, .overlay, .settings-layer, .lightbox, input, textarea, video, audio, .composer, [data-swipe="off"]')) || scrolls(el)
     const panel = (el: EventTarget | null) => (el instanceof Element ? el.closest('.side-panel') : null)
-    const setPull = (open: number) => {
-      const w = window.innerWidth
-      root.style.setProperty('--pull', `${Math.round((1 - open) * w)}px`)
-      root.style.setProperty('--pull-open', String(open))
+    // Where the member list and the chat beneath it are, written on the two themselves: a
+    // variable on the root is inherited, so every element of the page was styled again on each
+    // move of the finger. The list is not there yet on the first move (17-links-new-divider.css
+    // keeps it off screen until it is placed).
+    const setPull = (open: number | null) => {
+      const list = document.querySelector<HTMLElement>('.app > .members-panel')
+      const chat = document.querySelector<HTMLElement>('.app > .chat')
+      if (open === null) lower(list, chat)
+      else lift(list, chat)
+      if (list) list.style.transform = open === null ? '' : `translateX(${Math.round((1 - open) * window.innerWidth)}px)`
+      if (chat) {
+        chat.style.transform = open === null ? '' : `translateX(${open * -30}%)`
+        chat.style.filter = open === null ? '' : `brightness(${1 - 0.45 * open})`
+      }
     }
     // Beneath a panel: the chat, or the list when it is open.
     const under = () => document.querySelector<HTMLElement>('.sidebar.open') ?? page()
@@ -562,6 +584,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       if (still) return
       if (mode === 'panel') {
         const below = under()
+        lift(side, below)
         side!.style.transition = 'none'
         side!.style.transform = `translateX(${dx}px)`
         side!.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
@@ -577,6 +600,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       const top = page()
       if (el && top) {
         // iOS back: the thread slides off to the right, the list (or the chat before) comes up from underneath.
+        lift(el, top)
         el.style.transition = top.style.transition = 'none'
         el.style.zIndex = '0'
         el.style.transform = `translateX(${(dx / window.innerWidth - 1) * 30}%)`
@@ -606,7 +630,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         void Promise.all(moves.map((m) => m.finished)).then(() => {
           // A shut panel stays off screen until it is gone; one let back keeps its place.
           if (done) shut?.()
-          for (const x of done ? [below] : [el, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.boxShadow = ''
+          for (const x of done ? [below] : [el, below]) if (x) x.style.transition = x.style.transform = x.style.filter = x.style.boxShadow = x.style.willChange = ''
           for (const m of done ? moves.slice(1) : moves) m.cancel()
         }, () => {})
         return
@@ -616,13 +640,18 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         const open = was === 'members' ? -dx > window.innerWidth / 2 || speed < -0.5 : !(dx > window.innerWidth / 2 || speed > 0.5)
         if (still) return void (open !== (was === 'close') && pull.current?.(open))
         root.dataset['pull'] = 'settle'
-        setPull(open ? 1 : 0)
-        window.setTimeout(() => {
-          delete root.dataset['pull']
-          root.style.removeProperty('--pull')
-          root.style.removeProperty('--pull-open')
-          if (!open) pull.current?.(false)
-        }, navMs() + 20)
+        const settle = () => {
+          setPull(open ? 1 : 0)
+          window.setTimeout(() => {
+            delete root.dataset['pull']
+            setPull(null)
+            if (!open) pull.current?.(false)
+          }, navMs() + 20)
+        }
+        // A fling can be over before the list it opens has been drawn: it comes in from off
+        // screen once it has.
+        if (was === 'members' && !document.querySelector('.app > .members-panel')) requestAnimationFrame(() => requestAnimationFrame(settle))
+        else settle()
         return
       }
       const done = dx > window.innerWidth * 0.3 || speed > 0.5
@@ -634,6 +663,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       if (el && top) {
         const clear = () => {
           el.style.zIndex = el.style.transform = el.style.filter = top.style.transform = top.style.transition = el.style.transition = ''
+          lower(el, top)
           top.classList.remove('swiping')
         }
         // From where the finger let go, on the same curve as a tap on Back. The chat before
@@ -643,6 +673,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
             // Held where the slide ended until the chat before replaces both.
             top.style.transform = 'translateX(100%)'
             prior.style.transform = prior.style.filter = ''
+            lower(prior)
             return stacked.current?.back(prior)
           }
           clear()
@@ -695,7 +726,7 @@ function threadMark(state: SessionSummary['state'] | undefined, unread: boolean)
 // each row should redraw only when its own thread, session, unread or mention count does.
 const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, favourite, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; favourite: boolean; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   // Its own session: one changes with every message of its agent, and only this row shows it.
-  const session = useStore((d) => d.sessions[thread.id])
+  const session = useSession(thread.id)
   const state = session?.state
   const mark = threadMark(state, unread)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -982,6 +1013,7 @@ function initials(name: string) {
 function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpen }: { guilds: Guild[]; current: string; route: string | null; scheduled: boolean; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void }) {
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
   const all = [...state.channels, ...state.threads]
   // A rail entry above the line is open: no server shows as the open one.
@@ -995,13 +1027,13 @@ function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpe
       {[...guilds.filter((g) => g.id !== state.admin_guild_id), ...guilds.filter((g) => g.id === state.admin_guild_id)].map((g) => {
         const admin = g.id === state.admin_guild_id
         const mine = all.filter((c) => (c.guild_id ?? state.guild.id) === g.id)
-        const unread = g.id !== current && mine.some((c) => snowflakeGt(c.last_message_id, seen[c.id]) && !effective(state, c).mutedUntil)
+        const unread = g.id !== current && mine.some((c) => snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil)
         const count = mine.reduce((sum, c) => sum + (mentions[c.id] ?? 0), 0)
         return (
           <Fragment key={g.id}>
           {admin && <i className="rail-line" aria-hidden />}
           <button className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
-            <i className="rail-pip" />
+            <i className="rail-pip"><i /></i>
             <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
             {count > 0 && <span className="rail-badge num">{count > 99 ? '99+' : count}</span>}
           </button>
@@ -1017,14 +1049,15 @@ function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpe
 function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: string) => void }) {
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
   const dms = state.channels.filter(isDm)
-  const unread = dms.filter((c) => snowflakeGt(c.last_message_id, seen[c.id]))
+  const unread = dms.filter((c) => snowflakeGt(lasts[c.id], seen[c.id]))
   const home = current === DM_GUILD
   return (
     <>
       <button className={`rail-item${home ? ' active' : ''}${!home && unread.length ? ' unread' : ''}`} onClick={() => onGuild(DM_GUILD)} title="Direct messages" aria-label="Direct messages" aria-current={home}>
-        <i className="rail-pip" />
+        <i className="rail-pip"><i /></i>
         <span className="rail-guild rail-home">
           <Icon name="chat" size={22} />
         </span>
@@ -1034,7 +1067,7 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
         const count = mentions[c.id] ?? 0
         return (
           <a key={c.id} className="rail-item unread" href={`#/c/${c.id}`} title={name} aria-label={`${name}${count ? `, ${count} unread` : ''}`}>
-            <i className="rail-pip" />
+            <i className="rail-pip"><i /></i>
             <span className="rail-guild has-icon rail-dm">
               <DmAvatar channel={c} size="panel" />
             </span>
@@ -1086,7 +1119,7 @@ function ExtensionRail({ useEntry, active, onClick }: { useEntry: () => RailEntr
 function RailEntryButton({ label, tell, active, count, quiet, presence, face, onClick, children }: { label: string; tell: string; active: boolean; count: number; quiet?: boolean; presence?: RailEntry['presence']; face?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button className={`rail-item rail-global${active ? ' active' : ''}`} onClick={onClick} title={tell ? `${label}: ${tell}` : label} aria-label={tell ? `${label}, ${tell}` : label} aria-current={active}>
-      <i className="rail-pip" />
+      <i className="rail-pip"><i /></i>
       <span className={`rail-guild ${face ? 'has-icon rail-face' : 'rail-home'}`}>{children}</span>
       {presence && <i className={`rail-presence ${presence}`} aria-hidden />}
       {count > 0 && <span className={`rail-badge num${quiet ? ' quiet' : ''}`}>{count > 99 ? '99+' : count}</span>}
@@ -1097,7 +1130,7 @@ function RailEntryButton({ label, tell, active, count, quiet, presence, face, on
 // Hovering "N older", or a text channel with active threads, previews those threads, as
 // Discord's "More Active Threads" popout does, with See all opening the channel's threads.
 // Pointer devices only; Escape, a scroll or a press closes it.
-function OlderThreads({ threads, title = 'More threads', onOpen, onSeeAll, children }: { threads: Channel[]; title?: string; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
+function OlderThreads({ threads, lasts, title = 'More threads', onOpen, onSeeAll, children }: { threads: Channel[]; lasts: Record<string, string>; title?: string; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
   const [at, setAt] = useState<DOMRect | null>(null)
   const timer = useRef(0)
   const wrap = useRef<HTMLDivElement>(null)
@@ -1139,7 +1172,7 @@ function OlderThreads({ threads, title = 'More threads', onOpen, onSeeAll, child
               <button key={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
                 <Icon name="thread" size={16} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
-                <span className="threads-popout-age num">{ago(snowflakeTime(t.last_message_id ?? t.id))}</span>
+                <span className="threads-popout-age num">{ago(snowflakeTime(lasts[t.id] ?? t.id))}</span>
               </button>
             ))}
             {onSeeAll && (
@@ -1264,50 +1297,59 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   )
 })
 
-// A message replaces the channel and thread lists (each channel carries its last message
-// id) several times a minute. On its own that changes nothing the sidebar shows unless a
-// row turns unread or an expired thread comes back into the list, so the sidebar skips the
-// redraw otherwise. The same goes for a read mark that moves without changing whether its
-// row is unread (the open chat reading each new message). Every other prop and part of the
-// hub state must be the same object.
+// A message moves its channel's last message id (`lasts`) several times a minute. On its own
+// that changes nothing the sidebar shows unless a row turns unread or an expired thread comes
+// back into the list, so the sidebar skips the redraw otherwise. The same goes for a read mark
+// that moves without changing whether its row is unread (the open chat reading each new
+// message). Every other prop and part of the hub state must be the same object.
 type SidebarProps = Parameters<typeof SidebarView>[0]
 function sameSidebar(a: SidebarProps, b: SidebarProps) {
   if (a.current !== b.current || a.open !== b.open || a.ctx !== b.ctx || a.guild !== b.guild || a.scheduled !== b.scheduled || a.railPick !== b.railPick) return false
-  if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen // the direct messages are ordered by their last message
-  if (a.seen !== b.seen && !sameSeen(a, b)) return false
+  if (b.guild === DM_GUILD) return a.state === b.state && a.seen === b.seen && a.lasts === b.lasts // the direct messages are ordered by their last message
+  if ((a.seen !== b.seen || a.lasts !== b.lasts) && !sameMarks(a, b)) return false
   if (a.state === b.state) return true
-  for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && key !== 'presence' && a.state[key] !== b.state[key]) return false
-  // Of everyone's presence the list shows the viewer's own status and what people in a call are doing.
-  if (a.state.presence !== b.state.presence && [b.state.me.id, ...(b.state.voice_states ?? []).map((v) => v.user_id)].some((id) => a.state.presence?.[id] !== b.state.presence?.[id])) return false
-  return sameRows(a.state.channels, b.state.channels, a.seen, b.seen) && sameRows(a.state.threads, b.state.threads, a.seen, b.seen)
+  for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a.state[key] !== b.state[key]) return false
+  return sameRows(a.state.channels, b.state.channels) && sameRows(a.state.threads, b.state.threads)
 }
-function sameSeen(a: SidebarProps, b: SidebarProps) {
-  const unread = (p: SidebarProps, id: string) => snowflakeGt((byId(p.state.threads, id) ?? byId(p.state.channels, id))?.last_message_id, p.seen[id])
-  for (const id in b.seen) if (b.seen[id] !== a.seen[id] && unread(a, id) !== unread(b, id)) return false
-  for (const id in a.seen) if (!(id in b.seen)) return false
+// The marks a read position or a newest message decides: whether a row is unread, and whether
+// a thread is in the list. Only the ids that moved are asked about.
+function sameMarks(a: SidebarProps, b: SidebarProps) {
+  const unread = (p: SidebarProps, id: string) => snowflakeGt(p.lasts[id], p.seen[id])
+  if (a.seen !== b.seen) {
+    for (const id in b.seen) if (b.seen[id] !== a.seen[id] && unread(a, id) !== unread(b, id)) return false
+    for (const id in a.seen) if (!(id in b.seen)) return false
+  }
+  if (a.lasts !== b.lasts) {
+    const now = Date.now()
+    for (const id in b.lasts) {
+      if (b.lasts[id] === a.lasts[id]) continue
+      if (unread(a, id) !== unread(b, id)) return false
+      const thread = byId(b.state.threads, id)
+      if (thread && listedUntil(thread, a.lasts[id]) > now !== listedUntil(thread, b.lasts[id]) > now) return false
+    }
+    for (const id in a.lasts) if (!(id in b.lasts) && unread(a, id)) return false
+  }
   return true
 }
-function sameRows(before: Channel[], after: Channel[], seenBefore: Record<string, string>, seen: Record<string, string>) {
+function sameRows(before: Channel[], after: Channel[]) {
   if (before === after) return true
   if (before.length !== after.length) return false
-  const now = Date.now()
   for (let i = 0; i < after.length; i++) {
     const x = before[i]!, y = after[i]!
     if (x === y) continue
     if (x.id !== y.id) return false
-    for (const key of Object.keys(y) as Array<keyof Channel>) if (key !== 'last_message_id' && key !== 'message_count' && x[key] !== y[key]) return false
-    if (snowflakeGt(x.last_message_id, seenBefore[x.id]) !== snowflakeGt(y.last_message_id, seen[y.id])) return false
-    if (THREAD_TYPES.has(y.type) && listedUntil(x) > now !== listedUntil(y) > now) return false
+    for (const key of Object.keys(y) as Array<keyof Channel>) if (key !== 'message_count' && x[key] !== y[key]) return false
   }
   return true
 }
 const SidebarMemo = memo(SidebarView, sameSidebar)
-function Sidebar(props: Omit<SidebarProps, 'seen'>) {
+function Sidebar(props: Omit<SidebarProps, 'seen' | 'lasts'>) {
   const seen = useStore((d) => d.seen)
-  return <SidebarMemo {...props} seen={seen} />
+  const lasts = useLasts()
+  return <SidebarMemo {...props} seen={seen} lasts={lasts} />
 }
 
-function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, scheduled = false, railPick = null }: { state: HubState; seen: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; scheduled?: boolean; railPick?: string | null }) {
+function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, scheduled = false, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; scheduled?: boolean; railPick?: string | null }) {
   // One open handler for the life of the sidebar, so memoised rows keep their props equal.
   const latestOpen = useRef(openLatest)
   latestOpen.current = openLatest
@@ -1321,6 +1363,8 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const mentionCounts = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  // Discord's Create Channel dialog, from the server menu.
+  const [creating, setCreating] = useState<{ guildId: string; category: boolean } | null>(null)
   const [query, setQuery] = useState('')
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
   const filtering = mask !== ALL_MARKS
@@ -1348,7 +1392,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   // Discord greys a muted row and gives it no unread mark; its mentions still count.
   const muted = (c: Channel) => effective(state, c).mutedUntil !== null
   // The open channel's own row shows nothing new, unless it was marked unread by hand.
-  const unread = (c: Channel) => (THREAD_TYPES.has(c.type) || c.id !== current || c.id in held) && snowflakeGt(c.last_message_id, seen[c.id]) && !muted(c)
+  const unread = (c: Channel) => (THREAD_TYPES.has(c.type) || c.id !== current || c.id in held) && snowflakeGt(lasts[c.id], seen[c.id]) && !muted(c)
   // Hide Muted Channels, as Discord's: a muted channel or thread leaves the list unless it is open or
   // mentions you. A thread you left leaves it the same way.
   const hideMuted = Boolean(state.notifications?.hide_muted?.includes(guild))
@@ -1375,7 +1419,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
     ...categories.map((category) => ({ category, channels: text.filter((c) => c.parent_id === category.id) })),
   ]
   const [clock, tick] = useState(0)
-  const listedNow = useMemo(() => indexThreads(state.threads, Date.now()), [state.threads, clock])
+  const listedNow = useMemo(() => indexThreads(state.threads, lasts, Date.now()), [state.threads, lasts, clock])
   // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they are:
   // a new thread does not push the rows down and an expired one does not pull them up under the
   // pointer. Names, marks and counts still change in place; the rest lands when the pointer leaves.
@@ -1414,9 +1458,9 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
   const active = (channel: Channel, threads: Channel[], node: ReactNode) => {
     const live = channel.type === 0 || channel.type === 5 ? threads.filter((t) => !t.thread_metadata?.archived) : []
     if (!live.length) return node
-    const recent = [...live].sort((a, b) => (snowflakeGt(b.last_message_id ?? b.id, a.last_message_id ?? a.id) ? 1 : -1))
+    const recent = [...live].sort((a, b) => (snowflakeGt(lasts[b.id] ?? b.id, lasts[a.id] ?? a.id) ? 1 : -1))
     return (
-      <OlderThreads title="More active threads" threads={recent} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
+      <OlderThreads title="More active threads" threads={recent} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
         {node}
       </OlderThreads>
     )
@@ -1511,7 +1555,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                   ...(can(P.MANAGE_GUILD, null, guild) ? [{ label: 'Invite people', icon: 'members' as const, run: () => sessionActions.settings?.('members') }] : []),
                   ...(can(P.MANAGE_GUILD, null, guild) || can(P.MANAGE_CHANNELS, null, guild) || can(P.MANAGE_ROLES, null, guild) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => sessionActions.settings?.('server') }] : []),
                   // As Discord's server menu, for people who can manage channels.
-                  ...(can(P.MANAGE_CHANNELS, null, guild) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => sessionActions.settings?.('create-channel') }, { label: 'Create category', icon: 'menu' as const, run: () => sessionActions.settings?.('create-category') }] : []),
+                  ...(can(P.MANAGE_CHANNELS, null, guild) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: guild, category: true }) }] : []),
                 ],
                 [
                   { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet)), more: () => bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet) },
@@ -1589,7 +1633,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
                     {/* Folded: "N older" with its hover preview. Unfolded: the threads, then
                         "Hide older" under them (no preview: they are all in view). */}
                     {!hidden && older.length > 0 && !showOlder[channel.id] && (
-                      <OlderThreads threads={older} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
+                      <OlderThreads threads={older} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
                         <OlderRow threads={older} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}
@@ -1655,6 +1699,7 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
+      {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} onClose={() => setCreating(null)} />}
     </nav>
   )
 }
@@ -1663,6 +1708,8 @@ function SidebarView({ state, seen, current, open, onOpen: openLatest, ctx, guil
 // Discord's DM list (avatar, name, status; bold when unread, a red count for new ones).
 function DmList({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
+  const presences = usePresences()
   const mentions = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
   const machines = useStore((d) => d.machines)
@@ -1674,7 +1721,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
     .filter(isDm)
     .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
     .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
-    .sort((a, b) => (snowflakeGt(a.c.last_message_id ?? a.c.id, b.c.last_message_id ?? b.c.id) ? -1 : 1))
+    .sort((a, b) => (snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1))
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
   return (
     <>
@@ -1699,9 +1746,9 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
           </div>
           {dms.map(({ c, user, name }) => {
             const open = c.id === current && !(c.id in held)
-            const unread = !open && snowflakeGt(c.last_message_id, seen[c.id])
+            const unread = !open && snowflakeGt(lasts[c.id], seen[c.id])
             const count = open ? 0 : (mentions[c.id] ?? 0)
-            const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (state.presence?.[user.id]?.status ?? 'offline') : 'offline'
+            const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (presences[user.id]?.status ?? 'offline') : 'offline'
             return (
               <button key={c.id} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
                 <span className="dm-avatar">
@@ -1749,20 +1796,8 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
   }
 }
 
-// A new server: what to do first, as Discord's welcome checklist. Commands copy on click.
+// A new server: what to do first.
 function Welcome({ name }: { name: string }) {
-  const [copied, setCopied] = useState<string | null>(null)
-  const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text)
-    setCopied(text)
-    window.setTimeout(() => setCopied((c) => (c === text ? null : c)), 1500)
-  }
-  const steps: { icon: IconName; title: string; note: ReactNode; run: () => void; copies?: string }[] = [
-    { icon: 'server', title: 'Connect a machine', note: <code>vocorum kimaki setup &lt;machine&gt;</code>, copies: 'vocorum kimaki setup ', run: () => copy('vocorum kimaki setup ') },
-    { icon: 'download', title: 'Move from Discord', note: <code>vocorum discord import all</code>, copies: 'vocorum discord import all', run: () => copy('vocorum discord import all') },
-    { icon: 'phone', title: 'Pair another device', note: 'Your phone or another computer', run: () => sessionActions.settings?.('devices') },
-    { icon: 'members', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
-  ]
   return (
     <div className="welcome">
       <h1>
@@ -1771,20 +1806,7 @@ function Welcome({ name }: { name: string }) {
         {name}
       </h1>
       <p>Agents post here once a machine is connected. Run the commands on the hub machine.</p>
-      <div className="welcome-steps">
-        {steps.map((s) => (
-          <button key={s.title} className="welcome-step" onClick={s.run}>
-            <span className="welcome-icon">
-              <Icon name={s.icon} size={20} />
-            </span>
-            <span className="welcome-text">
-              <b>{s.title}</b>
-              <span>{s.copies && copied === s.copies ? 'Copied' : s.note}</span>
-            </span>
-            <Icon name={s.copies ? 'copy' : 'chevron'} size={16} />
-          </button>
-        ))}
-      </div>
+      <FirstSteps />
     </div>
   )
 }
@@ -2211,8 +2233,8 @@ function Main() {
   }, [setCurrent])
 
   // Every Markdown block reads its text again when this context changes, so it must change
-  // only when a name it resolves can. `state` itself is replaced by any message anywhere (a
-  // channel's last_message_id moves) and by every presence update; the lookups read it live.
+  // only when a name it resolves can. `state` itself is replaced by every presence update;
+  // the lookups read it live.
   const names = useStore((d) => nameVersion(d.state))
   const users = useStore((d) => d.state?.users)
   const aliases = useStore((d) => d.state?.user_aliases)
@@ -2231,6 +2253,15 @@ function Main() {
         // By the index: a long message can mention hundreds of chats, and each search of the
         // lists was a pass over every channel and thread.
         channelName: (id) => { const s = live(); return (s && (byId(s.channels, id) ?? byId(s.threads, id))?.name) ?? null },
+        openUser: (raw, at) => {
+          const s = live()
+          const user = s?.users.find((u) => u.id === (s.user_aliases?.[raw] ?? raw))
+          if (!user || !at) return false
+          // A machine's bot carries the name the chat it was mentioned in shows for it.
+          const here = currentRef.current ? store.channel(currentRef.current) : undefined
+          setLinkSheet(profileSheet({ user, machine: user.bot ? machineOf(s, here) : null }, beside(at, 'right'), here?.id ?? null))
+          return true
+        },
         openChannel: (id) => setCurrent(id),
         isThread: (id) => { const s = live(); return Boolean(s && byId(s.threads, id)) },
         role: (id) => {
@@ -2316,7 +2347,7 @@ function Main() {
     setRailLeft(current)
     if (isPhone()) return
     const last = JSON.parse(localStorage.getItem('lastByGuild') ?? '{}')[id] as string | undefined
-    const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(a.last_message_id ?? a.id, b.last_message_id ?? b.id) ? -1 : 1))[0]
+    const newest = (list: Channel[]) => [...list].sort((a, b) => (snowflakeGt(store.lasts[a.id] ?? a.id, store.lasts[b.id] ?? b.id) ? -1 : 1))[0]
     const target = [...state.channels, ...state.threads].find((c) => c.id === last) ?? (id === DM_GUILD ? newest(state.channels.filter(isDm)) : state.channels.find((c) => c.type === 0 && c.guild_id === id))
     if (target) setCurrent(target.id)
     // No conversations yet: leave the open channel for the direct messages' own page.

@@ -156,7 +156,9 @@ async function open(context: BrowserContext, id: string, name: string) {
   await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
   return page
 }
-const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).nth(nth).evaluate((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom } })
+// Where an element shows: what of it is on the screen. The photo drawer is always its full height
+// and stands lower by a transform, so at its half height its foot is below the screen's bottom edge.
+const rect = (page: Page, selector: string, nth = 0) => page.locator(selector).nth(nth).evaluate((el) => { const r = el.getBoundingClientRect(), bottom = Math.min(r.bottom, innerHeight); return { x: r.x, y: r.y, w: r.width, h: bottom - r.y, right: r.right, bottom } })
 const still = async (page: Page, name: string) => { if (shots) { await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' }) } }
 // A finger put down at `at` and drawn `dy` down (up if negative), as touch events sent in one go,
 // each stamped with the time the finger would have been there (the page reads speed from the
@@ -334,10 +336,13 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await photos.nth(4).tap()
       await expect.poll(() => thumbs.count()).toBe(3)
       expect(await photos.evaluateAll((all) => all.slice(0, 6).map((el) => el.getAttribute('aria-pressed')))).toEqual(['true', 'false', 'true', 'false', 'true', 'false'])
-      // The tick pops in, as Discord's does; with reduced motion it is simply there.
-      expect(await page.locator('.attach-tile.on .attach-tick').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('none')
+      // The tick pops in, as Discord's does, and goes the same way, a little quicker; with reduced
+      // motion it is simply there or not. Only an unticked photo's tick is hidden.
+      const tickMotion = (sel: string) => page.locator(sel).first().evaluate((el) => { const c = getComputedStyle(el); return [c.transitionProperty, c.transitionDuration, c.opacity] })
+      expect(await tickMotion('.attach-tile.on .attach-tick')).toEqual(['none', '0s', '1'])
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      expect(await page.locator('.attach-tile.on .attach-tick').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('attach-tick')
+      expect(await tickMotion('.attach-tile.on .attach-tick')).toEqual(['transform, opacity', '0.16s', '1'])
+      expect(await tickMotion('.attach-tile:not(.on):not(.camera):not(.more) .attach-tick')).toEqual(['transform, opacity', '0.12s, 0.12s', '0'])
       await page.emulateMedia({ reducedMotion: 'reduce' })
       const [tile, tick] = [await rect(page, '.attach-tile.on'), await rect(page, '.attach-tile.on .attach-tick')]
       expect([tick.w, tick.h, Math.round(tick.y - tile.y), Math.round(tile.right - tick.right)]).toEqual([24, 24, 6, 6])
@@ -370,9 +375,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
         await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
         await expect.poll(() => photos.count()).toBe(count)
       }
-      await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
-      // The last row scrolls clear of the bar.
-      expect((await rect(page, '.attach-grid > li >> nth=-1')).bottom).toBeLessThanOrEqual((await rect(page, '.attach-bar')).y)
+      // (At half a finger does not scroll the photos, it draws the drawer up: the last row clearing
+      // the bar is checked where they scroll, drawn up to full, below.)
       await grid.evaluate((el) => el.scrollTo({ top: 0 }))
 
       // The X closes the sheet: the keyboard's turn, and the thumbnails are still there.
@@ -503,6 +507,10 @@ test.skipIf(!ready)('the iPhone app: the drawer has two heights, as Discord\'s: 
     await expect.poll(() => photos.count()).toBe(60)
     await settled()
     const half = await rect(page, '.attach-sheet'), header = await rect(page, '.chat-header'), box = await rect(page, '.composer-box')
+    const bar0 = await rect(page, '.attach-bar')
+    // Laid out once at its full height: the drawer's own box never changes while it is moved.
+    const laid = () => page.locator('.attach-sheet').evaluate((el) => [(el as HTMLElement).offsetHeight, document.querySelector<HTMLElement>('.attach-photos')!.clientHeight, document.querySelector<HTMLElement>('.attach-grid')!.offsetHeight].join(' '))
+    const laidOut = await laid()
     const first = await rect(page, '.attach-tile', 1)
     expect(await height()).toBe('half')
     // A tap on a photo is the photo's, near the handle too.
@@ -519,6 +527,9 @@ test.skipIf(!ready)('the iPhone app: the drawer has two heights, as Discord\'s: 
       return t0
     }, [half.x + half.w / 2, half.y + 12])
     await expect.poll(async () => Math.round((await rect(page, '.attach-sheet')).y)).toBe(Math.round(half.y) - 300)
+    // Held 300pt up, the drawer's own box and its photos are the size they were: it was slid.
+    expect(await laid()).toBe(laidOut)
+    expect(Math.round((await rect(page, '.attach-bar')).bottom)).toBe(Math.round(bar0.bottom))
     // The box and the chat stay where they are: the drawer lies over them.
     expect((await rect(page, '.composer-box')).y).toBe(box.y)
     await page.evaluate(([x, y, t]) => {
@@ -530,10 +541,19 @@ test.skipIf(!ready)('the iPhone app: the drawer has two heights, as Discord\'s: 
     // Let go past halfway up, held still: it settles at full, its top on the header's bottom.
     await expect.poll(height).toBe('full')
     await settled()
+    expect(await laid()).toBe(laidOut)
     if (shots) await page.screenshot({ path: path.join(shots, 'drawer-full.png') })
     expect(Math.round((await rect(page, '.attach-sheet')).y)).toBe(Math.round(header.bottom))
     expect(Math.round((await rect(page, '.attach-sheet')).bottom)).toBe(874)
     expect(await photos.count()).toBeGreaterThanOrEqual(60)
+    // The bar is at the foot of the screen at either height, and the last row scrolls clear of it.
+    expect(Math.round((await rect(page, '.attach-bar')).bottom)).toBe(Math.round(bar0.bottom))
+    // (Scrolling to the end brings older photos in: to the end of those too.)
+    await expect.poll(async () => {
+      await page.locator('.attach-photos').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+      return (await rect(page, '.attach-grid > li >> nth=-1')).bottom <= (await rect(page, '.attach-bar')).y
+    }).toBe(true)
+    await page.locator('.attach-photos').evaluate((el) => el.scrollTo({ top: 0 }))
     // Full: a finger up on the photos scrolls them; scrolled, down scrolls them back.
     const mid = await rect(page, '.attach-tile', 9)
     expect(await pull(page, [mid.x + mid.w / 2, mid.y + 20], -150, true)).toBe(true)

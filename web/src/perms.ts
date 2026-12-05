@@ -47,7 +47,7 @@ export const PERMISSION_GROUPS: Array<{ title: string; items: Array<{ bit: bigin
       { bit: P.ADD_REACTIONS, label: 'Add reactions', note: 'React to messages with emoji.', channel: true },
       { bit: P.ATTACH_FILES, label: 'Attach files', note: 'Upload files and voice notes.', channel: true },
       { bit: P.READ_MESSAGE_HISTORY, label: 'Read message history', note: 'See messages sent before they opened the channel.', channel: true },
-      { bit: P.MENTION_EVERYONE, label: 'Mention @everyone', note: 'Notify everyone in a channel at once.', channel: true },
+      { bit: P.MENTION_EVERYONE, label: 'Mention @everyone, @here and all roles', note: 'Notify everyone in a channel at once, and mention any role.', channel: true },
       { bit: P.PIN_MESSAGES, label: 'Pin messages', note: 'Pin and unpin messages.', channel: true },
       { bit: P.MANAGE_MESSAGES, label: 'Manage messages', note: 'Delete and pin other people’s messages.', channel: true },
       { bit: P.USE_APPLICATION_COMMANDS, label: 'Use application commands', note: 'Run slash commands from bots.', channel: true },

@@ -234,6 +234,53 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   await page.locator('.side-panel').waitFor({ state: 'detached' })
 })
 
+test.skipIf(!ready)("a reply's header shows the picture of the name it shows: a machine's, not its bot's", async () => {
+  const p = await page.context().newPage()
+  const asked = await demo.website.send('zz-reply-head which colour?')
+  const answer = await asked.reply('zz-reply-head blue')
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
+  const row = p.locator(`#m-${answer.id}`)
+  await row.locator('.reply-preview strong').waitFor()
+  const head = await p.locator(`#m-${asked.id}`).evaluate((el) => {
+    // The message's own head, or the head of the run it continues.
+    let at: Element | null = el
+    while (at && !at.querySelector('.message-head .author-avatar .avatar')) at = at.previousElementSibling
+    return { name: at?.querySelector('.message-head .author')?.textContent, picture: at?.querySelector('.message-head .author-avatar .avatar')?.textContent }
+  })
+  expect(await row.locator('.reply-preview strong').textContent()).toBe(head.name)
+  expect(await row.locator('.reply-avatar .avatar').textContent()).toBe(head.picture)
+  await p.close()
+})
+
+test.skipIf(!ready)('pins: a pinned picture, with or without words, shows the picture inside the popout, as on Discord', async () => {
+  const p = await page.context().newPage()
+  const bare = await demo.website.send({ files: [{ name: 'wide.png', attachment: png(1600, 900, [40, 120, 200]) }] })
+  const worded = await demo.website.send({ content: 'zz-pin-with-words', files: [{ name: 'tall.png', attachment: png(600, 1400, [200, 80, 60]) }] })
+  for (const m of [bare, worded]) await m.pin()
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
+  await p.getByRole('button', { name: 'Pinned messages' }).click()
+  const panel = p.locator('.pins-panel')
+  await panel.locator('.pin').nth(1).waitFor()
+  const frame = (await panel.boundingBox())!
+  for (const [pin, name] of [[panel.locator('.pin', { hasNotText: 'zz-pin-with-words' }), 'wide.png'], [panel.locator('.pin', { hasText: 'zz-pin-with-words' }), 'tall.png']] as const) {
+    const img = pin.locator('img[src*="attachments"]')
+    await img.waitFor()
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+    const [row, pic] = [(await pin.boundingBox())!, (await img.boundingBox())!]
+    // Whole and inside its row: never wider than the popout, never cut off below.
+    expect(pic.x, name).toBeGreaterThanOrEqual(row.x)
+    expect(pic.x + pic.width, name).toBeLessThanOrEqual(frame.x + frame.width)
+    expect(pic.y + pic.height, name).toBeLessThanOrEqual(row.y + row.height + 1)
+    // At most 300px tall (the width rounds to a whole pixel).
+    expect(pic.height, name).toBeLessThanOrEqual(301)
+    // A picture alone carries no "Attachment" line in place of itself.
+    expect(await pin.locator('.pin-body .muted').count(), name).toBe(0)
+  }
+  await p.screenshot({ path: path.join(shots, 'pins-media.png') })
+  for (const m of [bare, worded]) await m.unpin()
+  await p.close()
+}, 60_000)
+
 test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click jumps and clears it', async () => {
   await visit(page, `${origin}/#/overview`)
   const { ownerUserId } = hub.options.config
@@ -241,11 +288,12 @@ test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click
   const badge = page.locator('.sidebar .channel', { hasText: 'website' }).locator('.badge')
   await expect.poll(() => badge.textContent()).toBe('1')
   await page.getByRole('navigation', { name: 'Servers' }).locator('.rail-global[aria-label^="Mentions"]').click()
-  const row = page.locator('.mention-row', { hasText: 'the deploy needs your login' })
+  const row = page.locator('.cm-row', { hasText: 'the deploy needs your login' })
   await row.waitFor()
   await expect(row.getAttribute('class')).resolves.toContain('unread')
   await page.screenshot({ path: path.join(shots, 'mentions-inbox.png') })
-  await row.click()
+  await row.hover()
+  await row.locator('.cm-jump').click()
   await page.locator('.message.highlight', { hasText: 'the deploy needs your login' }).waitFor()
   await expect.poll(() => badge.count()).toBe(0)
 })
@@ -855,18 +903,37 @@ test.skipIf(!ready)('emoji picker on a slow device: only the rows near the view 
   }
 }, 120_000)
 
-test.skipIf(!ready)('emoji picker on a phone: no rail, as many columns as fit, and the same rows-near-the-view list at its full height', async () => {
+test.skipIf(!ready)('emoji picker on a phone: a bottom sheet with the categories across its foot, as many columns as fit, and the same rows-near-the-view list at its full height', async () => {
   const { EMOJI_GROUPS } = await import('../web/src/emoji-data.ts')
   const counts = Object.fromEntries(EMOJI_GROUPS.map((g) => [g.name, g.emoji.length]))
   const total = EMOJI_GROUPS.reduce((n, g) => n + g.emoji.length, 0)
   const p = await emojiPage({ width: 390, height: 844 })
   try {
     await p.locator('.message', { hasText: 'filler 59' }).first().click({ button: 'right' })
-    await p.getByRole('menuitem', { name: 'Add reaction' }).click()
+    // A phone's sheet: Add reaction ends the row of quick reactions.
+    await p.locator('.sheet-quick.add').click()
     const picker = p.locator('.emoji-picker')
     const list = picker.locator('.emoji-scroll')
     await list.locator('section', { has: p.locator('h4', { hasText: 'Smileys & Emotion' }) }).locator('.emoji-cell').first().waitFor()
-    expect(await picker.locator('.emoji-rail').isVisible()).toBe(false)
+    // Discord's iPhone picker: a bottom sheet, the categories in a row along its foot.
+    expect(await p.locator('.sheet-layer.phone .sheet.emoji-picker').count()).toBe(1)
+    // Come to rest: it rises into place. Nothing finite still running on it, and its box still for
+    // two frames (as phone-sheets does).
+    await p.locator('.sheet.emoji-picker').evaluate(async (el) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r))
+      for (let still = 0, last = ''; still < 2; ) {
+        await frame()
+        const moving = el.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime as number))
+        const at = JSON.stringify(el.getBoundingClientRect())
+        still = !moving && at === last ? still + 1 : 0
+        last = at
+      }
+    })
+    const rail = (await picker.locator('.emoji-rail').boundingBox())!, sheetBox = (await picker.boundingBox())!
+    // At the foot of what shows of it: the sheet is always its full height, its foot below the
+    // screen until it is drawn up.
+    expect(rail.y + rail.height).toBeCloseTo(Math.min(sheetBox.y + sheetBox.height, 844), 0)
+    expect(rail.height).toBeLessThan(80)
     const cols = await list.locator('.emoji-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
     expect(cols).toBe(Math.floor((await list.evaluate((s) => s.clientWidth)) / 48))
     expect(await list.locator('.emoji-cell').count()).toBeLessThan(total / 3)
@@ -1761,16 +1828,18 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
     return {
       size: [r.width, r.height],
       tile: [preview.left - r.left, preview.top - r.top, r.right - preview.right, r.bottom - name.bottom],
-      bar: [preview.right - bar.right, bar.top - preview.top],
+      bar: [bar.right - r.right, bar.top - r.top],
       barPad: [buttons[0]!.left - bar.left, buttons[0]!.top - bar.top, bar.right - buttons.at(-1)!.right, bar.bottom - buttons[0]!.bottom],
       box: [r.left - footer.left, r.top - footer.top],
     }
   })
-  expect(geometry.size).toEqual([216, 216])
+  // Discord's card as measured in its desktop app: 218px, its tools on the top edge and 16px past
+  // the right one, the first card 11px from the box's left and 21px under its top.
+  expect(geometry.size).toEqual([218, 218])
   expect(geometry.tile).toEqual([9, 9, 9, 9])
-  expect(geometry.bar[0]).toBe(geometry.bar[1])
+  expect(geometry.bar).toEqual([16, 0])
   expect(new Set(geometry.barPad).size).toBe(1)
-  expect(geometry.box[0]).toBe(geometry.box[1])
+  expect(geometry.box).toEqual([11, 21])
 
   await tiles.nth(2).getByRole('button', { name: 'Remove attachment' }).click()
   await expect.poll(() => tiles.count()).toBe(2)
@@ -2068,6 +2137,28 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
   await p.close()
 }, 60_000)
 
+test.skipIf(!ready)('a hub no machine has connected to shows its owner the first steps at the start of a channel', async () => {
+  const general = await page.evaluate(() => fetch('/client/state').then((r) => r.json()).then((s) => s.channels.find((c: { name: string }) => c.name === 'general').id))
+  // With machines connected (the demo hub): the start of a channel is as it always was.
+  await visit(page, `${origin}/#/c/${general}`)
+  await page.locator('.channel-start').waitFor()
+  expect(await page.locator('.channel-start .welcome-step').count()).toBe(0)
+  // A new hub: no machine yet.
+  const p = await page.context().newPage()
+  await p.route('**/client/state', async (r) => {
+    const j = await (await r.fetch()).json()
+    j.machines = []
+    await r.fulfill({ json: j })
+  })
+  await visit(p, `${origin}/#/c/${general}`)
+  for (const step of ['Connect a machine', 'Move from Discord', 'Pair another device', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  // Opened at this computer's own address: the way to add devices is named, and a code can still be made.
+  await p.locator('.channel-start .welcome-step', { hasText: 'Pair another device' }).click()
+  await p.locator('.settings-layer').getByText('vocorum setup', { exact: true }).waitFor()
+  await p.locator('.settings-layer').getByRole('button', { name: 'Pair another device' }).waitFor()
+  await p.close()
+}, 60_000)
+
 test.skipIf(!ready)('keyboard: Ctrl+K switcher, Enter on empty goes back, Alt+arrows walk the list, Up edits, Ctrl+/ lists shortcuts, message links jump', async () => {
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
   await page.locator('.chat-header', { hasText: 'Fix footer on short turns' }).waitFor()
@@ -2321,6 +2412,22 @@ test.skipIf(!ready)('members: a machine in the member list opens its profile car
   await expect(mine.locator('.profile-presence').textContent()).resolves.toBe('Online')
   await p.mouse.click(5, 500)
   await mine.waitFor({ state: 'detached' })
+  // A mention of a person opens their card too, by click or from the keyboard, as on Discord.
+  await hub.twin.simulateUserMessage({ channelId: fresh.id, userId: hub.options.config.ownerUserId, content: `zz-profile-mention <@${hub.options.config.ownerUserId}> and <@1> nobody` })
+  const mention = p.locator('.message', { hasText: 'zz-profile-mention' }).getByRole('button', { name: '@owner' })
+  await mention.click()
+  await mine.getByRole('button', { name: 'Copy user ID' }).waitFor()
+  const [at, card2] = [(await mention.boundingBox())!, (await mine.boundingBox())!]
+  expect(Math.round(card2.x - (at.x + at.width))).toBe(8)
+  await p.keyboard.press('Escape')
+  await mine.waitFor({ state: 'detached' })
+  await mention.focus()
+  await p.keyboard.press('Enter')
+  await mine.getByRole('button', { name: 'Copy user ID' }).waitFor()
+  await p.keyboard.press('Escape')
+  await mine.waitFor({ state: 'detached' })
+  // Someone the hub does not know is plain text: nothing to open.
+  await expect(p.locator('.message', { hasText: 'zz-profile-mention' }).getByRole('button', { name: '@unknown-user' }).count()).resolves.toBe(0)
   await p.close()
 }, 60_000)
 

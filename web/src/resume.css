@@ -64,9 +64,38 @@
   .resume-error-text {
     -webkit-line-clamp: 2;
   }
-  .resume-controls,
+  /* One Resume button sits at the right edge of the line that explains it, 36px drawn with a
+     44pt touch area; a model picker or several buttons take their own row under it. */
+  .resume-act {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  .resume-why {
+    flex: 1;
+    min-width: 0;
+  }
+  .resume-controls {
+    flex: none;
+  }
+  .resume-act:has(.select, .button + .button) {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .resume-act:has(.select, .button + .button) .resume-controls,
   .resume-controls .select {
     width: 100%;
+  }
+  .resume-act:has(.button + .button) .resume-controls {
+    justify-content: flex-end;
+  }
+  .resume-controls .button {
+    position: relative;
+    height: 36px;
+  }
+  .resume-controls .button::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
 }
 

@@ -25,6 +25,14 @@
   font: 400 14px/20px var(--font);
   color: var(--text-muted);
 }
+/* A hub no machine has connected to yet: its owner's first steps, under the start of a channel. */
+.channel-start .start-steps {
+  max-width: 440px;
+  margin-top: 16px;
+}
+.channel-start .start-steps > p {
+  margin-bottom: 12px;
+}
 
 /* Day dividers: the date centred on a hairline, in conversations and feeds alike. */
 .day-divider {

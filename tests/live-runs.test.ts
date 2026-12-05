@@ -108,6 +108,69 @@ test('a secret is masked even when it arrives split across two deltas', async ()
   expect(seen).toContain('and moving on')
 })
 
+test('a window that says which threads it shows is sent those only, and the run so far of one it adds', async () => {
+  const shown = await session('live shown'), other = await session('live elsewhere')
+  const seen: Frame[] = []
+  const window = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  window.on('message', (raw) => seen.push(JSON.parse(String(raw))))
+  const of = (thread: string) => seen.filter((f) => f.t === 'THREAD_LIVE' && f.d.thread_id === thread).map((f) => f.d)
+  try {
+    await waitFor(() => seen.some((f) => f.t === 'HELLO'))
+    const focus = (live: string[]) => window.send(JSON.stringify({ op: 'focus', d: { channel_id: shown.id, visible: true, live } }))
+    focus([shown.id])
+    await live(shown.id, { seq: 1, run: 'exec_w', reasoning: { block: 'r', offset: 0, text: 'Reading the file' } })
+    await live(other.id, { seq: 1, run: 'exec_o', reasoning: { block: 'r', offset: 0, text: 'Elsewhere' } })
+    await waitFor(() => of(shown.id).length === 1 && events(other.id).length === 1)
+    // The window that never said gets both; this one only the thread it shows.
+    expect(of(other.id)).toEqual([])
+    // Hidden: nothing, and what it missed in one piece when it shows the thread again.
+    focus([])
+    await live(shown.id, { seq: 2, run: 'exec_w', reasoning: { block: 'r', offset: 16, text: ', then the tests' } })
+    await waitFor(() => events(shown.id).length === 2)
+    expect(of(shown.id)).toHaveLength(1)
+    focus([shown.id, other.id])
+    await waitFor(() => of(shown.id).length === 2 && of(other.id).length === 1)
+    expect(of(shown.id)[1]).toMatchObject({ run: 'exec_w', seq: 2, reasoning: { block: 'r', offset: 0, text: 'Reading the file, then the tests' } })
+    expect(of(other.id)[0]).toMatchObject({ run: 'exec_o', reasoning: { offset: 0, text: 'Elsewhere' } })
+    // The end of a run it shows reaches it.
+    await live(shown.id, { seq: 3, run: 'exec_w', reasoning: null, tools: [] })
+    await waitFor(() => of(shown.id).at(-1)?.run === null)
+  } finally {
+    window.close()
+  }
+})
+
+test('typing notices go to the windows that show the channel, and one that starts to is told who types now', async () => {
+  const shown = await session('typing shown'), other = await session('typing elsewhere')
+  const seen: Array<{ t: string; d: { channel_id?: string } }> = []
+  const window = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  window.on('message', (raw) => seen.push(JSON.parse(String(raw))))
+  const typing = (list: Array<{ t: string; d: { channel_id?: string } }>, channel: string) => list.filter((f) => f.t === 'TYPING_START' && f.d.channel_id === channel).length
+  try {
+    await waitFor(() => seen.some((f) => f.t === 'HELLO'))
+    window.send(JSON.stringify({ op: 'focus', d: { channel_id: shown.id, visible: true, typing: [shown.id] } }))
+    await shown.sendTyping()
+    await other.sendTyping()
+    // The window that never said gets both; this one only the channel it shows.
+    await waitFor(() => typing(seen, shown.id) === 1 && typing(frames as typeof seen, other.id) === 1)
+    expect(typing(seen, other.id)).toBe(0)
+    // It opens the other thread: the notice of a moment ago reaches it now.
+    window.send(JSON.stringify({ op: 'focus', d: { channel_id: other.id, visible: true, typing: [other.id] } }))
+    await waitFor(() => typing(seen, other.id) === 1)
+    const left = (seen.find((f) => f.t === 'TYPING_START' && f.d.channel_id === other.id)!.d as { expires_in_ms?: number }).expires_in_ms
+    expect(left).toBeGreaterThan(5000)
+    expect(left).toBeLessThanOrEqual(10_000)
+    // A message from the one typing ends the notice: a window that looks later is not told.
+    await shown.send('Done')
+    await waitFor(() => (frames as Array<{ t: string; d: { channel_id?: string; content?: string } }>).some((f) => f.t === 'MESSAGE_CREATE' && f.d.channel_id === shown.id && f.d.content === 'Done'))
+    window.send(JSON.stringify({ op: 'focus', d: { channel_id: shown.id, visible: true, typing: [shown.id] } }))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(typing(seen, shown.id)).toBe(1)
+  } finally {
+    window.close()
+  }
+})
+
 test('only the thread\'s machine may report it, and a machine that disconnects ends its live runs', async () => {
   const thread = await session('live owner')
   expect((await live(thread.id, { seq: 1, run: 'exec_3', reasoning: null, tools: [{ id: 'x', name: 'read', status: 'running' }] }, peer)).status).toBe(403)

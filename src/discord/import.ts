@@ -32,7 +32,7 @@ const MESSAGE_CONTENT = (1 << 18) | (1 << 19)
 export type ImportReport = {
   started: string
   finished: string | null
-  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community }>
+  guilds: Record<string, { name: string; channels: number; threads: number; complete: number; live_threads?: number; messages_created: number; files_copied: number; files_missing: number; files_failed: number; gaps: Record<string, { name: string; missing: number; expected: number }>; unreadable: string[]; community?: Community }>
   secrets: Array<{ kind: string; masked: string; channel: string; date: string }>
 }
 
@@ -122,7 +122,13 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
   const report: ImportReport = { started: new Date().toISOString(), finished: null, guilds: {}, secrets: [] }
   const secretSeen = new Set<string>()
   const twin = openTwin(paths)
-  const hubIds = async (channelId: string) => new Set((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ?', args: [channelId] })).rows.map((r) => String(r['id'])))
+  // A channel's messages on the hub, and the first prompts of threads started in it: those sit in
+  // their own thread (the message a thread starts from has the thread's id).
+  // A thread an agent of the hub's works in gets its messages from that machine's bot as they
+  // happen. Its Discord copy holds the same replies under other ids (the machine's Discord bot
+  // posts them there too), so copying it would show every reply twice: the import leaves it be.
+  const live = async (channelId: string) => (await twin.execute({ sql: 'SELECT 1 FROM Message WHERE channelId = ? AND authorId = ? LIMIT 1', args: [channelId, config.botUserId] })).rows.length > 0
+  const hubIds = async (channelId: string) => new Set((await twin.execute({ sql: 'SELECT id FROM Message WHERE channelId = ? UNION SELECT m.id FROM Message m JOIN Channel t ON t.id = m.channelId WHERE m.id = t.id AND t.parentId = ?', args: [channelId, channelId] })).rows.map((r) => String(r['id'])))
 
   const app = await rest.maybe<{ flags?: number }>('/applications/@me')
   if (app && !((app.flags ?? 0) & MESSAGE_CONTENT)) log('Warning: this bot has no Message Content intent, so Discord sends empty text for other people\'s messages. Turn it on in the Discord developer portal (Bot, Privileged Gateway Intents) and run again.')
@@ -156,6 +162,11 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       let index = 0
       for (const c of containers) {
         index++
+        if (THREAD_TYPES.has(c.type) && (await live(c.id))) {
+          stats.live_threads = (stats.live_threads ?? 0) + 1
+          stats.complete++
+          continue
+        }
         // A channel finished in an earlier run only needs what came after the hub's newest message.
         const finished = done.has(c.id)
         const seen = new Map<string, Message>()
@@ -177,10 +188,16 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
             report.secrets.push({ kind: s.kind, masked: mask(s.value), channel: c.name ?? c.id, date: m.timestamp?.slice(0, 10) ?? new Date(snowflakeTime(m.id)).toISOString().slice(0, 10) })
           }
         }
-        stats.messages_created += await sendBatches(hub, messages)
+        const refused: string[] = []
+        stats.messages_created += await sendBatches(hub, messages, refused)
+        if (refused.length) log(`${c.name ?? c.id}: ${refused.length} left as the hub has ${refused.length === 1 ? 'it' : 'them'} (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', ...' : ''}): the hub has a message of its own under that id`)
         community.reactions += await copyReactions(rest, hub, messages)
         // Pins are read whole every run: an unpin on Discord changes no message the run fetches.
-        const pins = await pinnedIds(rest, c.id)
+        // A pins list that cannot be read now is read on the next run: it never stops an import.
+        const pins = await pinnedIds(rest, c.id).catch((error: Error) => {
+          log(`${c.name ?? c.id}: pins not read this time (${error.message})`)
+          return null
+        })
         if (pins) await hub.call('POST', '/admin/mirror/pins', { channel_id: c.id, pinned: pins })
         community.stickers += messages.filter((m) => m.sticker_items?.length).length
         let filesFailed = 0
@@ -214,6 +231,7 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       await hub.call('POST', '/admin/mirror/finish', { threads: threads.map((t) => t.id), guild_id: guildId })
       await copyAvatars(hub, twin, guildId)
       log(`${guild.name}: ${stats.complete} of ${containers.length} complete, ${stats.messages_created} new messages, ${stats.files_copied} files copied, ${stats.files_missing} already gone on Discord`)
+      if (stats.live_threads) log(`${guild.name}: ${stats.live_threads} threads left as they are: an agent of the hub's works in them, and its replies are already there`)
       log(`${guild.name}: ${community.roles} roles, ${community.members ?? 'no'} members, permissions of ${community.overwrites} channels, ${community.reactions} reactions, ${community.emoji} custom emoji${community.private_threads ? `, ${community.private_threads} private threads (${community.private_thread_members} memberships)` : ''}`)
       for (const line of community.not_imported) log(`  not imported: ${line}`)
     }
@@ -246,13 +264,16 @@ async function pageAfter(rest: DiscordRest, channelId: string, after: string): P
   }
 }
 
-async function sendBatches(hub: HubAdmin, messages: Message[]) {
+// refused: ids the hub left alone (they belong to a message of its own); said in the log, never fatal.
+async function sendBatches(hub: HubAdmin, messages: Message[], refused: string[] = []) {
   let created = 0
   let batch: Message[] = []
   let size = 0
   const flush = async () => {
     if (!batch.length) return
-    created += Number((await hub.call<{ created: number }>('POST', '/admin/mirror/messages', batch)).created ?? 0)
+    const answer = await hub.call<{ created: number; refused?: string[] }>('POST', '/admin/mirror/messages', batch)
+    created += Number(answer.created ?? 0)
+    refused.push(...(answer.refused ?? []))
     batch = []
     size = 0
     await hub.yieldToHub()

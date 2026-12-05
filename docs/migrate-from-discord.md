@@ -11,7 +11,8 @@ same on an open hub. The commands use `vocorum`, which setup adds; from the clon
 
 Each machine gets its own bot token.
 
-**Kimaki on the hub machine:** one command makes its token and sets it up as a
+**Kimaki on the hub machine:** install [Kimaki](https://kimaki.dev) if this computer does
+not have it (`npm install -g kimaki@latest`). Then one command makes its token and sets it up as a
 service, with its own data folder so it does not mix with a Kimaki that still
 talks to Discord:
 

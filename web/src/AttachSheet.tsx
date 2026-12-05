@@ -10,6 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
+import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 
@@ -133,24 +134,53 @@ export function AttachSheet({
     setPlaced(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  // Where the keyboard lies over the page (the iPhone app's overlay) the sheet never takes room:
+  // it hangs under the box, and the box is lifted over it as it is over the keyboard (keyboard.ts).
+  const over = keyboardOverlay()
   const [pos, setPos] = useState(0)
   const [held, setHeld] = useState(false)
   const at = useRef(0)
-  at.current = pos
-  // How far above half the full height is: the drawer's top on the header's bottom edge. Read when
-  // a finger takes it (the half height's top does not move while it is open).
+  // While a finger moves it, where it is is the finger's, not the last render's.
+  if (!drag.current?.on) at.current = pos
+  // How far above half the full height is: the drawer's top on the header's bottom edge. With the
+  // photo grid the drawer is always its full height, laid out once, and stands lower by a
+  // transform: at half by this much, its foot below the screen. So a finger moving it, and its
+  // settling, lay nothing out: the grid is slid, not sized again at each move. Worked out from
+  // the chat's own edges, which a move under way does not change.
   const [limit, setLimit] = useState(0)
   const top = useRef(0)
   const fullAt = () => top.current
   const measure = () => {
     const el = panel.current
-    if (!el || !library) return (top.current = 0)
-    const header = el.closest('.chat')?.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
-    top.current = Math.max(0, Math.round(el.getBoundingClientRect().top + at.current - header))
+    const chat = el?.closest('.chat')
+    if (!el || !chat || !library) return (top.current = 0)
+    const header = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
+    top.current = Math.max(0, Math.round(chat.getBoundingClientRect().bottom - height - header))
     setLimit(top.current)
     return top.current
   }
+  useLayoutEffect(() => {
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [library, height])
+  useLayoutEffect(() => {
+    if (!over || !panel.current) return
+    // Its half height: what the box stands over, whatever height the drawer is drawn up to.
+    keyboardStandIn(panel.current.offsetHeight - (library ? limit : 0))
+    return () => keyboardStandIn(0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [over, library, height, limit])
+  // How far down from its full height the drawer stands (`limit` at half, more on its way out),
+  // written on the drawer itself: the bar and the shade at its foot take it from there and stay
+  // at the foot of what shows.
+  const down = (p: number) => `${limit - p}px`
+  const show = (p: number) => panel.current?.style.setProperty('--attach-down', `${top.current - p}px`)
   const full = pos > 0 && pos >= limit - 2
+  const place = (library
+    ? { '--attach-kb': `${keyboard}px`, '--attach-h': `${height}px`, '--attach-limit': `${limit}px`, '--attach-down': down(pos) }
+    : { '--attach-kb': `${keyboard}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) }) as unknown as React.CSSProperties
   // Speed is read from the events' own times (when the finger moved), never from when they are
   // handled, so a busy page reads a flick as a flick; and where the drawer is, from the last move
   // itself, not from the last frame drawn.
@@ -163,7 +193,8 @@ export function AttachSheet({
     if (t > d.last.t) d.v = (y - d.last.y) / (t - d.last.t)
     d.last = { y, t }
     at.current = Math.min(fullAt(), d.p - (y - d.y))
-    setPos(at.current)
+    // Straight to the drawer, not through a render: one property, each move.
+    show(at.current)
   }
   const letGo = (e: { timeStamp: number }) => {
     const d = drag.current
@@ -177,8 +208,12 @@ export function AttachSheet({
     if (fresh > 0.5) to = now > 2 ? (heights.filter((h) => h < now - 2).at(-1) ?? 0) : 'close'
     else if (fresh < -0.5) to = heights.find((h) => h > now + 2) ?? heights.at(-1)!
     else to = now < -70 ? 'close' : heights.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
-    if (to === 'close') { setPos(0); onClose() }
-    else setPos(to)
+    // Written here too: a render does not write a place it believes the drawer already has.
+    const end = to === 'close' ? 0 : to
+    at.current = end
+    show(end)
+    setPos(end)
+    if (to === 'close') onClose()
   }
   useEffect(() => {
     const el = panel.current
@@ -209,7 +244,7 @@ export function AttachSheet({
       e.preventDefault()
       follow(f.clientY, e.timeStamp)
     }
-    const cancel = () => { if (drag.current?.on) { setHeld(false); setPos((p) => (p < 0 ? 0 : p)) } drag.current = null }
+    const cancel = () => { if (drag.current?.on) { const end = Math.max(0, at.current) > fullAt() / 2 ? fullAt() : 0; setHeld(false); at.current = end; show(end); setPos(end) } drag.current = null }
     el.addEventListener('touchstart', start, { passive: true })
     el.addEventListener('touchmove', move, { passive: false })
     el.addEventListener('touchend', letGo)
@@ -248,7 +283,7 @@ export function AttachSheet({
   ]
 
   return (
-    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${!placed || phase === 'leaving' ? ' below' : ''}${library ? ' grid' : ''}${held ? ' held' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label="Add to message" aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={{ '--attach-kb': `${keyboard}px`, ...(library && { '--attach-h': `${height}px` }), '--attach-extra': `${Math.max(0, pos)}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) } as React.CSSProperties}>
+    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${library ? ' grid' : ''}${held ? ' held' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label="Add to message" aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={place}>
       <div className="attach-grab" {...grab} />
       <input ref={camera} type="file" accept="image/*,video/*" capture hidden onChange={takeFiles} />
       <input ref={system} type="file" accept="image/*,video/*" multiple hidden onChange={takeFiles} />
@@ -291,7 +326,7 @@ export function AttachSheet({
                     <button className={`attach-tile${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${p.kind === 'video' ? 'Video' : 'Photo'}${taken(p) ? `, ${taken(p)}` : ''}`} onClick={() => onToggle(p)}>
                       <img src={library.thumb(p.id, THUMB)} alt="" loading="lazy" decoding="async" draggable={false} />
                       {p.kind === 'video' && <span className="attach-length">{p.durationSecs ? length(p.durationSecs) : 'Video'}</span>}
-                      {on && <span className="attach-tick"><Tick /></span>}
+                      <span className="attach-tick" aria-hidden="true"><Tick /></span>
                     </button>
                   </li>
                 )

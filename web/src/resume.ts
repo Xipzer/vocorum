@@ -7,10 +7,10 @@
 
 import type { Component, Message } from './api.ts'
 
-export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait'
+export type ResumeCause = 'network' | 'blocked' | 'login' | 'request' | 'wait' | 'account' | 'model'
 export type ResumeControl = { attempt: string; cause: ResumeCause; model: string | null }
 
-const CAUSES = new Set<string>(['network', 'blocked', 'login', 'request', 'wait'])
+const CAUSES = new Set<string>(['network', 'blocked', 'login', 'request', 'wait', 'account', 'model'])
 
 /** `run-resume:a7:blocked:openai/gpt-5.2` is { attempt: 'a7', cause: 'blocked', model: 'openai/gpt-5.2' }; null for any other id. */
 export function resumeControl(customId: unknown): ResumeControl | null {
@@ -48,8 +48,10 @@ const EXPLAIN: Record<ResumeCause, string> = {
   login: "The model's login expired. Log in again, then Resume here.",
   request: 'The model can’t take the request as it was sent. The button fixes that and carries on.',
   wait: 'It retries by itself then. Retry now, or carry on with another model.',
+  account: 'The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.',
+  model: 'This model is not available. Pick another model to carry on.',
 }
-const ORDER: ResumeCause[] = ['login', 'wait', 'blocked', 'request', 'network']
+const ORDER: ResumeCause[] = ['login', 'wait', 'account', 'model', 'blocked', 'request', 'network']
 
 /** Whether the controls belong to a run that is waiting to retry: still alive, not failed. */
 export const isWaiting = (controls: Component[]) => controls.some((c) => resumeControl(c['custom_id'])?.cause === 'wait')

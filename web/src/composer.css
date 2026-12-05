@@ -2,14 +2,19 @@
    inside the same box, each tile a preview, its name and a floating action bar. Phones
    show them as thumbnails above the box instead (.upload-row, below). */
 
+/* Measured on Discord's desktop app (reference 2026-12-05 h-03): 218px cards 24px apart, the
+   first 11px from the box's left edge and 21px under its top, 10px above the text. The room at the
+   top and the right is also where a card's tools reach past its corner. */
 .upload-tiles {
-  --tile: 216px;
+  --tile: 218px;
   --tile-pad: 8px;
+  /* What is left for the picture above the name: 174px. */
+  --tile-room: calc(var(--tile) - 2px - 3 * var(--tile-pad) - 18px);
   display: flex;
-  gap: 12px;
+  gap: 24px;
   margin: 0;
-  /* With the footer's own 4px this puts the tiles 16px from the box's edge. */
-  padding: 12px 12px 8px;
+  /* The box itself gives 5px on every side (its 4px and its rule). */
+  padding: 16px 20px 10px 6px;
   list-style: none;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -39,16 +44,19 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: var(--bg-1);
-  border-radius: var(--r-inline);
+  border-radius: var(--r-control);
 }
+/* As Discord's: the picture at the card's width and its own height, centred, with 8px corners and
+   nothing dark behind it. One taller than the card's room fills that height, whole, on a lighter
+   panel the card's width. */
 .upload-preview img,
 .upload-preview video {
-  position: absolute;
-  inset: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: var(--tile-room);
   object-fit: contain;
+  background: var(--bg-5, color-mix(in srgb, var(--bg-4), #fff 6%));
+  border-radius: var(--r-control);
   transition: filter var(--t-fast), opacity var(--t-fast);
 }
 .upload-tile.busy .upload-preview img,
@@ -149,28 +157,42 @@
     opacity: 0.6;
   }
 }
-/* A photo from the phone's library says how far it has gone: the bar fills. */
+/* A file that says how far it has gone: the bar fills, scaled from its left end so the compositor
+   runs it, on Discord's progress curve (its upload bar's 150 ms, cubic-bezier(.16,1,.3,1)). */
 .upload-progress.known::after {
-  width: calc(var(--done, 0) * 100%);
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(var(--done, 0));
   animation: none;
   opacity: 1;
   translate: none;
-  transition: width 120ms linear;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Up: the bar runs to its end, then fades as the picture comes up to full (on a phone, where a
+   file is a thumbnail). Not a press, so a touch screen has it too. */
+.upload-progress.up {
+  animation: upload-up 150ms var(--ease-out) 150ms both;
+}
+@keyframes upload-up {
+  to {
+    opacity: 0;
+  }
 }
 .upload-tile-name {
   flex: none;
-  font: 400 13px/18px var(--font);
+  font: 400 14px/18px var(--font);
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The action bar: the message hover toolbar's shape, 6px inside the preview's corner. */
+/* The action bar: the message hover toolbar's shape, on the card's top edge and 16px past its
+   right one, as Discord's. */
 .upload-actions {
   position: absolute;
-  top: calc(var(--tile-pad) + 6px);
-  right: calc(var(--tile-pad) + 6px);
+  top: -1px;
+  right: -17px;
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -203,6 +225,7 @@
    scrolls sideways between the box's edges, 16pt in from the screen's, where Discord's clips its
    thumbnails. A file with no picture is a tile of the same height with its name. */
 .upload-row {
+  position: relative;
   display: flex;
   gap: 8px;
   /* 18pt more above than it shows, given back by the margin: room for the remove mark's full
@@ -240,9 +263,11 @@
   height: 60px;
   animation: thumb-in 200ms var(--pop-ease);
 }
-/* Coming, it grows in; going, it shrinks away and the row closes over its place. */
+/* Coming, it grows in; going, it shrinks away where it was, out of the row (Composer.tsx sets its
+   left), while the ones after it slide over into its place by a transform. */
 .upload-thumb.leaving {
-  overflow: hidden;
+  position: absolute;
+  top: 24px;
   animation: thumb-out 180ms var(--ease-out) forwards;
 }
 @keyframes thumb-in {
@@ -253,9 +278,7 @@
 }
 @keyframes thumb-out {
   to {
-    width: 0;
-    margin-right: -8px;
-    transform: scale(0.6);
+    scale: 0.6;
     opacity: 0;
   }
 }
@@ -283,7 +306,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: filter var(--t-fast), opacity var(--t-fast);
+  transition: filter var(--t-fast), opacity 200ms var(--ease-out);
 }
 .upload-thumb.busy :is(img, video) {
   opacity: 0.55;
@@ -742,4 +765,50 @@
 }
 .sheet-wide.red:active {
   background: color-mix(in srgb, var(--danger) 85%, #000);
+}
+
+/* The iPhone app's overlay keyboard (keyboard.ts): the window keeps the whole screen and the
+   keyboard lies over it. The box, the line above it and the jump button stand --kb-lift above where
+   they rest, and the chat's list --kb-list above its place, with room --kb-spacer at its end;
+   keyboard.ts moves them on the keyboard's own clock while it moves. A sheet open over the chat
+   rises with the keyboard by a transition. Older apps resize the window instead and never get
+   data-kb-overlay.
+   The three are written on the chat and are not inherited: its parts take them from it by name, so
+   a change styles those parts again and nothing else. (Inherited, every message in the chat was
+   styled again each time one changed, while the keyboard was already moving.) A chat drawn while
+   the keyboard is up, with nothing written on it yet, rests where the root says the others do.
+   The app's own --kb-height is not inherited for the same reason: written on the root as the
+   keyboard sets off, it styles the root alone. A sheet's layer is given the height as --kb-over. */
+@property --kb-height { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-lift { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-list { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --kb-spacer { syntax: '<length>'; inherits: false; initial-value: 0px; }
+html[data-kb-overlay] .chat {
+  --kb-lift: var(--kb-rest, 0px);
+  --kb-spacer: var(--kb-rest, 0px);
+}
+html[data-kb-overlay] .chat > .footer,
+html[data-kb-overlay] .chat > .jump-dock.bottom {
+  --kb-lift: inherit;
+  translate: 0 calc(-1 * var(--kb-lift, 0px));
+}
+html[data-kb-overlay] .chat > .chat-history {
+  --kb-list: inherit;
+  --kb-spacer: inherit;
+  translate: 0 calc(-1 * var(--kb-list, 0px));
+}
+html[data-kb-overlay] .chat > .chat-history::after {
+  --kb-spacer: inherit;
+  content: '';
+  flex: none;
+  height: var(--kb-spacer, 0px);
+}
+/* Rising, the list's top passes under the header, which stays over it. */
+html[data-kb-overlay] .chat > .chat-header {
+  position: relative;
+  z-index: 5;
+}
+html[data-kb-overlay] .sheet-layer.phone > .sheet {
+  translate: 0 calc(-1 * var(--kb-over, var(--kb-up, 0px)));
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
 }

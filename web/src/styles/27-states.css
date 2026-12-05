@@ -81,7 +81,6 @@
 .sheet-item,
 .menu-item,
 .rail-guild,
-.rail-pip,
 .button,
 .search {
   transition: background-color var(--t-fast), color var(--t-fast), border-color var(--t-fast);
@@ -254,7 +253,9 @@
 /* Server rail: a 20px pip and a lighter icon on hover; pressed nudges; focus ring on the icon. */
 @media (hover: hover) {
   .rail-item:hover:not(.active) .rail-pip {
-    height: 20px;
+    transform: translateY(-50%);
+    --pill: 20;
+    --pill-time: var(--pill-grow);
     opacity: 1;
   }
   .rail-item:hover:not(.active) .rail-guild {

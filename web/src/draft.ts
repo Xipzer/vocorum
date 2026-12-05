@@ -63,7 +63,8 @@ const visual = (type: string) => /^(image|video)\//.test(type)
 const NONE: DraftFile[] = []
 
 export function createDraftFiles(deps: {
-  upload: (file: Blob, filename: string) => Promise<Attachment>
+  /** `progress`: told the part sent so far, 0 to 1. */
+  upload: (file: Blob, filename: string, progress: (part: number) => void) => Promise<Attachment>
   /** `bytes`: the file itself is wanted; otherwise only whether the hub still has it. */
   fetchBack: (a: Attachment, bytes: boolean) => Promise<Fetched>
   keep: FileKeep
@@ -121,16 +122,19 @@ export function createDraftFiles(deps: {
     }
   }
 
+  // How far an upload has gone, shown on its file (by the whole percent) and not kept, while
+  // `still` says it is the file's upload (a retry or a rename starts another).
+  const reporter = (draft: string, key: string, still: () => boolean) => (part: number) => {
+    const files = list(draft)
+    const u = files.find((x) => x.key === key)
+    if (still() && u && Math.floor(part * 100) !== Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
+  }
   // A library item goes from the app straight to the hub: its progress shows, and is not kept.
   const fromLibrary = (draft: string, key: string, item: LibraryItem, filename: string): Promise<Attachment> => {
     let stopped = false
     let stop: (() => void) | undefined
     stops.set(key, () => { stopped = true; stop?.() })
-    const sent = (part: number) => {
-      const files = list(draft)
-      const u = files.find((x) => x.key === key)
-      if (!stopped && u && Math.floor(part * 100) !== Math.floor((u.progress ?? 0) * 100)) set(draft, files.map((x) => (x.key === key ? { ...x, progress: part } : x)), false)
-    }
+    const sent = reporter(draft, key, () => !stopped)
     return (async () => {
       const library = await deps.library?.()
       if (!library) throw new Error('The photo library is not available.')
@@ -146,7 +150,8 @@ export function createDraftFiles(deps: {
     halt(key)
     patch(draft, key, { attachment: undefined, error: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
-    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u))).then(
+    const sent = reporter(draft, key, () => jobs.get(key) === job)
+    const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent)).then(
       (attachment) => {
         if (jobs.get(key) !== job) return null
         patch(draft, key, { attachment, progress: undefined })

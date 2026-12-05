@@ -125,7 +125,14 @@ mark {
 }
 .pin-body {
   margin-top: 4px;
+}
+.pin-text {
   max-height: 220px;
+  overflow: hidden;
+}
+/* What a pinned message carries never runs past the popout. */
+.pin-media {
+  max-width: 100%;
   overflow: hidden;
 }
 .pin-body .markdown {

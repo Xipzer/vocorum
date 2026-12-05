@@ -1,7 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
-import { useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
@@ -13,7 +13,7 @@ import { forkToOpen, receiveQueue } from './queue.ts'
 import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-contract.ts'
 import { sessionActions } from './Sheet.tsx'
 import { keepAnswered } from './chosen.ts'
-import { api, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type HubState, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
+import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
 // Messages not loaded between two loaded ones: more than a page arrived while this view slept.
 export type Gap = { after: string; before: string }
@@ -98,6 +98,54 @@ export function dmName(c: Channel, me: string) {
 // positions, the bookmark list). A copy asked for before the hub had a change may predate it,
 // so when the copy lands every change it may predate is made again on top. One change per
 // key: a later one takes its place.
+// A part of the store that moves many times a minute and is read by key (a channel's newest
+// message, a person's presence). It is kept apart from `state` and has listeners of its own, by
+// key and for the whole, so a change is told only to the parts that show it. `all` is replaced,
+// never changed. Changes inside a hub event are told with the rest of it (`tell`).
+class Keyed<T> {
+  all: Record<string, T> = {}
+  private byKey = new Map<string, Set<() => void>>()
+  private whole = new Set<() => void>()
+  private untold = new Set<string>()
+  constructor(private held: () => boolean) {}
+  on(key: string, listener: () => void) {
+    const set = this.byKey.get(key) ?? new Set()
+    this.byKey.set(key, set.add(listener))
+    return () => {
+      set.delete(listener)
+      if (!set.size && this.byKey.get(key) === set) this.byKey.delete(key)
+    }
+  }
+  onAll = (listener: () => void) => {
+    this.whole.add(listener)
+    return () => this.whole.delete(listener)
+  }
+  tell() {
+    if (!this.untold.size) return
+    const keys = [...this.untold]
+    this.untold.clear()
+    for (const key of keys) for (const listener of this.byKey.get(key) ?? []) listener()
+    for (const listener of this.whole) listener()
+  }
+  set(key: string, value: T | null | undefined) {
+    if ((value ?? undefined) === this.all[key]) return
+    if (value !== null && value !== undefined) this.all = { ...this.all, [key]: value }
+    else {
+      const { [key]: _, ...rest } = this.all
+      this.all = rest
+    }
+    this.untold.add(key)
+    if (!this.held()) this.tell()
+  }
+  replace(next: Record<string, T>) {
+    const before = this.all
+    this.all = next
+    for (const key in next) if (next[key] !== before[key]) this.untold.add(key)
+    for (const key in before) if (!(key in next)) this.untold.add(key)
+    if (!this.held()) this.tell()
+  }
+}
+
 class Changes<T> {
   private made = new Map<string, { change: (value: T) => T; taken: number }>()
   private asked = new Set<number>()
@@ -183,9 +231,75 @@ class Store {
   }
 
   private set(patch: Partial<Data>) {
+    const sessions = this.data.sessions
     this.data = { ...this.data, ...patch }
-    for (const listener of this.listeners) listener()
+    if (patch.sessions && patch.sessions !== sessions) for (const [id, told] of this.sessionListeners) if (sessions[id] !== patch.sessions[id]) for (const listener of told) listener()
+    if (this.applying) this.untold = true
+    else for (const listener of this.listeners) listener()
   }
+  // One hub event may change several parts (a message: its chat, its thread's last message, a
+  // mention count), and thousands of parts listen: they are told once, when the event is applied.
+  private applying = 0
+  private untold = false
+
+  // A thread's session has its own listeners too (useSession): the channel list holds a row for
+  // every thread, hundreds of them, and each asked about its session on every hub event.
+  private sessionListeners = new Map<string, Set<() => void>>()
+  onSession(threadId: string, listener: () => void) {
+    const set = this.sessionListeners.get(threadId) ?? new Set()
+    this.sessionListeners.set(threadId, set.add(listener))
+    return () => {
+      set.delete(listener)
+      if (!set.size && this.sessionListeners.get(threadId) === set) this.sessionListeners.delete(threadId)
+    }
+  }
+
+  // Who is typing has its own listeners, by channel: a notice arrives every few seconds for as
+  // long as an agent works anywhere, and told to everyone it made every row of the open chat ask
+  // the store again. Only the parts that show the channel are told (useTyping).
+  private typingListeners = new Map<string, Set<() => void>>()
+  onTyping(channelId: string, listener: () => void) {
+    const set = this.typingListeners.get(channelId) ?? new Set()
+    this.typingListeners.set(channelId, set.add(listener))
+    this.typingShown()
+    return () => {
+      set.delete(listener)
+      if (!set.size && this.typingListeners.get(channelId) === set) this.typingListeners.delete(channelId)
+      this.typingShown()
+    }
+  }
+  // The hub is told which channels' notices are shown here (none while the page is hidden) and
+  // sends those only; once after the parts of a draw have come and gone, not for each.
+  private typingTold = false
+  typingShown = () => {
+    if (this.typingTold) return
+    this.typingTold = true
+    queueMicrotask(() => {
+      this.typingTold = false
+      reportTyping(typeof document !== 'undefined' && document.visibilityState !== 'visible' ? [] : [...this.typingListeners.keys()].sort())
+    })
+  }
+  private setTyping(channelId: string, users: Record<string, number>) {
+    this.data = { ...this.data, typing: { ...this.data.typing, [channelId]: users } }
+    for (const listener of this.typingListeners.get(channelId) ?? []) listener()
+  }
+
+  // The id of each channel's newest message: it moves with every message anywhere. Read it with
+  // useLast (one channel), useLasts (a list that orders or marks its rows by it) or store.lasts.
+  private newest = new Keyed<string>(() => this.applying > 0)
+  get lasts() {
+    return this.newest.all
+  }
+  onLast = (channelId: string, listener: () => void) => this.newest.on(channelId, listener)
+  onLasts = this.newest.onAll
+  // Everyone's presence: it moves whenever anyone's status or activity does. Read it with
+  // usePresence (one person), usePresences (a list of people) or store.presences.
+  private present = new Keyed<Presence>(() => this.applying > 0)
+  get presences() {
+    return this.present.all
+  }
+  onPresence = (userId: string, listener: () => void) => this.present.on(userId, listener)
+  onPresences = this.present.onAll
 
   // Changes that land while a state load is on its way: its snapshot may predate them
   // (a DM opened, a role switched during a resync), so they are applied again on top.
@@ -212,26 +326,43 @@ class Store {
     }
     // Direct messages live with the channels, under the "@me" server, as Discord routes them.
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
+    // Each channel's newest message id is kept apart from the channel (see `lasts`).
+    const lasts: Record<string, string> = {}
+    const apart = (list: ChannelIn[]): Channel[] =>
+      list.map(({ last_message_id, ...c }) => {
+        if (last_message_id) lasts[c.id] = last_message_id
+        return c
+      })
+    state.channels = apart(state.channels)
+    state.threads = apart(state.threads)
+    const presence = state.presence
+    delete state.presence
     // Read state lives on the hub so every device agrees; localStorage is the offline copy.
     // The hub's positions win (one may have moved back: mark unread), except what this person
     // read or marked unread here that the hub may not have had when it answered.
     let seen = this.reads.land(asked, { ...this.data.seen, ...(state.read ?? {}) })
     // First sight is read: an owner who has never read anything starts with nothing unread.
     if (Object.keys(state.read ?? {}).length === 0 && Object.keys(this.data.seen).length === 0) {
-      seen = {}
-      for (const c of [...state.channels, ...state.threads]) if (c.last_message_id) seen[c.id] = c.last_message_id
+      seen = { ...lasts }
       void api.markRead(seen).catch(() => {})
     }
-    localStorage.setItem('seen', JSON.stringify(seen))
-    this.set({ state, seen, favourites: state.favourites ?? [], mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
+    this.batch(() => {
+      this.newest.replace(lasts)
+      this.present.replace(presence ?? {})
+      this.set({ state, seen, favourites: state.favourites ?? [], mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
+    })
     if (this.loading === 0) {
       for (const [t, d] of this.late.splice(0)) this.apply(t, d)
       for (const m of this.lateMessages.splice(0)) {
-        if (!snowflakeGt(m.id, this.channel(m.channelId)?.last_message_id)) continue
+        if (!snowflakeGt(m.id, this.lasts[m.channelId])) continue
         if (m.mention && snowflakeGt(m.id, this.data.seen[m.channelId])) this.set({ mentions: { ...this.data.mentions, [m.channelId]: (this.data.mentions[m.channelId] ?? 0) + 1 } })
         this.bumpLastMessage(m.channelId, m.id)
       }
     }
+    // The offline copy, with what landed during the load applied on top.
+    clearTimeout(this.seenTimer ?? undefined)
+    this.seenTimer = null
+    localStorage.setItem('seen', JSON.stringify(this.data.seen))
     void this.loadOverview()
     void api.schedules().then(
       ({ schedules }) =>
@@ -411,7 +542,7 @@ class Store {
     const current = this.data.messages[channelId]
     // A cached list older than the channel's last message (opened mid-import, or missed
     // events while away) is refreshed on open instead of shown stale or empty.
-    const last = this.channel(channelId)?.last_message_id
+    const last = this.lasts[channelId]
     // Not while a failed catch-up waits for its next try: that comes in its own time.
     if (current && !older && !refresh && !current.loading && !this.catchUps.get(channelId)?.retry && (current.staleFrom || (last && snowflakeGt(last, current.list.at(-1)?.id ?? '0')))) refresh = true
     // One load at a time for a channel. A refresh asked for meanwhile (a reconnect) runs when it ends.
@@ -612,6 +743,28 @@ class Store {
     )
   }
 
+  // A read position put back where it was (Undo on the Mentions page), here and on every device;
+  // unlike Mark Unread it does not hold the chat. No position: nothing in it read.
+  restoreSeen(channelId: string, messageId: string | undefined) {
+    const at = messageId ?? '0'
+    const change = this.reads.make(channelId, (seen) => ({ ...seen, [channelId]: at }), true)
+    delete this.unsentRead[channelId]
+    this.setSeen(channelId, messageId ?? null)
+    const counted = this.countMentions(channelId, at)
+    void api.markUnread(channelId, String(BigInt(at) + 1n)).then(
+      () => {
+        this.reads.taken(channelId, change)
+        if (!counted) this.askMentions(channelId, at)
+      },
+      () => this.reads.drop(channelId, change),
+    )
+  }
+
+  /** Unread mentions he dismissed (or took back, `by` above zero) in a chat: its count follows at once. */
+  shiftMentions(channelId: string, by: number) {
+    this.setMentions(channelId, Math.max(0, (this.data.mentions[channelId] ?? 0) + by))
+  }
+
   private setMentions(channelId: string, count: number) {
     if ((this.data.mentions[channelId] ?? 0) === count) return
     const { [channelId]: _, ...rest } = this.data.mentions
@@ -626,9 +779,10 @@ class Store {
     if (!me || !page || page.staleFrom || page.loading) return false
     const rows = page.list.filter((m) => m.channel_id === channelId && !m.local)
     const reachesBack = !page.hasMore || rows.some((m) => !snowflakeGt(m.id, after))
-    const reachesEnd = !snowflakeGt(this.channel(channelId)?.last_message_id, rows.at(-1)?.id)
+    const reachesEnd = !snowflakeGt(this.lasts[channelId], rows.at(-1)?.id)
     if (!reachesBack || !reachesEnd || page.gaps?.some((g) => snowflakeGt(g.before, after))) return false
-    this.setMentions(channelId, rows.filter((m) => snowflakeGt(m.id, after) && mentionsUser(m, me)).length)
+    const roles = rolesHere(this.data.state, channelId)
+    this.setMentions(channelId, rows.filter((m) => snowflakeGt(m.id, after) && mentionsUser(m, me, roles)).length)
     return true
   }
 
@@ -691,16 +845,36 @@ class Store {
     const seen = { ...this.data.seen }
     if (messageId) seen[channelId] = messageId
     else delete seen[channelId]
-    localStorage.setItem('seen', JSON.stringify(seen))
+    this.keepSeen()
     this.set({ seen })
+  }
+
+  // The offline copy of what was read (the hub has the reads themselves): written when the state
+  // loads, at most every five minutes after a read, and as the page is hidden. The map holds
+  // every chat ever read (85 KB on a hub of 900 threads): written at each read, every message
+  // arriving in the chat being read cost a whole rewrite, 13 ms in a background app, and megabytes
+  // an hour in WebKit's storage file. Never written back after sign-out emptied the storage.
+  private seenTimer: ReturnType<typeof setTimeout> | null = null
+  private keepSeen() {
+    this.seenTimer ??= setTimeout(this.saveSeen, 300_000)
+  }
+  saveSeen = () => {
+    if (!this.seenTimer) return
+    clearTimeout(this.seenTimer)
+    this.seenTimer = null
+    try {
+      if (localStorage.getItem('seen') !== null) localStorage.setItem('seen', JSON.stringify(this.data.seen))
+    } catch {
+      // Storage full or unavailable: the hub has the reads.
+    }
   }
 
   markSeen(channelId: string, messageId?: string) {
     if (channelId in this.data.held) return
-    const last = messageId ?? this.channel(channelId)?.last_message_id
+    const last = messageId ?? this.lasts[channelId]
     if (!last || !snowflakeGt(last, this.data.seen[channelId])) return
     const seen = { ...this.data.seen, [channelId]: last }
-    localStorage.setItem('seen', JSON.stringify(seen))
+    this.keepSeen()
     // The mention counts stay the same object unless this chat had some: every view of them
     // (the sidebar among them) would be drawn again for nothing.
     const { [channelId]: _, ...mentions } = this.data.mentions
@@ -743,7 +917,7 @@ class Store {
   }
 
   async refreshDms() {
-    const { channels } = await api.dms().catch(() => ({ channels: [] as Channel[] }))
+    const { channels } = await api.dms().catch(() => ({ channels: [] as ChannelIn[] }))
     for (const c of channels) this.upsertChannel({ ...c, guild_id: DM_GUILD })
   }
 
@@ -754,9 +928,12 @@ class Store {
     if (fresh.length) this.set({ state: { ...state, users: [...state.users, ...fresh] } })
   }
 
-  private upsertChannel(channel: Channel) {
+  // As the hub sends one: with its newest message's id, if it names one, which goes to `lasts`.
+  private upsertChannel(heard: ChannelIn) {
     const state = this.data.state
     if (!state) return
+    const { last_message_id, ...channel } = heard
+    if ('last_message_id' in heard) this.newest.set(channel.id, last_message_id || null)
     const key = THREAD_TYPES.has(channel.type) ? 'threads' : 'channels'
     const list = state[key]
     const index = list.findIndex((c) => c.id === channel.id)
@@ -780,17 +957,41 @@ class Store {
   }
 
   private bumpLastMessage(channelId: string, messageId: string) {
-    const channel = this.channel(channelId)
-    if (channel && snowflakeGt(messageId, channel.last_message_id)) this.upsertChannel({ ...channel, last_message_id: messageId })
+    if (this.channel(channelId) && snowflakeGt(messageId, this.lasts[channelId])) this.newest.set(channelId, messageId)
   }
 
   // Applies one gateway dispatch from the event socket.
   apply(t: string, d: any) {
+    this.batch(() => this.applyEvent(t, d))
+  }
+  // Several changes, told to the listeners once.
+  private batch(change: () => void) {
+    this.applying++
+    try {
+      change()
+    } finally {
+      if (--this.applying === 0) {
+        if (this.untold) {
+          this.untold = false
+          for (const listener of this.listeners) listener()
+        }
+        this.newest.tell()
+        this.present.tell()
+      }
+    }
+  }
+
+  private applyEvent(t: string, d: any) {
     eventApplied(t)
     if (this.loading && REPLAYED.has(t)) this.late.push([t, d])
     switch (t) {
       case 'HUB_UPDATE':
         window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail: d }))
+        break
+      // Mentions he dismissed or took back, on this device or another: the unread counts as the hub has them now.
+      case 'MENTIONS_DISMISSED':
+      case 'MENTIONS_RESTORED':
+        if (d?.mentions && typeof d.mentions === 'object') this.set({ mentions: d.mentions })
         break
       case 'PANEL_UPDATE':
         if (d?.slot === 'board' && typeof d.thread_id === 'string') {
@@ -827,7 +1028,7 @@ class Store {
           if (!this.countMentions(id, at ?? '0')) this.askMentions(id, at ?? '0')
         } else if (at && snowflakeGt(at, this.data.seen[id])) {
           this.setSeen(id, at)
-          if (!snowflakeGt(this.channel(id)?.last_message_id, at)) {
+          if (!snowflakeGt(this.lasts[id], at)) {
             const { [id]: _, ...mentions } = this.data.mentions
             this.set({ mentions })
           }
@@ -850,7 +1051,7 @@ class Store {
         const me = this.data.state?.me.id
         // The person's own message is their next turn: an agent may open the board again.
         if (me && message.author.id === me) nextTurn(message.channel_id)
-        const mention = Boolean(me && mentionsUser(message, me))
+        const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
         if (this.loading && news) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
@@ -860,7 +1061,7 @@ class Store {
         const typing = this.data.typing[message.channel_id]
         if (typing?.[message.author.id]) {
           const { [message.author.id]: _, ...rest } = typing
-          this.set({ typing: { ...this.data.typing, [message.channel_id]: rest } })
+          this.setTyping(message.channel_id, rest)
         }
         break
       }
@@ -929,11 +1130,25 @@ class Store {
       case 'CHANNEL_DELETE': {
         const state = this.data.state
         if (state) this.set({ state: { ...state, channels: state.channels.filter((c) => c.id !== d.id), threads: state.threads.filter((c) => c.id !== d.id) } })
+        this.newest.set(d.id, null)
         break
       }
       case 'SERVICES': {
         this.servicesHeard++
         this.set({ services: (d as { services: Service[] }).services })
+        break
+      }
+      // What changed alone (this window said it takes it: api.ts focus `takes`). Without a list yet
+      // there is nothing to change: the panel reads the whole list when it opens.
+      case 'SERVICES_CHANGED': {
+        this.servicesHeard++
+        const { changed, removed } = d as { changed: Service[]; removed: string[] }
+        const list = this.data.services
+        if (!list) break
+        const next = new Map(list.map((s) => [s.unit, s]))
+        for (const unit of removed) next.delete(unit)
+        for (const s of changed) next.set(s.unit, s)
+        this.set({ services: [...next.values()].sort((a, b) => a.unit.localeCompare(b.unit)) })
         break
       }
       case 'GUILD_CREATE':
@@ -1027,8 +1242,7 @@ class Store {
         break
       }
       case 'PRESENCE_UPDATE': {
-        const state = this.data.state
-        if (state) this.set({ state: { ...state, presence: { ...state.presence, [d.user_id]: d } } })
+        if (this.data.state) this.present.set(d.user_id, d)
         break
       }
       case 'USER_SETTINGS_UPDATE': {
@@ -1056,8 +1270,10 @@ class Store {
         this.set({ machines: d as MachineSummary[] })
         break
       case 'TYPING_START': {
-        const channel = { ...(this.data.typing[d.channel_id] ?? {}), [d.user_id]: Date.now() + 10_000 }
-        this.set({ typing: { ...this.data.typing, [d.channel_id]: channel } })
+        // A notice lasts ten seconds; one from before this window showed the channel says what is left.
+        const lasts = typeof d.expires_in_ms === 'number' ? Math.max(0, Math.min(10_000, d.expires_in_ms)) : 10_000
+        const known = this.data.typing[d.channel_id]?.[d.user_id] ?? 0
+        this.setTyping(d.channel_id, { ...(this.data.typing[d.channel_id] ?? {}), [d.user_id]: Math.max(known, Date.now() + lasts) })
         break
       }
     }
@@ -1240,10 +1456,20 @@ const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at
 const waiting = (s: Schedule) => s.kind === 'message' && (s.status === 'pending' || s.status === 'failed')
 const sortScheduled = (list: Schedule[]) => [...list].sort((a, b) => (a.next_at ?? Infinity) - (b.next_at ?? Infinity))
 
-// A message that mentions this person, as the hub counts it: it mentions everyone, or names
-// them in the text or lists them; not their own, and not the carrier of a board. The one rule
-// for the live count, the Mark unread recount and the in-app notice.
-export const mentionsUser = (m: Message, me: string) => !m.board_carrier && m.author.id !== me && (Boolean(m.mention_everyone) || (m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
+// A message that mentions this person, as the hub counts it: it mentions everyone or a role of
+// theirs, or names them in the text or lists them; not their own, and not the carrier of a board.
+// The one rule for the live count, the Mark unread recount and the in-app notice.
+export const mentionsUser = (m: Message, me: string, roles: string[] = []) =>
+  !m.board_carrier && m.author.id !== me && (Boolean(m.mention_everyone) || Boolean(m.mention_roles?.some((id) => roles.includes(id))) || (m.content ?? '').includes(`<@${me}>`) || (m.content ?? '').includes(`<@!${me}>`) || Boolean(m.mentions?.some((u) => u.id === me)))
+
+// The roles this person holds in the server a chat is in.
+const NO_ROLES: string[] = []
+export function rolesHere(state: HubState | null | undefined, channelId: string): string[] {
+  if (!state) return NO_ROLES
+  const chat = byId(state.channels, channelId) ?? byId(state.threads, channelId)
+  // The same list while nothing changed, so a view that reads it is not drawn again for nothing.
+  return state.members?.[chat?.guild_id ?? state.guild.id]?.find((m) => m.user_id === state.me.id)?.roles ?? NO_ROLES
+}
 
 // The two changes to a bookmark list: a message saved (newest first) and one no longer saved.
 const save = (bookmark: Bookmark) => (list: Bookmark[]) => [bookmark, ...list.filter((b) => b.message.id !== bookmark.message.id)].sort((a, b) => b.saved_at.localeCompare(a.saved_at))
@@ -1272,6 +1498,11 @@ function mergeById(base: Message[], incoming: Message[]) {
 }
 
 export const store = new Store()
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.hidden) store.saveSeen() })
+  document.addEventListener('visibilitychange', store.typingShown)
+  window.addEventListener('pagehide', store.saveSeen)
+}
 
 // A number that changes only when a channel or thread is added, removed or renamed. Asked on
 // every message (each replaces the lists), so it compares the lists entry by entry and makes
@@ -1337,6 +1568,35 @@ export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => bo
     if (!kept.current || !same(kept.current.value, value)) kept.current = { value }
     return kept.current.value
   })
+}
+// One thread's session, drawn again only when it changes, and asked about only then.
+export function useSession(threadId: string): SessionSummary | undefined {
+  const subscribe = useCallback((listener: () => void) => store.onSession(threadId, listener), [threadId])
+  return useSyncExternalStore(subscribe, () => store.data.sessions[threadId])
+}
+// The id of one channel's newest message, drawn again only when that one moves.
+export function useLast(channelId: string | null | undefined): string | undefined {
+  const subscribe = useCallback((listener: () => void) => (channelId ? store.onLast(channelId, listener) : () => {}), [channelId])
+  return useSyncExternalStore(subscribe, () => (channelId ? store.lasts[channelId] : undefined))
+}
+// Every channel's newest message id, for a list that orders or marks its rows by them: it is
+// drawn again for each message anywhere, so a part that shows one channel uses useLast.
+export function useLasts(): Record<string, string> {
+  return useSyncExternalStore(store.onLasts, () => store.lasts)
+}
+// One person's presence, drawn again only when theirs moves.
+export function usePresence(userId: string | null | undefined): Presence | undefined {
+  const subscribe = useCallback((listener: () => void) => (userId ? store.onPresence(userId, listener) : () => {}), [userId])
+  return useSyncExternalStore(subscribe, () => (userId ? store.presences[userId] : undefined))
+}
+// Everyone's presence, for a list of people: drawn again whenever anyone's moves.
+export function usePresences(): Record<string, Presence> {
+  return useSyncExternalStore(store.onPresences, () => store.presences)
+}
+// Who is typing in one channel (user id to the time it lapses), drawn again only for that channel.
+export function useTyping(channelId: string | null | undefined): Record<string, number> | undefined {
+  const subscribe = useCallback((listener: () => void) => (channelId ? store.onTyping(channelId, listener) : () => {}), [channelId])
+  return useSyncExternalStore(subscribe, () => (channelId ? store.data.typing[channelId] : undefined))
 }
 // The sessions of one thread's linked threads, drawn again only when one of those changes
 // (the whole session map changes with every agent message anywhere).

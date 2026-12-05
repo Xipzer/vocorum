@@ -13,7 +13,7 @@ import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { can, P } from './perms.ts'
 import { topicText } from './text.ts'
-import { snowflakeGt, store, useStore } from './store.ts'
+import { snowflakeGt, store, useLasts, useStore } from './store.ts'
 
 const snowflakeTime = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n)
 
@@ -83,6 +83,7 @@ function TagMenu({ tags, picked, onChange }: { tags: ForumTag[]; picked: string[
 
 export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: Channel; state: HubState; onMenu: () => void; onOpen: (id: string) => void; onSearch: () => void }) {
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [composing, setComposing] = useState(false)
   const tags = channel.available_tags ?? []
@@ -92,7 +93,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
   const canPost = can(P.SEND_MESSAGES, channel)
   const posts = state.threads
     .filter((t) => t.parent_id === channel.id && (!filter.length || Boolean(t.applied_tags?.some((id) => filter.includes(id)))))
-    .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(b.last_message_id ?? b.id) - snowflakeTime(a.last_message_id ?? a.id))
+    .sort((a, b) => Number(Boolean(a.thread_metadata?.archived)) - Number(Boolean(b.thread_metadata?.archived)) || snowflakeTime(lasts[b.id] ?? b.id) - snowflakeTime(lasts[a.id] ?? a.id))
   return (
     <section className="chat forum">
       <header className="chat-header">
@@ -152,8 +153,8 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
         ) : (
           posts.map((post) => {
             const owner = state.users.find((u) => u.id === post.owner_id)
-            const last = post.last_message_id ?? post.id
-            const unread = snowflakeGt(post.last_message_id, seen[post.id])
+            const last = lasts[post.id] ?? post.id
+            const unread = snowflakeGt(lasts[post.id], seen[post.id])
             const applied = postTags(channel, post)
             return (
               <button key={post.id} className={`forum-post${post.thread_metadata?.archived ? ' archived' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(post.id)}>

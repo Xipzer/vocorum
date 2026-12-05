@@ -2,7 +2,7 @@
 // user panel, and a custom status that clears itself after a while.
 
 import { useState } from 'react'
-import type { ChosenStatus, CustomStatus, HubState, PresenceStatus } from './api.ts'
+import type { ChosenStatus, CustomStatus, HubState, Presence, PresenceStatus } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
@@ -13,9 +13,10 @@ const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not r
 export const liveCustom = (c: CustomStatus | null | undefined, now = Date.now()) => (c && (c.expires_at === null || c.expires_at > now) ? c : null)
 
 // What you look like to yourself: the status you chose, Online turning Idle when away.
-export function ownStatus(state: HubState): PresenceStatus {
+// `own` is the viewer's presence as the hub has it (usePresence, or store.presences).
+export function ownStatus(state: HubState, own: Presence | undefined): PresenceStatus {
   const chosen = state.user_status?.status ?? 'online'
-  return chosen !== 'online' ? chosen : (state.presence?.[state.me.id]?.status ?? 'online')
+  return chosen !== 'online' ? chosen : (own?.status ?? 'online')
 }
 
 const MINUTE = 60_000

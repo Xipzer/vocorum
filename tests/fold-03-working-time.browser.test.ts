@@ -1,5 +1,5 @@
 // Row 3 of the fold defaults: while an agent works, nothing joins the end of the chat. The time
-// since its last message ("is working · 12s") is on the line above the message box instead of a
+// the run has gone ("is working · 12s") is on the line above the message box instead of a
 // row under the newest message. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 
 import { afterAll, beforeAll, expect, test } from 'vitest'

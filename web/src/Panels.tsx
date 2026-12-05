@@ -4,7 +4,7 @@
 import { isMac } from './columns.ts'
 import { extensions } from './extensions.tsx'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { below, Sheet, type SheetSpec } from './Sheet.tsx'
+import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
@@ -16,9 +16,10 @@ import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { authorName, DM_GUILD, dmName, isDm, machineOf, snowflakeGt, store, useLinkedSessions, useMachineName, useStore } from './store.ts'
+import { Attachments, Embeds } from './Media.tsx'
+import { authorName, DM_GUILD, dmName, isDm, machineOf, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
-import { peopleIn } from './scope.ts'
+import { nameColor, peopleIn, rolesOf } from './scope.ts'
 import { can, P } from './perms.ts'
 import { clock, displayName, plain, sessionLine, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
@@ -28,6 +29,8 @@ import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
 import { isPhone, useMediaQuery } from './viewport.ts'
+import { cadence } from './schedule-words.ts'
+import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -133,19 +136,28 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
   const ms = (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
   if (!(ms > 0)) return null
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
-  const shadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
-  const away = modal ? { transform: 'translateY(100%)' } : { transform: 'translateX(100%)', boxShadow: shadow }
-  const here = modal ? { transform: 'none' } : { transform: 'none', boxShadow: shadow }
+  // Only transform and filter are animated, so the whole slide runs on the compositor. The edge
+  // shadow does not change during it: it is worn for the slide, not animated (an animated
+  // property the compositor cannot run takes the slide back to the main thread in Chromium).
+  const away = { transform: modal ? 'translateY(100%)' : 'translateX(100%)' }
+  const here = { transform: 'none' }
+  if (!modal) el.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
   const anims = [el.animate(out ? [here, away] : [away, here], timing)]
   // Beneath it: the list when the panel was opened from there (Scheduled on the rail), else the chat.
   const chat = document.querySelector<HTMLElement>('.sidebar.open') ?? document.querySelector<HTMLElement>('.app > .chat')
   if (chat && !modal) {
-    const front = { transform: 'none', filter: 'none' }
+    // brightness(1), not none: WebKit only runs a filter animation on the compositor when both
+    // ends list the same functions.
+    const front = { transform: 'none', filter: 'brightness(1)' }
     const back = { transform: 'translateX(-30%)', filter: 'brightness(0.55)' }
     anims.push(chat.animate(out ? [back, front] : [front, back], timing))
   }
   return Promise.all(anims.map((a) => a.finished)).then(
-    () => anims.forEach((a) => a.cancel()),
+    () => {
+      anims.forEach((a) => a.cancel())
+      // In place it has no edge to cast from; on its way out it keeps the shadow until it is gone.
+      if (!modal && !out) el.style.boxShadow = ''
+    },
     () => {},
   )
 }
@@ -191,6 +203,8 @@ function Panel({ title, icon, count, children, onClose, extra, kind, action, anc
       if (now > d.t) Object.assign(d, { v: (dy - d.dy) / (now - d.t), t: now })
       d.dy = dy
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+      // Its own layer while the finger moves it, so it is slid and not drawn again at each move.
+      el.style.willChange = 'transform'
       el.style.transition = 'none'
       el.style.transform = `translateY(${dy}px)`
     },
@@ -208,7 +222,7 @@ function Panel({ title, icon, count, children, onClose, extra, kind, action, anc
       const move = el.animate([{ transform: `translateY(${d.dy}px)` }, { transform: done ? 'translateY(100%)' : 'none' }], { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' })
       void move.finished.then(() => {
         if (done) return onClose()
-        el.style.transition = el.style.transform = ''
+        el.style.transition = el.style.transform = el.style.willChange = ''
         move.cancel()
       }, () => {})
     },
@@ -240,6 +254,9 @@ function Panel({ title, icon, count, children, onClose, extra, kind, action, anc
 }
 
 const TOKENS = ['from:', 'in:', 'has:', 'mentions:me', 'before:', 'after:']
+
+// A lone picture in the pins popout: whole, within the popout's 420px and a phone's width.
+const PIN_PICTURE = { maxW: 340, maxH: 300 }
 
 export function SearchPanel({ onClose, onJump, initial = '' }: { onClose: () => void; onJump: Jump; initial?: string }) {
   const [q, setQ] = useState(initial)
@@ -392,7 +409,17 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                 </button>}
               </span>
             </div>
-            <div className="pin-body">{m.content ? <Markdown text={m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content} ctx={ctx} /> : <span className="muted">{summary(m)}</span>}</div>
+            {/* As Discord's: the words, then what the message carries, shown and not named. */}
+            <div className="pin-body">
+              {m.content && <div className="pin-text"><Markdown text={m.content.length > 600 ? `${m.content.slice(0, 600)}…` : m.content} ctx={ctx} /></div>}
+              {Boolean(m.attachments?.length || m.embeds?.length) && (
+                <div className="pin-media">
+                  <Attachments attachments={m.attachments ?? []} flags={m.flags} ctx={ctx} single={PIN_PICTURE} />
+                  <Embeds embeds={m.embeds ?? []} ctx={ctx} />
+                </div>
+              )}
+              {!m.content && !m.attachments?.length && !m.embeds?.length && <span className="muted">{summary(m)}</span>}
+            </div>
           </div>
         ))}
       </div>
@@ -406,19 +433,65 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
 }
 
 // One mention or needs-you item as a row; shared by a server's Mentions page and the inbox.
+// A hub that keeps what he dismissed (mentions leave his list and counts for good, on every device).
+const DISMISS_FEATURE = 'mentions-dismiss'
+// Dismiss all asks before it takes more than this many.
+const DISMISS_ASKS = 20
+
 function useMentions(guildId?: string, channelId?: string) {
   const [mentions, setMentions] = useState<Mention[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const seen = useStore((d) => d.seen)
+  const canDismiss = useStore((d) => d.state?.features?.includes(DISMISS_FEATURE) === true)
+  const [again, setAgain] = useState(0)
   useEffect(() => {
     let live = true
-    setMentions(null); setError(null)
+    if (!again) setMentions(null)
+    setError(null)
     api.inbox(channelId ? { channelId } : guildId ? { guildId } : undefined).then(r => { if (live) setMentions(r.mentions) }, (e: Error) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [guildId, channelId])
+  }, [guildId, channelId, again])
+  // Dismissed on another of his devices: gone here too. Taken back there: read again.
+  useEffect(() => {
+    const off = store.onEvent((type, data) => {
+      if (type === 'MENTIONS_RESTORED') return setAgain((n) => n + 1)
+      if (type !== 'MENTIONS_DISMISSED') return
+      const gone = new Set((data as { message_ids?: string[] }).message_ids ?? [])
+      setMentions((list) => list && list.filter((m) => !gone.has(m.message.id)))
+    })
+    return () => void off()
+  }, [])
   const unread = (m: Mention) => !m.read && !(seen[m.channel.id] && (seen[m.channel.id]!.length > m.message.id.length || (seen[m.channel.id]!.length === m.message.id.length && seen[m.channel.id]! >= m.message.id)))
   const list = channelId ? mentions?.filter(m => m.channel.id === channelId) : guildId ? mentions?.filter((m) => store.guildOf(m.channel.id) === guildId) : mentions
-  return { list, error, unread }
+  // Unread ones stop counting on their chats at once; the hub's own counts follow.
+  const count = (gone: Mention[], by: 1 | -1) => {
+    const per = new Map<string, number>()
+    for (const m of gone) if (unread(m)) per.set(m.channel.id, (per.get(m.channel.id) ?? 0) + by)
+    for (const [id, n] of per) store.shiftMentions(id, n)
+  }
+  /** They leave the page at once and the hub is told; refused, they come back with why. */
+  const dismiss = (gone: Mention[]) => {
+    if (!gone.length) return
+    const ids = new Set(gone.map((m) => m.message.id))
+    setMentions((all) => all && all.filter((m) => !ids.has(m.message.id)))
+    count(gone, -1)
+    api.dismissMentions([...ids]).catch((e: Error) => {
+      setError(e.message)
+      count(gone, 1)
+      setAgain((n) => n + 1)
+    })
+  }
+  /** Undo: back where they were, by their time. */
+  const restore = (back: Mention[]) => {
+    if (!back.length) return
+    setMentions((all) => all && [...all, ...back.filter((m) => !all.some((x) => x.message.id === m.message.id))].sort((a, b) => (snowflakeGt(a.message.id, b.message.id) ? -1 : 1)))
+    count(back, 1)
+    api.dismissMentions(back.map((m) => m.message.id), true).catch((e: Error) => {
+      setError(e.message)
+      setAgain((n) => n + 1)
+    })
+  }
+  return { list, error, unread, canDismiss, dismiss, restore }
 }
 
 function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean }) {
@@ -452,10 +525,141 @@ export function ChatMentions({ channelId, onClose, onJump }: { channelId: string
   </Panel>
 }
 
+// A mention opened on the Mentions page: its lines as plain text, the way they were written.
+const fullText = (m: Message, name: (id: string) => string | null) => m.content.split('\n').map((l) => plain(l, name)).filter(Boolean).join('\n') || summary(m, name)
+
+// One mention on the Mentions page, on one line: who, what it says first, when. Repeats of it
+// are counted on the line. Opened, it shows the whole text, and the repeats with their times.
+function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; unread: (m: Mention) => boolean; asking?: boolean; onJump: Jump; onDismiss?: (gone: Mention[]) => void }) {
+  const [open, setOpen] = useState(false)
+  const users = useStore((d) => d.state?.users)
+  const name = (id: string) => {
+    const u = users?.find((x) => x.id === id)
+    return u ? (u.global_name ?? u.username) : null
+  }
+  const m = fold.latest
+  const fresh = [m, ...fold.rest].some(unread)
+  const failed = isError(m)
+  // Older than 2 days and asking nothing: out of date, so quieter than one he has read.
+  const old = isOld(m)
+  const jump = (x: Mention) => onJump(x.channel.id, x.message.id)
+  return (
+    <div className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`}>
+      <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
+        <b className="cm-author">{m.message.author.global_name ?? m.message.author.username}</b>
+        <span className="cm-text">{firstLine(m.message.content, name) || summary(m.message, name)}</span>
+      </button>
+      {/* The right column: how many times and when; on hover (always on touch) the actions in its place. */}
+      <span className="cm-meta">
+        {fold.rest.length > 0 && <span className="cm-count num" title={`${fold.rest.length + 1} times, the latest ${when(m.message.timestamp)}`}>{fold.rest.length + 1}×</span>}
+        <time className="cm-time num" dateTime={m.message.timestamp}>{when(m.message.timestamp)}</time>
+      </span>
+      <span className="cm-actions">
+        {fresh && (
+          <button className="icon-button cm-act" onClick={() => store.markSeen(m.channel.id, m.message.id)} aria-label="Mark read" title="Mark read">
+            <Icon name="check" size={18} />
+          </button>
+        )}
+        <button className={`button cm-jump${asking ? ' primary' : ''}`} onClick={() => jump(m)}>
+          Jump
+        </button>
+        {onDismiss && (
+          <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss(mentionsOf([fold]))} aria-label="Dismiss" title={fold.rest.length ? `Dismiss all ${fold.rest.length + 1}: they leave Mentions for good` : 'Dismiss: it leaves Mentions for good'}>
+            <Icon name="close" size={16} />
+          </button>
+        )}
+      </span>
+      {open && (
+        <div className="cm-full">
+          <p className="cm-body">{fullText(m.message, name)}</p>
+          {fold.rest.length > 0 && (
+            <ul className="cm-repeats" aria-label="Earlier">
+              {fold.rest.map((x) => (
+                <li key={x.message.id}>
+                  <button className="cm-repeat" onClick={() => jump(x)}>
+                    <time className="num" dateTime={x.message.timestamp}>{when(x.message.timestamp)} {clock(x.message.timestamp)}</time>
+                    <span>{firstLine(x.message.content, name)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// One chat's mentions: where they are (the server when every server shows), then a line each.
+// Mark read reads the chat up to its newest mention here.
+function MentionGroup({ group, unread, showServer, asking, onJump, onDismiss }: { group: Group; unread: (m: Mention) => boolean; showServer: boolean; asking?: boolean; onJump: Jump; onDismiss?: (gone: Mention[]) => void }) {
+  const where = useWhere()
+  const channel = group.newest.channel
+  const server = showServer ? (isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name) : null
+  const fresh = group.folds.some((f) => [f.latest, ...f.rest].some(unread))
+  return (
+    <section className="cm-group" aria-label={where(channel)}>
+      <header className={`cm-group-head${onDismiss ? ' can-dismiss' : ''}`}>
+        <span className="cm-where">
+          <span className="cm-place">{isDm(channel) ? `@${dmName(store.channel(channel.id) ?? (channel as Channel), store.data.state?.me.id ?? '')}` : where(channel)}</span>
+          {server && <span className="cm-server">{server}</span>}
+        </span>
+        {fresh && (
+          <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, group.newest.message.id)} aria-label="Mark read" title="Mark all here read">
+            <Icon name="check" size={18} />
+          </button>
+        )}
+        {onDismiss && (
+          <button className="icon-button cm-act cm-dismiss cm-dismiss-group" onClick={() => onDismiss(mentionsOf(group.folds))} aria-label="Dismiss all here" title="Dismiss all here: they leave Mentions for good">
+            <Icon name="close" size={16} />
+          </button>
+        )}
+      </header>
+      {group.folds.map((f) => (
+        <MentionLine key={f.latest.message.id} fold={f} unread={unread} asking={asking} onJump={onJump} onDismiss={onDismiss} />
+      ))}
+    </section>
+  )
+}
+
+// How much the Mentions page shows, kept on this device: Hide routine until he picks another.
+const DENSITY_KEY = 'mentionsDensity'
+function useDensity(): [Density, (d: Density) => void] {
+  const [d, set] = useState<Density>(() => {
+    const saved = localStorage.getItem(DENSITY_KEY)
+    return DENSITIES.some((x) => x.id === saved) ? (saved as Density) : 'quiet'
+  })
+  return [d, (next) => { localStorage.setItem(DENSITY_KEY, next); set(next) }]
+}
+
+// All · Hide routine · Focus, as a radio group the arrows move along.
+function DensitySwitch({ value, onChange }: { value: Density; onChange: (d: Density) => void }) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([])
+  const step = (e: React.KeyboardEvent, i: number) => {
+    const by = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!by) return
+    e.preventDefault()
+    const to = (i + by + DENSITIES.length) % DENSITIES.length
+    onChange(DENSITIES[to]!.id)
+    buttons.current[to]?.focus()
+  }
+  return (
+    <div className="segmented cm-density" role="radiogroup" aria-label="Show">
+      {DENSITIES.map((d, i) => (
+        <button key={d.id} ref={(el) => { buttons.current[i] = el }} type="button" role="radio" aria-checked={d.id === value} tabIndex={d.id === value ? 0 : -1} className="segment" onClick={() => onChange(d.id)} onKeyDown={(e) => step(e, i)}>
+          {d.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 // The Mentions page: mentions across every server, each marked with its server, and a
-// chooser in the header that narrows the list to one.
+// chooser in the header that narrows the list to one. What asks him something comes first.
 export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump: Jump; onSearch: () => void }) {
-  const { list: every, error, unread } = useMentions()
+  const { list: every, error, unread, canDismiss, dismiss, restore } = useMentions()
+  const sessions = useStore((d) => d.sessions)
   const [only, setOnly] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const guilds = store.guilds()
@@ -464,6 +668,64 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
   const picked = places.find((g) => g.id === only)
   const list = picked ? every?.filter((m) => (isDm(m.channel) ? DM_GUILD : store.guildOf(m.channel.id)) === picked.id) : every
   const count = list?.filter(unread).length ?? 0
+  // The agent still waits on this very message: answered or not, it has been read.
+  const needs = list ? needsYou(list, unread, (m) => sessions[m.channel.id]?.state === 'waiting' && sessions[m.channel.id]?.ask?.messageId === m.message.id) : new Set<string>()
+  const [density, setDensity] = useDensity()
+  const split = splitNeeds(list ?? [], needs)
+  const asking = showing(split.asking, density, needs)
+  const others = showing(split.others, density, needs)
+  const lines = (gs: Group[]) => gs.reduce((n, g) => n + g.folds.length, 0)
+  const askingCount = lines(asking)
+  const hidden = lines(split.asking) + lines(split.others) - askingCount - lines(others)
+  const plan = clearPlan(list ?? [], unread)
+  // Reads every old FYI in the servers shown. Undo (on the toast for 8 s, then on the bar until he
+  // leaves the page) puts each chat back where it was.
+  const [undo, setUndo] = useState<{ before: Record<string, string | undefined>; count: number; toast: boolean } | null>(null)
+  useEffect(() => {
+    if (!undo?.toast) return
+    const t = window.setTimeout(() => setUndo((u) => (u ? { ...u, toast: false } : u)), 8000)
+    return () => window.clearTimeout(t)
+  }, [undo])
+  const clearOld = () => {
+    const before = Object.fromEntries(Object.keys(plan.to).map((id) => [id, store.data.seen[id]]))
+    for (const [id, to] of Object.entries(plan.to)) store.markSeen(id, to)
+    setUndo({ before, count: plan.cleared.length, toast: true })
+  }
+  const back = () => {
+    for (const [id, at] of Object.entries(undo?.before ?? {})) store.restoreSeen(id, at)
+    setUndo(null)
+  }
+  // Dismissed mentions are gone for good; for 8 s the toast can still bring the last ones back.
+  const [gone, setGone] = useState<Mention[] | null>(null)
+  useEffect(() => {
+    if (!gone) return
+    const t = window.setTimeout(() => setGone(null), 8000)
+    return () => window.clearTimeout(t)
+  }, [gone])
+  const onDismiss = canDismiss
+    ? (ms: Mention[]) => {
+        dismiss(ms)
+        setUndo((u) => (u ? { ...u, toast: false } : u))
+        setGone(ms)
+      }
+    : undefined
+  const takeBack = () => {
+    restore(gone ?? [])
+    setGone(null)
+  }
+  // Everything that does not need him, in the servers shown: the lines this mode hides too.
+  const rest = mentionsOf(split.others.flatMap((g) => g.folds))
+  // More than a screenful asks first: Undo is offered for a few seconds only.
+  const dismissAll = (at: SheetAt) =>
+    rest.length > DISMISS_ASKS
+      ? setSheet({
+          at,
+          title: `Dismiss ${rest.length} mentions?`,
+          confirm: true,
+          subtitle: 'They leave Mentions for good. The messages stay.',
+          groups: [[{ label: 'Dismiss all', icon: 'close', run: () => onDismiss?.(rest) }]],
+        })
+      : onDismiss?.(rest)
   return (
     <section className="chat overview">
       <header className="chat-header">
@@ -500,7 +762,7 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
         </div>
         <span className="chat-actions">
           {count > 0 && (
-            <button className="button" onClick={() => store.markAllSeen([...new Set(list!.filter(unread).map((m) => m.channel.id))])}>
+            <button className="button cm-read-all" onClick={() => store.markAllSeen([...new Set(list!.filter(unread).map((m) => m.channel.id))])}>
               Mark all read
             </button>
           )}
@@ -512,10 +774,73 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
       <div className="messages">
         <div className="ov mentions-page">
           {error && <div className="error">{error}</div>}
+          {(list?.length ?? 0) > 0 && (
+            <div className="cm-bar">
+              <DensitySwitch value={density} onChange={setDensity} />
+              {plan.cleared.length > 0 ? (
+                <button className="button cm-clear" onClick={clearOld} title={`Mark read every mention older than ${OLD_DAYS} days that asks nothing; questions and failures stay`}>
+                  Clear old FYI <span className="num">{plan.cleared.length}</span>
+                </button>
+              ) : undo ? (
+                <button className="button cm-clear" onClick={back}>
+                  Undo clear
+                </button>
+              ) : null}
+            </div>
+          )}
           {list?.length === 0 && <Empty icon="at" title="No mentions">{picked ? `Mentions in ${picked.name} from the last 14 days show here.` : 'Mentions from the last 14 days show here.'}</Empty>}
-          {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer={!picked} />)}
+          {asking.length > 0 && (
+            <section className="cm-section needs" aria-label="Needs you">
+              <h3 className="cm-section-head">
+                Needs you <span className="num">{askingCount}</span>
+              </h3>
+              {asking.map((g) => <MentionGroup key={g.channelId} group={g} unread={unread} showServer={!picked} asking onJump={onJump} onDismiss={onDismiss} />)}
+            </section>
+          )}
+          {others.length > 0 && (
+            <section className="cm-section" aria-label="Mentions">
+              {(asking.length > 0 || onDismiss) && (
+                <h3 className="cm-section-head">
+                  {asking.length > 0 ? 'Everything else' : 'Mentions'}
+                  {onDismiss && (
+                    <button className="cm-dismiss-all" onClick={(e) => dismissAll(below(e.currentTarget))} title="Dismiss every mention that does not need you, in the servers shown: they leave Mentions for good">
+                      Dismiss all
+                    </button>
+                  )}
+                </h3>
+              )}
+              {others.map((g) => <MentionGroup key={g.channelId} group={g} unread={unread} showServer={!picked} onJump={onJump} onDismiss={onDismiss} />)}
+            </section>
+          )}
+          {hidden > 0 && (
+            <p className="cm-hidden">
+              {density === 'focus' ? `${hidden} more ${hidden === 1 ? 'line' : 'lines'} that ask nothing` : `${hidden} routine ${hidden === 1 ? 'alert' : 'alerts'} hidden`}
+              {' · '}
+              <button className="link-button" onClick={() => setDensity('all')}>
+                Show all
+              </button>
+            </p>
+          )}
         </div>
       </div>
+      {undo?.toast && (
+        <div className="snackbar ok cm-toast" role="status">
+          <Icon name="check" size={18} />
+          <span>{`Cleared ${undo.count} old FYI ${undo.count === 1 ? 'mention' : 'mentions'}`}</span>
+          <button className="link-button snackbar-action" onClick={back}>
+            Undo
+          </button>
+        </div>
+      )}
+      {gone && (
+        <div className="snackbar ok cm-toast" role="status">
+          <Icon name="check" size={18} />
+          <span>{`Dismissed ${gone.length} ${gone.length === 1 ? 'mention' : 'mentions'}`}</span>
+          <button className="link-button snackbar-action" onClick={takeBack}>
+            Undo
+          </button>
+        </div>
+      )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
   )
@@ -687,6 +1012,8 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
 
 // Messages waiting to be posted: in one channel, or everywhere. Each says when (in local
 // time, or its repeat), where, and what; a failed one says why. The cross cancels it.
+const USUAL_ROUTINE = new Set(['active', 'planned', 'pending'])
+
 export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channelId?: string; onClose: () => void; onOpen: (id: string) => void; onJump: Jump }) {
   const machineName = useMachineName()
   const all = useStore((d) => d.scheduled)
@@ -743,8 +1070,10 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
             {m.routines.map((r) => {
               const target = r.thread_id ?? r.channel_id
               const next = r.next_run ? Date.parse(r.next_run) : NaN
+              // Kimaki's usual states say nothing; any other (paused, failed…) is said on the row.
+              const state = r.status && !USUAL_ROUTINE.has(r.status) ? r.status : null
               return (
-                <div key={r.id} className="reminder-row routine">
+                <div key={r.id} className={`reminder-row routine${state ? ` ${state === 'paused' ? 'paused' : 'flagged'}` : ''}`}>
                   <button className="reminder-main" onClick={() => target && onOpen(target)} disabled={!target}>
                     <span className="reminder-when num">
                       <Icon name={r.schedule.startsWith('at ') ? 'clock' : 'repeat'} size={14} />
@@ -752,7 +1081,15 @@ export function ScheduledPanel({ channelId, onClose, onOpen, onJump }: { channel
                       {!channelId && target && <span className="reminder-where">{where(target)}</span>}
                     </span>
                     <span className="reminder-text">{r.prompt}</span>
-                    <span className="routine-meta">{[Number.isFinite(next) && r.schedule, r.status && r.status !== 'active' ? r.status : null].filter(Boolean).join(' · ')}</span>
+                    <span className="routine-meta" title={r.schedule}>
+                      {cadence(r.schedule)}
+                      {state && (
+                        <span className="routine-state">
+                          {state === 'paused' && <Icon name="pause" size={10} />}
+                          {state}
+                        </span>
+                      )}
+                    </span>
                   </button>
                 </div>
               )
@@ -885,7 +1222,7 @@ const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 142007
 // since when and on what, and the last thing that passed between them, with a way to open it.
 // Who waits on whom comes from the sessions' states and the threads' own messages today; an
 // agent's request ledger, once it publishes one, adds what each side asked of the other.
-function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string) {
+function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string, lasts: Record<string, string>) {
   if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${session.ask?.text ? `: ${bare(session.ask.text)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
   if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `Failed ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
@@ -896,9 +1233,9 @@ function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine
   }
   const out = msOf(link.out), back = msOf(link.in)
   // This session wrote to it last, and it has not posted anything since.
-  if (out > back && sentAt(other?.last_message_id) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${before(link.out!)}, and it has not posted since` }
+  if (out > back && sentAt(other && lasts[other.id]) <= out) return { group: 'each' as const, tone: 'each', text: `No reply yet: this session wrote to it ${before(link.out!)}, and it has not posted since` }
   // It wrote here last, and nothing has been posted here since.
-  if (back > out && mine?.state !== 'busy' && sentAt(own?.last_message_id) <= back) return { group: 'each' as const, tone: 'each', text: `Not answered here: it wrote to this session ${before(link.in!)}, and nothing has been posted here since` }
+  if (back > out && mine?.state !== 'busy' && sentAt(own && lasts[own.id]) <= back) return { group: 'each' as const, tone: 'each', text: `Not answered here: it wrote to this session ${before(link.in!)}, and nothing has been posted here since` }
   return { group: 'quiet' as const, tone: '', text: '' }
 }
 
@@ -915,7 +1252,8 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
   const sessions = useLinkedSessions(channelId)
   const [error, setError] = useState<string | null>(null)
   // The last exchange and who answered move with every message in these threads: read again then.
-  const activity = useStore((d) => [channelId, ...(d.linked[channelId] ?? []).map((l) => l.id)].map((id) => d.state?.threads.find((t) => t.id === id)?.last_message_id ?? '').join())
+  const lasts = useLasts()
+  const activity = [channelId, ...(links ?? []).map((l) => l.id)].map((id) => (threads?.some((t) => t.id === id) && lasts[id]) || '').join()
   useEffect(() => {
     store.loadLinks(channelId).catch((e: Error) => setError(e.message))
   }, [channelId, activity])
@@ -934,7 +1272,7 @@ export function LinksPanel({ channelId, onClose, onOpen, onJump }: { channelId: 
     const thread = threads?.find((t) => t.id === link.id)
     const name = thread ? plain(thread.name ?? '') : 'A thread not on this hub'
     const session = sessions[link.id]
-    return { link, thread, name, session, status: linkStatus(link, session, mine, thread, own, name) }
+    return { link, thread, name, session, status: linkStatus(link, session, mine, thread, own, name, lasts) }
   })
   const order = (a: (typeof items)[number], b: (typeof items)[number]) => (a.status.group === 'you' ? msOf(a.session?.since) - msOf(b.session?.since) : msOf(b.link.last) - msOf(a.link.last))
   return (
@@ -1342,12 +1680,13 @@ const RANK: Partial<Record<SessionSummary['state'], number>> = { waiting: 0, fai
 function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: { thread: Channel; session?: SessionSummary; unread: boolean; starter?: Message; from: string | null; names: (text: string) => string; onOpen: (id: string) => void }) {
   const root = useRef<HTMLDivElement>(null)
   const first = useStarter(root, thread.id, starter, from)
+  const newest = useLast(thread.id)
   const state = session?.state
   const edge = EDGES.find((e) => e === state) ?? (unread ? 'unread' : undefined)
   const raw = state === 'waiting' ? session?.ask?.text : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
   const line = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
   const run = state === 'busy' ? elapsedRun(session) : null
-  const at = Number((BigInt(thread.last_message_id ?? thread.id) >> 22n) + 1420070400000n)
+  const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
   const mark = [edge && edge !== 'unread' && MARKS[EDGES.indexOf(edge)], unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-edge={edge} data-unread={unread || undefined}>
@@ -1390,6 +1729,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   const state = useStore((d) => d.state)
   const sessions = useStore((d) => d.sessions)
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   const entry = useStore((d) => d.messages[channelId])
   const [query, setQuery] = useState('')
   // The same status filter as the channel list, kept for this channel's panel alone.
@@ -1404,11 +1744,11 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   // Threads start from a message in an agent's project channel, so that is where Create Thread goes.
   const creates = Boolean(state && channel && channel.type === 0 && machineOf(state, channel) && can(P.SEND_MESSAGES, channel) && can(P.CREATE_PUBLIC_THREADS, channel))
   const q = query.trim().toLowerCase()
-  const unread = (t: Channel) => snowflakeGt(t.last_message_id, seen[t.id])
+  const unread = (t: Channel) => snowflakeGt(lasts[t.id], seen[t.id])
   const named = (state?.threads ?? []).filter((t) => t.parent_id === channelId && (!q || plain(t.name ?? '').toLowerCase().includes(q)))
   const threads = named
     .filter((t) => mask & markBit(sessions[t.id]?.state, unread(t)))
-    .sort((a, b) => (BigInt(b.last_message_id ?? b.id) > BigInt(a.last_message_id ?? a.id) ? 1 : -1))
+    .sort((a, b) => (BigInt(lasts[b.id] ?? b.id) > BigInt(lasts[a.id] ?? a.id) ? 1 : -1))
   const rank = (t: Channel) => RANK[sessions[t.id]?.state ?? 'idle'] ?? 3
   const open = threads.filter((t) => !t.thread_metadata?.archived).sort((a, b) => rank(a) - rank(b))
   const older = threads.filter((t) => t.thread_metadata?.archived)
@@ -1531,12 +1871,12 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
 // devices and where they are, each machine's bot.
 export function MembersPanel({ channelId, onClose }: { channelId: string; onClose: () => void }) {
   const state = useStore((d) => d.state)
-  const typing = useStore((d) => d.typing[channelId])
+  const typing = useTyping(channelId)
   const machineName = useMachineName()
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
+  const presence = usePresences()
   if (!state) return null
-  const presence = state.presence ?? {}
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
   const profile = (e: React.MouseEvent, key: string, of: ProfileOf) => {
     const row = e.currentTarget.getBoundingClientRect()
@@ -1553,7 +1893,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   }
   const now = Date.now()
   const isTyping = (id: string) => (typing?.[id] ?? 0) > now
-  const status = (id: string) => (id === state.me.id ? ownStatus(state) : (presence[id]?.status ?? 'offline'))
+  const status = (id: string) => (id === state.me.id ? ownStatus(state, presence[id]) : (presence[id]?.status ?? 'offline'))
   const row = (u: (typeof state.users)[number]) => {
     const p = presence[u.id]
     const st = status(u.id)
@@ -1573,7 +1913,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         </span>
         <span className="member-name">
           <span className="member-line">
-            <b><E>{u.global_name ?? u.username}</E></b>
+            <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
             {u.bot && <span className="bot-tag">BOT</span>}
           </span>
           {notes.length > 0 && <span className="member-note">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
@@ -1607,14 +1947,33 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  const online = rows.filter(isOn)
   const offline = rows.filter((r) => !isOn(r))
+  // As Discord: a role shown separately heads the online people whose highest such role it is;
+  // everyone else online follows under Online. Machines stay with Online.
+  const here = all.find((c) => c.id === channelId)
+  const groupOf = (r: Row) => (r.machine ? undefined : rolesOf(state, here, r.user.id).find((role) => role.hoist))
+  const grouped = rows.filter(isOn).map((r) => ({ r, role: groupOf(r) }))
+  const hoisted = [...new Map(grouped.flatMap((g) => (g.role ? [[g.role.id, g.role] as const] : []))).values()].sort((a, b) => b.position - a.position)
+  const online = grouped.filter((g) => !g.role).map((g) => g.r)
   return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
-        <div className="panel-section">
-          Online <span className="num">{online.length}</span>
-        </div>
+        {hoisted.map((role) => {
+          const held = grouped.filter((g) => g.role?.id === role.id).map((g) => g.r)
+          return (
+            <Fragment key={role.id}>
+              <div className="panel-section">
+                {role.name} <span className="num">{held.length}</span>
+              </div>
+              {held.map(render)}
+            </Fragment>
+          )
+        })}
+        {(online.length > 0 || hoisted.length === 0) && (
+          <div className="panel-section">
+            Online <span className="num">{online.length}</span>
+          </div>
+        )}
         {online.map(render)}
         {offline.length > 0 && (
           <>

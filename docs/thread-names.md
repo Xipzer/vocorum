@@ -39,6 +39,10 @@ there is no length limit. The answer is the thread's fields as above.
 From a device, the thread's starter or anyone with Manage Threads:
 `PATCH /client/channels/{thread} {"role_line": "..."}`.
 
+A bot reads them back with `GET /hub/threads/meta` (`?thread=<id>` for one): `{threads: [{thread,
+name, original_title, role_line, lifecycle, machine}]}` for every thread in its servers, so it also
+knows a role line set from a device.
+
 ## First titles from before
 
 Threads renamed before the hub kept titles can get their first title once:

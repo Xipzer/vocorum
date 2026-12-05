@@ -113,6 +113,14 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (channel_id, author_id, nonce)
   )`,
+  // The app a device last connected with (version, build, platform), as the app said.
+  `CREATE TABLE IF NOT EXISTS device_apps (
+    device_id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    build TEXT,
+    platform TEXT,
+    at INTEGER NOT NULL
+  )`,
   // One Web Push subscription per device (an installed PWA).
   `CREATE TABLE IF NOT EXISTS push_subscriptions (
     device_id TEXT PRIMARY KEY,
@@ -773,6 +781,14 @@ export class HubStore {
 
   async listDevices(): Promise<DeviceRow[]> {
     return (await this.rows('SELECT * FROM devices ORDER BY created_at')).map(deviceFromRow)
+  }
+
+  async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; at: number }>> {
+    return new Map((await this.rows('SELECT device_id, version, build, platform, at FROM device_apps')).map((r) => [String(r['device_id']), { version: String(r['version']), build: r['build'] === null ? null : String(r['build']), platform: r['platform'] === null ? null : String(r['platform']), at: Number(r['at']) }]))
+  }
+
+  async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null }) {
+    await this.db.execute({ sql: 'INSERT INTO device_apps (device_id, version, build, platform, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, at = excluded.at', args: [deviceId, app.version, app.build, app.platform, Date.now()] })
   }
 
   async renameDevice(id: string, name: string) {

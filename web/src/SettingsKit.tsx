@@ -36,20 +36,36 @@ export function currentGuild(state: HubState) {
 }
 
 
-export function Page({ title, children }: { title: string; children: ReactNode }) {
+// `stacked`: its groups stay one under the other at every width, where a wide window would
+// otherwise flow a page's groups into columns (settings.css).
+export function Page({ title, stacked, children }: { title: string; stacked?: boolean; children: ReactNode }) {
   return (
     <>
       <h2 className="settings-title">{title}</h2>
-      {children}
+      {stacked ? <div className="settings-stack">{children}</div> : children}
     </>
   )
 }
 
-export function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="settings-group">
+// `action`: the section's own buttons, at the right edge beside its title and note, as Discord
+// puts them (never alone on a line under the note).
+export function Group({ title, note, action, children }: { title?: string; note?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  const head = (
+    <>
       {title && <h3 className="settings-heading">{title}</h3>}
       {note && <p className="settings-note">{note}</p>}
+    </>
+  )
+  return (
+    <section className="settings-group">
+      {action ? (
+        <div className="settings-group-head">
+          <div className="settings-group-head-text">{head}</div>
+          <div className="settings-actions">{action}</div>
+        </div>
+      ) : (
+        head
+      )}
       {children}
     </section>
   )

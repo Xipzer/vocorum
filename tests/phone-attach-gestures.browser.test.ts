@@ -39,7 +39,7 @@ async function open(name: string) {
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message ${name}`).waitFor()
+  await page.getByPlaceholder(`Message "${name}"`).waitFor()
   return page
 }
 // One finger dragged from `from` to `to` as touch events, paced like a slow swipe.
@@ -116,7 +116,7 @@ test.skipIf(!ready)('Back puts the sheet away and stays in the chat; closed any 
     await sheet(page).waitFor({ state: 'detached' })
     await still(page, 'attach-back-after')
     expect(page.url()).toBe(here)
-    await page.getByPlaceholder('Message Back').waitFor()
+    await page.getByPlaceholder('Message "Back"').waitFor()
     // Opened and put away by Escape, by a touch on the chat and by the X: no step is left behind.
     for (const away of [() => page.keyboard.press('Escape'), () => page.locator('.message', { hasText: 'Line 5 of the thread' }).tap(), () => plus(page).tap()]) {
       await page.locator('.composer textarea').blur()
@@ -180,7 +180,9 @@ test.skipIf(!ready)('the thumbnails fade into the background at an end only whil
       await strip.evaluate((el, where) => el.scrollTo({ left: where === 'start' ? 0 : where === 'end' ? el.scrollWidth : (el.scrollWidth - el.clientWidth) / 2 }), where)
       await expect.poll(() => strip.evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth])).toSatisfy(([at, most]: number[]) => (where === 'start' ? at === 0 : where === 'end' ? Math.abs(at! - most!) <= 1 : at! > 0 && at! < most!))
     }
-    // At the start, more lies past the right end only.
+    // Files just added leave the row at its end (they are brought into view). Back at the start,
+    // more lies past the right end only.
+    await to('start')
     await expect.poll(ends).toEqual([0, 32])
     const shot = async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `strip-fade-${name}.png`) }) }
     await shot('start')

@@ -146,7 +146,7 @@ test.skipIf(!ready)('a thread from its channel, a session from Overview, a menti
   await page.locator('.rail [aria-label^="Mentions"]').tap()
   await page.waitForFunction(() => location.hash === '#/inbox' && !document.querySelector('.sidebar.open'))
   await settled(page)
-  await page.locator('.mention-row', { hasText: 'a mention in B' }).first().tap()
+  await page.locator('.cm-row', { hasText: 'a mention in B' }).first().locator('.cm-jump').tap()
   await page.waitForFunction((id) => location.hash.startsWith(`#/c/${id}`), b)
   await settled(page)
   await back(page)

@@ -26,6 +26,13 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
+  <!-- An iPhone with a 120 Hz screen holds an app's own animations to 60 Hz unless it asks: the
+       keyboard then moves at 120 and the message box beside it at 60, which reads as stutter (the
+       iOS Simulator is 60 Hz and cannot show it). With this the web view's composited moves
+       (transform, opacity) may run at the screen's rate. An iPad needs no key. What a script draws
+       frame by frame stays at 60 Hz: WebKit has no public setting for that. -->
+  <key>CADisableMinimumFrameDurationOnPhone</key>
+  <true/>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
 </dict>

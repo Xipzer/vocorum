@@ -1,0 +1,104 @@
+// Phones: a settings section is pushed over the list as the app pushes a conversation over its
+// list (iOS's navigation stack), and Back takes it off the way it came. The list stays beneath:
+// it is not made again, keeps its scroll, and nothing is laid out for either move.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+const open = async (motion: 'no-preference' | 'reduce') => {
+  const p = await f.page('phone')
+  await p.emulateMedia({ reducedMotion: motion })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.locator('.user-panel-me').tap()
+  await p.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await p.locator('.settings-phone-list').waitFor()
+  await p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).length === 0)
+  return p
+}
+// The moves under way in the layer: name, length in ms, and what they change.
+const moves = (p: Page) => p.evaluate(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).map((a) => {
+  const props = new Set((a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k)).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))
+  return { name: (a as CSSAnimation).animationName, ms: Number(a.effect!.getComputedTiming().duration), ease: (a.effect as KeyframeEffect).getKeyframes()[0]!.easing, props: [...props].sort().join(' ') }
+}).sort((a, b) => a.name.localeCompare(b.name)))
+const hold = (p: Page) => p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.pause() })
+const run = (p: Page, part: number) => p.evaluate((part) => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.currentTime = Number(a.effect!.getComputedTiming().duration) * part }, part)
+const left = (p: Page, selector: string) => p.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().left))
+const list = '.settings-push.list', page = '.settings-push.page'
+
+test.skipIf(!ready)('a section is pushed in from the right over the list, and Back takes it off again, on the app\'s navigation move', async () => {
+  const p = await open('no-preference')
+  // The list scrolled a little: it is still there, as it was, after the trip.
+  const scrolled = await p.locator('.settings-phone-list').evaluate((el) => { el.scrollTop = 60; return el.scrollTop })
+  expect(scrolled).toBe(60)
+  await p.locator('.settings-phone-list').evaluate((el) => { (el as HTMLElement & { same?: boolean }).same = true })
+  const laid = () => p.locator(list).evaluate((el) => [(el as HTMLElement).offsetLeft, (el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight].join(' '))
+  const before = await laid()
+
+  await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()
+  await p.locator(page).waitFor()
+  await hold(p)
+  const nav = 'cubic-bezier(0.32, 0.72, 0, 1)'
+  expect(await moves(p)).toEqual([
+    { name: 'settings-list-under', ms: 350, ease: nav, props: 'filter transform visibility' },
+    { name: 'settings-page-in', ms: 350, ease: nav, props: 'transform' },
+  ])
+  // At its start the page stands wholly off the right edge and the list is where it was.
+  await run(p, 0)
+  expect([await left(p, page), await left(p, list)]).toEqual([390, 0])
+  // Under way both show: the page part of the way in, the list giving way to the left.
+  await run(p, 0.5)
+  const [pageAt, listAt] = [await left(p, page), await left(p, list)]
+  expect(pageAt).toBeGreaterThan(0)
+  expect(pageAt).toBeLessThan(390)
+  expect(listAt).toBeLessThan(0)
+  expect(listAt).toBeGreaterThan(-117)
+  expect(await p.locator(list).evaluate((el) => getComputedStyle(el).visibility)).toBe('visible')
+  // The list beneath is out of reach, and the page's Back has the focus.
+  expect(await p.locator(list).evaluate((el) => [(el as HTMLElement).inert, el.getAttribute('aria-hidden')])).toEqual([true, 'true'])
+  expect(await p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Back')
+  await p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.finish() })
+  // Covered, the list is not drawn; its own box never changed.
+  await expect.poll(() => p.locator(list).evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
+  expect([await left(p, page), await laid()]).toEqual([0, before])
+  await expect.poll(() => p.getByRole('heading', { level: 1 }).allInnerTexts()).toEqual(['Appearance'])
+
+  await p.locator(page).getByRole('button', { name: 'Back' }).tap()
+  await p.locator(`${page}.off`).waitFor()
+  await hold(p)
+  expect(await moves(p)).toEqual([
+    { name: 'settings-list-back', ms: 350, ease: nav, props: 'filter transform' },
+    { name: 'settings-page-out', ms: 350, ease: nav, props: 'transform' },
+  ])
+  // The page going off still shows what it showed, out of reach; the list is back in reach.
+  await run(p, 0.5)
+  expect(await p.locator(`${page} .settings-content`).innerText()).toContain('Themes')
+  expect(await p.locator(page).evaluate((el) => (el as HTMLElement).inert)).toBe(true)
+  expect(await p.locator(list).evaluate((el) => [(el as HTMLElement).inert, getComputedStyle(el).visibility])).toEqual([false, 'visible'])
+  expect(await left(p, page)).toBeGreaterThan(0)
+  expect(await left(p, list)).toBeLessThan(0)
+  await p.evaluate(() => { for (const a of document.querySelector('.settings-layer')!.getAnimations({ subtree: true })) a.finish() })
+  // Gone when its move ends. The list is the one that was there, at its scroll, and does not
+  // run its opening move again.
+  await p.locator(page).waitFor({ state: 'detached' })
+  expect(await p.locator('.settings-phone-list').evaluate((el) => [(el as HTMLElement & { same?: boolean }).same, el.scrollTop])).toEqual([true, scrolled])
+  expect([await left(p, list), await laid()]).toEqual([0, before])
+  expect((await moves(p)).map((m) => m.name)).not.toContain('settings-push')
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('with reduced motion the section and the list change places at once', async () => {
+  const p = await open('reduce')
+  await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()
+  await p.locator(page).waitFor()
+  expect([await moves(p), await left(p, page)]).toEqual([[], 0])
+  await p.locator(page).getByRole('button', { name: 'Back' }).tap()
+  await p.locator(page).waitFor({ state: 'detached' })
+  expect([await moves(p), await left(p, list)]).toEqual([[], 0])
+  await p.context().close()
+}, 60_000)

@@ -67,7 +67,7 @@ curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/instal
 irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The first run takes a few minutes (about 470 MB of packages). You start on this
+The first run takes a few minutes (about 290 MB of packages). You start on this
 computer only, with nothing to sign in to; the app's welcome page shows what to
 do next. [Try it on this computer](docs/try-it.md) says exactly what the script does
 and how to do the same by hand.

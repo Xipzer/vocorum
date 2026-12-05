@@ -18,6 +18,7 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { throwawayHub } from './hub.ts'
+import { frameProbe, judgeProbe, publishProbe, type ProbeSeen } from './workspace-probe.ts'
 import type { AppRun } from './types.ts'
 
 const { values: args } = parseArgs({
@@ -177,6 +178,17 @@ try {
       if (result.status !== 200) throw new Error(`the hub answered ${result.status}: ${result.body.slice(0, 200)}`)
       const file = JSON.parse(result.body) as { size: number; filename: string }
       if (file.size !== 40 * 1024 * 1024 || file.filename !== `app test ${tag}.mp4` || !result.kept) throw new Error(`stored ${file.size} bytes as ${file.filename}, last piece ${result.kept ? 'right' : 'wrong'}`)
+    })
+    await check("an agent's Workspace page loads in a frame and cannot use the app", async () => {
+      // The page tries to switch "Update automatically" off (workspace-probe.ts).
+      const page_url = await publishProbe(hub, 'auto_update', { enabled: false })
+      const seen = await page.eval<ProbeSeen & { still: boolean }>(`(async () => {
+        const invoke = window.__TAURI_INTERNALS__.invoke
+        await invoke('auto_update', { enabled: true })
+        const seen = await ${frameProbe(page_url)}
+        return { ...seen, still: await invoke('auto_update') }
+      })()`)
+      return judgeProbe(seen, seen.still ? null : 'switched "Update automatically" off', Boolean(win))
     })
     // After the memory checks: a call leaves the webview's audio process running.
     // WebKitGTK under WSL has no audio device, and opening the microphone hangs its page there.

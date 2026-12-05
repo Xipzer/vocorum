@@ -340,6 +340,15 @@ test('a machine reports its Kimaki routines; the hub shows them read-only and re
   await send([routine('8', { channel_id: null, thread_id: '930000000000000031' })])
   listed = (await phone.json('/client/routines')).machines.find((m: { machine: string }) => m.machine === 'desktop')
   expect(listed.routines.map((r: { id: string }) => r.id)).toEqual(['8'])
+  // The same list again tells devices nothing; a changed one does.
+  const told = () => events.filter((e) => e.t === 'ROUTINES_UPDATE').length
+  await waitFor(() => told() > 0)
+  const heard = told()
+  expect((await send([routine('8', { channel_id: null, thread_id: '930000000000000031' })])).status).toBe(200)
+  await send([routine('8', { channel_id: null, thread_id: '930000000000000031', next_run: '2026-12-07T09:00:00.000Z' })])
+  await waitFor(() => told() === heard + 1)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(told()).toBe(heard + 1)
 })
 
 test('history added later is marked read for just its channels', async () => {
@@ -373,4 +382,65 @@ test('pins copied from Discord follow Discord: an unpin there reaches the hub, a
   expect(await t.hub.twin.prisma.message.count({ where: { channelId: CH } })).toBe(before)
   expect(await (await admin('pins', { channel_id: CH, pinned: ['980000000000000102', '980000000000000103'] })).json()).toEqual({ changed: 0 })
   expect((await admin('pins', { channel_id: CH, pinned: 'x' })).status).toBe(400)
+})
+
+test('import: the voice message a thread was started from is the copy in its thread, and one refused message does not stop a batch', async () => {
+  const CH = '920000000000000012', STARTER = '980000000000000201'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'voice-starts' })
+  // A session started from his voice message: its thread has the message's id, and the first prompt was copied into the thread.
+  await put(`/channels/${STARTER}`, { guild_id: GUILD, type: 11, name: 'Voice session', parent_id: CH })
+  const author = { id: OWNER_DISCORD, username: 'owner' }
+  expect((await put(`/messages/${STARTER}`, { id: STARTER, channel_id: STARTER, author, content: 'transcript, first', flags: 8192, timestamp: '2026-11-20T10:00:00.000Z' })).status).toBe(200)
+  const admin = (body: unknown) => fetch(`${t.hub.localUrl}/admin/mirror/messages`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  // A message typed in the hub: its id is the hub's own.
+  const typed = await phone.json(`/client/channels/${CH}/messages`, { method: 'POST', json: { content: 'typed on the hub' } })
+  // Discord lists the starter in the parent channel (voice, has a thread); a voice message under the hub's own id is refused; a plain one is new.
+  const batch = [
+    { id: STARTER, channel_id: CH, author, content: 'transcript, edited on Discord', flags: 8192 | 32, timestamp: '2026-11-20T10:00:00.000Z', edited_timestamp: '2026-11-20T11:00:00.000Z' },
+    { id: typed.id, channel_id: CH, author, content: 'not this', flags: 8192, timestamp: '2026-11-20T10:01:00.000Z' },
+    { id: '980000000000000202', channel_id: CH, author, content: 'a later line', timestamp: '2026-11-20T10:02:00.000Z' },
+  ]
+  const answer = await admin(batch)
+  expect(answer.status).toBe(200)
+  expect(await answer.json()).toMatchObject({ messages: 3, created: 1, updated: 1, refused: [typed.id] })
+  // The starter stays in its thread, with Discord's newer text; the hub's own message is untouched.
+  expect(await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: STARTER }, select: { channelId: true, content: true } })).toEqual({ channelId: STARTER, content: 'transcript, edited on Discord' })
+  expect((await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: typed.id } })).content).toBe('typed on the hub')
+  // A plain (not voice) starter that changed is updated where it is, not moved.
+  const PLAIN = '980000000000000203'
+  await put(`/channels/${PLAIN}`, { guild_id: GUILD, type: 11, name: 'Text session', parent_id: CH })
+  await put(`/messages/${PLAIN}`, { id: PLAIN, channel_id: PLAIN, author, content: 'first prompt', timestamp: '2026-11-21T10:00:00.000Z' })
+  expect((await admin([{ id: PLAIN, channel_id: CH, author, content: 'first prompt, edited', timestamp: '2026-11-21T10:00:00.000Z', edited_timestamp: '2026-11-21T11:00:00.000Z' }])).status).toBe(200)
+  expect(await t.hub.twin.prisma.message.findUniqueOrThrow({ where: { id: PLAIN }, select: { channelId: true, content: true } })).toEqual({ channelId: PLAIN, content: 'first prompt, edited' })
+})
+
+test('a rename that says only the name keeps the rest of the thread as the hub has it', async () => {
+  const CH = '920000000000000013', TH = '930000000000000013'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'renames', topic: 'What this channel is for', position: 4 })
+  await put(`/channels/${TH}`, { id: TH, guild_id: GUILD, type: 11, name: 'First title', parent_id: CH, owner_id: OWNER_DISCORD, thread_metadata: { archived: true, locked: true, auto_archive_duration: 4320 } })
+  const before = await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })
+  expect(before).toMatchObject({ archived: true, locked: true, autoArchiveDuration: 4320, ownerId: t.config.ownerUserId })
+  // As a bot sends a rename: the thread as on adoption, the channel with its name alone.
+  expect((await put(`/channels/${TH}`, { id: TH, guild_id: GUILD, type: 11, name: 'Deploy Fixer', parent_id: CH })).status).toBe(200)
+  expect((await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'renamed-channel' })).status).toBe(200)
+  expect(await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })).toMatchObject({ name: 'Deploy Fixer', archived: true, locked: true, autoArchiveDuration: 4320, ownerId: t.config.ownerUserId, parentId: CH })
+  expect(await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: CH } })).toMatchObject({ name: 'renamed-channel', topic: 'What this channel is for', position: 4 })
+  // What it does say still changes: a cleared topic, an unarchived thread.
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'renamed-channel', topic: null })
+  await put(`/channels/${TH}`, { id: TH, guild_id: GUILD, type: 11, name: 'Deploy Fixer', parent_id: CH, thread_metadata: { archived: false } })
+  expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: CH } })).topic).toBeNull()
+  expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })).archived).toBe(false)
+})
+
+test('a rename passed on with ?known=1 changes what the hub has and never makes a thread', async () => {
+  const CH = '920000000000000014', TH = '930000000000000014', UNKNOWN = '930000000000000015'
+  await put(`/channels/${CH}`, { guild_id: GUILD, type: 0, name: 'known' })
+  await put(`/channels/${TH}`, { id: TH, guild_id: GUILD, type: 11, name: 'Old name', parent_id: CH })
+  expect((await put(`/channels/${TH}?known=1`, { id: TH, guild_id: GUILD, type: 11, name: 'New name', parent_id: CH })).status).toBe(200)
+  expect((await t.hub.twin.prisma.channel.findUniqueOrThrow({ where: { id: TH } })).name).toBe('New name')
+  expect((await put(`/channels/${UNKNOWN}?known=1`, { id: UNKNOWN, guild_id: GUILD, type: 11, name: 'Only on Discord', parent_id: CH })).status).toBe(404)
+  expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: UNKNOWN } })).toBeNull()
+  // Without it, as on adoption, the thread is made.
+  expect((await put(`/channels/${UNKNOWN}`, { id: UNKNOWN, guild_id: GUILD, type: 11, name: 'Adopted', parent_id: CH })).status).toBe(200)
+  expect(await t.hub.twin.prisma.channel.findUnique({ where: { id: UNKNOWN } })).not.toBeNull()
 })

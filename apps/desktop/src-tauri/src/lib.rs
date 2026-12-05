@@ -11,6 +11,7 @@ mod secrets;
 mod updates;
 mod uploads;
 mod voice;
+mod workspace;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -50,11 +51,17 @@ pub struct State {
   bundles: bundles::Bundles,
   uploads: uploads::Uploads,
   voice: voice::Voice,
+  // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.
+  workspace: Mutex<Option<u16>>,
 }
 
 impl State {
   pub fn hub(&self) -> Option<Arc<Hub>> {
     self.hub.read().ok().and_then(|h| h.clone())
+  }
+
+  pub fn workspace_port(&self) -> Option<u16> {
+    self.workspace.lock().ok().and_then(|p| *p)
   }
 
   async fn install(&self, app: &AppHandle, config: HubConfig) -> Result<(), String> {
@@ -82,6 +89,14 @@ fn app_url() -> Url {
     Url::parse(&format!("https://{SCHEME}.localhost/")).unwrap()
   } else {
     Url::parse(&format!("{SCHEME}://localhost/")).unwrap()
+  }
+}
+
+fn workspace_origin_url(url: &Url) -> bool {
+  if cfg!(any(windows, target_os = "android")) {
+    url.scheme() == "https" && url.host_str() == Some("hubws.invalid") && url.port().is_none()
+  } else {
+    url.scheme() == workspace::SCHEME && url.host_str() == Some("localhost")
   }
 }
 
@@ -206,7 +221,9 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
     .title(app_name(app))
     .use_https_scheme(true)
     .on_navigation(move |url| {
-      if own_origin(url) {
+      // Apple's and Linux's web views ask here for frames too: a Workspace item's frame loads from
+      // the app's second scheme (workspace.rs). Its pages are sandboxed and cannot navigate the window.
+      if own_origin(url) || workspace_origin_url(url) {
         return true;
       }
       open_elsewhere(&handle, url.clone());
@@ -434,8 +451,8 @@ async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<V
 }
 
 #[tauri::command]
-async fn events_subscribe(state: tauri::State<'_, State>, channel: Channel<Value>) -> Result<(), String> {
-  state.events.subscribe(channel).await;
+async fn events_subscribe(state: tauri::State<'_, State>, channel: Channel<Value>, pieces: Option<bool>) -> Result<(), String> {
+  state.events.subscribe(channel, pieces.unwrap_or(false)).await;
   Ok(())
 }
 
@@ -484,6 +501,15 @@ async fn copy_image(app: AppHandle, state: tauri::State<'_, State>, path: String
 #[tauri::command]
 async fn copy_image(_path: String) -> Result<(), String> {
   Err("Copy Image is not available here".into())
+}
+
+// The page tells the app where the hub serves Workspace items (workspace_origin in the hub's state).
+#[tauri::command]
+fn workspace_origin(state: tauri::State<'_, State>, origin: String) -> Result<(), String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  let port = workspace::port_of(&origin, &hub.config.name)?;
+  *state.workspace.lock().map_err(|e| e.to_string())? = port;
+  Ok(())
 }
 
 #[tauri::command]
@@ -697,6 +723,19 @@ pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  // The page's process compiles its script on the main thread, not on helper threads: on macOS 27 each
+  // helper thread that ends leaves a 512 KB compiler arena mapped for good (about 1 GB a day on an
+  // open chat). The page's process takes its settings from the environment the app was started
+  // with (prefix __XPC_), so the app starts itself once more with the setting, in place.
+  // VOCORUM_JIT_THREADS=1 in the app's environment leaves the helper threads on (for measuring).
+  #[cfg(target_os = "macos")]
+  if std::env::var_os("__XPC_JSC_useConcurrentJIT").is_none() && std::env::var_os("VOCORUM_JIT_THREADS").is_none() {
+    use std::os::unix::process::CommandExt;
+    if let Ok(exe) = std::env::current_exe() {
+      let error = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env("__XPC_JSC_useConcurrentJIT", "0").exec();
+      eprintln!("[vocorum] could not restart with the page setting: {error}");
+    }
+  }
   let _ = rustls::crypto::ring::default_provider().install_default();
   #[cfg_attr(mobile, allow(unused_mut))]
   let mut builder = tauri::Builder::default();
@@ -738,7 +777,8 @@ pub fn run() {
     // may not use, so nothing opened. Links leave through on_new_window instead.
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .register_asynchronous_uri_scheme_protocol(workspace::SCHEME, |ctx, request, responder| workspace::handle(ctx.app_handle(), request, responder))
+    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -751,6 +791,7 @@ pub fn run() {
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
         uploads: Default::default(),
         voice: Default::default(),
+        workspace: Default::default(),
         #[cfg(desktop)]
         update: Mutex::new(None),
         #[cfg(desktop)]

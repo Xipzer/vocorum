@@ -92,6 +92,18 @@
   font: 500 13px/18px var(--font);
   color: var(--accent);
 }
+/* A phone: the link is drawn as it is, one 18px line, and is 44pt to touch: up over the question
+   it answers (which opens nothing by itself) and a little under. */
+@media (max-width: 767px) {
+  .ov-open {
+    position: relative;
+  }
+  .ov-open::after {
+    content: '';
+    position: absolute;
+    inset: -22px 0 -4px;
+  }
+}
 .ov-empty {
   margin: 24px 0;
   color: var(--text-muted);

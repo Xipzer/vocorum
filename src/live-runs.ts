@@ -1,7 +1,7 @@
 // What a thread's agent is doing right now, as it happens: its reasoning text and its tools, sent by
 // the machine's hub bot as often as they change (docs/live-runs.md). Kept in memory for the run
 // only: nothing is stored, and the thread's messages are untouched (the finished run's own lines
-// stay as the bot posts them). Readers of the thread get each change as THREAD_LIVE.
+// stay as the bot posts them). The windows that show the thread get each change as THREAD_LIVE.
 
 import type http from 'node:http'
 import { THREAD_TYPES } from './access.ts'
@@ -63,7 +63,7 @@ export class LiveRuns {
 
   private clear(thread: string) {
     if (!this.live.delete(thread)) return
-    this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread })
+    this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread, live: thread })
   }
 
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
@@ -140,7 +140,7 @@ export class LiveRuns {
     const offset = commonPrefix(was, shown)
     this.live.set(thread, { machine, seq, run, block, raw, shown, tools, at: Date.now() })
     const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset, text: shown.slice(offset) }, tools }
-    this.hub.events.send('THREAD_LIVE', d, { channelId: thread })
+    this.hub.events.send('THREAD_LIVE', d, { channelId: thread, live: thread })
     return { seq, length: raw.length }
   }
 }

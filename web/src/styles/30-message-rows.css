@@ -65,3 +65,13 @@
   min-height: calc(var(--row-pad) * 2 + 64px);
 }
 
+
+/* A message that mentions the reader: Discord's gold tint and left bar, in the theme's warning
+   colour. It keeps its gold under the pointer, and nothing in the row moves. One that also needs
+   an answer keeps that mark instead. */
+.message.mentioned:not(.needs),
+.message.mentioned:not(.needs):hover,
+.message.compact.mentioned:not(.needs) {
+  background: var(--mention-bg, color-mix(in srgb, var(--warn) 10%, transparent));
+  box-shadow: inset 2px 0 0 var(--mention-bar, var(--warn));
+}

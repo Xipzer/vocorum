@@ -1,0 +1,447 @@
+/* The Mentions page: one reading column, a group per chat, one line per mention.
+   What asks him something sits first, in a card with the accent edge. Read lines are faded. */
+.mentions-page {
+  /* The two right columns every line keeps: how many times and when, then the actions. */
+  --cm-meta: 92px;
+  --cm-jump: 60px;
+  --cm-act: calc(28px + 4px + var(--cm-jump));
+  max-width: 760px;
+  margin: 0 auto;
+  padding-top: 8px;
+}
+.cm-section + .cm-section {
+  margin-top: 28px;
+}
+.cm-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 16px 8px 4px;
+  font: 600 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.cm-section-head .num {
+  font-weight: 400;
+  color: var(--text-faint);
+}
+.cm-section.needs > .cm-section-head {
+  color: var(--accent);
+}
+.cm-group {
+  margin-top: 16px;
+  padding: 0 4px;
+}
+.cm-section.needs > .cm-group {
+  position: relative;
+  margin-top: 8px;
+  padding: 8px 4px 4px;
+  background: var(--bg-3);
+  border-radius: var(--r-card, 8px);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+  overflow: hidden;
+}
+.cm-section.needs > .cm-group::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+}
+.cm-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 calc(8px + var(--cm-jump) + 4px) 0 28px;
+}
+/* Where: the chat in the muted text colour, its server after it in faint (Discord's inbox names the
+   channel first, the server under it). */
+.cm-where {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 600 12px/16px var(--font);
+  color: var(--text-muted);
+}
+.cm-place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cm-server {
+  flex: none;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.cm-server::before {
+  content: '·';
+  margin-right: 6px;
+}
+/* Mark read for the chat: a round icon button ending on the meta column's right edge. */
+.cm-read,
+.cm-act {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .cm-read:hover,
+  .cm-act:hover {
+    background: var(--fill-hover);
+    color: var(--text-strong);
+  }
+}
+/* One line: dot, who, what (the rest of the width), then two fixed columns on the right, the same
+   width on every line: how many times and when, then the actions. The actions' column is always
+   there; it shows on hover or focus (always on touch), so nothing moves and lines keep their edges. */
+.cm-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--cm-meta) var(--cm-act);
+  align-items: center;
+  column-gap: 12px;
+  min-height: 36px;
+  padding-right: 8px;
+  border-radius: var(--r-control);
+}
+.cm-row:not(.unread) {
+  opacity: 0.6;
+}
+.cm-row:not(.unread):is(:hover, :focus-within, .open) {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .cm-row:hover {
+    background: var(--hover);
+  }
+}
+.cm-main {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0 8px 8px;
+  text-align: left;
+}
+.cm-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  align-self: center;
+  margin-right: 4px;
+}
+.cm-dot.on {
+  background: var(--accent);
+}
+/* An FYI older than 2 days, read or not, is quieter than a read one: out of date. Unread, it keeps
+   its dot. Hovered or opened, it is at full strength like any line. */
+.cm-row.old {
+  opacity: 0.4;
+}
+.cm-row.old:is(:hover, :focus-within, .open) {
+  opacity: 1;
+}
+/* Something failed: its dot is the danger colour, unread or not, and its line is never faded. */
+.cm-row.failed .cm-dot {
+  background: var(--danger);
+}
+.cm-row.failed {
+  opacity: 1;
+}
+.cm-author {
+  flex: none;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 14px/20px var(--font);
+  color: var(--text-strong);
+}
+.cm-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 400 14px/20px var(--font);
+  color: var(--text);
+}
+.cm-meta {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  line-height: 20px;
+}
+.cm-time {
+  min-width: 44px;
+  text-align: right;
+  font: 500 12px/20px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+/* How many times: a small pill, as the channel list's counts. */
+.cm-count {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--fill-hover);
+  font: 600 11px/18px var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.cm-actions {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.cm-jump {
+  width: var(--cm-jump);
+  height: 28px;
+  padding: 0;
+  font: 500 13px/16px var(--font);
+}
+@media (hover: hover) {
+  .cm-row:not(:hover, :focus-within) .cm-actions {
+    visibility: hidden;
+  }
+}
+/* Dismiss: one more round button closing the actions' column, on every line that can be dismissed,
+   and above it on the chat's line for all of that chat's. The chat's shows with the pointer on the chat. */
+.cm-row.can-dismiss {
+  grid-template-columns: minmax(0, 1fr) var(--cm-meta) calc(var(--cm-act) + 4px + 28px);
+}
+.cm-group-head.can-dismiss {
+  padding-right: 8px;
+}
+/* Mark read stays above the lines' own, Jump's width and its two gaps away. */
+.cm-read + .cm-dismiss-group {
+  margin-left: var(--cm-jump);
+}
+.cm-group-head.can-dismiss > .cm-where:has(+ .cm-dismiss-group) {
+  margin-right: calc(28px + 8px + var(--cm-jump));
+}
+@media (hover: hover) {
+  .cm-group:not(:hover, :focus-within) .cm-dismiss-group {
+    visibility: hidden;
+  }
+}
+/* Dismiss all, ending the section's line on the dismiss column's edge. */
+.cm-dismiss-all {
+  margin: -2px -2px -2px auto;
+  padding: 2px 6px;
+  border-radius: var(--r-inline);
+  font: 500 12px/16px var(--font);
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .cm-dismiss-all:hover {
+    background: var(--fill-hover);
+    color: var(--text-strong);
+  }
+}
+.cm-full {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  padding: 0 8px 10px 32px;
+}
+.cm-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 400 14px/20px var(--font);
+  color: var(--text);
+}
+.cm-repeats {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-raised);
+}
+.cm-repeat {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 4px 0;
+  text-align: left;
+  font: 400 13px/18px var(--font);
+  color: var(--text-muted);
+}
+.cm-repeat time {
+  flex: none;
+  min-width: 96px;
+  color: var(--text-faint);
+}
+.cm-repeat span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .cm-repeat:hover span {
+    color: var(--text-strong);
+  }
+}
+/* A phone: who, then how many times and when, on the first line; what it says on the second.
+   No hover: the actions are a second column, Jump always there; the chat's check is Mark read. */
+@media (max-width: 767px) {
+  .cm-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+  }
+  .cm-actions {
+    visibility: visible;
+  }
+  .cm-main {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .cm-author {
+    flex: 1;
+    max-width: none;
+    padding-right: 64px;
+  }
+  .cm-text {
+    order: 5;
+    flex-basis: 100%;
+    padding-left: 20px;
+  }
+  .cm-meta {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    min-width: 0;
+    margin-top: 10px;
+    pointer-events: none;
+  }
+  .cm-actions {
+    grid-column: 2;
+  }
+  .cm-jump {
+    width: auto;
+    padding: 0 12px;
+  }
+  .cm-act {
+    display: none;
+  }
+  .cm-full {
+    padding-left: 28px;
+  }
+  .cm-group-head {
+    padding-right: 8px;
+  }
+  /* No hover: a line's Dismiss stays after its Jump, under the chat's own, which sits beside its Mark read. */
+  .cm-row.can-dismiss {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .cm-row .cm-dismiss,
+  .cm-group-head .cm-dismiss-group {
+    display: grid;
+    margin-left: 0;
+  }
+  .cm-group-head.can-dismiss > .cm-where:has(+ .cm-dismiss-group) {
+    margin-right: 0;
+  }
+}
+
+
+/* The bar at the top of the Mentions column: how much it shows, then (later rows) what can be cleared. */
+.cm-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 4px;
+}
+/* All · Hide routine · Focus: a segmented control, the chosen one raised. */
+.cm-density {
+  flex: none;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--r-control);
+  background: var(--bg-0);
+  box-shadow: inset 0 0 0 1px var(--line-raised);
+}
+.cm-density .segment {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font: 500 13px/16px var(--font);
+  color: var(--text-muted);
+}
+@media (hover: hover) {
+  .cm-density .segment:hover {
+    color: var(--text-strong);
+  }
+}
+.cm-density .segment[aria-checked='true'] {
+  background: var(--fill-control-press);
+  color: var(--text-strong);
+}
+.cm-clear {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 12px;
+  font: 500 13px/16px var(--font);
+}
+.cm-clear .num {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+/* A phone: Mark all read in the page's head is a row button, 36px drawn with a 44pt touch area,
+   not a block the height of the head. */
+@media (max-width: 767px) {
+  .cm-read-all {
+    position: relative;
+    align-self: center;
+    height: 36px;
+    padding: 0 12px;
+    font: 500 14px/18px var(--font);
+  }
+  .cm-read-all::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+}
+/* Cleared, with Undo: at the foot of the page, in the middle of the lane. */
+.cm-toast {
+  left: 50%;
+  right: auto;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+}
+.cm-hidden {
+  margin: 20px 8px 0 28px;
+  font: 400 13px/18px var(--font);
+  color: var(--text-faint);
+}
+
+/* A very wide lane (2000px and up, a 2400px window): the column widens to 1080px, so it does not
+   sit as a strip in an empty lane and each line shows more before it is cut. Opened text keeps
+   the 760px reading width. */
+@container chat (min-width: 2000px) {
+  .mentions-page {
+    max-width: 1080px;
+  }
+  .cm-body,
+  .cm-repeats {
+    max-width: 760px;
+  }
+}

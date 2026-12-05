@@ -263,7 +263,7 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
     await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.upload-tile img')].every((i) => i.complete && i.naturalWidth > 0))
     expect(await page.locator('.upload-row, .upload-thumb, .upload-reasons').count()).toBe(0)
     const tile = await rect(page, '.upload-tile')
-    expect([tile.w, tile.h]).toEqual([216, 216])
+    expect([tile.w, tile.h]).toEqual([218, 218])
     expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Spoiler attachment', 'Modify attachment', 'Remove attachment'])
     await page.mouse.move(0, 0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-desktop-footer.png'), animations: 'disabled' })

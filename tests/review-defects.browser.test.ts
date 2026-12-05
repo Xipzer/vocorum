@@ -8,6 +8,7 @@ import { MessageFlags, type TextChannel } from 'discord.js'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
+import { P } from '../src/access.ts'
 import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
@@ -222,18 +223,32 @@ test.skipIf(!ready)("the member list and a message's user and role menus show th
     expect(people.length).toBeGreaterThan(1)
     expect(people).not.toContain('Robin')
     expect(await options('Pick a role')).toEqual(['@Builders'])
+    // The message box suggests the same people after "@": nobody who cannot read the mention here.
+    const suggested = async (typed: string) => {
+      const box = p.locator('.composer textarea').first()
+      await box.fill(typed)
+      await p.locator('.slash-item').first().waitFor()
+      const names = await p.locator('.slash-item').allInnerTexts()
+      await box.fill('')
+      return names.join('\n')
+    }
+    expect(await suggested('@')).not.toContain('Robin')
 
     // Friends: the two people in it.
     await visit(p, `${owner.origin}/#/c/${lounge}`)
     await p.locator('.sidebar .channel.active', { hasText: 'lounge' }).waitFor()
     await p.locator('.members-panel .member', { hasText: 'Robin' }).waitFor()
     expect((await members()).length).toBe(2)
+    expect(await suggested('@ro')).toContain('Robin')
 
     // A direct message (the open list follows the chat): you and the other person.
     await visit(p, `${owner.origin}/#/c/${dm}`)
     await p.getByPlaceholder('Message @Robin').waitFor()
     await p.locator('.members-panel .member', { hasText: 'Robin' }).waitFor()
     expect((await members()).length).toBe(2)
+    const inDm = await suggested('@')
+    expect(inDm).toContain('Robin')
+    expect(inDm).not.toContain('Kimaki')
   } finally {
     await p.context().close()
   }
@@ -416,3 +431,210 @@ test.skipIf(!ready)('where only mentions notify, the word @everyone inside code 
     await p.context().close()
   }
 })
+
+test.skipIf(!ready)('@ offers the roles a person may mention here, and a role mention from someone else counts at once for who holds the role', async () => {
+  const guild = t.config.guildId
+  const room = (await owner.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'role-calls', permission_overwrites: [{ id: guild, type: 0, allow: '0', deny: String(P.MENTION_EVERYONE) }] } })).id as string
+  const crew = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Crew', color: 0xf59e0b, mentionable: true } })).id as string
+  const leads = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Leads' } })).id as string
+  await owner.json(`/client/guilds/${guild}/members/${t.config.ownerUserId}/roles`, { method: 'PUT', json: { roles: [crew] } })
+  const lee = await person('rowan', 'Rowan', guild)
+  const offered = async (p: Page, typed: string) => {
+    const box = p.locator('.composer textarea').first()
+    await box.fill(typed)
+    await p.locator('.slash-item').first().waitFor()
+    return p.locator('.slash-item .slash-name').allInnerTexts()
+  }
+  const p = await open(`#/c/${room}`)
+  const theirs = await open(`#/c/${room}`, lee.device, lee.login)
+  try {
+    // The owner may mention any role; Lee, without Mention Everyone here, only the mentionable one.
+    expect(await offered(p, '@lead')).toEqual(['Leads'])
+    expect(await offered(p, '@cre')).toEqual(['Crew'])
+    await p.locator('.composer textarea').first().fill('')
+    // With nothing typed yet, people, a role and @everyone all have a row.
+    const bare = await offered(theirs, '@')
+    expect(bare).toEqual(expect.arrayContaining(['Crew', 'everyone', 'here']))
+    expect(bare.length).toBeLessThanOrEqual(10)
+    expect(bare).not.toContain('Leads')
+    expect(await offered(theirs, '@cr')).toEqual(['Crew'])
+    // Picked, it goes into the box as Discord's role mention and shows as the role's name once sent.
+    await theirs.keyboard.press('Enter')
+    const box = theirs.locator('.composer textarea').first()
+    expect(await box.inputValue()).toBe(`<@&${crew}> `)
+    await box.pressSequentially('the build is red')
+    await p.goto(`${owner.origin}/#/c/${demo.kimaki.id}`)
+    await p.waitForLoadState('networkidle')
+    await theirs.keyboard.press('Enter')
+    await theirs.locator('.message .mention', { hasText: '@Crew' }).waitFor()
+    // The owner holds Crew: the channel's badge counts it at once, and after a reload as the hub counts it.
+    const badge = p.locator(`.sidebar [data-nav="${room}"] .badge`)
+    await expect.poll(() => badge.count().then((n) => (n ? badge.innerText() : ''))).toBe('1')
+    await t.hub.search.flush()
+    await p.reload()
+    await expect.poll(() => badge.count().then((n) => (n ? badge.innerText() : ''))).toBe('1')
+  } finally {
+    await p.context().close()
+    await theirs.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('a role shown separately heads its own group of the member list, and the profile card lists the roles a person holds', async () => {
+  const guild = t.config.guildId
+  const captains = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Captains', color: 0xf59e0b, hoist: true } })).id as string
+  const deck = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Deckhands' } })).id as string
+  const kit = await person('kit', 'Kit', guild)
+  await owner.json(`/client/guilds/${guild}/members/${t.config.ownerUserId}/roles`, { method: 'PUT', json: { roles: [captains, deck] } })
+  await owner.json(`/client/guilds/${guild}/members/${kit.id}/roles`, { method: 'PUT', json: { roles: [captains] } })
+  const p = await open(`#/c/${demo.website.id}`)
+  try {
+    await p.getByRole('button', { name: 'Members', exact: true }).click()
+    const list = p.locator('.members-panel .panel-body')
+    await list.locator('.member').first().waitFor()
+    // Sections in Discord's order: the role, then everyone else who is online, then offline.
+    const sections = (await list.locator('.panel-section').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
+    expect(sections[0]).toBe('Captains 1')
+    expect(sections[1]).toMatch(/^Online \d+$/)
+    expect(sections.at(-1)).toMatch(/^Offline \d+$/)
+    // Each row with the heading it sits under: the owner under the role, Kit (never online) under Offline.
+    const under = await list.evaluate((el) => {
+      const out: Record<string, string> = {}
+      let section = ''
+      for (const child of el.children) {
+        if (child.classList.contains('panel-section')) section = child.firstChild?.textContent?.trim() ?? ''
+        else if (child.classList.contains('member')) out[child.querySelector('.member-line b')?.textContent ?? ''] = section
+      }
+      return out
+    })
+    expect(under['owner']).toBe('Captains')
+    expect(under['Kit']).toBe('Offline')
+    const mine = list.locator('.member', { hasText: 'owner' }).first()
+    // The card lists the roles a person holds here, highest first, as Discord's.
+    await mine.click()
+    const card = p.locator('.profile-sheet')
+    const order = ((await owner.json('/client/state')).roles[guild] as Array<{ id: string; name: string; position: number }>).filter((r) => [captains, deck].includes(r.id)).sort((x, y) => y.position - x.position).map((r) => r.name)
+    expect(order.length).toBe(2)
+    expect(await card.getByRole('list', { name: 'Roles' }).getByRole('listitem').allInnerTexts()).toEqual(order)
+    await p.keyboard.press('Escape')
+    await card.waitFor({ state: 'detached' })
+    // No longer shown separately: back under Online.
+    await owner.json(`/client/guilds/${guild}/roles/${captains}`, { method: 'PATCH', json: { hoist: false } })
+    await expect.poll(async () => (await list.locator('.panel-section').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())[0]).toMatch(/^Online \d+$/)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)("a name takes the colour of the person's highest coloured role in the chat and the member list, as on Discord, and their own colour when no role has one", async () => {
+  const guild = t.config.guildId
+  const room = (await owner.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'colours' } })).id as string
+  // Made in this order, so the later one stands lower: the hub puts a new role just under its maker's.
+  const plain = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Plain' } })).id as string
+  const green = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Green', color: 0x22c55e } })).id as string
+  const purple = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Purple', color: 0xa855f7 } })).id as string
+  const order = ((await owner.json('/client/state')).roles[guild] as Array<{ id: string; position: number; color: number }>).filter((r) => [green, purple].includes(r.id)).sort((a, b) => b.position - a.position)
+  const top = `rgb(${(order[0]!.color >> 16) & 255}, ${(order[0]!.color >> 8) & 255}, ${order[0]!.color & 255})`
+  const ada = await person('ada', 'Ada', guild)
+  const bo = await person('bo', 'Bo', guild)
+  await owner.json(`/client/guilds/${guild}/members/${ada.id}/roles`, { method: 'PUT', json: { roles: [plain, green, purple] } })
+  await owner.json(`/client/guilds/${guild}/members/${bo.id}/roles`, { method: 'PUT', json: { roles: [plain] } })
+  const say = async (who: TestDevice, content: string) => ((await who.json(`/client/channels/${room}/messages`, { method: 'POST', json: { content } })) as { id: string }).id
+  const [fromAda, fromBo] = [await say(ada.device, 'zz-colour from Ada'), await say(bo.device, 'zz-colour from Bo')]
+  const p = await open(`#/c/${room}`)
+  try {
+    const head = (id: string) => p.locator(`#m-${id} .message-head .author`).evaluate((el) => getComputedStyle(el).color)
+    await p.locator(`#m-${fromBo}`).waitFor()
+    const usual = await head(fromBo)
+    // The highest coloured role, not the highest role (Plain has none) nor the lower coloured one.
+    expect(await head(fromAda)).toBe(top)
+    expect(usual).not.toBe(top)
+    await p.getByRole('button', { name: 'Members', exact: true }).click()
+    const listed = (name: string) => p.locator('.members-panel .member-line b', { hasText: new RegExp(`^${name}$`) }).first().evaluate((el) => getComputedStyle(el).color)
+    await p.locator('.members-panel .member', { hasText: 'Ada' }).first().waitFor()
+    expect(await listed('Ada')).toBe(top)
+    // The colour follows the roles at once: without them, the name is as anyone's.
+    await owner.json(`/client/guilds/${guild}/members/${ada.id}/roles`, { method: 'PUT', json: { roles: [plain] } })
+    await expect.poll(() => head(fromAda), { timeout: 5000 }).toBe(usual)
+    await owner.json(`/client/guilds/${guild}/members/${ada.id}/roles`, { method: 'PUT', json: { roles: [green] } })
+    await expect.poll(() => head(fromAda), { timeout: 5000 }).toBe('rgb(34, 197, 94)')
+    if (process.env['SHOTS']) await p.screenshot({ path: `${process.env['SHOTS']}/role-colours.png` })
+    // No coloured role: the colour the person chose for themselves, as before; a role's colour comes first.
+    await bo.device.json('/client/me', { method: 'PATCH', json: { color: 0xf59e0b } })
+    await ada.device.json('/client/me', { method: 'PATCH', json: { color: 0xf59e0b } })
+    await expect.poll(() => head(fromBo), { timeout: 5000 }).toBe('rgb(245, 158, 11)')
+    expect(await head(fromAda)).toBe('rgb(34, 197, 94)')
+    expect(await listed('Bo')).toBe('rgb(245, 158, 11)')
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+
+test.skipIf(!ready)("a message that mentions you carries Discord's highlight in the chat: a gold tint and left bar, for your name, a role of yours and @everyone, and nothing else moves", async () => {
+  const guild = t.config.guildId
+  const room = (await owner.json(`/client/guilds/${guild}/channels`, { method: 'POST', json: { name: 'highlights' } })).id as string
+  const pilots = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Pilots', mentionable: true } })).id as string
+  const others = (await owner.json(`/client/guilds/${guild}/roles`, { method: 'POST', json: { name: 'Ground crew', mentionable: true } })).id as string
+  const mine = ((await owner.json('/client/state')).members[guild] as Array<{ user_id: string; roles: string[] }>).find((m) => m.user_id === t.config.ownerUserId)!.roles
+  await owner.json(`/client/guilds/${guild}/members/${t.config.ownerUserId}/roles`, { method: 'PUT', json: { roles: [...mine, pilots] } })
+  const noor = await person('noor', 'Noor', guild)
+  const say = async (who: TestDevice, content: string) => ((await who.json(`/client/channels/${room}/messages`, { method: 'POST', json: { content } })) as { id: string }).id
+  const plain = await say(noor.device, 'zz-hl nothing for anyone')
+  const named = await say(noor.device, `zz-hl <@${t.config.ownerUserId}> can you look?`)
+  await say(owner, 'zz-hl looking now')
+  const byRole = await say(noor.device, `zz-hl <@&${pilots}> briefing at nine`)
+  const notMine = await say(noor.device, `zz-hl <@&${others}> fuel is here`)
+  await say(owner, 'zz-hl thanks')
+  const everyone = await say(noor.device, 'zz-hl @everyone lunch')
+  const own = await say(owner, 'zz-hl @everyone on my way')
+  const footer = await say(noor.device, `-# *project ⋅ main ⋅ 26s ⋅ 19% ⋅ some-model* <@${t.config.ownerUserId}>`)
+  const p = await open(`#/c/${room}`)
+  try {
+    await p.locator(`#m-${footer}`).waitFor()
+    const marked = (id: string) => p.locator(`#m-${id}`).evaluate((el) => el.classList.contains('mentioned'))
+    expect(await Promise.all([plain, named, byRole, notMine, everyone, own, footer].map(marked))).toEqual([false, true, true, false, true, false, false])
+    // Gold, not the accent: the bar is the warning colour, the tint a tenth of it.
+    const look = (id: string) => p.locator(`#m-${id}`).evaluate((el) => { const s = getComputedStyle(el); return { bar: s.boxShadow, tint: s.backgroundColor, pad: [s.paddingTop, s.paddingBottom, s.paddingLeft], height: Math.round(el.getBoundingClientRect().height), text: Math.round(el.querySelector('.markdown')!.getBoundingClientRect().left) } })
+    const [gold, quiet] = [await look(named), await look(plain)]
+    expect(gold.bar).toBe('rgb(229, 165, 10) 2px 0px 0px 0px inset')
+    expect(gold.tint).toMatch(/^(rgba\(229, 165, 10, 0\.1\)|color\(srgb 0\.89\d* 0\.64\d* 0\.03\d* \/ 0\.1\))$/)
+    expect(quiet.bar).toBe('none')
+    // The row is the row it was: same padding, same height, the words in the same column, for a
+    // row that starts a run (the role's) and one that continues it (the name's).
+    const [head, follows] = [await look(byRole), await look(notMine)]
+    expect([head.pad, head.height, head.text]).toEqual([quiet.pad, quiet.height, quiet.text])
+    expect([gold.pad, gold.height, gold.text]).toEqual([follows.pad, follows.height, follows.text])
+    // Under the pointer it keeps its gold.
+    await p.locator(`#m-${named}`).hover()
+    expect((await look(named)).tint).toBe(gold.tint)
+    if (process.env['SHOTS']) await p.screenshot({ path: `${process.env['SHOTS']}/mention-highlight.png` })
+  } finally {
+    await p.context().close()
+  }
+  // A phone: the same gold, and the row is the row the phone draws for anyone: padding, height,
+  // the words' column and the avatar's place, for a row that starts a run and one that continues it.
+  const c = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+  const k = owner.cookie!.indexOf('=')
+  await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const phone = await c.newPage()
+  try {
+    await phone.goto(`${owner.origin}/#/c/${room}`)
+    await phone.locator(`#m-${footer}`).waitFor()
+    const row = (id: string) => phone.locator(`#m-${id}`).evaluate((el) => {
+      const s = getComputedStyle(el), box = el.getBoundingClientRect()
+      const at = (q: string) => { const e = el.querySelector(q); return e ? Math.round(e.getBoundingClientRect().left - box.left) : null }
+      return { marked: el.classList.contains('mentioned'), bar: s.boxShadow, pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft], margin: [s.marginTop, s.marginBottom], left: Math.round(box.left), width: Math.round(box.width), height: Math.round(box.height), text: at('.markdown'), avatar: at('.author-avatar') }
+    })
+    const same = (a: Awaited<ReturnType<typeof row>>, b: Awaited<ReturnType<typeof row>>) => expect([a.pad, a.margin, a.left, a.width, a.height, a.text, a.avatar]).toEqual([b.pad, b.margin, b.left, b.width, b.height, b.text, b.avatar])
+    const [headGold, headPlain, nextGold, nextPlain] = [await row(byRole), await row(plain), await row(named), await row(notMine)]
+    expect([headGold.marked, headPlain.marked, nextGold.marked, nextPlain.marked]).toEqual([true, false, true, false])
+    expect(headGold.bar).toBe('rgb(229, 165, 10) 2px 0px 0px 0px inset')
+    same(headGold, headPlain)
+    same(nextGold, nextPlain)
+    // The bar starts at the screen's left edge, where the row does.
+    expect(headGold.left).toBe(0)
+    if (process.env['SHOTS']) await phone.screenshot({ path: `${process.env['SHOTS']}/mention-highlight-phone.png` })
+  } finally {
+    await c.close()
+  }
+}, 60_000)

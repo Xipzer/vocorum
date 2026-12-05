@@ -52,7 +52,12 @@ export class Routines {
         status: text(r['status'], 40),
       }
     })
-    await this.hub.store.db.execute({ sql: 'INSERT INTO machine_routines (machine, routines, updated_at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET routines = excluded.routines, updated_at = excluded.updated_at', args: [machine, JSON.stringify(routines), Date.now()] })
+    // A bot reports its list every minute or two, changed or not: only a list that differs is
+    // written and told to devices (the list is large, and most reports are the same again).
+    const stored = JSON.stringify(routines)
+    const before = (await this.hub.store.db.execute({ sql: 'SELECT routines FROM machine_routines WHERE machine = ?', args: [machine] })).rows[0]?.['routines']
+    if (before === stored) return { machine, routines: routines.length }
+    await this.hub.store.db.execute({ sql: 'INSERT INTO machine_routines (machine, routines, updated_at) VALUES (?, ?, ?) ON CONFLICT(machine) DO UPDATE SET routines = excluded.routines, updated_at = excluded.updated_at', args: [machine, stored, Date.now()] })
     // Only to people who can see that machine: its name is not for everyone.
     this.hub.events.send('ROUTINES_UPDATE', { machine }, { shape: async (userId) => ((await this.hub.visibleMachines(userId)).has(machine.toLowerCase()) ? { machine, routines: await this.visible(userId, routines) } : null) })
     return { machine, routines: routines.length }

@@ -18,6 +18,7 @@ import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
 import { clock, plain } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
+import { useAgentBusy } from './working.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -45,17 +46,23 @@ const IDLE_WAYS: WayInfo[] = [
 const without = (ways: WayInfo[]) => (FORK ? ways : ways.filter((w) => w.way !== 'fork'))
 export const waysFor = (busy: boolean) => without(busy ? BUSY_WAYS : IDLE_WAYS)
 
-// What of the strip a session calls for, by this device's clock (a sleep is over once its time has passed).
-export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = Date.now()) {
+// What of the strip a session calls for, by this device's clock (a sleep is over once its time has
+// passed). `working`: the thread's one live state (working.ts), which the line above the box says;
+// the session's summary alone says busy only once the hub has recomputed and sent it, seconds after
+// the line, so the ways to send read the same state as the line.
+export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = Date.now(), working = false) {
   if (!session || !threadTakesDelivery(state, session)) return null
-  const busy = session.state === 'busy'
+  const busy = session.state === 'busy' || working
   const asleep = sleepOf(session)
   const sleep = !busy && asleep && asleep.until > now ? asleep : null
   const queued = queuedOf(session)
   return { busy, sleep, queued }
 }
 /** The thread's agent is working and a send can be something other than an interrupt. */
-export const useSendChoice = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])?.busy))
+export function useSendChoice(channelId: string) {
+  const working = useAgentBusy(channelId)
+  return useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId], Date.now(), working)?.busy))
+}
 /** The thread offers the choice, whether or not its agent works. */
 export const useDeliveryOffered = (channelId: string) => useStore((d) => Boolean(stripOf(d.state, d.sessions[channelId])))
 // Ticks once a second while `on`.
@@ -77,7 +84,7 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   const session = useStore((d) => d.sessions[channelId])
   const hub = useStore((d) => d.state)
   const name = useAgentName(channelId) ?? 'The agent'
-  const strip = stripOf(hub, session)
+  const strip = stripOf(hub, session, Date.now(), useAgentBusy(channelId))
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
   useSecond(Boolean(strip?.sleep))
   const root = useRef<HTMLDivElement>(null)

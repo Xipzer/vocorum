@@ -1,0 +1,195 @@
+// Buttons sit where Discord puts them: on the line of the text they act on, at its right edge, or
+// in a row of buttons; never alone on a line under a sentence. They are drawn at Discord's sizes:
+// 32px on a desktop, 36px on a phone with a 44pt touch area round them.
+// FOLD_SHOTS=before|after takes cropped stills for the pairs instead (fold-kit.ts).
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ThreadChannel } from 'discord.js'
+import type { Locator, Page } from 'playwright-core'
+import { behaviour, ready, shots, stage, startFold, stills, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let failed: ThreadChannel
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  failed = await f.demo.kimaki.threads.create({ name: 'Release notes' })
+  await failed.send('Checking the hub commits for the release notes.')
+  await failed.send({ content: '-# ✗ ECONNREFUSED: Unable to connect. Is the computer able to access the url?', components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: 'run-resume:a7:network' }] }] } as never)
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+type Size = 'desktop' | 'phone'
+
+async function settings(p: Page, size: Size, section: string, server = false) {
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  if (size === 'phone') {
+    await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.user-panel-me').tap()
+    await p.locator('.menu-item', { hasText: 'User settings' }).tap()
+    await p.locator('.settings-phone-row', { hasText: new RegExp(`^${section}$`) }).first().tap()
+  } else if (server) {
+    await p.locator('.side-title').first().click()
+    await p.getByRole('menuitem', { name: /Server settings/ }).click()
+    await p.locator('.settings-nav-item', { hasText: new RegExp(`^${section}$`) }).first().click()
+  } else {
+    await p.getByRole('button', { name: 'Settings', exact: true }).click()
+    await p.getByRole('button', { name: 'User settings' }).click()
+    await p.locator('.settings-nav-item', { hasText: new RegExp(`^${section}$`) }).first().click()
+  }
+}
+
+// Each scene: where to go, the buttons, the text they belong with (null: a row of buttons), and what the still shows.
+const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>; buttons: (p: Page) => Locator; text: ((p: Page) => Locator) | null; crop: (p: Page) => Locator }> = [
+  {
+    name: 'resume',
+    open: (p) => f.go(p, `#/c/${failed.id}`),
+    buttons: (p) => p.locator('.resume-controls .button'),
+    text: (p) => p.locator('.resume-why'),
+    crop: (p) => p.locator('.resume-row'),
+  },
+  {
+    name: 'message-buttons',
+    open: (p) => f.go(p, `#/c/${f.demo.thread.id}`),
+    buttons: (p) => p.locator('.message .action-row .button'),
+    text: null,
+    crop: (p) => p.locator('.action-row', { has: p.locator('.button') }),
+  },
+  {
+    name: 'pair-device',
+    open: (p, size) => settings(p, size, 'Devices'),
+    buttons: (p) => p.getByRole('button', { name: 'Pair another device' }),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Pair another device' }) }).locator('.settings-note'),
+    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Pair another device' }) }),
+  },
+  {
+    name: 'roles',
+    open: (p, size) => settings(p, size, 'Roles', true),
+    buttons: (p) => p.getByRole('button', { name: 'Create role' }),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }).locator('.settings-note'),
+    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Create role' }) }),
+  },
+  {
+    name: 'invite',
+    open: (p, size) => settings(p, size, 'Members', true),
+    buttons: (p) => p.getByRole('button', { name: 'Invite a person' }),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }).locator('.settings-note'),
+    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }),
+  },
+  {
+    name: 'server-icon',
+    open: (p, size) => settings(p, size, 'Overview', true),
+    buttons: (p) => p.locator('.settings-server .button'),
+    text: (p) => p.locator('.settings-server .settings-item-note'),
+    crop: (p) => p.locator('.settings-server'),
+  },
+  {
+    name: 'member-row',
+    open: (p, size) => settings(p, size, 'Members', true),
+    buttons: (p) => p.locator('.settings-member-main > .button', { hasText: 'Remove' }),
+    text: (p) => p.locator('.settings-member-main', { has: p.locator(':scope > .button', { hasText: 'Remove' }) }).locator('.settings-label'),
+    crop: (p) => p.locator('.settings-member-main', { has: p.locator(':scope > .button', { hasText: 'Remove' }) }),
+  },
+  {
+    name: 'avatar-row',
+    open: (p, size) => settings(p, size, 'My account'),
+    buttons: (p) => p.getByRole('button', { name: /Upload avatar|Change avatar/ }),
+    text: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }).locator('.settings-label'),
+    crop: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }),
+  },
+]
+
+const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, height: r.height } }))
+
+test.skipIf(!behaviour)('buttons share a line with their text, or a row with each other, at Discord\'s sizes', async () => {
+  for (const size of ['desktop', 'phone'] as const) {
+    for (const s of scenes) {
+      const p = await f.page(size)
+      await s.open(p, size)
+      const buttons = s.buttons(p)
+      await buttons.first().waitFor()
+      // At rest: a settings page slides in on a phone, and a button measured or touched mid-slide is
+      // somewhere else a frame later. Nothing finite still animating, the button still for two frames.
+      await buttons.first().evaluate(async (el) => {
+        const frame = () => new Promise((r) => requestAnimationFrame(r))
+        for (let still = 0, last = ''; still < 2; ) {
+          await frame()
+          const moving = document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime as number))
+          const at = JSON.stringify(el.getBoundingClientRect())
+          still = !moving && at === last ? still + 1 : 0
+          last = at
+        }
+      })
+      const drawn = await boxes(buttons)
+      if (s.name === 'message-buttons' && size === 'phone') {
+        // His choice (5 Dec): on a phone a message's buttons stay stacked, full-width bars.
+        for (const [i, b] of drawn.entries()) {
+          expect(Math.round(b.right - b.left), `${s.name} phone: full width`).toBe(Math.round(drawn[0]!.right - drawn[0]!.left))
+          if (i) expect(b.top, `${s.name} phone: stacked`).toBeGreaterThanOrEqual(drawn[i - 1]!.bottom)
+        }
+        await p.context().close()
+        continue
+      }
+      for (const b of drawn) expect(b.height, `${s.name} ${size}`).toBe(size === 'phone' ? 36 : 32)
+      if (s.text) {
+        // On the text's line: some line of the text overlaps the button, and the button ends the line.
+        const text = await boxes(s.text(p))
+        expect(text.some((t) => t.top < drawn[0]!.bottom && t.bottom > drawn[0]!.top), `${s.name} ${size}: on its text's line`).toBe(true)
+        expect(drawn[0]!.left, `${s.name} ${size}: right of its text`).toBeGreaterThan(Math.max(...text.map((t) => t.right)))
+      } else {
+        // A row: every button on the first one's line.
+        for (const b of drawn) expect(Math.round(b.top), `${s.name} ${size}: one row`).toBe(Math.round(drawn[0]!.top))
+      }
+      if (size === 'phone') {
+        // 44pt to touch: 4pt over and under the drawn button still lands on it.
+        const b = drawn[0]!
+        const hit = await buttons.first().evaluate((el, [x, y1, y2]) => [y1, y2].every((y) => el.contains(document.elementFromPoint(x!, y!))), [(b.left + b.right) / 2, b.top - 3.5, b.bottom + 3.5])
+        expect(hit, `${s.name}: 44pt touch area`).toBe(true)
+      }
+      await p.context().close()
+    }
+  }
+}, 180_000)
+
+test.skipIf(!behaviour)('a phone: the Overview\'s "Open to answer" is one line of text to see and 44pt to touch', async () => {
+  const p = await f.page('phone')
+  await f.go(p, '#/overview')
+  const link = p.locator('.ov-open').first()
+  await link.waitFor()
+  const b = (await boxes(link))[0]!
+  expect(b.height).toBe(18)
+  // From the top of its question's line to a little under the link, a finger lands on the link.
+  const reach = await link.evaluate((el, [x, top, bottom]) => {
+    let from = top!, to = bottom!
+    while (from > top! - 40 && el.contains(document.elementFromPoint(x!, from - 1))) from--
+    while (to < bottom! + 40 && el.contains(document.elementFromPoint(x!, to + 0.5))) to++
+    return to - from
+  }, [(b.left + b.right) / 2, b.top, b.bottom])
+  expect(reach).toBeGreaterThanOrEqual(44)
+  // It takes nothing from the card under it.
+  const next = p.locator('.ov-item').nth(1)
+  if (await next.count()) expect((await boxes(next))[0]!.top).toBeGreaterThanOrEqual(b.bottom + 4)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!stills)('stills: each scene, cropped to its buttons', async () => {
+  fs.mkdirSync(shots, { recursive: true })
+  for (const size of ['desktop', 'phone'] as const) {
+    for (const s of scenes) {
+      const p = await f.page(size)
+      await s.open(p, size)
+      const crop = s.crop(p).first()
+      await crop.waitFor()
+      await p.mouse.move(0, 0).catch(() => {})
+      await p.waitForTimeout(400)
+      const b = (await crop.boundingBox())!
+      const view = p.viewportSize()!
+      const x = Math.max(0, b.x - 12), y = Math.max(0, b.y - (s.text ? 12 : 64))
+      await p.screenshot({ path: path.join(shots, `${stage}-${s.name}-${size}.png`), clip: { x, y, width: Math.min(view.width - x, b.width + 24), height: Math.min(view.height - y, b.y + b.height + 12 - y) } })
+      await p.context().close()
+    }
+  }
+}, 240_000)

@@ -320,18 +320,69 @@ test.skipIf(!ready)('on a touch phone the user menu and the message box suggesti
   await p.context().close()
 })
 
-test.skipIf(!ready)('the server menu creates a channel or a category, as on Discord, opening Channels with its form', async () => {
+test.skipIf(!ready)('the server menu creates a channel or a category in a dialog over the chat, as on Discord, and opens the new channel', async () => {
   const p = await open(`#/c/${demo.kimaki.id}`)
   await p.locator('.side-title').click()
   const items = await p.locator('.sheet-item').allInnerTexts()
   expect(items.slice(0, 4)).toEqual(['Invite people', 'Server settings', 'Create channel', 'Create category'])
   await p.getByRole('menuitem', { name: 'Create channel' }).click()
-  const form = p.getByRole('form', { name: 'Create channel' })
-  await form.waitFor()
+  const dialog = p.getByRole('dialog', { name: 'Create Channel' })
+  await dialog.waitFor()
+  // Over the chat, not in settings: the chat is still there behind it.
+  expect(await p.locator('.settings-layer').count()).toBe(0)
+  // Discord's types, Text chosen, each with its line; the name has the focus and Create waits for one.
+  const types = dialog.getByRole('radiogroup', { name: 'Channel Type' })
+  expect(await types.getByRole('radio').evaluateAll((all) => all.map((r) => [(r as HTMLInputElement).value, (r as HTMLInputElement).checked]))).toEqual([['0', true], ['2', false], ['15', false], ['5', false]])
+  expect(await types.innerText()).toContain('Send messages, images, GIFs, emoji, opinions, and puns')
+  const name = dialog.getByRole('textbox', { name: 'Channel Name' })
+  expect(await name.evaluate((el) => el === document.activeElement)).toBe(true)
+  const create = dialog.getByRole('button', { name: 'Create Channel' })
+  expect(await create.isDisabled()).toBe(true)
+  // Escape leaves without creating.
   await p.keyboard.press('Escape')
-  await form.waitFor({ state: 'detached' })
+  await dialog.waitFor({ state: 'detached' })
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  await dialog.getByRole('switch', { name: 'Private Channel' }).click()
+  await name.fill('Launch Plans')
+  if (process.env['SHOTS']) await p.screenshot({ path: process.env['SHOTS'] + '/create-channel.png' })
+  await p.keyboard.press('Enter')
+  await dialog.waitFor({ state: 'detached' })
+  // As on Discord the new channel opens; it is private to its maker.
+  await p.getByPlaceholder('Message #launch-plans').waitFor()
+  const made = ((await p.evaluate(() => fetch('/client/state').then((r) => r.json()))) as { channels: Array<{ name: string; type: number; permission_overwrites?: unknown[] }> }).channels.find((c) => c.name === 'launch-plans')!
+  expect(made.type).toBe(0)
+  expect(made.permission_overwrites?.length).toBe(2)
+  // A category: the same dialog without types, and the chat stays where it is.
   await p.locator('.side-title').click()
   await p.getByRole('menuitem', { name: 'Create category' }).click()
-  await p.getByRole('form', { name: 'Create category' }).waitFor()
+  const category = p.getByRole('dialog', { name: 'Create Category' })
+  expect(await category.getByRole('radiogroup').count()).toBe(0)
+  await category.getByRole('textbox', { name: 'Category Name' }).fill('Side Projects')
+  await category.getByRole('button', { name: 'Create Category' }).click()
+  await category.waitFor({ state: 'detached' })
+  await p.locator('.sidebar .category-name', { hasText: 'Side Projects' }).waitFor()
+  await p.getByPlaceholder('Message #launch-plans').waitFor()
+  await p.context().close()
+})
+
+test.skipIf(!ready)('in the @ list the everyone and here rows line up with the people above them: the same glyph column, name column and height', async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  await p.locator('.composer textarea').first().fill('@')
+  await p.locator('.slash-item').first().waitFor()
+  const rows = await p.locator('.slash-item').evaluateAll((all) => all.map((row) => {
+    const box = (e: Element | null) => (e ? Math.round(e.getBoundingClientRect().left - row.getBoundingClientRect().left) : null)
+    return { name: row.querySelector('.slash-name')!.textContent, height: Math.round(row.getBoundingClientRect().height), glyph: box(row.querySelector('.suggest-glyph')), text: box(row.querySelector('.slash-name')) }
+  }))
+  expect(rows.map((r) => r.name).slice(-2)).toEqual(['everyone', 'here'])
+  expect(rows.length).toBeGreaterThan(2)
+  expect(new Set(rows.map((r) => r.height)).size).toBe(1)
+  expect(new Set(rows.map((r) => r.glyph)).size).toBe(1)
+  expect(new Set(rows.map((r) => r.text)).size).toBe(1)
+  expect(rows[0]!.glyph).not.toBeNull()
+  // Picked, it is still what Discord reads: the word with its at sign.
+  if (process.env['SHOTS']) await p.screenshot({ path: `${process.env['SHOTS']}/at-list.png`, clip: { x: 336, y: 640, width: 700, height: 351 } })
+  await p.locator('.slash-item', { has: p.locator('.slash-name', { hasText: /^everyone$/ }) }).click()
+  expect(await p.locator('.composer textarea').first().inputValue()).toBe('@everyone ')
   await p.context().close()
 })

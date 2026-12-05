@@ -5,7 +5,7 @@
 // header stays put, and the state is re-checked while the field is focused
 // (a field removed while focused never fires focusout).
 
-import { appCan } from './native.ts'
+import { appCan, appReady } from './native.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -22,6 +22,182 @@ export const settleKeyboard = () => settle()
 export const keyboardShell = () => 'kb' in document.documentElement.dataset || appCan('keyboard')
 /** Whether the keyboard is up, as the shell or the dock says. */
 export const keyboardUp = () => (keyboardShell() ? document.documentElement.dataset['kb'] === 'open' : document.documentElement.dataset['keyboard'] === 'open')
+
+/** The iPhone app keeps its web view the whole screen and the keyboard lies over it; the page
+ *  moves its own layers in step (see installKeyboardOverlay). */
+export const keyboardOverlay = () => 'kbOverlay' in document.documentElement.dataset
+const px = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0
+/** How far the message box stands lifted over the keyboard, where the keyboard lies over the page:
+ *  the keyboard's height less the home bar's room the box already keeps (0 elsewhere). */
+export function keyboardLift(height = keyboardOverlay() ? px('--kb-height') : 0) {
+  if (!height) return 0
+  const footer = document.querySelector<HTMLElement>('.app .chat > .footer')
+  const rest = footer ? parseFloat(getComputedStyle(footer).paddingBottom) || 10 : 10
+  return Math.max(0, Math.round(height - rest + 10))
+}
+export const KEYBOARD_EVENT = 'vocorum:keyboard'
+
+// A sheet in the keyboard's place (the + sheet), where the keyboard lies over the page: it takes no
+// room of its own. It hangs under the box, and the box stands lifted over it exactly as it does
+// over the keyboard, by the same transform (installKeyboardOverlay). So the sheet rising and going
+// is the box's move and nothing is laid out, and a keyboard that goes to leave the sheet in its
+// place, or comes back over it, moves nothing at all: the box stays where it is.
+let stand = 0
+let yielding = 0
+let follow = () => {}
+/** The sheet's height while it is open, 0 when it closes (ignored while it waits for the keyboard). */
+export function keyboardStandIn(height: number) {
+  if (!keyboardOverlay() || (height === 0 && yielding) || height === stand) return
+  if (height > 0) { window.clearTimeout(yielding); yielding = 0 }
+  stand = height
+  follow()
+}
+/** The keyboard is on its way back over the sheet: the box keeps its lift until it has set off.
+ *  If none comes (a hardware keyboard), the box comes down. */
+export function keyboardStandInYield() {
+  if (!keyboardOverlay() || !stand || yielding) return
+  yielding = window.setTimeout(() => { yielding = 0; stand = 0; follow() }, 700)
+}
+const SHEET_MOVE = { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+
+// The iPhone app's overlay keyboard (its app info lists "keyboard-overlay"): asked for with a meta
+// the app reads, the web view keeps the whole screen (100dvh and the window stay as they are) and
+// before every keyboard move the app sets --kb-height (its final height on screen, 0px when down),
+// --kb-duration, --kb-curve and data-kb on the root. The box (with the line above it and the jump
+// button) and the chat's list move by transforms on the keyboard's own clock and curve, the box
+// always 10pt above the keyboard once the keyboard is past the home bar's room it already keeps;
+// nothing is laid out while the keyboard moves. The list trades its lift for room at its end (a
+// spacer) when the keyboard has come up, or before it goes down, in one frame with its scroll, so
+// what he was reading stays in view: at the end it stays at the end, scrolled up the same line
+// stays above the box. A move that turns halfway carries on from where the box is. Sheets open
+// over the chat rise with the keyboard by a transition (composer.css).
+//
+// The keyboard has already set off when this page hears of it (the app says when: data-kb-at), so
+// what the page does first is
+// kept small. --kb-height is registered as not inherited (composer.css), so the app's write styles
+// the root alone, and where the parts stand is written on each chat as --kb-lift, --kb-list and
+// --kb-spacer, not inherited either: only the chat's box, list and jump button are styled again.
+// Inherited from the root, each of these had every element of the page styled again, five times
+// over before the box could start. And the box's move is dated from when the app announced the
+// keyboard, not from when the page was ready: its first frame drawn is where the keyboard is by
+// then, and the two arrive together.
+export function installKeyboardOverlay() {
+  const root = document.documentElement
+  // What the box stands over (the keyboard, or a sheet in its place, whichever is taller), and
+  // the keyboard's own height.
+  let shown = 0
+  let keyboard = 0
+  let move = 0
+  // Where the parts stand under any running move.
+  const at = { lift: 0, list: 0, spacer: 0 }
+  const chats = () => [...document.querySelectorAll<HTMLElement>('.app .chat')]
+  const boxes = () => [...document.querySelectorAll<HTMLElement>('.app .chat > .footer, .app .chat > .jump-dock.bottom')]
+  const lists = () => [...document.querySelectorAll<HTMLElement>('.app .chat > .chat-history')]
+  const lifted = (el: HTMLElement | undefined) => {
+    const t = el ? getComputedStyle(el).translate : 'none'
+    return t === 'none' ? 0 : Math.max(0, -(parseFloat(t.split(' ')[1] ?? '0') || 0))
+  }
+  const place = (next: Partial<typeof at>) => {
+    Object.assign(at, next)
+    for (const el of chats()) {
+      el.style.setProperty('--kb-lift', `${at.lift}px`)
+      el.style.setProperty('--kb-list', `${at.list}px`)
+      el.style.setProperty('--kb-spacer', `${at.spacer}px`)
+    }
+  }
+  // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box)
+  // stands where the others rest: composer.css gives it these. They are on the root and
+  // inherited, so they are written when a move is over and styling the page again holds nothing up.
+  const rested = () => {
+    for (const [name, value] of [['--kb-rest', `${at.spacer}px`], ['--kb-up', `${keyboard}px`]] as const) if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value)
+  }
+  // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
+  const sheets = (height: number) => {
+    for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
+  }
+  // Room at the list's end and the list's own lift, set together; the scroll keeps the reader's
+  // place (at the end, at the end).
+  const trade = (spacer: number, list: number) => {
+    const was = lifted(lists()[0])
+    const ends = lists().map((el) => ({ el, end: el.scrollHeight - el.clientHeight - el.scrollTop <= 3 }))
+    for (const a of lists()) for (const x of a.getAnimations()) if (x.id === 'kb-move') x.cancel()
+    place({ spacer, list })
+    for (const { el, end } of ends) el.scrollTop = end ? el.scrollHeight : el.scrollTop + was - list
+  }
+  const go = () => {
+    // When this page heard of the move, on the clock its animations run on: taken before anything
+    // is read, as the first read is what styles the page for the app's own change.
+    const heard = performance.now()
+    // And on the app's clock, at the same instant: what this page then takes to style itself is
+    // not time the keyboard was ahead by.
+    const wall = Date.now()
+    const kb = px('--kb-height')
+    // The keyboard has set off back over a sheet that was waiting for it.
+    if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0 }
+    const height = Math.max(kb, stand)
+    if (kb === keyboard && height === shown) return
+    // The sheet's own move (the keyboard has not changed) runs on the sheet's clock.
+    const own = kb === keyboard
+    if (!own) {
+      keyboard = kb
+      if (kb > 0) lastHeight = kb
+      sheets(kb)
+    }
+    window.dispatchEvent(new Event(KEYBOARD_EVENT))
+    // The keyboard left a sheet of its height in its place, or came back over one: nothing moves.
+    if (height === shown) return rested()
+    shown = height
+    const mine = ++move
+    const footer = document.querySelector<HTMLElement>('.app .chat > .footer') ?? undefined
+    const rest = footer ? Math.max(0, (parseFloat(getComputedStyle(footer).paddingBottom) || 10) - 10) : 0
+    const from = lifted(footer), to = Math.max(0, height - rest)
+    const kbFrom = from > 0 ? from + rest : 0
+    // The lift along the keyboard's own progress: still until the keyboard passes the home bar's
+    // room, then with it. The curve is the whole move's, so these are exact at every moment.
+    const frames: Array<{ offset: number; lift: number }> = [{ offset: 0, lift: from }]
+    const kink = height === kbFrom ? -1 : (rest - kbFrom) / (height - kbFrom)
+    if (kink > 0 && kink < 1) frames.push({ offset: kink, lift: 0 })
+    frames.push({ offset: 1, lift: to })
+    const spacer = Math.min(from, to)
+    const timing: KeyframeAnimationOptions = { ...(own ? SHEET_MOVE : { duration: px('--kb-duration') || 250, easing: getComputedStyle(root).getPropertyValue('--kb-curve').trim() || 'ease' }), fill: 'backwards', id: 'kb-move' }
+    for (const el of boxes()) for (const a of el.getAnimations()) if (a.id === 'kb-move') a.cancel()
+    trade(spacer, from - spacer)
+    place({ lift: to, list: to - spacer })
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const runs = still ? [] : [
+      ...boxes().map((el) => el.animate(frames.map((f) => ({ offset: f.offset, translate: `0 ${-f.lift}px` })), timing)),
+      ...lists().map((el) => el.animate(frames.map((f) => ({ offset: f.offset, translate: `0 ${spacer - f.lift}px` })), timing)),
+    ]
+    // The keyboard set off when the app announced it, some milliseconds before this page heard:
+    // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
+    // so it is drawn first where the keyboard already is. An announcement from long ago (the
+    // sheet's own move, a page that was held up) dates nothing.
+    const late = own ? 0 : wall - Number(root.dataset['kbAt'])
+    const began = heard - (late > 0 && late < 150 ? late : 0)
+    for (const a of runs) a.startTime = began
+    const done = () => {
+      if (move !== mine) return
+      if (to > spacer) trade(to, 0)
+      rested()
+    }
+    if (!runs.length) return done()
+    void Promise.all(runs.map((a) => a.finished)).then(done, () => {})
+  }
+  const watch = new MutationObserver(go)
+  void appReady.then(() => {
+    if (!appCan('keyboard-overlay') || keyboardOverlay()) return
+    const meta = Object.assign(document.createElement('meta'), { name: 'vocorum-keyboard', content: 'overlay' })
+    document.head.append(meta)
+    root.dataset['kbOverlay'] = ''
+    shown = keyboard = px('--kb-height')
+    const lift = keyboardLift(shown)
+    place({ lift, list: 0, spacer: lift })
+    rested()
+    follow = go
+    watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb'] })
+  })
+  return () => { watch.disconnect(); follow = () => {} }
+}
 
 export function installKeyboardDock() {
   const vv = window.visualViewport

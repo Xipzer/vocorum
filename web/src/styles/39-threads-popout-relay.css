@@ -104,6 +104,7 @@
 }
 .relay-toggle svg {
   transform: none;
+  transition: transform var(--fold-turn) ease;
 }
 .relay.open .relay-toggle svg {
   transform: rotate(90deg);

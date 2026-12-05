@@ -113,6 +113,9 @@ test('turning open access off is refused while no device could reach the hub', a
   expect(await cli(['config', 'set', 'localAccess', 'off'])).toMatch(/refused: .*no browser could reach this hub/s)
   expect(await cli(['config', 'get', 'localAccess'])).toBe('open\n')
   expect(await cli(['config', 'set', 'localAccess', 'sometimes'])).toMatch(/refused: .*open .* or off/s)
+  // No device can connect yet, so no pairing code is made for one: the link would lead nowhere.
+  expect(await cli(['pair', 'my-phone'])).toMatch(/No other device can reach this hub yet: it is open on this computer only.*vocorum setup/s)
+  expect((await t.hub.store.db.execute('SELECT count(*) AS n FROM pairings')).rows[0]?.['n']).toBe(0)
 })
 
 test('doctor names the security level, and the listener cannot be removed from a hub that would lock everyone out', async () => {

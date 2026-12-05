@@ -10,11 +10,15 @@ import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
+import { peopleIn, rolesIn } from './scope.ts'
+import { can, P } from './perms.ts'
+import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { matchCommands } from './command-match.ts'
 import { loadFiles, loadVoice, saveFiles, saveVoice, type VoiceDraft } from './voiceDraft.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
+import { motion } from './text.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
@@ -30,7 +34,7 @@ import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contr
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { keyboardHeight, keyboardShell, keyboardUp, settleKeyboard } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardUp, settleKeyboard } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { levelByte, waveformOf } from './waveform.ts'
 
@@ -77,7 +81,7 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
           </div>
         )}
         {upload.spoiler && !upload.error && <span className="spoiler-pill">Spoiler</span>}
-        {busy && <span className="upload-progress" role="progressbar" aria-label="Uploading" />}
+        {busy && <UploadProgress upload={upload} />}
       </div>
       <span className="upload-tile-name" title={upload.name}>
         {upload.name}
@@ -95,6 +99,31 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
       </div>
     </li>
   )
+}
+
+// How far a file has gone up: a bar that fills once it is known, a sliding one until then. Each
+// is its own element, so the filling one starts where it is told, not grown back from full.
+// `up`: the file has just gone up, and the bar runs to its end and fades.
+function UploadProgress({ upload, up }: { upload: Upload; up?: boolean }) {
+  if (up) return <span key="known" className="upload-progress known up" aria-hidden style={{ '--done': 1 } as React.CSSProperties} />
+  if (upload.progress === undefined) return <span key="sliding" className="upload-progress" role="progressbar" aria-label="Uploading" />
+  return <span key="known" className="upload-progress known" role="progressbar" aria-label="Uploading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(upload.progress * 100)} style={{ '--done': upload.progress } as React.CSSProperties} />
+}
+// A file just up, for the moment its bar takes to finish (composer.css, upload-up). Not one that failed.
+const UP_MS = 300
+function useJustUp(busy: boolean, failed: boolean) {
+  const [was, setWas] = useState(busy)
+  const [up, setUp] = useState(false)
+  if (was !== busy) {
+    setWas(busy)
+    setUp(!busy && !failed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }
+  useEffect(() => {
+    if (!up) return
+    const id = window.setTimeout(() => setUp(false), UP_MS)
+    return () => window.clearTimeout(id)
+  }, [up])
+  return up
 }
 
 // The thumbnails in the row, and for a moment those just removed, so they can shrink away.
@@ -125,12 +154,13 @@ function useLeaving(uploads: Upload[]) {
 // One that failed to upload is marked, and a tap tries again; why it failed is written under the row.
 function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: () => void; onRetry: () => void; onRemove: () => void }) {
   const busy = uploading(upload)
+  const up = useJustUp(busy, Boolean(upload.error))
   const kind = fileKind(upload)
   const seen = upload.preview && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
   const still = upload.preview && (kind === 'image' || upload.library)
   return (
-    <li inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
+    <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
       <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : `${upload.name}: attachment options`} aria-haspopup={upload.error ? undefined : 'menu'} onClick={upload.error ? onRetry : onOpen} onContextMenu={(e) => { e.preventDefault(); onOpen() }}>
         {still ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
@@ -158,11 +188,7 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
             </span>
           )
         )}
-        {busy && (upload.progress === undefined ? (
-          <span className="upload-progress" role="progressbar" aria-label="Uploading" />
-        ) : (
-          <span className="upload-progress known" role="progressbar" aria-label="Uploading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(upload.progress * 100)} style={{ '--done': upload.progress } as React.CSSProperties} />
-        ))}
+        {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </button>
       <button className="upload-thumb-remove" aria-label={`Remove ${upload.name}`} onClick={onRemove}>
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -656,7 +682,7 @@ const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ?
 // Every chat's files, for the page's life and across reloads: shared by every message box
 // (two panes on one chat show the same files); an upload carries on whichever chat is on screen.
 const draftFiles = createDraftFiles({
-  upload: (file, filename) => api.upload(file, filename),
+  upload: (file, filename, progress) => api.upload(file, filename, undefined, progress),
   fetchBack: async (a, bytes): Promise<Fetched> => {
     try {
       const r = await fetch(`/attachments/${a.id}/${encodeURIComponent(a.filename)}`, { method: bytes ? 'GET' : 'HEAD', credentials: 'same-origin' })
@@ -874,6 +900,61 @@ export function Composer({
     return () => { watch.disconnect(); row.removeEventListener('scroll', mark); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
   }, [thumbs.length > 0])
   useLayoutEffect(() => markEnds.current(), [thumbs])
+  // A thumbnail removed shrinks away where it was, out of the row's flow, and the ones after it
+  // slide over into its place: each is moved back to where it was by a transform and eased to
+  // where it now is (FLIP), so nothing is laid out again while they move. Positions are the row's
+  // layout (offsetLeft), not what a running slide shows; a slide cut short carries on from there.
+  const placed = useRef(new Map<string, number>())
+  const rowScroll = useRef(0)
+  useLayoutEffect(() => {
+    const row = rowEnd.current
+    if (!row) return void placed.current.clear()
+    const before = placed.current, then = rowScroll.current
+    // Scrolled to the end, the row is shorter by the one going: it ends where it will end now, in
+    // the same move, rather than once that one is gone.
+    const last = [...row.querySelectorAll<HTMLElement>(':scope > .upload-thumb:not(.leaving)')].at(-1)
+    const end = last ? Math.max(0, last.offsetLeft + last.offsetWidth + parseFloat(getComputedStyle(row).paddingRight) - row.clientWidth) : 0
+    if (row.scrollLeft > end) row.scrollLeft = end
+    const now = row.scrollLeft
+    const left = row.getBoundingClientRect().left
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const next = new Map<string, number>()
+    for (const el of row.querySelectorAll<HTMLElement>(':scope > .upload-thumb')) {
+      const key = el.dataset['key']!, was = before.get(key)
+      if (el.classList.contains('leaving')) {
+        if (was !== undefined && !el.style.left) el.style.left = `${was - then + now}px`
+        continue
+      }
+      next.set(key, el.offsetLeft)
+      if (was === undefined || still) continue
+      const shown = el.getBoundingClientRect().left - left - (el.offsetLeft - now)
+      const from = was - then - (el.offsetLeft - now) + shown
+      if (Math.abs(from) < 0.5) continue
+      for (const a of el.getAnimations()) if (a.id === 'thumb-slide') a.cancel()
+      el.animate([{ transform: `translateX(${from}px)` }, { transform: 'none' }], { id: 'thumb-slide', duration: THUMB_OUT, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+    }
+    placed.current = next
+    rowScroll.current = now
+  }, [thumbs])
+  useEffect(() => {
+    const row = rowEnd.current
+    if (!row) return
+    const keep = () => { rowScroll.current = row.scrollLeft }
+    row.addEventListener('scroll', keep, { passive: true })
+    return () => row.removeEventListener('scroll', keep)
+  }, [thumbs.length > 0])
+  // A file the owner adds past the row's right end is brought into view: the row glides to its
+  // end. Files that come back with a chat or a reload leave it where it starts.
+  const glideRow = useRef(false)
+  const shownKeys = useRef(new Set(uploads.map((u) => u.key)))
+  useLayoutEffect(() => {
+    const was = shownKeys.current
+    shownKeys.current = new Set(uploads.map((u) => u.key))
+    const row = rowEnd.current
+    if (!glideRow.current || !uploads.some((u) => !was.has(u.key))) return
+    glideRow.current = false
+    if (row && row.scrollWidth > row.clientWidth + row.scrollLeft + 1) row.scrollTo({ left: row.scrollWidth - row.clientWidth, behavior: motion() })
+  }, [uploads])
 
   useEffect(() => {
     setText(readDraft(draftKey))
@@ -949,7 +1030,8 @@ export function Composer({
       const line = footer.querySelector<HTMLElement>(':scope > .status-line')
       const inside = Boolean(footer.querySelector(':scope > .upload-row'))
       const top = footer.getBoundingClientRect().top - (inside ? 0 : (line?.offsetHeight ?? 0)), bottom = box.getBoundingClientRect().bottom, view = app.getBoundingClientRect()
-      const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height
+      // Where the keyboard lies over the page (the app's overlay) the box rises over it: that room is not the box's.
+      const visible = sheet ? sheet.getBoundingClientRect().top - view.top : view.height - keyboardLift()
       const under = sheet ? 0 : footer.getBoundingClientRect().bottom - bottom
       room = Math.floor(visible * 0.45 - (bottom - top - el.offsetHeight) - under)
     }
@@ -974,7 +1056,9 @@ export function Composer({
     const line = new MutationObserver(() => fit.current())
     const status = footer?.querySelector(':scope > .status-line')
     if (status) line.observe(status, { childList: true })
-    return () => { observer.disconnect(); line.disconnect() }
+    const moved = () => fit.current()
+    window.addEventListener(KEYBOARD_EVENT, moved)
+    return () => { observer.disconnect(); line.disconnect(); window.removeEventListener(KEYBOARD_EVENT, moved) }
   }, [touchPhone, recording, command])
   useEffect(() => {
     if (replyTo) textarea.current?.focus()
@@ -1008,12 +1092,20 @@ export function Composer({
     if (!token || caret.start !== caret.end || dismissed === token.start || !hub) return []
     const q = token.query
     if (token.trigger === '@') {
-      const people = hub.users
+      const everyone = ['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: x, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} `, glyph: '@' }))
+      // The roles this person may mention here, as Discord: a mentionable one, or any with Mention Everyone.
+      const any = can(P.MENTION_EVERYONE, channelId)
+      const roles = rolesIn(hub, store.channel(channelId))
+        .filter((r) => (r.mentionable || any) && r.name.toLowerCase().includes(q))
+        .slice(0, 3)
+        .map((r) => ({ key: r.id, label: r.name, hint: 'Everyone with this role', insert: `<@&${r.id}> `, glyph: <span style={r.color ? { color: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}>@</span> }))
+      // Only who is here, as Discord: this server's people, or the two of a direct message. Ten rows
+      // in all, and the roles and @everyone keep theirs.
+      const people = peopleIn(hub, store.channel(channelId))
         .filter((u) => (u.global_name ?? '').toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
-        .slice(0, 8)
+        .slice(0, 10 - roles.length - everyone.length)
         .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.username, insert: `<@${u.id}> `, glyph: '@' }))
-      const everyone = ['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: `@${x}`, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} ` }))
-      return [...people, ...everyone].slice(0, 10)
+      return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {
       return [...hub.channels.filter((c) => c.type === 0 || c.type === 5), ...hub.threads]
@@ -1107,7 +1199,11 @@ export function Composer({
     setPick(0)
   }
 
-  const addFiles = (files: FileList | File[]) => draftFiles.add(draftKey, files)
+  const addFiles = (files: FileList | File[]) => { glideRow.current = true; draftFiles.add(draftKey, files) }
+  const addRef = useRef(addFiles)
+  addRef.current = addFiles
+  // Files dragged anywhere over this chat, as Discord: the notice, and the drop comes here.
+  const dropping = useFileDrop(textarea, (files) => addRef.current(files))
   const changeUpload = (u: Upload, patch: Pick<Partial<Upload>, 'name' | 'description' | 'spoiler'>) => draftFiles.change(draftKey, u.key, patch)
   const removeUpload = (u: Upload) => draftFiles.remove(draftKey, [u.key])
 
@@ -1225,18 +1321,24 @@ export function Composer({
     // add (with the line it brings down under it) would be pushed off the screen; at least the
     // handle and the bar.
     const chat = textarea.current?.closest('.chat')?.querySelector<HTMLElement>('.messages')?.clientHeight
-    const room = chat === undefined ? Infinity : chat + (keyboard ? keyboardHeight() : 0) - 10 - (uploads.length ? 0 : 77 + 24) - 24
+    const room = chat === undefined ? Infinity : chat + (keyboard && !keyboardOverlay() ? keyboardHeight() : 0) - 10 - (uploads.length ? 0 : 77 + 24) - 24
     const height = Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
     setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift' })
   }
+  // Where the keyboard lies over the page the sheet takes no room and the box is lifted over it
+  // (keyboard.ts): closing lowers the box by that lift, and a keyboard on its way back keeps it.
   const closeAdding = (keyboard = false) => {
     if (keyboard) return void textarea.current?.focus()
+    keyboardStandIn(0)
     setAdding((a) => (!a || still() ? null : { ...a, phase: 'leaving' }))
   }
   // A tap in the box: the keyboard is on its way.
-  const yieldAdding = () => setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: keyboardShell() ? 'leaving' : 'yielding' }))
+  const yieldAdding = () => {
+    keyboardStandInYield()
+    setAdding((a) => (!a || still() ? null : a.phase === 'leaving' ? a : { ...a, phase: keyboardShell() ? 'leaving' : 'yielding' }))
+  }
   useEffect(() => {
     if (adding?.phase === 'leaving') {
       // On the keyboard's clock in the app (attach-sheet.css), else the sheet's own.
@@ -1276,7 +1378,7 @@ export function Composer({
   const togglePhoto = (photo: Photo) => {
     const have = uploads.find((u) => u.library?.id === photo.id)
     if (have) removeUpload(have)
-    else if (library) draftFiles.addLibrary(draftKey, photo, library.thumb(photo.id, THUMB))
+    else if (library) { glideRow.current = true; draftFiles.addLibrary(draftKey, photo, library.thumb(photo.id, THUMB)) }
   }
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
@@ -1519,6 +1621,7 @@ export function Composer({
             />
           )
         })()}
+        {dropping && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
         {!command && (
           <div
             className={`composer${dragging ? ' dropping' : ''}`}
@@ -1710,7 +1813,7 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => library && draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) })))} onFiles={addFiles} onClose={() => closeAdding()} />}
+      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} />}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>

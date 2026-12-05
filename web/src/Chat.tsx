@@ -6,6 +6,7 @@ import { memo, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { profileSheet } from './Profile.tsx'
+import { nameColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { Components, unshown, type Interact } from './components.tsx'
@@ -13,15 +14,17 @@ import { clickedLabel, markChosen } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers } from './Media.tsx'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
+import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
 import { keepsHead } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
 import { Markdown, toolKind, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, snowflakeGt, store, THREAD_TYPES, useStore, type Gap, mentionTotal, sessionCounts } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, type Gap, mentionTotal, sessionCounts } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
+import { FirstSteps } from './FirstSteps.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { extensions } from './extensions.tsx'
 import { renamer, renameThread } from './RenameThread.tsx'
@@ -43,11 +46,11 @@ import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type 
 import { can, isHubOwner, P } from './perms.ts'
 import { drawn, rendered, timed } from './perf.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
-import { keepReasoning, keptReasoning, useLiveActive, useLiveFact, useLiveRun, useShown } from './live-run.ts'
+import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { isPhone } from './viewport.ts'
-import { usePane } from './message-box.ts'
+import { focusBox, messageBox, usePane } from './message-box.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
@@ -64,7 +67,7 @@ const DEFER_TTL_MS = 15 * 60_000
 const SPEEDS = [1, 1.5, 2]
 
 // Discord's voice message: bars from the waveform for the width there is, filling as it plays
-// (drawn each frame, not on the media clock's quarter-second ticks), a click or drag on them
+// (read each frame, not on the media clock's quarter-second ticks), a click or drag on them
 // to seek, and the time left once started.
 function VoiceMessage({ url, duration, waveform }: { url: string; duration?: number; waveform?: string }) {
   const audio = useRef<HTMLAudioElement>(null)
@@ -86,17 +89,27 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
     watch.observe(el)
     return () => watch.disconnect()
   }, [failed])
+  const total = length || duration || 0
+  // Read each frame, drawn only when a bar fills or the time left changes by a second: no render
+  // of the message at every frame while it plays.
+  const steps = useRef({ bars: 0, total: 0 })
+  steps.current = { bars: bars.length, total }
   useEffect(() => {
     if (!playing) return
     let frame = 0
+    let shown = ''
     const tick = () => {
-      if (audio.current) setAt(audio.current.currentTime)
+      const t = audio.current?.currentTime
+      if (t !== undefined) {
+        const { bars: n, total: all } = steps.current
+        const key = `${Math.floor(t)} ${all ? Math.floor((t / all) * n + 0.5) : 0}`
+        if (key !== shown) { shown = key; setAt(t) }
+      }
       frame = requestAnimationFrame(tick)
     }
     tick()
     return () => cancelAnimationFrame(frame)
   }, [playing])
-  const total = length || duration || 0
   const progress = total ? Math.min(1, at / total) : 0
   const seek = (fraction: number) => {
     const el = audio.current
@@ -348,14 +361,17 @@ function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownCo
 }
 
 // `head`: the steps start their author's group, so they carry its head, as the first post does on Discord.
-function Steps({ messages, ctx, render, picked, tailOf = '', head }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head?: ReactNode }) {
+// Memoised, and given nothing that changes with the chat around it: a long agent thread holds
+// dozens of these, and each was drawn again for every hub event (14,000 times in 20 minutes in
+// a window left on one). `render` draws the rows only while messages are being picked.
+const Steps = memo(function Steps({ messages, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
   drawn('steps')
+  const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? nameColor(store.data.state, store.channel(channelId), messages[0]!.author.id) : undefined} /> : undefined
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   const all = stepEntries(messages)
-  // Working: a bot typing here, or its live feed running.
-  const feed = useLiveActive(tailOf)
-  const working = useWorking(tailOf).some((w) => w.bot) || feed
+  // Working: the thread's one live state (working.ts).
+  const working = useWork(tailOf).busy
   const live = working && !open && !holdsPick
   const lines = live && all.length > 1 ? all.slice(0, -1) : all
   if (live && all.length === 1)
@@ -389,7 +405,8 @@ function Steps({ messages, ctx, render, picked, tailOf = '', head }: { messages:
       {live && <LiveSteps entry={all.at(-1)!} ctx={ctx} threadId={tailOf} />}
     </div>
   )
-}
+})
+const NO_ROWS: RenderMessage = () => null
 
 // Discord's welcome lines, picked by the join time the way Discord does.
 const WELCOME = [
@@ -451,10 +468,14 @@ function systemLine(message: Message, name: string, place: 'thread' | 'group', g
 const QUICK = ['👍', '✅', '👀']
 // The message menu's row: the four emoji used last, made up from the toolbar's own when there are fewer.
 const menuQuick = () => [...new Set([...recentEmoji().filter((e) => !customName(e)), ...QUICK, '❤️'])].slice(0, 4)
+// The reaction a double tap on a message gives on a phone, as on Discord's iPhone app.
+const DOUBLE_TAP_KEY = 'emoji:double-tap'
+export const doubleTapEmoji = () => localStorage.getItem(DOUBLE_TAP_KEY) ?? QUICK[0]!
+const setDoubleTap = (emoji: string) => localStorage.setItem(DOUBLE_TAP_KEY, emoji)
 
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
-function MessageHead({ message, botName, onSheet, channelId, edited }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string }) {
+function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
   const users = useStore((d) => d.state!.users)
   const icons = useStore((d) => d.state!.machine_icons)
   const bots = useStore((d) => d.state!.machine_bots)
@@ -473,7 +494,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited }: { message
       <span className="author-avatar" onClick={author ? openProfile : undefined}>
         <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
       </span>
-      <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={profile?.color != null ? { color: `#${profile.color.toString(16).padStart(6, '0')}` } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
+      <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
       </span>
       {message.author.bot && <span className="bot-tag">BOT</span>}
@@ -487,6 +508,31 @@ function MessageHead({ message, botName, onSheet, channelId, edited }: { message
 // One message row. Memoised, and it reads only the hub data it shows: the workspace
 // state object is replaced by every message anywhere, and redrawing every row for that
 // was the main cost of a new message in a long chat.
+// What every message row shows of the workspace, read once by the chat and handed to its rows:
+// each row asked the store for each of these on every hub event, six questions a row.
+type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string) => string | undefined }
+function useRowFacts(channelId: string): RowFacts {
+  const me = useStore((d) => d.state!.me.id)
+  const users = useStore((d) => d.state!.users)
+  const icons = useStore((d) => d.state!.machine_icons)
+  const bots = useStore((d) => d.state!.machine_bots)
+  const guildName = useStore((d) => d.state!.guild.name)
+  const bookmarks = useStore((d) => d.bookmarks !== null)
+  const myRoles = useStore((d) => rolesHere(d.state, channelId))
+  const roles = useStore((d) => d.state!.roles)
+  const members = useStore((d) => d.state!.members)
+  // Kept per person until a role, a member or a profile changes: a row asks for its author's only.
+  const nameColors = useMemo(() => {
+    const known = new Map<string, string | undefined>()
+    return (userId: string) => {
+      if (!known.has(userId)) known.set(userId, nameColor(store.data.state!, store.channel(channelId), userId))
+      return known.get(userId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read live; these say when a colour may have changed
+  }, [roles, members, users, channelId])
+  return useMemo(() => ({ me, users, icons, bots, guildName, bookmarks, myRoles, nameColor: nameColors }), [me, users, icons, bots, guildName, bookmarks, myRoles, nameColors])
+}
+
 const MessageItem = memo(function MessageItem({
   message,
   compact,
@@ -504,7 +550,9 @@ const MessageItem = memo(function MessageItem({
   feed = false,
   switched,
   replying = false,
+  facts,
 }: {
+  facts: RowFacts
   feed?: boolean
   /** The owner is replying to this message: it stays highlighted while the reply bar is up. */
   replying?: boolean
@@ -526,12 +574,10 @@ const MessageItem = memo(function MessageItem({
   onError: (text: string) => void
 }) {
   drawn('message')
-  const me = useStore((d) => d.state!.me.id)
-  const users = useStore((d) => d.state!.users)
-  const icons = useStore((d) => d.state!.machine_icons)
-  const bots = useStore((d) => d.state!.machine_bots)
-  const guildName = useStore((d) => d.state!.guild.name)
-  const inThread = useStore((d) => Boolean(d.state?.threads.some((t) => t.id === message.channel_id)))
+  const { me, users, icons, bots, guildName, bookmarks, myRoles } = facts
+  // By the id index: every row asks on every hub event, and a search of the threads made each
+  // event cost a search of hundreds of threads for each row in the open chat.
+  const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, message.channel_id)))
   const [editing, setEditing] = useState<string | null>(null)
   const answeredFrom = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
@@ -543,6 +589,9 @@ const MessageItem = memo(function MessageItem({
     ;(row?.querySelector<HTMLElement>('.select-trigger:not(:disabled)') ?? row)?.focus({ preventScroll: true })
   }, [message.components, message.id])
   const [picker, setPicker] = useState<DOMRect | null>(null)
+  // The emoji picker opened from the phone sheet's Edit: it chooses the double tap's reaction.
+  const [tapPicker, setTapPicker] = useState<DOMRect | null>(null)
+  const dmsOn = useStore((d) => Boolean(d.state?.private_channels))
   const [dialog, setDialog] = useState<'thread' | 'forward' | null>(null)
   useEffect(() => {
     editors.set(message.id, () => {
@@ -559,7 +608,6 @@ const MessageItem = memo(function MessageItem({
   const canManage = can(P.MANAGE_MESSAGES, channelId)
   const mine = message.author.id === me
   const pinOk = can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)
-  const bookmarks = useStore((d) => d.bookmarks !== null)
   const bookmarked = useStore(() => store.isBookmarked(message.id))
   const toggleBookmark = () => void store.toggleBookmark(channelId, message.id).catch((e: Error) => onError(e.message))
   const name = authorName(bots, message.author, message.author.bot ? botName : null)
@@ -596,6 +644,9 @@ const MessageItem = memo(function MessageItem({
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
   const recording = spoken ? recordingOf(message) : undefined
   const needs = !ask && !used && !privateReply && current && message.author.bot && (hasOpenComponents(message.components) || (message.content.includes(`<@${me}>`) && !FOOTER.test(message.content)))
+  // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
+  // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
+  const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
@@ -612,8 +663,68 @@ const MessageItem = memo(function MessageItem({
       return false
     }
   }
+  const addReaction = (at: SheetAt) => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0))
+  const mention = () => {
+    const box = messageBox()
+    if (!box) return
+    focusBox(box)
+    const text = `<@${message.author.id}> `
+    if (!document.execCommand('insertText', false, text)) {
+      box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }
+  const remind = (at: SheetAt) => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)))
+  // Discord's iPhone sheet (from its capture): no title, the message is in view; the row of quick
+  // reactions ending in Add reaction (our four, kept); the double tap line; then cards in Discord's
+  // order: reply and forward; copy, unread, pin, bookmark, reminder, message and mention the author,
+  // link; delete in red. What Vocorum has and that sheet lacks comes after Discord's own in its card.
+  const phoneMenu = (at: SheetAt): SheetSpec => {
+    const person = !message.author.bot && !mine && dmsOn
+    return {
+      at,
+      title: name,
+      headless: true,
+      lead: (finish) => [
+        ...menuQuick().map((emoji) => (
+          <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
+            <Emoji emoji={emoji} />
+          </button>
+        )),
+        <button key="add" className="sheet-quick add" onClick={() => finish(() => addReaction(at))} aria-label="Add reaction">
+          <Icon name="smile" size={24} />
+        </button>,
+        <p key="tap" className="sheet-double-tap">
+          Double tap a message to <Emoji emoji={doubleTapEmoji()} />{' '}
+          <button className="sheet-double-tap-edit" onClick={() => finish(() => setTapPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)))}>Edit</button>
+        </p>,
+      ],
+      groups: [
+        [
+          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: () => setEditing(message.content) }] : []),
+          { label: 'Reply', icon: 'reply', run: () => onReply(message) },
+          ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
+          ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
+        ],
+        [
+          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
+          { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          ...(pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => void api.pin(channelId, message.id, !message.pinned).catch((e: Error) => onError(e.message)) }] : []),
+          ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, chevron: true, run: () => remind(at) }] : []),
+          ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {}) }] : []),
+          ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
+          { label: 'Copy Message Link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          { label: 'Copy Message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) },
+          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
+        ],
+        mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+      ],
+    }
+  }
   const openMenu = (at: SheetAt) =>
-    onSheet({
+    isPhone() ? onSheet(phoneMenu(at)) : onSheet({
       at,
       title: name,
       lead: (finish) => menuQuick().map((emoji) => (
@@ -654,7 +765,27 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void api.remove(channelId, message.id).catch((e: Error) => onError(e.message)) }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
-  const press = usePress(openMenu)
+  const held = usePress(openMenu)
+  // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
+  const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu]') ? undefined : held.onContextMenu(e)) }
+  // A phone's double tap on the message reacts with the chosen emoji (Discord's iPhone app); a tap
+  // on a link, a button or a picture stays theirs. Already given, it stays.
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
+  const tapTwice = (e: React.MouseEvent) => {
+    if (!isPhone() || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
+    const now = performance.now(), last = lastTap.current
+    lastTap.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30 ? null : { t: now, x: e.clientX, y: e.clientY }
+    if (lastTap.current) return
+    const emoji = doubleTapEmoji()
+    if (!mineOn(emoji)) toggle(emoji)
+  }
+  // Both watch the pointer move on the row: the hold, which a finger that moves gives up (a swipe, a
+  // slow drag), and the hover bar. Spread one after the other, the bar's took the hold's place, and a
+  // finger held down while it moved opened the message's menu half a second into a swipe.
+  const moved = (e: React.PointerEvent<HTMLElement>) => {
+    if (!privateReply) held.onPointerMove(e)
+    warm.onPointerMove(e)
+  }
   // A focused message takes Discord's keys: arrows move, R reply, E edit, P pin,
   // + react, Delete delete, Esc back to the message box.
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -725,17 +856,20 @@ const MessageItem = memo(function MessageItem({
     <>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? ' sending' : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} tabIndex={-1} onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : markOnAlt}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? ' sending' : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={moved} tabIndex={-1} onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
             <span className="reply-spine" />
-            <span className="reply-avatar">
-              <Avatar id={reference.author.id} name={reference.author.global_name ?? reference.author.username} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} src={reference.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
+            {/* One run of text: a desktop lays its parts out in a row, a phone wraps them to two lines. */}
+            <span className="reply-line">
+              <span className="reply-avatar">
+                <Avatar id={reference.author.id} name={authorName(bots, reference.author, reference.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} src={reference.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
+              </span>
+              <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</strong>
+              <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
+              {!reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
             </span>
-            <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</strong>
-            <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
-            {!reference.content && (reference.attachments.length > 0 || reference.embeds.length > 0) && <Icon name="image" size={16} className="reply-media" />}
           </div>
         ) : (
           <div className="reply-preview missing" onClick={() => onJump(replyId)}>
@@ -757,7 +891,7 @@ const MessageItem = memo(function MessageItem({
       )}
       {compact && <span className="row-time" title={stamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
-        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
+        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><Icon name="mic" size={16} />Voice note</div>}
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <div className="edit-box">
@@ -811,6 +945,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         ) : null}
         {picker && <EmojiPicker anchor={picker} guildId={store.guildOf(channelId)} onPick={(e) => !mineOn(e) && toggle(e)} onClose={() => setPicker(null)} />}
+        {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
         {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread messageId={message.id} threadId={(message as Message & { thread?: { id: string } }).thread?.id} ctx={ctx} />}
       </div>
       {hot && !privateReply && <div className="message-actions" role="toolbar" aria-label="Message actions">
@@ -927,7 +1062,7 @@ function StarterThread({ messageId, threadId, ctx }: { messageId: string; thread
 
 function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: Channel }) {
   const session = useStore((d) => d.sessions[id])
-  const last = thread?.last_message_id
+  const last = useLast(thread?.id)
   const count = thread?.message_count
   return (
     <a
@@ -1097,6 +1232,8 @@ function feedItems(list: Message[]): FeedItem[] {
 }
 
 const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text)
+// Discord's iPhone app names a thread in quotes; a long name loses its end and the closing quote.
+const threadQuote = (title: string) => `"${title.length > 22 ? clip(title, 22) : `${title}"`}`
 
 function ago(iso: string): string {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
@@ -1147,24 +1284,6 @@ function Run({ messages, render, picked }: { messages: Message[]; render: Render
 // Who is typing or working in a chat, kept current as each entry expires. The two
 // indicators below are their own components: typing arrives every few seconds for as long
 // as an agent works, and it must redraw a line of text, never the message list.
-function useWorking(channelId: string) {
-  const typing = useStore((d) => d.typing[channelId])
-  const users = useStore((d) => d.state?.users)
-  const [, expired] = useState(0)
-  const now = Date.now()
-  const live = Object.entries(typing ?? {}).filter(([, until]) => until > now)
-  const next = live.length ? Math.min(...live.map(([, until]) => until)) : 0
-  useEffect(() => {
-    if (!next) return
-    const id = window.setTimeout(() => expired((n) => n + 1), Math.max(0, next - Date.now()) + 20)
-    return () => window.clearTimeout(id)
-  }, [next])
-  return live.map(([id]) => {
-    const user = users?.find((u) => u.id === id)
-    return { name: authorName(store.data.state?.machine_bots, user, machineOf(store.data.state, store.channel(channelId))), bot: Boolean(user?.bot) }
-  })
-}
-
 // Discord's typing dots, in the busy colour.
 const WorkingDots = () => <span className="working-dots" aria-hidden="true"><i /><i /><i /></span>
 
@@ -1182,23 +1301,23 @@ function Thinking({ name, since }: { name: string; since: string }) {
     : <div className="thinking" role="status"><WorkingDots /><em>{name} is thinking…</em></div>
 }
 
-// How long since the agent's last message while it works, so a long tool or a long think still
-// reads as alive. It sits on the line above the message box, which keeps its place: nothing
-// joins or leaves the end of the chat while the agent runs.
-function WorkingFor({ since }: { since: string | undefined }) {
+// How long the run has gone, from its own start (working.ts), never from its last message or
+// typing. It sits on the line above the message box, which keeps its place: nothing joins or
+// leaves the end of the chat while the agent runs.
+function WorkingFor({ work }: { work: Work }) {
   const [, tick] = useState(0)
   useEffect(() => {
     const id = window.setInterval(() => tick((n) => n + 1), 1000)
     return () => window.clearInterval(id)
   }, [])
-  const s = since ? Math.max(0, Math.floor((Date.now() - new Date(since).getTime()) / 1000)) : 0
+  const s = Math.floor(work.elapsed() / 1000)
   return <span className="working-for"> · {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}</span>
 }
 
 // The header's second line: who is working, else what the caller shows there.
 function WorkingTitle({ channelId, children }: { channelId: string; children: ReactNode }) {
-  const working = useWorking(channelId)
-  return working.length > 0 ? <span className="chat-sub">{working[0]!.name} is working</span> : <>{children}</>
+  const work = useWork(channelId)
+  return work.busy ? <span className="chat-sub">{work.names[0]} is working</span> : <>{children}</>
 }
 
 // Above the message box: who is working or typing, else what is scheduled here. The line lies
@@ -1207,15 +1326,13 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
 // sleeps (SendWay.tsx). On a desktop as on a phone the line is above the message box, never inside
 // its panel.
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
-  const working = useWorking(channelId)
-  // When the newest message came, for how long the agent has been at it since.
-  const since = useStore((d) => d.messages[channelId]?.list.findLast((m) => !m.board_carrier)?.timestamp)
+  const work = useWork(channelId)
   const offered = useDeliveryOffered(channelId)
-  const said = working.length > 0 && (
+  const said = work.names.length > 0 && (
     <>
-      {working.some((w) => w.bot) ? <WorkingDots /> : <span className="busy-dot" />}
+      {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
       <span className="num">
-        <strong>{working.map((w) => w.name).join(', ')}</strong> {working.some((w) => w.bot) ? <>is working<WorkingFor since={since} /></> : 'is typing'}
+        <strong>{work.names.join(', ')}</strong> {work.busy ? <>is working<WorkingFor work={work} /></> : 'is typing'}
       </span>
     </>
   )
@@ -1316,6 +1433,8 @@ export function Chat({
   const place = useRef(jumpTo ? undefined : places.get(channel.id))
   const history = useMessageHistory(channel.id, entry, scroller, follow)
   const isThread = THREAD_TYPES.has(channel.type)
+  // The hub's owner, before any machine has connected: the start of a channel shows what to do first.
+  const firstRun = useStore((d) => d.state?.hub_owner === true && d.state.machines.length === 0)
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const sendOk = can(isThread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES, channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
@@ -1385,9 +1504,10 @@ export function Chat({
   // Marking a message unread moves the line to it.
   const heldAt = useStore((d) => d.held[channel.id])
   const seen = useStore((d) => d.seen[channel.id])
+  const last = useLast(channel.id)
   // A chat remounts on navigation. Keep the initial backlog bounded to what was
   // there on entry; later arrivals follow the live read cursor.
-  const [onEntry] = useState(() => ({ after: seen, through: channel.last_message_id }))
+  const [onEntry] = useState(() => ({ after: seen, through: last }))
   // For the stall log: how long a chat that had to be fetched took to show its messages.
   const fetching = useRef(entry?.list.length ? 0 : performance.now())
   useLayoutEffect(() => {
@@ -1433,7 +1553,7 @@ export function Chat({
     }
   }, [channel.id, channel.name])
 
-  // An arrival changes channel.last_message_id even when the reader is pages
+  // An arrival moves the channel's last message id even when the reader is pages
   // back or in another app. Acknowledge only a committed, visible tail.
   const renderedTail = useRef<Message | undefined>(undefined)
   // Back from a sleep, until the newest page is in: messages may be missing above the newest
@@ -1464,7 +1584,7 @@ export function Chat({
     const inPlace = opened.current === channel.id
     opened.current = channel.id
     void store.loadMessages(channel.id, { inPlace }).catch((e: Error) => { if (!inPlace) setToast(e.message) })
-  }, [channel.id, channel.last_message_id])
+  }, [channel.id, last])
   // A gap opened under the reader (back from sleep): like Discord, they stay where they were,
   // even if that was the bottom, and the jump bar takes them to the newest.
   const gapKey = entry?.gaps?.map((g) => g.after).join() ?? ''
@@ -1666,8 +1786,15 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jumpTo?.nonce])
 
-  const byId = new Map(list.map((m) => [m.id, m]))
-  const rows: FeedItem[] = output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps)
+  const byId = useMemo(() => new Map(list.map((m) => [m.id, m])), [list])
+  // Grouped again only when the messages change (or the day, for "Today"): the chat is drawn
+  // again for many events that change none of them, and grouping reads every message.
+  const today = new Date().toDateString()
+  const rows: FeedItem[] = useMemo(
+    () => (output ? feedItems(list.filter((m) => m.id !== panel?.id && m.type !== 6)) : items(list, entry?.gaps)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [output, list, panel?.id, entry?.gaps, today],
+  )
   // A gap's bar goes under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
   // message since deleted.
@@ -1725,12 +1852,13 @@ export function Chat({
   // nothing it shows has changed. They call the latest versions of these functions.
   const latest = useRef({ jump, onResult, start: selection.start })
   latest.current = { jump, onResult, start: selection.start }
+  const facts = useRowFacts(channel.id)
   const rowJump = useCallback((id: string) => void latest.current.jump(id), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
   const rowSelect = useCallback((id: string) => latest.current.start(id), [])
   const message = (m: Message, compact: boolean, inPanel = false, switched?: Message) => {
     const allowed = selectable(m)
-    const row = <MessageItem key={m.id} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} onJump={rowJump} onResult={rowResult} onError={setToast} switched={switched} />
+    const row = <MessageItem key={m.id} facts={facts} feed={output} current={!inPanel && (!lastOwnerId || snowflakeGt(m.id, lastOwnerId))} botName={botName} onSheet={setSheet} onSelect={allowed ? rowSelect : undefined} message={m} compact={compact} ctx={ctx} channelId={channel.id} reference={byId.get(replyTarget(m) ?? '')} onReply={startReply} replying={replyTo?.id === m.id} onJump={rowJump} onResult={rowResult} onError={setToast} switched={switched} />
     return selection.picked ? <PickRow key={m.id} message={m} allowed={allowed} selection={selection}>{row}</PickRow> : row
   }
 
@@ -1977,14 +2105,20 @@ export function Chat({
                   : `This is the start of #${title}.`}
                 {!isThread && topic ? ` ${topic}` : ''}
               </p>
+              {firstRun && !isThread && (
+                <div className="start-steps">
+                  <p>Agents post here once a machine is connected. Run the commands on the hub computer.</p>
+                  <FirstSteps />
+                </div>
+              )}
             </div>
           )}
           {gapBars.get(-1)?.map(gapBar)}
           {rows.map((item, at) => {
             const render = () => {
-              const head = (item.kind === 'retries' || item.kind === 'steps') && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} /> : undefined
+              const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
-              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={head} />
+              if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
               if (item.kind === 'day')
                 return (
                   <div key={item.id} className="day-divider">
@@ -2105,7 +2239,7 @@ export function Chat({
           <Profiler id="composer" onRender={rendered}>
             <Composer
               channelId={channel.id}
-              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? (isPhone() ? clip(title, 22) : `"${title}"`) : `#${channel.name ?? ''}`}`}
+              placeholder={adminHere && !isThread ? 'Ask your admin agent' : `Message ${dm ? `@${title}` : isThread ? (isPhone() ? threadQuote(title) : `"${title}"`) : `#${channel.name ?? ''}`}`}
               commands={store.commandsFor(channel.id)}
               channels={state.channels.filter((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === (channel.guild_id ?? state.guild.id) && can(P.VIEW_CHANNEL, c)).map((c) => ({ id: c.id, name: c.name ?? '' }))}
               replyTo={replyTo}

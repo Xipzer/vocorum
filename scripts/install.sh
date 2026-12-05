@@ -74,7 +74,7 @@ fi
 
 cd "$HOME_DIR"
 log=$(mktemp)
-# The first run installs the packages (about 470 MB) and builds the app: a minute or two.
+# The first run installs the packages (about 290 MB) and builds the app: a minute or two.
 "$NODE" bin/vocorum.js setup --open 2>&1 | tee "$log"
 # Setup's last lines name the address only when it finished.
 url=$(sed -n 's/^Open \(http[^ ]*\) in a browser.*/\1/p' "$log" | tail -1)

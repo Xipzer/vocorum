@@ -48,7 +48,7 @@ curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/instal
 irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -NoBrowser
 ```
 
-On a computer that never installed it, the first run downloads about 470 MB of packages and
+On a computer that never installed it, the first run downloads about 290 MB of packages and
 builds the app: allow 5 minutes. With a warm package cache it takes seconds.
 
 **Check:** setup's last lines include `Open http://localhost:<port> in a browser on this
@@ -99,7 +99,8 @@ passkey. For more locked-down levels follow `.agents/skills/vocorum-security/SKI
   reads or changes their Discord).
 - **Agents that post here (Kimaki):** `vocorum kimaki setup <machine>` on each machine that
   runs one; the welcome page shows the same command.
-- **The desktop app on this computer:** `vocorum pair <name> --here`.
+- **The desktop app on this computer:** after step 3 (the app connects the way other devices
+  do), `vocorum pair <name> --here`.
 - **Updates:** the hub tells its owner in the app (Settings > Updates); `vocorum update`
   does the same from the terminal.
 

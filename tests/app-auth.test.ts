@@ -138,9 +138,25 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   await new Promise((resolve) => ws.once('open', resolve))
   const listed = async () => (await (await app('/client/devices', { token })).json()).devices.find((d: { id: string }) => d.id === device.id)
   expect(await listed()).toMatchObject({ kind: 'app', online: true, push: true })
+  expect((await listed()).app).toBeUndefined()
 
-  // Minimised: the mention arrives as NOTIFY, with the push payload.
-  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false } }))
+  // Minimised: the mention arrives as NOTIFY, with the push payload. The app says what it is with its focus.
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios' } } }))
+  await waitFor(async () => Boolean((await listed()).app))
+  expect((await listed()).app).toEqual({ version: '0.2.55', build: '412', platform: 'ios', at: expect.any(Number) })
+  // A newer app on the same device replaces it; what is not a version is ignored.
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.56' } } }))
+  await waitFor(async () => (await listed()).app.version === '0.2.56')
+  expect((await listed()).app).toMatchObject({ version: '0.2.56', build: null, platform: null })
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '<script>' } } }))
+  // The shell says it in a header when it connects: with a build (iOS) or without.
+  for (const [header, app] of [['0.2.57; build 2612050014; ios', { version: '0.2.57', build: '2612050014', platform: 'ios' }], ['0.2.58; windows', { version: '0.2.58', build: null, platform: 'windows' }]] as const) {
+    const again = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN, 'x-vocorum-app': header } })
+    await new Promise((resolve) => again.once('open', resolve))
+    await waitFor(async () => (await listed()).app.version === app.version)
+    expect((await listed()).app).toMatchObject(app)
+    again.close()
+  }
   await waitFor(() => t.hub.presence.visibleDevices(t.config.ownerUserId).size === 0)
   const mention = await general.send(`<@${t.config.ownerUserId}> the build finished`)
   const notify = await waitFor(() => events.find((e) => e.t === 'NOTIFY'))

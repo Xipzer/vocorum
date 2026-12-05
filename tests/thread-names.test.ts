@@ -87,6 +87,14 @@ test('the role line: the machine bot or the owner sets it, every device hears it
   expect((await state(th.id)).role_line).toBe(long)
   await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { role_line: null } })
   expect((await state(th.id)).role_line).toBeNull()
+  // A bot reads what a device set: all the threads of its servers, or one.
+  await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { role_line: 'Set from his phone' } })
+  const read = async (query = '') => ((await (await fetch(`${t.hub.localUrl}/hub/threads/meta${query}`, { headers: { authorization: `Bot ${token}` } })).json()) as { threads: Array<Record<string, unknown>> }).threads
+  expect((await read()).find((row) => row['thread'] === th.id)).toEqual({ thread: th.id, name: 'role line', original_title: 'role line', role_line: 'Set from his phone', lifecycle: null, machine })
+  expect(await read(`?thread=${th.id}`)).toHaveLength(1)
+  expect((await read()).length).toBeGreaterThan(1)
+  expect((await fetch(`${t.hub.localUrl}/hub/threads/meta?thread=x`, { headers: { authorization: `Bot ${token}` } })).status).toBe(400)
+  await owner.json(`/client/channels/${th.id}`, { method: 'PATCH', json: { role_line: null } })
   expect((await hub(`/hub/threads/${th.id}/meta`, 'PUT', { role_line: 5 })).status).toBe(400)
   expect((await hub('/hub/threads/123/meta', 'PUT', { role_line: 'x' })).status).toBe(404)
 })

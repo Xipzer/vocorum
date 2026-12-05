@@ -84,6 +84,8 @@ import './composer.css'
 import './attach-sheet.css'
 import './image-editor.css'
 import './settings.css'
+// The chat on a phone, measured against Discord's iPhone app: after the surfaces it adjusts.
+import './phone-chat.css'
 // 3. Components.
 import './threads-panel.css'
 import './thread-filter.css'
@@ -100,5 +102,6 @@ import './send-choices.css'
 import './board-requests.css'
 import './resume.css'
 import './rename-thread.css'
+import './calm-lists.css'
 // 4. Themes.
 import './theme-og.css'

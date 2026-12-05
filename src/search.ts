@@ -37,6 +37,10 @@ const SCHEMA = [
 const INDEX_VERSION = '4'
 // A Workspace Board's carrier message is not in the chat, so it never counts as a mention.
 const NOT_CARRIER = 'message_id NOT IN (SELECT message FROM panels)'
+// Mentions a person dismissed are gone from their list and counts on every device. Kept apart
+// from the index: rebuilding the index must not bring them back.
+const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT NOT NULL, message_id TEXT NOT NULL, channel_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, message_id)) WITHOUT ROWID'
+const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
 
@@ -57,6 +61,8 @@ type Row = {
   // index so gives each of today's readers a mention row for old mirrored @everyone messages too
   // (read ones do not count as unread).
   mentionEveryone?: boolean
+  // Discord's `mention_roles` as JSON: it mentions the readers of its channel who hold one of them.
+  mentionRoles?: string
 }
 
 export type SearchQuery = {
@@ -186,6 +192,7 @@ export class SearchIndex {
       await this.db.execute({ sql: "INSERT INTO search_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", args: [INDEX_VERSION] })
     }
     for (const statement of SCHEMA) await this.db.execute(statement)
+    await this.db.execute(DISMISSALS)
     // In the background: a rebuild of a large index must not hold up the hub's start.
     this.backfilling = this.backfill().catch((error) => console.error('[search]', error))
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
@@ -261,7 +268,12 @@ export class SearchIndex {
     const bots = new Set((await this.hub.twin.prisma.user.findMany({ where: { id: { in: authorIds }, bot: true }, select: { id: true } })).map((u) => u.id))
     const everyone = new Map<string, string[]>()
     for (const { channelId } of rows.filter((row) => row.mentionEveryone)) if (!everyone.has(channelId)) everyone.set(channelId, await this.hub.notifications.readers(channelId))
-    await this.db.batch(rows.flatMap((row) => this.statements(row, bots.has(row.authorId), (row.mentionEveryone && everyone.get(row.channelId)) || [])), 'write')
+    const byRole = new Map<string, string[]>()
+    for (const row of rows) {
+      const roles = listedMentions(row.mentionRoles)
+      if (roles.length) byRole.set(row.id, await this.hub.notifications.holders(row.channelId, roles))
+    }
+    await this.db.batch(rows.flatMap((row) => this.statements(row, bots.has(row.authorId), [...((row.mentionEveryone && everyone.get(row.channelId)) || []), ...(byRole.get(row.id) ?? [])])), 'write')
   }
 
   private statements(row: Row, bot: boolean, everyone: string[]): InStatement[] {
@@ -329,7 +341,7 @@ export class SearchIndex {
       if (column) where.push(`i.${column} = 1`)
     }
     if (query.mentionsMe) {
-      where.push('i.id IN (SELECT CAST(message_id AS INTEGER) FROM message_mentions WHERE user_id = ?)')
+      where.push(`i.id IN (SELECT CAST(message_id AS INTEGER) FROM message_mentions WHERE user_id = ? AND ${NOT_DISMISSED})`)
       args.push(userId)
     }
     if (query.before !== null) {
@@ -366,7 +378,7 @@ export class SearchIndex {
   // one (what the badges count), then read ones from the last `days`.
   async mentions(userId: string, channels: Set<string>, read: Record<string, string>, { days = 14, limit = 100 }: { days?: number; limit?: number } = {}) {
     const rows = await this.db.execute({
-      sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} ORDER BY ts DESC`,
+      sql: `SELECT message_id, channel_id, ts FROM message_mentions WHERE user_id = ? AND channel_id IN (SELECT value FROM json_each(?)) AND ${NOT_CARRIER} AND ${NOT_DISMISSED} ORDER BY ts DESC`,
       args: [userId, JSON.stringify([...channels])],
     })
     const since = Date.now() - days * DAY
@@ -378,12 +390,46 @@ export class SearchIndex {
 
   // Unread mentions of a user per channel, against their read positions.
   async mentionCounts(userId: string, read: Record<string, string>, channels: Set<string>): Promise<Record<string, number>> {
-    const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER}`, args: [userId] })
+    const rows = await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_CARRIER} AND ${NOT_DISMISSED}`, args: [userId] })
     const counts: Record<string, number> = {}
     for (const r of rows.rows) {
       const channel = String(r['channel_id'])
       if (channels.has(channel) && compareSnowflakes(String(r['message_id']), read[channel] ?? '') > 0) counts[channel] = (counts[channel] ?? 0) + 1
     }
     return counts
+  }
+  // Dismisses a person's mentions (or brings them back): the messages named, every mention in one
+  // chat, or every mention older than a message, in one server if named. Only in chats they can
+  // see. Answers the message ids it touched, so an undo can name exactly those.
+  async dismissMentions(userId: string, channels: Set<string>, pick: { messageIds?: string[]; channelId?: string; before?: string; guildChannels?: Set<string> }, restore = false): Promise<string[]> {
+    const mine = restore
+      ? (await this.db.execute({ sql: 'SELECT message_id, channel_id FROM mention_dismissals WHERE user_id = ?', args: [userId] })).rows
+      : (await this.db.execute({ sql: `SELECT message_id, channel_id FROM message_mentions WHERE user_id = ? AND ${NOT_DISMISSED}`, args: [userId] })).rows
+    const named = pick.messageIds ? new Set(pick.messageIds) : null
+    const picked = mine
+      .map((r) => ({ id: String(r['message_id']), channel: String(r['channel_id']) }))
+      .filter((m) => channels.has(m.channel))
+      .filter((m) => (named ? named.has(m.id) : pick.channelId ? m.channel === pick.channelId : pick.before ? compareSnowflakes(m.id, pick.before) < 0 && (!pick.guildChannels || pick.guildChannels.has(m.channel)) : false))
+    if (picked.length === 0) return []
+    const at = Date.now()
+    // In pieces: a clear of years of mentions is thousands of rows.
+    for (let i = 0; i < picked.length; i += 200) {
+      const piece = picked.slice(i, i + 200)
+      await this.db.batch(piece.map((m) => (restore ? { sql: 'DELETE FROM mention_dismissals WHERE user_id = ? AND message_id = ?', args: [userId, m.id] } : { sql: 'INSERT OR IGNORE INTO mention_dismissals (user_id, message_id, channel_id, at) VALUES (?, ?, ?, ?)', args: [userId, m.id, m.channel, at] })), 'write')
+    }
+    if (!restore) return picked.map((m) => m.id)
+    // Brought back: only those that still mention them (a mention edited out of its message since
+    // has nothing to come back; its dismissal is forgotten all the same).
+    const still = new Set<string>()
+    for (let i = 0; i < picked.length; i += 200) {
+      const piece = picked.slice(i, i + 200).map((m) => m.id)
+      for (const r of (await this.db.execute({ sql: `SELECT message_id FROM message_mentions WHERE user_id = ? AND message_id IN (${piece.map(() => '?').join(',')})`, args: [userId, ...piece] })).rows) still.add(String(r['message_id']))
+    }
+    return picked.map((m) => m.id).filter((id) => still.has(id))
+  }
+
+  // A message is gone: so is what was kept about its mention.
+  async forgetDismissals(messageIds: string[]) {
+    for (let i = 0; i < messageIds.length; i += 200) await this.db.execute({ sql: `DELETE FROM mention_dismissals WHERE message_id IN (${messageIds.slice(i, i + 200).map(() => '?').join(',')})`, args: messageIds.slice(i, i + 200) })
   }
 }

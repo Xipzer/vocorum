@@ -4,6 +4,6 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx"
   },
-  "include": ["tests/*.browser.test.ts", "tests/highlight.test.ts", "tests/thread-list.test.ts", "tests/perf.test.ts", "tests/steps.test.ts", "tests/text.test.ts", "tests/board-blocks-render.test.ts", "tests/draft-files.test.ts", "tests/draft-library.test.ts", "tests/resume.test.ts"],
+  "include": ["tests/*.browser.test.ts", "tests/highlight.test.ts", "tests/thread-list.test.ts", "tests/perf.test.ts", "tests/steps.test.ts", "tests/text.test.ts", "tests/board-blocks-render.test.ts", "tests/draft-files.test.ts", "tests/draft-library.test.ts", "tests/resume.test.ts", "tests/mention-fold.test.ts"],
   "exclude": []
 }

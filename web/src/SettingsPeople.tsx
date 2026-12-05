@@ -7,12 +7,12 @@
 import { qrMatrix } from '../../src/qr.ts'
 import { useState } from 'react'
 import { api, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
-import { shareOrigin } from './native.ts'
+import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, P, PERMISSION_GROUPS } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
-import { store, THREAD_TYPES } from './store.ts'
+import { store, THREAD_TYPES, usePresence } from './store.ts'
 import { Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 
 const fmtTime = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -265,12 +265,14 @@ export function RolesPage({ state }: { state: HubState }) {
   )
   return (
     <Page title="Roles">
-      <Group note="Roles group people and bots and decide what they can do. Higher roles come first; you can manage the ones below your own highest role.">
-        <div className="settings-actions">
+      <Group
+        note="Roles group people and bots and decide what they can do. Higher roles come first; you can manage the ones below your own highest role."
+        action={
           <button className="button small primary" disabled={!ctx.canRoles} onClick={create}>
             Create role
           </button>
-        </div>
+        }
+      >
         <Feedback text={feedback.text} />
       </Group>
       <section className="settings-channel-group" aria-label="Roles">
@@ -313,7 +315,15 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
       setOpen(false)
     })
   return (
-    <Group title="Invite a person" note="A new account on this hub, with a pairing code for their first device. They join this server; give them roles below.">
+    <Group
+      title="Invite a person"
+      note="A new account on this hub, with a pairing code for their first device. They join this server; give them roles below."
+      action={!open && (
+        <button className="button small primary" onClick={() => (setOpen(true), setResult(null))}>
+          Invite a person
+        </button>
+      )}
+    >
       {result && <CodeCard code={result.code} expires={result.expires} note={`Send it to ${result.name}. They open Vocorum on their device and enter it under New device.`} />}
       {open ? (
         <form
@@ -346,11 +356,8 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
           </div>
         </form>
       ) : (
-        <div className="settings-actions">
-          <button className="button medium primary" onClick={() => (setOpen(true), setResult(null))}>
-            Invite a person
-          </button>
-          {candidates.length > 0 && (
+        candidates.length > 0 && (
+          <div className="settings-actions">
             <select
               className="settings-input settings-select"
               aria-label="Add someone already on the hub"
@@ -370,8 +377,8 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
                 </option>
               ))}
             </select>
-          )}
-        </div>
+          </div>
+        )
       )}
       {!open && <Feedback text={feedback.text} />}
     </Group>
@@ -384,7 +391,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
   const [removing, setRemoving] = useState(false)
   const me = member.user_id === state.me.id
   const isOwner = ctx.guild.owner_id === member.user_id
-  const status = state.presence?.[member.user_id]?.status ?? (me ? 'online' : 'offline')
+  const status = usePresence(member.user_id)?.status ?? (me ? 'online' : 'offline')
   const held = ctx.roles.filter((r) => member.roles.includes(r.id)).sort((a, b) => b.position - a.position)
   const addable = ctx.roles.filter((r) => ctx.manageable(r) && !member.roles.includes(r.id) && (ctx.grantable(bits(r.permissions)) || bits(r.permissions) === 0n))
   const setRoles = (roles: string[]) =>
@@ -688,10 +695,38 @@ export function PairDevice() {
   const [name, setName] = useState('')
   const [code, setCode] = useState<{ code: string; expires_at: number } | null>(null)
   const feedback = useFeedback()
+  const [copied, setCopied] = useState(false)
+  // Opened at an address only this computer has: the QR code and link made here lead another
+  // device nowhere, though the code itself works typed in at the hub's own address.
+  const here = !native && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
   return (
-    <Group title="Pair another device" note="A short-lived code that signs another of your devices in as you.">
+    <Group
+      title="Pair another device"
+      note={here ? 'This page is open at an address only this computer can use. A phone or another computer connects at the hub’s private address: a code from here works typed in there, its QR code does not.' : 'A short-lived code that signs another of your devices in as you.'}
+      action={!open && (
+        <button className="button small primary" onClick={() => (setOpen(true), setCode(null))}>
+          Pair another device
+        </button>
+      )}
+    >
+      {here && (
+        <Item label={<code>vocorum setup</code>} note="On the hub computer: shows the private address it will use, asks, and prints a link for your first device.">
+          <button
+            className="button small"
+            onClick={() =>
+              void navigator.clipboard?.writeText('vocorum setup').then(() => {
+                setCopied(true)
+                window.setTimeout(() => setCopied(false), 1500)
+              })
+            }
+          >
+            <Icon name="copy" size={16} />
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </Item>
+      )}
       {code && <CodeCard code={code.code} expires={code.expires_at} qr note="Scan the code with the new device's camera, or open Vocorum there and enter the code under New device." />}
-      {open ? (
+      {open && (
         <form
           className="settings-field-row"
           onSubmit={(e) => {
@@ -711,12 +746,6 @@ export function PairDevice() {
             Get a code
           </button>
         </form>
-      ) : (
-        <div className="settings-actions">
-          <button className="button medium primary" onClick={() => (setOpen(true), setCode(null))}>
-            Pair another device
-          </button>
-        </div>
       )}
       <Feedback text={feedback.text} />
     </Group>

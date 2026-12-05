@@ -207,6 +207,24 @@ for (const [name, phone] of [['the dialog', false], ['a phone', true]] as const)
     await page.context().close()
   }, 60_000)
 
+test.skipIf(!ready)('in the app on a very wide window Your hub and This app stay one under the other, in one centred column', async () => {
+  const page = await open({ checked: checked() }, { app: { version: '0.2.20', ready: '0.2.24' } })
+  await group(page, 'This app').waitFor()
+  for (const size of [{ width: 2560, height: 1300 }, { width: 3840, height: 2160 }]) {
+    await page.setViewportSize(size)
+    const at = await page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect()
+      const [hub, app] = [...document.querySelectorAll('.settings-group')].map(box)
+      const content = document.querySelector('.settings-content')!
+      const body = box(document.querySelector('.settings-body')!)
+      const c = box(content)
+      return { cols: getComputedStyle(content).columnCount, width: Math.round(c.width), off: Math.round(c.left - body.left - (body.right - c.right)), sameLeft: Math.round(hub!.left) === Math.round(app!.left), below: app!.top >= hub!.bottom }
+    })
+    expect(at, `${size.width}`).toEqual({ cols: '1', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
+  }
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)("Settings ends with the app's version and build, inside the app only", async () => {
   let page = await open({ checked: checked([]) }, { app: { version: '0.2.24', ready: null } })
   await expect.poll(() => page.locator('.settings-nav .settings-version').innerText()).toBe('Vocorum 0.2.24')

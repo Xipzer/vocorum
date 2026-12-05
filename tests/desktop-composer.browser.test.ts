@@ -151,3 +151,41 @@ test.skipIf(!behaviour)("desktop: the line above the box and its fade end above 
   if (gap !== null) expect(gap).toBeGreaterThanOrEqual(0)
   await p.context().close()
 }, 60_000)
+
+// Measured on Discord's desktop app with three files and a draft in its box (reference
+// 2026-12-05 h-03): cards 218px square and 24px apart, the first 11px from the box's left edge and
+// 21px under its top; inside, 8px of padding, the picture 200px wide with 8px corners and no dark
+// well behind it, the name in 14px; the tools sit on the card's top edge and reach 16px past its right.
+test.skipIf(!behaviour)("desktop: files in the box are Discord's cards, to the pixel", async () => {
+  const p = await open()
+  const picture = (width: number, height: number, background: string) => sharp({ create: { width, height, channels: 3, background } }).png().toBuffer()
+  await p.locator('.composer input[type=file]').first().setInputFiles([
+    { name: 'wide.png', mimeType: 'image/png', buffer: await picture(1200, 800, '#243c6e') },
+    { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes from the run\n') },
+    { name: 'tall.png', mimeType: 'image/png', buffer: await picture(400, 900, '#78323c') },
+  ])
+  await expect.poll(() => p.locator('.upload-tile:not(.busy)').count(), { timeout: 20_000 }).toBe(3)
+  await expect.poll(() => p.locator('.upload-tile img').evaluateAll((all) => all.every((i) => (i as HTMLImageElement).naturalWidth > 0))).toBe(true)
+  const g = await p.evaluate(() => {
+    const r = (e: Element) => { const b = e.getBoundingClientRect(); return { left: Math.round(b.left), top: Math.round(b.top), right: Math.round(b.right), bottom: Math.round(b.bottom), width: Math.round(b.width), height: Math.round(b.height) } }
+    const tiles = [...document.querySelectorAll('.footer .upload-tile')]
+    const [wide, tall] = [tiles[0]!.querySelector('img')!, tiles[2]!.querySelector('img')!]
+    const bar = tiles[2]!.querySelector('.upload-actions')!
+    const corner = bar.getBoundingClientRect()
+    return {
+      box: r(document.querySelector('.footer')!), tiles: tiles.map(r), wide: r(wide), tall: r(tall), bar: r(bar), name: r(tiles[0]!.querySelector('.upload-tile-name')!),
+      radius: getComputedStyle(wide).borderRadius, well: getComputedStyle(tiles[0]!.querySelector('.upload-preview')!).backgroundColor, font: getComputedStyle(tiles[0]!.querySelector('.upload-tile-name')!).fontSize,
+      // The tools are not cut off where they pass the card's corner.
+      reachable: Boolean(document.elementFromPoint(corner.right - 6, corner.top + 6)?.closest('.upload-actions')),
+    }
+  })
+  const [a, b, c] = g.tiles as [typeof g.box, typeof g.box, typeof g.box]
+  expect([a.width, a.height, b.left - a.right, c.left - b.right]).toEqual([218, 218, 24, 24])
+  expect([a.left - g.box.left, a.top - g.box.top]).toEqual([11, 21])
+  // The wide picture is its own shape, centred in the 174px above the name; the tall one fills that height.
+  expect([g.wide.width, g.wide.height, g.wide.left - a.left, g.wide.top - a.top]).toEqual([200, 133, 9, 29])
+  expect([g.tall.width, g.tall.height, g.tall.left - c.left, g.tall.top - c.top]).toEqual([200, 174, 9, 9])
+  expect([g.radius, g.well, g.font, g.name.left - a.left]).toEqual(['8px', 'rgba(0, 0, 0, 0)', '14px', 9])
+  expect([g.bar.top - c.top, g.bar.right - c.right, g.reachable]).toEqual([0, 16, true])
+  await p.context().close()
+})

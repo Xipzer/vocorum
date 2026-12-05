@@ -142,6 +142,7 @@ test('without the permissions, managing is refused', async () => {
   expect(await no(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'friend' } })).toBe(403)
   expect(await no(`/client/channels/${general.id}/permissions/${alexId}`, { method: 'PUT', json: { type: 1, allow: String(P.MANAGE_MESSAGES), deny: '0' } })).toBe(403)
   expect(await no('/client/services', { method: 'GET' })).toBe(403)
+  expect(await no('/client/usage/plans', { method: 'GET' })).toBe(403)
   expect(await no(`/client/channels/${general.id}`, { method: 'DELETE' })).toBe(403)
   const ownerMessage = await owner.json(`/client/channels/${general.id}/messages`, { method: 'POST', json: { content: 'owner text' } })
   expect(await no(`/client/channels/${general.id}/messages/${ownerMessage.id}`, { method: 'DELETE' })).toBe(403)

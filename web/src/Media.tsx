@@ -11,6 +11,7 @@ import { useModal } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
+import { useImageMenu } from './image-menu.tsx'
 import { isPhone } from './viewport.ts'
 
 const IS_VOICE = 1 << 13
@@ -64,6 +65,7 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   const close = useRef<HTMLButtonElement>(null)
   const item = items[index] ?? items[0]!
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
+  const image = useImageMenu(item.video ? null : item)
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
   // back to the picture's thumbnail afterwards.
   useModal(layer, () => onClose(), {
@@ -191,7 +193,7 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation()
-  return createPortal(
+  return <>{createPortal(
     <div ref={layer} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
       <div className="lightbox-bar" onClick={stop}>
         <span className="lightbox-name">{item.name}</span>
@@ -218,7 +220,8 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
             src={item.url}
             alt={item.alt || item.name}
-            onPointerDown={(e) => (touched.current = e.pointerType === 'touch')}
+            {...image.press}
+            onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
             onClick={(e) => {
               e.stopPropagation()
               // A finger zooms with a second tap at the same place; one tap leaves the picture be.
@@ -244,7 +247,7 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
       )}
     </div>,
     document.body,
-  )
+  )}{image.menu}</>
 }
 
 // --- images
@@ -255,6 +258,16 @@ function previewUrl(url: string, width: number | null | undefined, shownWidth: n
   const want = Math.ceil(shownWidth * Math.min(window.devicePixelRatio || 1, 2))
   if (!url.startsWith('/attachments/') || (width && width <= want)) return url
   return `${url}${url.includes('?') ? '&' : '?'}width=${want}`
+}
+
+// A picture not yet loaded is marked until it is, so the stylesheet can fade it in. One already
+// there (from the cache) is never marked: it is simply shown.
+function fadeIn(img: HTMLImageElement | null) {
+  if (!img || img.complete || 'loading' in img.dataset) return
+  img.dataset['loading'] = ''
+  const done = () => delete img.dataset['loading']
+  img.addEventListener('load', done, { once: true })
+  img.addEventListener('error', done, { once: true })
 }
 
 function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: boolean; onOpen: () => void; fit?: { maxW: number; maxH: number } }) {
@@ -271,6 +284,7 @@ function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: b
   const [loaded, setLoaded] = useState<{ width: number; height: number } | null>(null)
   const own = item.width && item.height ? { width: item.width, height: item.height } : loaded
   const cap: CSSProperties | undefined = !fit && own ? { maxWidth: own.width, maxHeight: own.height } : undefined
+  const image = useImageMenu(shown && !item.video ? item : null)
   if (failed)
     return (
       <a className="media-cell failed" href={item.url} target="_blank" rel="noreferrer noopener" style={style} title={item.name}>
@@ -280,8 +294,8 @@ function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: b
     )
   return (
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style}>
-      <button className="media-open" onClick={() => (shown ? onOpen() : setShown(true))} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'}>
-        {item.video ? <video src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <img src={previewUrl(item.url, item.width, typeof style?.width === 'number' ? style.width : 400)} alt={item.alt || item.name} loading="lazy" decoding="async" style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+      <button className="media-open" onClick={() => (shown ? onOpen() : setShown(true))} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} {...image.press}>
+        {item.video ? <video src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <img src={previewUrl(item.url, item.width, typeof style?.width === 'number' ? style.width : 400)} alt={item.alt || item.name} loading="lazy" decoding="async" ref={fadeIn} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -289,6 +303,7 @@ function MediaCell({ item, spoiler, onOpen, fit }: { item: Viewable; spoiler?: b
         )}
       </button>
       {!shown && <span className="spoiler-pill">Spoiler</span>}
+      {image.menu}
     </div>
   )
 }
@@ -489,7 +504,7 @@ function MissingFile({ a }: { a: Attachment }) {
   )
 }
 
-export function Attachments({ attachments: all, flags, voice: Voice, ctx }: { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext }) {
+export function Attachments({ attachments: all, flags, voice: Voice, ctx, single }: { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number } }) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   if (!all.length) return null
   const gone = all.filter((a) => a.missing || !a.url)
@@ -510,7 +525,7 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx }: { at
   const lone = media.length === 1 && gallery[0]!.video ? media[0]! : null
   return (
     <div className="attachments">
-      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} />}
+      {lone ? <VideoAttachment a={lone} onOpen={() => setView({ items: gallery, index: 0 })} /> : media.length > 0 && <Mosaic items={gallery} spoilers={media.map(isSpoiler)} onOpen={(index) => setView({ items: gallery, index })} {...(single && { single })} />}
       {attachments.map((a, i) => {
         const kind = kinds[i]
         if (kind === 'audio') return voice && Voice ? <div key={a.id}>{Voice(a)}</div> : <AudioAttachment key={a.id} a={a} />

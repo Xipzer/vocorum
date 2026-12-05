@@ -214,7 +214,8 @@ export class Services {
       await this.hub.store.addServiceEvent({ unit, at: now, kind: 'removed', detail: null })
     }
     if (changed.length || removed.length) await this.hub.store.saveServiceSnapshots([...this.units.values()])
-    if (!first && (changed.length || removed.length)) this.emit('SERVICES', { services: this.list() })
+    // Whole, and as what changed: a window that takes the smaller form is sent only that (hub.ts).
+    if (!first && (changed.length || removed.length)) this.emit('SERVICES', { services: this.list(), changed, removed })
   }
 
   private diff(before: (ServiceSummary & { fileMtime: number | null }) | undefined, next: ServiceSummary & { fileMtime: number | null }, first: boolean): ServiceEvent[] {

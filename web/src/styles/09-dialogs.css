@@ -251,3 +251,11 @@
   background: var(--accent);
 }
 
+/* Create Channel: the settings switch and its row, with the sizes the settings layer gives them. */
+.modal.create-channel {
+  --set-row: 48px;
+  --set-row-pad: 0px;
+  --set-note-gap: 4px;
+  --set-switch: 48px;
+  --set-knob: 16px;
+}

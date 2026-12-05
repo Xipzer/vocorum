@@ -9,7 +9,7 @@
   },
   "scripts": {
     "vocorum": "node --import tsx src/cli.ts",
-    "prepare": "pnpm --filter discord-digital-twin exec prisma generate",
+    "generate:twin": "pnpm dlx prisma@7.4.2 generate --schema vendor/discord-digital-twin/schema.prisma",
     "build:web": "vite build --config web/vite.config.ts",
     "build:app-web": "vite build --config web/vite.config.ts --outDir ../apps/desktop/dist --emptyOutDir",
     "dev:web": "vite --config web/vite.config.ts",
@@ -57,12 +57,11 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
-      "esbuild",
-      "prisma",
-      "@prisma/engines"
+      "esbuild"
     ],
     "overrides": {
-      "discord-api-types": "0.38.49"
+      "discord-api-types": "0.38.49",
+      "@prisma/client>prisma": "-"
     }
   }
 }

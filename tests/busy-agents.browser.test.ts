@@ -68,6 +68,8 @@ class HubFields {
   readonly sending = new Map<string, string>()
   readonly sockets = new Set<WebSocketRoute>()
   readonly sent: Array<Record<string, unknown>> = []
+  // Threads whose session summaries are held back on the way to the page, as a hub slow to send them.
+  readonly held = new Set<string>()
   readonly schedules: Array<Record<string, unknown>> = []
   // Keeps what the hub would keep on a message (its delivery, then its outcome) in the hub's own
   // store, so its session state reads the message as it will (a fork never starts a turn here).
@@ -151,6 +153,7 @@ class HubFields {
       ws.onClose(() => void this.sockets.delete(ws))
       server.onMessage((raw) => {
         const frame = JSON.parse(String(raw)) as { t: string; d: Record<string, unknown> }
+        if (frame.t === 'SESSION_STATE' && this.held.has(String(frame.d['id']))) return
         if (frame.t === 'SESSION_STATE' && !frame.d['removed']) frame.d = this.summary(frame.d)
         if (frame.t === 'MESSAGE_CREATE' || frame.t === 'MESSAGE_UPDATE') frame.d = this.message(frame.d)
         ws.send(JSON.stringify(frame))
@@ -557,12 +560,12 @@ const QUEUE = '6m 02s'
 // set here by its attribute on the page as it stands.
 const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null, count: boolean]> = [
   ['calm', 'idle', true, null, false],
-  ['working', 'working', true, /^Studio is working · \d+s$/, false],
+  ['working', 'working', true, /^Studio is working · (\d+m )?\d+s$/, false],
   ['asleep', 'asleep', true, /^Asleep until 09:00 · Waiting for the nightly build$/, false],
   ['retrying', 'retrying', true, null, false],
-  ['queue', 'queue', true, /^Studio is working · \d+s$/, true],
+  ['queue', 'queue', true, /^Studio is working · (\d+m )?\d+s$/, true],
   ['leftover', 'idle-count', true, null, true],
-  ['legacy', 'no-choice-typing', false, /^Studio is working · \d+s$/, false],
+  ['legacy', 'no-choice-typing', false, /^Studio is working · (\d+m )?\d+s$/, false],
   ['idle', 'no-choice-idle', false, null, false],
 ]
 const PLACES = ['beside', 'capped', 'centred'] as const
@@ -779,7 +782,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
       // taller than in a thread that cannot queue, and the box is that thread's box: the same
       // sides, top and bottom. Nothing of the choice is on the line.
       const line = working(page)
-      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · \d+s$/)
+      expect((await line.locator(':scope > .num').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Studio is working · (\d+m )?\d+s$/)
       expect(await page.locator('.send-strip, .segmented, [role=radiogroup]').count()).toBe(0)
       const [offer, busyBox] = [await box(line), await box(page.locator(phone ? '.composer-box' : '.footer'))]
       expect({ line: [offer.x, offer.y, offer.height], box: [busyBox.x, busyBox.y, busyBox.right, busyBox.bottom] }).toEqual({ line: [legacyLine.x, legacyLine.y, legacyLine.height], box: [legacyBox.x, legacyBox.y, legacyBox.right, legacyBox.bottom] })
@@ -1683,6 +1686,195 @@ test.skipIf(!after)('hold: on a phone the ways pop up from Send; slide and let g
     await page.getByText('Schedule message').first().waitFor()
     expect(await menu.count()).toBe(0)
     expect(posts()).toBe(before + 2)
+  } finally {
+    await context.close()
+  }
+}, 120_000)
+
+// The ways to send read the same live state as the line above the box: the moment the line says
+// the agent is working, Queue and Fork can be used, with a waiting count too, even while the hub's
+// session summary still says idle (held back here).
+test.skipIf(!after)('busy at once: Queue and Fork are there in the same frame as "is working", before the summary says busy', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const { context, page } = await open(view)
+    const th = (await bot.channels.fetch(ids.waking)) as ThreadChannel
+    try {
+      await go(page, 'waking')
+      await page.locator('.composer textarea').fill('Then the 16px one')
+      const state = () => page.evaluate(() => ({
+        line: Boolean(document.querySelector('.footer .footer-line .working-dots')),
+        ways: [...document.querySelectorAll('.composer .inline-way')].map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-disabled')]),
+        spoken: [...document.querySelectorAll('.composer .spoken-way')].map((b) => b.getAttribute('aria-label')),
+      }))
+      const idle = await state()
+      expect(idle.line).toBe(false)
+      if (view === 'desktop') expect(idle.ways).toEqual([['Send', null], ['Queue', 'true'], ['Fork', null]])
+      else expect(idle.spoken).toEqual(['Send to a fork'])
+      fields.held.add(ids.waking)
+      // Every frame from now on, until the line says working: what the box offers in that frame.
+      const seen = page.evaluate(() => new Promise<{ ways: string[][]; spoken: string[]; tip: string | null }>((done) => {
+        const look = () => {
+          if (!document.querySelector('.footer .footer-line .working-dots')) return requestAnimationFrame(look)
+          done({
+            ways: [...document.querySelectorAll('.composer .inline-way')].map((b) => [b.getAttribute('aria-label')!, String(b.getAttribute('aria-disabled'))]),
+            spoken: [...document.querySelectorAll('.composer .spoken-way')].map((b) => b.getAttribute('aria-label')!),
+            tip: document.querySelector('.composer .inline-way[data-way=queue]')?.getAttribute('data-tip') ?? document.querySelector('.composer .inline-way[data-way=queue]')?.getAttribute('title') ?? null,
+          })
+        }
+        look()
+      }))
+      await th.sendTyping()
+      const first = await seen
+      if (view === 'desktop') {
+        expect(first.ways).toEqual([['Interrupt', 'null'], ['Queue', 'null'], ['Fork', 'null']])
+        expect(first.tip).toBe('Queue (Alt+Enter): Waits until this run ends')
+      } else expect(first.spoken).toEqual(['Send, queued until this run ends', 'Send to a fork'])
+      // A waiting count comes; still before any summary: the ways stay, and a queued send goes queued.
+      await fields.report(ids.waking, [{ id: 'w-1', from: { kind: 'routine', name: 'Nightly tests' }, text: 'Run the slow tests', queuedAt: NOW }])
+      await th.sendTyping()
+      await strip(page).getByRole('button', { name: '1 waiting' }).waitFor()
+      expect(await state().then((s) => (view === 'desktop' ? s.ways : s.spoken))).toEqual(view === 'desktop' ? [['Interrupt', null], ['Queue', null], ['Fork', null]] : ['Send, queued until this run ends', 'Send to a fork'])
+      if (view === 'desktop') {
+        const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.waking}/messages`))
+        await inline(page).getByRole('button', { name: 'Queue' }).click()
+        expect((await posted).postDataJSON()).toMatchObject({ content: 'Then the 16px one', delivery: 'queue' })
+      }
+    } finally {
+      fields.held.delete(ids.waking)
+      await fields.report(ids.waking, [])
+      await th.send(`Done: all sizes checked.\n${FOOTER}`)
+      await context.close()
+    }
+  }
+}, 120_000)
+
+// One live state for the line: typing lapses between an agent's signals (each lasts 10 s), and
+// the line and its time stay while the run goes on; its time is the run's own, from its start, on
+// a reload too; the run ending takes the line away. A run known only by typing ends a short grace
+// after its last signal.
+test.skipIf(!after)('the working line: steady through typing gaps, timed from the run\'s start, gone when the run ends', async () => {
+  const { context, page } = await open('desktop')
+  try {
+    const line = () => working(page)
+    const secs = async () => {
+      const m = /· (?:(\d+)m )?(\d+)s$/.exec((await line().locator(':scope > .num:not(.strip-count)').innerText()).replace(/\s+/g, ' ').trim())
+      return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : -1
+    }
+    // A run the hub has a clock for: its time from the run's start (2m 14s ago), not from its last step.
+    await go(page, 'working')
+    const first = await secs()
+    expect(first).toBeGreaterThanOrEqual(134)
+    // No typing for 25 s, longer than its window and the grace: the line and its time stay.
+    await page.clock.setFixedTime(NOW + 25 * SEC)
+    await page.waitForTimeout(1500)
+    expect(await line().isVisible()).toBe(true)
+    expect(await secs()).toBeGreaterThanOrEqual(first)
+    // A new step: the time does not start again.
+    await ((await bot.channels.fetch(ids.working)) as ThreadChannel).send('-# ┣ read src/plugins/index.ts')
+    // (In a long run the step folds into its group: give the page the time to take it in.)
+    await page.waitForTimeout(1500)
+    expect(await secs()).toBeGreaterThanOrEqual(first)
+    // Reloaded mid-run: the run's time again, not a fresh count.
+    await page.clock.setFixedTime(NOW)
+    await page.reload()
+    await page.locator('.composer textarea').waitFor()
+    await line().waitFor()
+    expect(await secs()).toBeGreaterThanOrEqual(first)
+    // A run known only by typing (no run clock): it stays through the 10 s window and the grace,
+    // then ends.
+    await go(page, 'calm2')
+    fields.held.add(ids.calm2)
+    await page.clock.setFixedTime(NOW + 60 * SEC)
+    expect(await line().count()).toBe(0)
+    await ((await bot.channels.fetch(ids.calm2)) as ThreadChannel).sendTyping()
+    await line().waitFor()
+    await page.clock.setFixedTime(NOW + 60 * SEC + 14 * SEC)
+    await page.waitForTimeout(1200)
+    expect(await line().isVisible()).toBe(true)
+    await page.clock.setFixedTime(NOW + 60 * SEC + 20 * SEC)
+    await line().waitFor({ state: 'detached', timeout: 15_000 })
+    fields.held.delete(ids.calm2)
+    // The run ends: the line goes, and the ways are Send and Fork again.
+    await page.clock.setFixedTime(NOW)
+    await go(page, 'working')
+    await line().waitFor()
+    await ((await bot.channels.fetch(ids.working)) as ThreadChannel).send(`Cold start is down to 1.9 s.\n${FOOTER}`)
+    // The hub says the run is over (its own summaries are held, as this hub's clock stands still
+    // and would keep the last typing's window open for ever).
+    fields.held.add(ids.working)
+    const over = (await device.json<{ sessions: Array<Record<string, unknown>> }>('/client/overview')).sessions.find((x) => x['id'] === ids.working)!
+    fields.push('SESSION_STATE', { ...fields.summary({ ...over, state: 'idle', runStartedAt: null }), server_time_ms: NOW })
+    await line().waitFor({ state: 'detached', timeout: 15_000 })
+    await expect.poll(() => ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', 'true']])
+  } finally {
+    fields.held.delete(ids.working)
+    await context.close()
+  }
+}, 120_000)
+
+// However the hold ends, its menu goes and nothing is sent: a release well away from the button,
+// a touch iOS cancels, a scroll during it, a change of view, a second finger.
+test.skipIf(!after)('hold: the ways never stay up after the hold is over', async () => {
+  const { context, page } = await open('phone')
+  try {
+    const input = page.locator('.composer textarea')
+    const cdp = await context.newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: Array<{ x: number; y: number; id?: number }> = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points })
+    const menu = page.locator('.hold-ways')
+    const posts = () => fields.sent.length
+    await go(page, 'working')
+    await input.fill('Not to be sent')
+    const b = await box(page.locator('.composer .send'))
+    const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }
+    const held = async () => {
+      await touch('touchStart', [at])
+      await menu.waitFor()
+    }
+    const gone = async (how: string) => {
+      await menu.waitFor({ state: 'detached', timeout: 3000 }).catch(() => { throw new Error(`the ways stayed up after ${how}`) })
+      await page.waitForTimeout(300)
+      expect(posts(), how).toBe(before)
+      if (how !== 'a change of view') expect(await input.inputValue(), how).toBe('Not to be sent')
+    }
+    const before = posts()
+    // Let go at the far side of the screen, over the chat.
+    await held()
+    await touch('touchMove', [{ x: 30, y: 120 }])
+    await touch('touchEnd')
+    await gone('a release far from the button')
+    // iOS cancels the touch (a call banner, a system gesture).
+    await held()
+    await touch('touchMove', [{ x: at.x, y: at.y - 60 }])
+    await touch('touchCancel')
+    await gone('a cancelled touch')
+    // The chat scrolls during the hold.
+    await held()
+    await page.locator('.app .chat .messages').first().evaluate((el) => { el.scrollTop -= 200 })
+    await gone('a scroll')
+    await touch('touchEnd')
+    // The view changes during the hold.
+    await held()
+    await page.evaluate((id) => { location.hash = `#/c/${id}` }, ids.calm)
+    await gone('a change of view')
+    await touch('touchEnd')
+    await go(page, 'working')
+    await input.fill('Not to be sent')
+    // A second touch on Send comes and goes (a thumb's edge, another finger): the first one's
+    // release still ends the hold.
+    await touch('touchStart', [{ ...at, id: 1 }])
+    await menu.waitFor()
+    await touch('touchStart', [{ ...at, id: 1 }, { x: at.x + 6, y: at.y + 4, id: 2 }])
+    await touch('touchEnd', [{ ...at, id: 1 }])
+    await touch('touchEnd')
+    await gone('a second finger')
+    // A press too short for a hold whose release lands elsewhere: no menu comes up later.
+    await touch('touchStart', [at])
+    await page.waitForTimeout(100)
+    await touch('touchMove', [{ x: 30, y: 120 }])
+    await touch('touchEnd')
+    await page.waitForTimeout(800)
+    expect(await menu.count()).toBe(0)
+    expect(posts()).toBe(before)
   } finally {
     await context.close()
   }

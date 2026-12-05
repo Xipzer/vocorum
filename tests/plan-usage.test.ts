@@ -1,0 +1,96 @@
+// Plans and keys (src/plan-usage.ts): machines' hub bots report the logins and API keys their
+// agents run on, with how much of each limit is used; the hub's owner reads one list. No token
+// ever reaches the hub, and one sent by mistake is never shown.
+import { once } from 'node:events'
+import { ChannelType, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
+import WebSocket from 'ws'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+
+let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, one: string, two: string, bot: Client<true>, socket: WebSocket
+const frames: Array<{ t: string }> = []
+const report = (accounts: unknown, credential = one) =>
+  fetch(`${t.hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ accounts }) })
+const plans = async () => ((await owner.json('/client/usage/plans')) as { accounts: Array<Record<string, any>> }).accounts
+
+beforeAll(async () => {
+  t = await startTestHub({ extensions: [] })
+  owner = await pairedDevice(t.hub)
+  const a = await t.hub.store.addBot('desk'), b = await t.hub.store.addBot('laptop')
+  one = `${a.clientId}:${a.secret}`
+  two = `${b.clientId}:${b.secret}`
+  await t.hub.reload()
+  socket = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  socket.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+  await waitFor(() => frames.some((f) => f.t === 'HELLO'))
+  bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } }) as Client<true>
+  const ready = once(bot, 'clientReady')
+  await bot.login(one)
+  await ready
+})
+
+afterAll(async () => {
+  socket?.close()
+  await bot?.destroy()
+  if (t) await t.cleanup()
+})
+
+test('two machines report; the owner reads one list, an account on both as one line with the newest numbers', async () => {
+  expect((await owner.json('/client/state')).features).toContain('plan-usage')
+  expect(await plans()).toEqual([])
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const channel = (await guild.channels.create({ name: 'project', type: ChannelType.GuildText })) as TextChannel
+  const thread = await channel.threads.create({ name: 'Deploy Fixer' })
+  const max = { id: 'claude:someone@example.com', provider: 'Claude', kind: 'plan', name: 'Max', hint: 'someone@example.com', status: 'ok', limits: [{ id: '5h', label: '5-hour limit', used: 42, window: 18_000_000, resets_at: 1_800_000_000_000 }, { id: 'week', label: 'Weekly limit', used: 12 }], threads: [{ id: thread.id, working: true }, { id: '999' }], read_at: 1000 }
+  const key = { id: 'anthropic:key:4f2a', provider: 'Claude', kind: 'key', name: 'Agents key', hint: 'sk-…4f2a', status: 'credit', since: 500, until: null, limits: [{ label: 'Requests per minute', used: 30, limit: 50, unit: 'requests' }], last_limited: { at: 400, ms: 60_000 }, spend: { today: 1.5, month: 20 } }
+  expect(await (await report([max, key])).json()).toEqual({ accounts: 2 })
+  await waitFor(() => frames.some((f) => f.t === 'USAGE_PLANS'))
+  // The other machine runs the same login, read later.
+  expect((await report([{ ...max, limits: [{ id: '5h', label: '5-hour limit', used: 55 }], threads: [], read_at: 2000 }], two)).status).toBe(200)
+  const list = await plans()
+  expect(list).toHaveLength(2)
+  const login = list.find((a) => a['id'] === max.id)!
+  expect(login).toMatchObject({ provider: 'Claude', kind: 'plan', name: 'Max', hint: 'someone@example.com', status: 'ok', machines: ['desk', 'laptop'], read_at: 2000, limits: [{ id: '5h', label: '5-hour limit', used: 55 }] })
+  // Threads by name, only those the hub has.
+  expect(login['threads']).toEqual([{ id: thread.id, name: 'Deploy Fixer', working: true }])
+  expect(list.find((a) => a['id'] === key.id)).toMatchObject({ kind: 'key', status: 'credit', since: 500, until: null, machines: ['desk'], limits: [{ id: '0', label: 'Requests per minute', used: 30, limit: 50, unit: 'requests' }], last_limited: { at: 400, ms: 60_000 }, spend: { today: 1.5, month: 20 } })
+  // A machine's new report replaces its last: the key is gone from it.
+  await report([max])
+  expect((await plans()).map((a) => a['id'])).toEqual([max.id])
+  // Kept over a restart of the hub's memory.
+  await t.hub.planUsage.init()
+  expect(await plans()).toHaveLength(1)
+})
+
+test('a secret never shows, and bad reports are refused', async () => {
+  const leaked = 'sk-ant-api03-' + 'a'.repeat(80)
+  await report([{ id: 'k1', provider: 'Claude', kind: 'key', name: 'Agents key', hint: leaked, status: 'ok', limits: [] }])
+  const shown = JSON.stringify(await plans())
+  expect(shown).not.toContain(leaked)
+  expect((await report([{ id: leaked, provider: 'Claude', kind: 'key', name: 'x', status: 'ok' }])).status).toBe(400)
+  for (const wrong of [{ id: 'a b', provider: 'P', kind: 'key', name: 'n', status: 'ok' }, { id: 'a', provider: 'P', kind: 'card', name: 'n', status: 'ok' }, { id: 'a', provider: 'P', kind: 'key', name: 'n', status: 'fine' }, { id: 'a', provider: 'P', kind: 'key', name: 'n', status: 'ok', limits: [{ label: 'x', used: 250 }] }, { id: 'a', provider: '', kind: 'key', name: 'n', status: 'ok' }]) expect((await report([wrong])).status, JSON.stringify(wrong)).toBe(400)
+  expect((await report([{ id: 'a', provider: 'P', kind: 'key', name: 'n', status: 'ok' }, { id: 'a', provider: 'P', kind: 'key', name: 'n', status: 'ok' }])).status).toBe(400)
+  expect((await fetch(`${t.hub.localUrl}/hub/usage/plans`, { method: 'PUT', headers: { authorization: 'Bot nope', 'content-type': 'application/json' }, body: '{}' })).status).toBe(401)
+})
+
+test('one login on two machines is one line by its account; a refusal one machine met stands for the account', async () => {
+  const base = { provider: 'ChatGPT', kind: 'plan', name: 'Pro', account: 'Someone@Example.com', limits: [{ id: 'week', label: 'Weekly limit', used: 97, resets_at: null }] }
+  const soon = Date.now() + 3_600_000
+  // The desk tracks refusals; the laptop only reads the plan, later.
+  await report([{ ...base, id: 'cred_desk', status: 'limited', since: 10, until: soon, limited_by: { limit: 'seven_day', model: 'gpt-5' }, active: true, balance: { amount: 12.5, unit: 'credits' }, read_at: 5000 }])
+  await report([{ ...base, id: 'cred_laptop', account: 'someone@example.com', status: 'ok', active: false, extra: { enabled: true, used: 3, limit: 50 }, read_at: 6000 }], two)
+  const line = (await plans()).filter((a) => a['provider'] === 'ChatGPT')
+  expect(line).toHaveLength(1)
+  expect(line[0]).toMatchObject({ account: 'someone@example.com', machines: ['desk', 'laptop'], status: 'limited', since: 10, until: soon, limited_by: { limit: 'seven_day', model: 'gpt-5' }, active: true, extra: { enabled: true, used: 3, limit: 50 }, read_at: 6000 })
+  // Its time passed, or the machine says ok again: usable.
+  await report([{ ...base, id: 'cred_desk', status: 'limited', until: Date.now() - 1000, read_at: 7000 }])
+  expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ status: 'ok' })
+  await report([{ ...base, id: 'cred_desk', status: 'unreachable', read_at: 8000 }])
+  expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ status: 'unreachable' })
+  // Threads as ids alone, and the last refusal by its end.
+  const guild = bot.guilds.cache.get(t.config.guildId)!
+  const thread = await ((await guild.channels.create({ name: 'ids', type: ChannelType.GuildText })) as TextChannel).threads.create({ name: 'By id' })
+  await report([{ ...base, id: 'cred_desk', status: 'ok', threads: [thread.id], last_limited: { at: 1000, until: 61_000, limit: 'seven_day', model: 'gpt-5' }, read_at: 9000 }])
+  expect((await plans()).find((a) => a['provider'] === 'ChatGPT')).toMatchObject({ threads: [{ id: thread.id, name: 'By id' }], last_limited: { at: 1000, ms: 60_000, limit: 'seven_day', model: 'gpt-5' } })
+  for (const wrong of [{ active: 'yes' }, { balance: { amount: -1 } }, { extra: { used: 1 } }, { limited_by: 'x' }]) expect((await report([{ ...base, id: 'x', status: 'ok', ...wrong }])).status, JSON.stringify(wrong)).toBe(400)
+})

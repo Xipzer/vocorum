@@ -4,7 +4,7 @@
 // like Discord on iOS. Two layers share the shell: user and server settings, and one
 // channel's settings (Discord's Edit Channel).
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
@@ -23,7 +23,7 @@ import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
-import { clock, leave, plain, topicText } from './text.ts'
+import { clock, leave, motion, plain, topicText } from './text.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
@@ -97,7 +97,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   useEffect(() => {
     const el = layer.current
     if (!el) return
-    const target = el.querySelector<HTMLElement>(phone ? '.settings-phone-head button' : '[aria-current="page"]') ?? el.querySelector<HTMLElement>('button')
+    const target = el.querySelector<HTMLElement>(phone ? '.settings-push:not([inert]) .settings-phone-head button' : '[aria-current="page"]') ?? el.querySelector<HTMLElement>('button')
     target?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, phone ? section : null])
@@ -126,52 +126,73 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   )
   const empty = <p className="settings-search-empty">No settings match.</p>
 
-  if (phone)
+  // Phones: a section is pushed over the list as iOS's navigation stack pushes a page, and goes
+  // back off the way it came. The list stays where it is beneath (its scroll with it), and the
+  // page going off is kept, as it last was, until it is gone.
+  const page = useRef<{ id: string; body: ReactNode } | null>(null)
+  if (section !== null) page.current = { id: section, body: children }
+  const pushed = useRef(false)
+  if (section !== null) pushed.current = true
+  const [off, setOff] = useState<string | null>(null)
+  const was = useRef(section)
+  useLayoutEffect(() => {
+    const from = was.current
+    was.current = section
+    if (!phone || section !== null || from === null || motion() === 'auto') return setOff(null)
+    setOff(from)
+    // A page that draws no frames never ends its move.
+    const timer = window.setTimeout(() => setOff(null), 600)
+    return () => window.clearTimeout(timer)
+  }, [section, phone])
+
+  if (phone) {
+    const top = section ?? off
+    const going = section === null
     return createPortal(
       <div ref={layer} className="settings-layer phone" role="dialog" aria-modal="true" aria-label={label}>
-        {section === null ? (
-          <div className="settings-push">
-            <header className="settings-phone-head">
-              <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`}>
-                <Icon name="close" />
-              </button>
-              <h1>{label}</h1>
-              <span />
-            </header>
-            <div className="settings-phone-list">
-              {search}
-              {shown.length === 0 && empty}
-              {shown.map((group, i) => (
-                <section key={i}>
-                  {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
-                  <div className="settings-phone-group">
-                    {group.items.map((item) => (
-                      <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} onClick={() => pick(item)}>
-                        <span>{item.label}</span>
-                        {!item.run && <Icon name="chevron" size={18} />}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))}
-              {footer}
-            </div>
+        <div className={`settings-push list${section !== null ? ' under' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
+          <header className="settings-phone-head">
+            <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`}>
+              <Icon name="close" />
+            </button>
+            <h1>{label}</h1>
+            <span />
+          </header>
+          <div className="settings-phone-list">
+            {search}
+            {shown.length === 0 && empty}
+            {shown.map((group, i) => (
+              <section key={i}>
+                {group.heading && <h2 className="settings-phone-heading">{group.heading}</h2>}
+                <div className="settings-phone-group">
+                  {group.items.map((item) => (
+                    <button key={item.id} className={`settings-phone-row${item.red ? ' red' : ''}`} onClick={() => pick(item)}>
+                      <span>{item.label}</span>
+                      {!item.run && <Icon name="chevron" size={18} />}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+            {footer}
           </div>
-        ) : (
-          <div className="settings-push" key={section}>
+        </div>
+        {top !== null && (
+          <div className={`settings-push page${going ? ' off' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
             <header className="settings-phone-head">
               <button className="icon-button" onClick={() => onSection(null)} aria-label="Back">
                 <Icon name="back" />
               </button>
-              <h1>{items.find((i) => i.id === section)?.label ?? title}</h1>
+              <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
               <span />
             </header>
-            <div className="settings-content">{children}</div>
+            <div className="settings-content">{going ? page.current?.body : children}</div>
           </div>
         )}
       </div>,
       document.body,
     )
+  }
 
   const side = (
     <div className="settings-side">
@@ -701,14 +722,14 @@ function ServerPage({ state }: { state: HubState }) {
           <div className="settings-item-text">
             <div className="settings-label">Server icon</div>
             <div className="settings-item-note">PNG, JPEG, GIF or WebP, up to 4 MB. Square works best.</div>
-            <div className="settings-actions">
-              <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} size="small" />
-              {guild.icon && allowed && (
-                <button className="button small soft-danger" onClick={() => void icon.run(() => api.setGuildIcon(guild.id, null).then(applyGuild), 'Icon removed.')}>
-                  Remove
-                </button>
-              )}
-            </div>
+          </div>
+          <div className="settings-actions">
+            {guild.icon && allowed && (
+              <button className="button small soft-danger" onClick={() => void icon.run(() => api.setGuildIcon(guild.id, null).then(applyGuild), 'Icon removed.')}>
+                Remove
+              </button>
+            )}
+            <ImagePicker label={guild.icon ? 'Change icon' : 'Upload icon'} onPick={upload} disabled={!allowed} size="small" />
           </div>
         </div>
         <Feedback text={icon.text} />
@@ -789,9 +810,9 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
   )
 }
 
-function ChannelsPage({ state, create = null }: { state: HubState; create?: 'channel' | 'category' | null }) {
+function ChannelsPage({ state }: { state: HubState }) {
   const guild = currentGuild(state)
-  const [creating, setCreating] = useState<'channel' | 'category' | null>(create)
+  const [creating, setCreating] = useState<'channel' | 'category' | null>(null)
   const feedback = useFeedback()
   const inGuild = (c: Channel) => (c.guild_id ?? state.guild.id) === guild.id
   const byPosition = (a: Channel, b: Channel) => (a.position ?? 0) - (b.position ?? 0)
@@ -828,19 +849,20 @@ function ChannelsPage({ state, create = null }: { state: HubState; create?: 'cha
   )
   return (
     <Page title="Channels">
-      <Group note={`Channels and categories in ${guild.name}. Bots see every change through the gateway, as on Discord.`}>
-        {creating ? (
-          <CreateChannel guildId={guild.id} categories={categories} category={creating === 'category'} onDone={() => setCreating(null)} />
-        ) : (
-          <div className="settings-actions">
-            <button className="button medium primary" onClick={() => setCreating('channel')}>
-              Create channel
-            </button>
-            <button className="button medium" onClick={() => setCreating('category')}>
+      <Group
+        note={`Channels and categories in ${guild.name}. Bots see every change through the gateway, as on Discord.`}
+        action={!creating && (
+          <>
+            <button className="button small" onClick={() => setCreating('category')}>
               Create category
             </button>
-          </div>
+            <button className="button small primary" onClick={() => setCreating('channel')}>
+              Create channel
+            </button>
+          </>
         )}
+      >
+        {creating && <CreateChannel guildId={guild.id} categories={categories} category={creating === 'category'} onDone={() => setCreating(null)} />}
         <Feedback text={feedback.text} />
       </Group>
       {groups.map(({ category, list }) =>
@@ -914,7 +936,7 @@ const SERVER_SECTIONS: NavItem[] = [
   { id: 'members', label: 'Members', icon: 'members', keywords: 'invite a person people kick' },
   { id: 'permissions', label: 'Permissions', icon: 'key', keywords: 'everyone manage channels roles send messages administrator' },
 ]
-const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account', 'create-channel': 'channels', 'create-category': 'channels' }
+const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
   return s && [...USER_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
@@ -924,8 +946,6 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const state = useStore((d) => d.state)
   const phone = usePhone()
   const [picked, setPicked] = useState<string | null>(() => toSection(initial) ?? (isPhone() ? null : 'account'))
-  // The server menu's Create Channel and Create Category open Channels with the form open.
-  const create = initial === 'create-channel' ? 'channel' : initial === 'create-category' ? 'category' : null
   if (!state) return null
   const section = picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
@@ -949,7 +969,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
     : section === 'server' ? <ServerPage state={state} />
-    : section === 'channels' ? <ChannelsPage state={state} create={create} />
+    : section === 'channels' ? <ChannelsPage state={state} />
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />
     : section === 'server-privacy' ? <PrivacyPage state={state} server={guild.name} />
     : section === 'roles' ? <RolesPage state={state} />

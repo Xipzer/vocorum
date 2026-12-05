@@ -42,6 +42,8 @@ import { Schedules } from './schedules.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
+import { WorkspaceItems } from './workspace-items.ts'
+import { PlanUsage } from './plan-usage.ts'
 import { extensions, type HubExtension, type HubExtensionFactory } from './extensions.ts'
 
 function parseJson<T>(raw: string | null | undefined): T | null {
@@ -135,6 +137,8 @@ export class Hub {
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly threadNames: ThreadNames
+  readonly workspace: WorkspaceItems
+  readonly planUsage: PlanUsage
   readonly api: ClientApi
   private readonly adminToken: string
   // Registered token key -> machine.
@@ -205,6 +209,9 @@ export class Hub {
         interactionAudience: async ({ channelId, messageId, customId }) => {
           const queue = this.queues.clickAudience(channelId, customId)
           if (queue) return this.queues.tokensOf(queue, this.activeBotTokens)
+          // A Workspace page's action: to the machine that published the item, or to nobody.
+          const page = this.workspace.clickAudience(channelId, customId)
+          if (page !== undefined) return page === null ? new Set<string>() : this.queues.tokensOf(page, this.activeBotTokens)
           // Resume after a failed run: to the machine whose thread it is, when the hub knows it.
           const runs = customId?.startsWith(RESUME) ? this.sessions.summaryOf(channelId)?.machine : null
           if (runs) return this.queues.tokensOf(runs.toLowerCase(), this.activeBotTokens)
@@ -250,7 +257,13 @@ export class Hub {
           : event === 'SESSION_LINKS'
             ? { shape: async (userId) => { const visible = await this.access.visibleChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
             : { hubOwner: true }
-      this.events.send(event, event === 'SESSION_STATE' && !state.removed ? { ...state, server_time_ms: Date.now() } : data, audience)
+      if (event === 'SERVICES') {
+        // The list changes often (a unit starts, a timer moves on) and is large: a window that said
+        // it takes the change alone gets SERVICES_CHANGED {changed, removed}; the rest get the list.
+        const { services, changed, removed } = data as { services: unknown[]; changed: unknown[]; removed: string[] }
+        this.events.send('SERVICES_CHANGED', { changed, removed }, { hubOwner: true, takes: 'services-delta' })
+        this.events.send('SERVICES', { services }, { hubOwner: true, lacks: 'services-delta' })
+      } else this.events.send(event, event === 'SESSION_STATE' && !state.removed ? { ...state, server_time_ms: Date.now() } : data, audience)
       if (event === 'SESSION_STATE') void this.threadNames.sessionChanged(state.id).catch((error) => console.error('[thread-names]', error))
       this.notifications.hubEvent(event, data)
     })
@@ -271,6 +284,8 @@ export class Hub {
     this.updates = new Updates(this)
     this.liveRuns = new LiveRuns(this)
     this.threadNames = new ThreadNames(this)
+    this.workspace = new WorkspaceItems(this)
+    this.planUsage = new PlanUsage(this)
     this.uiBundles = new UiBundles(this, process.env['VOCORUM_UI_BUNDLES'] || options.config.uiBundles || null)
     this.api = new ClientApi(this, webDir)
     this.search = new SearchIndex(this)
@@ -372,6 +387,8 @@ export class Hub {
       await this.boards.init()
       await this.queues.init()
       await this.threadNames.start()
+      await this.workspace.init()
+      await this.planUsage.init()
     })
     await timed('twin', () => this.twin.start())
     this.queues.start()
@@ -674,6 +691,8 @@ export class Hub {
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }
@@ -704,6 +723,7 @@ export class Hub {
       // Everything else is for humans: the private listener or a proxy on loopback.
       await this.checkHuman(req, pathname)
       if (pathname.startsWith('/client/')) return await this.api.handle(req, res, pathname)
+      if (pathname.startsWith('/w/') || pathname.startsWith('/kit/')) return await this.workspace.serve(req, res, pathname)
       // The share sheet's POST (Web Share Target) is for the service worker, which keeps the files
       // on the device. When it is not running the hub gets it: keep nothing and send the app to
       // a note asking to share again.

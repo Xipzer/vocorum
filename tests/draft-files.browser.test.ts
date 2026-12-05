@@ -133,3 +133,58 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     expect(await draft(p)).toEqual({ text: '', files: [] })
   } finally { await browser.close(); await t.cleanup() }
 }, 90_000)
+
+// A file dragged in from the desktop, as the browser hands it to whatever is under the pointer.
+const drag = (p: Page, selector: string, type: string, name = 'drop.png', files = true) =>
+  p.locator(selector).first().evaluate((el, [type, b64, name, files]) => {
+    const data = new DataTransfer()
+    if (files) data.items.add(new File([Uint8Array.from(atob(b64 as string), (c) => c.charCodeAt(0))], name as string, { type: 'image/png' }))
+    else data.setData('text/plain', 'some words')
+    const e = new DragEvent(type as string, { dataTransfer: data, bubbles: true, cancelable: true, relatedTarget: type === 'dragleave' ? null : el })
+    el.dispatchEvent(e)
+    return e.defaultPrevented
+  }, [type, icon, name, files] as const)
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file dropped anywhere in the window goes to the open chat\'s message box, under Discord\'s "Upload to" notice', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  try {
+    const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${general.id}`)
+    await p.getByPlaceholder('Message #general').waitFor()
+    const tiles = () => p.locator('.composer-box .upload-tile').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
+    const notice = p.locator('.drop-notice')
+
+    // Over the messages: the notice names the chat, and the browser is told the drop is taken.
+    expect(await drag(p, '.app > .chat .messages', 'dragenter')).toBe(true)
+    expect(await drag(p, '.app > .chat .messages', 'dragover')).toBe(true)
+    await notice.waitFor()
+    expect(await notice.innerText()).toContain('Upload to #general')
+    expect(await drag(p, '.app > .chat .messages', 'drop', 'on-the-chat.png')).toBe(true)
+    await notice.waitFor({ state: 'detached' })
+    await expect.poll(tiles).toEqual(['on-the-chat.png'])
+
+    // Over the channel list too: without this the browser leaves the app for the file.
+    expect(await drag(p, '.sidebar', 'dragover')).toBe(true)
+    await notice.waitFor()
+    expect(await drag(p, '.sidebar', 'drop', 'on-the-list.png')).toBe(true)
+    await expect.poll(tiles).toEqual(['on-the-chat.png', 'on-the-list.png'])
+
+    // On the box itself: once, not twice.
+    await drag(p, '.composer', 'dragover')
+    await drag(p, '.composer', 'drop', 'on-the-box.png')
+    await expect.poll(tiles).toEqual(['on-the-chat.png', 'on-the-list.png', 'on-the-box.png'])
+    await notice.waitFor({ state: 'detached' })
+
+    // Dragged out of the window again: the notice goes. Dragged words are not files: left alone.
+    await drag(p, '.app > .chat .messages', 'dragover')
+    await notice.waitFor()
+    await drag(p, 'body', 'dragleave')
+    await notice.waitFor({ state: 'detached' })
+    expect(await drag(p, '.app > .chat .messages', 'dragover', '', false)).toBe(false)
+    expect(await notice.count()).toBe(0)
+    expect((await tiles()).length).toBe(3)
+  } finally { await browser.close(); await t.cleanup() }
+}, 60_000)

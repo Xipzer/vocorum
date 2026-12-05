@@ -209,9 +209,11 @@ export class Settings {
     const pushed = new Set((await this.hub.store.pushSubscriptions()).map((s) => s.deviceId))
     const devices = (await this.hub.store.listDevices()).filter((d) => !d.revokedAt && this.hub.userOf(d) === v.userId)
     const open = this.hub.options.config.localAccess === 'open'
+    const apps = await this.hub.store.deviceApps()
     return {
       // open: the row open access signs this computer's browsers in as; no pairing to undo.
-      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
+      // app: the app the device last connected with ({version, build, platform, at}), when it said.
+      devices: devices.map((d) => ({ id: d.id, name: d.name, created_at: d.createdAt, last_seen_at: d.lastSeenAt, kind: d.kind, ...(apps.has(d.id) && { app: apps.get(d.id) }), current: d.id === v.device.id, online: online.has(d.id), push: pushed.has(d.id) || (d.kind === 'app' && online.has(d.id)), ...(open && isLocalDevice(d, this.hub.options.config.ownerUserId) && { open: true }) })),
     }
   }
 

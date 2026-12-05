@@ -142,6 +142,18 @@
   --lightbox-in: 130ms;
   --lightbox-backdrop-out: 80ms;
   --lightbox-out: 130ms;
+  /* Small state changes, transform and opacity only. A fold's chevron turns over Discord's 100 ms
+     (measured: six frames after a category folds). The jumped-to message keeps its tint, then
+     lets it go. A picture fades in when it has loaded. The rail's pill grows. A tick draws in. */
+  --fold-turn: 100ms;
+  --highlight-hold: 800ms;
+  --highlight-fade: 1000ms;
+  --image-in: 200ms;
+  --pill-grow: 200ms;
+  /* Measured on Discord's rail: the hover pill is at its 20px about 200 ms after the pointer
+     arrives and gone about 100 ms after it leaves. */
+  --pill-shrink: 100ms;
+  --tick-in: 300ms;
   color-scheme: dark;
   font-family: var(--font);
   font-feature-settings: 'cv11', 'ss01';
@@ -191,6 +203,13 @@
     --lightbox-in: 0ms;
     --lightbox-backdrop-out: 0ms;
     --lightbox-out: 0ms;
+    --fold-turn: 0ms;
+    --highlight-hold: 1800ms;
+    --highlight-fade: 0ms;
+    --image-in: 0ms;
+    --pill-grow: 0ms;
+    --pill-shrink: 0ms;
+    --tick-in: 0ms;
   }
 }
 

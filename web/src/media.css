@@ -39,6 +39,13 @@
   height: 100%;
   object-fit: cover;
 }
+/* A picture fades in when it has loaded (Media.tsx marks it while it has not). */
+.media-open img {
+  transition: opacity var(--image-in) linear;
+}
+.media-open img[data-loading] {
+  opacity: 0;
+}
 .media-cell.single .media-open img,
 .media-cell.single .media-open video {
   width: auto;
@@ -543,7 +550,11 @@
   .lightbox-stage.zoomed {
     inset: calc(56px + env(safe-area-inset-top)) 0 0;
   }
-  /* A swipe drags the picture; the backdrop fades with its distance, the bar sooner. */
+  /* A swipe drags the picture; the backdrop fades with its distance, the bar sooner. The picture
+     has its own layer while it is dragged, so it is slid and not drawn again at each move. */
+  .lightbox[data-drag] .lightbox-stage {
+    will-change: translate;
+  }
   .lightbox::before,
   .lightbox :is(.lightbox-bar, .lightbox-nav) {
     opacity: var(--fade, 1);
@@ -1301,3 +1312,6 @@
   border-radius: 4px;
   padding-left: 16px;
 }
+
+/* An image's own menu (image-menu.tsx) opens over the viewer too. */
+.media-menu > .sheet-layer { z-index: 210; }

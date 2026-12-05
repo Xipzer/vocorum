@@ -55,6 +55,8 @@ export type Message = {
   mentions?: User[]
   // Discord's mention_everyone: @everyone or @here from someone who may use it. It mentions every reader.
   mention_everyone?: boolean
+  // Discord's mention_roles: the roles it mentions. It mentions the readers who hold one.
+  mention_roles?: string[]
   call?: { participants: string[]; ended_timestamp?: string | null }
   interaction_metadata?: InteractionMeta
   interaction?: { id: string; type: number; name: string; user: User }
@@ -68,6 +70,9 @@ export type Message = {
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
   buttons_before?: { content: string; components: Component[] } // a click answer's buttons message, as this client saw it (chosen.ts)
 }
+// A channel as the hub sends it: with the id of its newest message, which the store keeps apart
+// from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
+export type ChannelIn = Channel & { last_message_id?: string | null }
 export type Channel = {
   id: string
   type: number
@@ -76,7 +81,6 @@ export type Channel = {
   topic?: string | null
   parent_id?: string | null
   position?: number
-  last_message_id?: string | null
   thread_metadata?: { archived: boolean; locked?: boolean; archive_timestamp?: string; auto_archive_duration?: number }
   message_count?: number
   owner_id?: string
@@ -123,6 +127,9 @@ export const toReminder = (s: Schedule): Reminder => ({ id: s.id, channel_id: s.
 
 // Who is in which voice channel (Discord's voice state); channel_id null once they leave.
 export type VoiceState = { guild_id?: string; channel_id: string | null; user_id: string; self_mute?: boolean; self_deaf?: boolean }
+// The state as the hub sends it: with everyone's presence, which the store keeps apart from it
+// (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
+export type HubStateIn = HubState & { presence?: Record<string, Presence> }
 export type HubState = {
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
   features?: string[]
@@ -130,7 +137,6 @@ export type HubState = {
   machine_icons?: Record<string, MachineIcon>
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.
   machine_bots?: Record<string, { discord_user_id: string; name: string }>
-  presence?: Record<string, Presence>
   notifications?: NotificationState
   device: { id: string; name: string }
   me: { id: string }
@@ -248,18 +254,36 @@ export async function call<T>(path: string, init: RequestInit & { json?: unknown
   const response = await fetch(path, { ...init, headers, body, credentials: 'same-origin' }).catch(() => {
     throw new ApiError(0, "Can't reach the hub. Check the connection and try again.")
   })
-  const text = await response.text()
-  if (!response.ok) {
+  return answer<T>(response.status, response.ok, await response.text())
+}
+
+// The hub's answer, from its status and text: the parsed body, or the error it names.
+function answer<T>(status: number, ok: boolean, text: string): T {
+  if (!ok) {
     let message = text, reason: string | undefined, parsed: unknown
     try {
       const body = (parsed = JSON.parse(text)) as { error?: string; message?: string; code?: number; reason?: unknown }
       if (typeof body.reason === 'string') reason = body.reason
       // Discord-style errors carry a message and a code: say what they mean, never the JSON.
-      message = response.status === 403 && (body.code === 50013 || body.code === 50001) ? "You don't have permission to do that here." : (body.error ?? body.message ?? text)
+      message = status === 403 && (body.code === 50013 || body.code === 50001) ? "You don't have permission to do that here." : (body.error ?? body.message ?? text)
     } catch {}
-    throw new ApiError(response.status, message || `HTTP ${response.status}`, reason, parsed)
+    throw new ApiError(status, message || `HTTP ${status}`, reason, parsed)
   }
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+// A file posted with word of how much of it has gone: fetch cannot tell, a request object can.
+function post<T>(path: string, headers: Record<string, string>, body: Blob, progress: (part: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', path)
+    x.withCredentials = true
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v)
+    x.upload.onprogress = (e) => { if (e.lengthComputable && e.total > 0) progress(Math.min(1, e.loaded / e.total)) }
+    x.onload = () => { try { resolve(answer<T>(x.status, x.status >= 200 && x.status < 300, x.responseText)) } catch (e) { reject(e) } }
+    x.onerror = x.onabort = () => reject(new ApiError(0, "Can't reach the hub. Check the connection and try again."))
+    x.send(body)
+  })
 }
 
 // Signed in by an open hub's local access: there is no session to sign out of, it opens again.
@@ -279,7 +303,7 @@ export const api = {
   loginOptions: () => call<{ challengeId: string; options: any }>('/client/auth/login/options', { method: 'POST', json: {} }),
   login: (challengeId: string, response: unknown) => call('/client/auth/login/verify', { method: 'POST', json: { challengeId, response } }),
   logout: () => call('/client/auth/logout', { method: 'POST', json: {} }),
-  state: () => call<HubState>('/client/state'),
+  state: () => call<HubStateIn>('/client/state'),
   messages: (channelId: string, before?: string, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
   messagesAfter: (channelId: string, after: string) =>
@@ -300,7 +324,8 @@ export const api = {
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   patchThread: (channelId: string, body: { name?: string; archived?: boolean }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
-  upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }) => {
+  /** `progress`: told the part sent so far, 0 to 1, as it goes. */
+  upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void) => {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
@@ -310,13 +335,17 @@ export const api = {
     if (!voice && file.size > 2 * UPLOAD_PIECE && appCan('upload-pieces')) {
       const { id } = await call<{ id: string }>('/app/upload', { method: 'POST', headers })
       try {
-        for (let at = 0; at < file.size; at += UPLOAD_PIECE) await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer() })
+        for (let at = 0; at < file.size; at += UPLOAD_PIECE) {
+          await call(`/app/upload/${id}`, { method: 'PUT', body: await file.slice(at, at + UPLOAD_PIECE).arrayBuffer() })
+          progress?.(Math.min(1, (at + UPLOAD_PIECE) / file.size))
+        }
       } catch (e) {
         void fetch(`/app/upload/${id}`, { method: 'DELETE' }).catch(() => {})
         throw e
       }
       return call<Attachment>(`/app/upload/${id}/done`, { method: 'POST' })
     }
+    if (!voice && progress && !native) return post<Attachment>('/client/uploads', headers, file, progress)
     if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: native ? await file.arrayBuffer() : file })
     const form = new FormData()
     form.append('file', file, filename)
@@ -333,6 +362,9 @@ export const api = {
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
   serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST' }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
+  // Mentions he dismissed leave his list and counts for good, on every device; restore brings them
+  // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
+  dismissMentions: (messageIds: string[], restore = false) => call<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }),
   pins: (channelId: string) => call<{ messages: Message[] }>(`/client/channels/${channelId}/pins`),
   bookmarks: () => call<{ bookmarks: Bookmark[] }>('/client/bookmarks'),
   bookmark: (channelId: string, messageId: string, on: boolean) => call<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
@@ -394,12 +426,37 @@ export const api = {
 
 // Where this window is, for presence: sent on change and again after every reconnect.
 let liveSocket: WebSocket | null = null
-let focus: { channel_id: string | null; visible: boolean } = { channel_id: null, visible: true }
-export function reportFocus(next: { channel_id: string | null; visible: boolean }) {
-  if (next.channel_id === focus.channel_id && next.visible === focus.visible) return
-  focus = next
+// takes: the smaller forms of events this page reads (the hub sends the whole form to a page that does not say).
+let focus: { channel_id: string | null; visible: boolean; live: string[]; typing: string[]; takes: string[] } = { channel_id: null, visible: true, live: [], typing: [], takes: ['services-delta'] }
+const sendFocus = () => {
   if (native) return sendNativeFocus(focus)
   if (liveSocket?.readyState === WebSocket.OPEN) liveSocket.send(JSON.stringify({ op: 'focus', d: focus }))
+}
+// An edition's page says here which smaller forms of its own events it reads, once, as it loads.
+export function reportTakes(form: string) {
+  if (focus.takes.includes(form)) return
+  focus = { ...focus, takes: [...focus.takes, form] }
+  sendFocus()
+}
+export function reportFocus(next: { channel_id: string | null; visible: boolean }) {
+  if (next.channel_id === focus.channel_id && next.visible === focus.visible) return
+  focus = { ...focus, ...next }
+  sendFocus()
+}
+// The threads whose live run this window shows: the hub sends THREAD_LIVE for these only, and the
+// run so far for one that is new here. An agent's run changes many times a second, and every
+// window was sent every thread's.
+export function reportLive(threads: string[]) {
+  if (threads.length === focus.live.length && threads.every((id, i) => id === focus.live[i])) return
+  focus = { ...focus, live: threads }
+  sendFocus()
+}
+// The channels whose typing notices this window shows, in the same way: a notice arrives every
+// few seconds for as long as an agent works anywhere, and every window was sent every one.
+export function reportTyping(channels: string[]) {
+  if (channels.length === focus.typing.length && channels.every((id, i) => id === focus.typing[i])) return
+  focus = { ...focus, typing: channels }
+  sendFocus()
 }
 
 // Reconnecting event socket. `onOpen` runs after every (re)connect so the app can resync.

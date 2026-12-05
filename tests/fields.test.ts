@@ -90,7 +90,7 @@ test('mirrored Discord fields are kept: forwards, polls, stickers, who used a co
 test('the app may load Discord media and YouTube or Vimeo players, nothing else from outside', async () => {
   const csp = (await phone.fetch('/')).headers.get('content-security-policy')!
   expect(csp).toContain('img-src \'self\' data: blob: https://cdn.discordapp.com https://media.discordapp.net')
-  expect(csp).toContain('frame-src https://www.youtube-nocookie.com https://player.vimeo.com')
+  expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com")
   expect(csp).not.toMatch(/img-src[^;]* https:(;| )/)
 })
 

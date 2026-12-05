@@ -78,7 +78,7 @@ export function send(o: Omit<Outgoing, 'nonce' | 'author' | 'after'>, replyTo?: 
   const me = store.data.state?.me.id
   if (!me) return Promise.reject(new Error("Can't reach the hub. Check the connection and try again."))
   const page = store.data.messages[o.channelId]
-  const after = page?.list.findLast((m) => !m.local)?.id ?? store.data.state?.channels.find((c) => c.id === o.channelId)?.last_message_id ?? undefined
+  const after = page?.list.findLast((m) => !m.local)?.id ?? (store.data.state?.channels.some((c) => c.id === o.channelId) ? store.lasts[o.channelId] : undefined)
   const entry: Outgoing = { ...o, nonce: nonceNow(), author: me, ...(after && { after }) }
   write([...read(), entry])
   store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce)

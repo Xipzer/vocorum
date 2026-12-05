@@ -77,7 +77,7 @@ async function phone(reduced = false) {
 // Each point is read in the task that started the slide, from a paused copy of each of its
 // animations at that point over the live one, removed again before anything is painted.
 type Point = { p: number; list: number; chat: number; panelX: number | null; panelY: number | null; top: string }
-type Slide = { duration: number; easing: string; parts: string[]; points: Point[] }
+type Slide = { duration: number; easing: string; parts: string[]; points: Point[]; /** Every property its keyframes animate. */ props: string[] }
 function recordSlides() {
   const w = window as unknown as { slides: Slide[] }
   w.slides = []
@@ -102,7 +102,7 @@ function recordSlides() {
           points.push({ p: at / duration, list: Math.round(x('.sidebar')?.x ?? NaN), chat: Math.round(x('.app > .chat')?.x ?? NaN), panelX: panel ? Math.round(panel.x) : null, panelY: panel ? Math.round(panel.y) : null, top: top?.matches('.sidebar') ? 'list' : top?.matches('.side-panel') ? 'panel' : 'chat' })
           for (const a of copies) a.cancel()
         }
-        w.slides.push({ duration: Number(parts[0]!.timing.duration), easing: String(parts[0]!.timing.easing), parts: parts.map(({ el }) => (el.matches('.sidebar') ? 'list' : el.matches('.side-panel') ? 'panel' : el.matches('.app > .chat') ? 'chat' : 'members')), points })
+        w.slides.push({ props: [...new Set(parts.flatMap(({ keyframes }) => (Array.isArray(keyframes) ? keyframes : []).flatMap((k) => Object.keys(k))))].sort(), duration: Number(parts[0]!.timing.duration), easing: String(parts[0]!.timing.easing), parts: parts.map(({ el }) => (el.matches('.sidebar') ? 'list' : el.matches('.side-panel') ? 'panel' : el.matches('.app > .chat') ? 'chat' : 'members')), points })
       })
     }
     group.push({ el: this, keyframes, timing })
@@ -185,9 +185,16 @@ const settled = (page: Page) => page.waitForFunction(() => document.documentElem
 test.skipIf(!ready)('swipe left: the member list follows the finger in from the right and settles open past half its width', async () => {
   const page = await phone()
   expect(await page.locator(members).count()).toBe(0)
+  const rootStyle = () => page.evaluate(() => document.documentElement.getAttribute('style'))
+  const before = await rootStyle()
   const f = await finger(page, [320, Y])
   await f.to([120, Y])
   await expect.poll(async () => Math.round((await box(page, members))?.x ?? -1)).toBe(190)
+  // The finger moves the list and the chat themselves. Nothing is written on the root, where a
+  // variable would have every element of the page styled again on each move.
+  expect(await rootStyle()).toBe(before)
+  expect(await page.evaluate((sel) => [document.querySelector<HTMLElement>(sel)!.style.transform, document.querySelector<HTMLElement>('.app > .chat')!.style.transform], members)).toEqual(['translateX(190px)', expect.stringMatching(/^translateX\(-15\.\d+%\)$/)])
+  expect(await page.evaluate((sel) => [sel, '.app > .chat'].map((s) => document.querySelector<HTMLElement>(s)!.style.willChange), members)).toEqual(['transform, filter', 'transform, filter'])
   // The chat gives way beneath it, dimmed.
   expect((await box(page, '.app > .chat'))!.x).toBeLessThan(0)
   await page.screenshot({ path: path.join(shots, 'swipe-members-mid.png') })
@@ -197,6 +204,8 @@ test.skipIf(!ready)('swipe left: the member list follows the finger in from the 
   expect(await page.evaluate((sel) => document.querySelector(sel)!.getAnimations().map((a) => [a.effect!.getComputedTiming().duration, a.effect!.getComputedTiming().easing]), members)).toEqual([[350, 'cubic-bezier(0.32, 0.72, 0, 1)']])
   await settled(page)
   expect((await box(page, members))!.x).toBe(0)
+  // At rest neither wears anything from the swipe.
+  expect(await page.evaluate((sel) => [sel, '.app > .chat'].map((s) => { const el = document.querySelector<HTMLElement>(s)!; return el.style.transform + el.style.filter + el.style.willChange }), members)).toEqual(['', ''])
   await page.screenshot({ path: path.join(shots, 'swipe-members-open.png') })
   // Swipe right on the list puts it away again.
   const back = await finger(page, [60, Y])
@@ -318,12 +327,17 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   // A swipe back let go half way finishes on the same curve, from where it was.
   const f = await finger(page, [40, Y])
   await f.to([235, Y])
+  // While a finger moves them, the chat and the list each have a layer of their own: they are
+  // slid, not drawn again at each move of the finger.
+  const lifted = () => page.evaluate(() => ['.sidebar', '.app > .chat'].map((sel) => document.querySelector<HTMLElement>(sel)!.style.willChange))
+  expect(await lifted()).toEqual(['transform, filter', 'transform, filter'])
   const finish = await frames(page, () => f.lift())
   // No jump back to the start: every frame is at or past where the finger let go (195).
   expect(Math.min(...finish.map((r) => r[2]).filter((x, i) => i < finish.findIndex((r) => r[2] === 0) || finish.every((r) => r[2] !== 0)))).toBeGreaterThanOrEqual(190)
   await page.locator('.sidebar.open').waitFor()
   expect(finish.at(-1)!.slice(1, 3)).toEqual([0, 0])
   expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.sidebar')!.style; return [s.transform, s.filter, s.zIndex, document.querySelector('.chat.swiping')] })).toEqual(['', '', '', null])
+  expect(await lifted()).toEqual(['', ''])
   await page.context().close()
 })
 
@@ -383,14 +397,23 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   await page.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
   await page.locator('.side-panel').waitFor()
   expect(await still()).toEqual([0, 0, 0])
-  const sliding = slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
+  // In place it wears no edge shadow: that is only for the slide.
+  expect(await page.locator('.side-panel').evaluate((el) => (el as HTMLElement).style.boxShadow)).toBe('')
+  const pushed = slideOf(await slides(page), 'panel')
+  // The slide animates only what the compositor runs by itself: nothing painted on each frame.
+  expect(pushed.props).toEqual(['filter', 'transform'])
+  const sliding = pushed.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
   expect(sliding.length, 'points with Search on its way in').toBeGreaterThan(3)
   // The chat beneath drifts a third as far the other way.
   for (const { panelX, chat } of sliding) expect(Math.abs(chat - (panelX! / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   expect(await still()).toEqual([null, null, 0])
-  expect(slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
+  const popped = slideOf(await slides(page), 'panel')
+  expect(popped.props).toEqual(['filter', 'transform'])
+  expect(popped.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20).length, 'points with Search on its way out').toBeGreaterThan(3)
+  // In place again, the chat wears nothing from the slide.
+  expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.app > .chat')!; return [s.style.boxShadow, getComputedStyle(s).filter, getComputedStyle(s).transform] })).toEqual(['', 'none', 'none'])
   // Threads is a modal: up from the bottom, the chat stays put.
   await page.locator('.chat-header .chat-title').tap()
   await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().waitFor()

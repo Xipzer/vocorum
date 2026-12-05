@@ -14,6 +14,8 @@ import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns
 export type MarkdownContext = {
   userName: (id: string) => string | null
   channelName: (id: string) => string | null
+  // A click on a person's mention: their profile card beside it, as on Discord. False when the hub does not know them.
+  openUser?: (id: string, at: Element | null) => boolean
   openChannel?: (id: string) => void
   openMessage?: (channelId: string, messageId: string) => void
   // The hub thread of a Kimaki session ID, when known.
@@ -33,6 +35,23 @@ const INLINE =
   /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])|<@!?(\d+)>|<@&(\d+)>|<#(\d+)>|<t:(-?\d+)(?::([tTdDfFR]))?>|<a?:(\w+):(\d+)>|\*\*([\s\S]+?)\*\*(?!\*)|__([\s\S]+?)__(?!_)|\*((?:\*\*[^*]+\*\*|[^\s*])(?:(?:\*\*[^*]+\*\*|[^*]|\*(?=\s))*?(?:\*\*[^*]+\*\*|[^\s\\*]))?)\*(?!\*)|\b_([^\s_](?:[\s\S]*?[^\s_])?)_\b|~~([\s\S]+?)~~|\|\|([\s\S]+?)\|\||\\([^\w\s])|\b(ses_[A-Za-z0-9]{24,28})\b|<\/([\w-]+(?: [\w-]+){0,2}):(\d+)>|<id:(customize|browse|guide|linked-roles)>|(?<![\w@])@(everyone|here)\b/
 
 const GUILD_NAV: Record<string, string> = { customize: 'Channels & Roles', browse: 'Browse Channels', guide: 'Server Guide', 'linked-roles': 'Linked Roles' }
+
+// A person's mention opens their profile card, by click, Enter or Space; one the hub cannot name is plain text.
+function UserMention({ id, ctx }: { id: string; ctx: MarkdownContext }) {
+  const name = ctx.userName(id)
+  if (!name || !ctx.openUser) return <span className="mention">@{name ?? 'unknown-user'}</span>
+  const open = (e: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) => {
+    if ('key' in e && e.key !== 'Enter' && e.key !== ' ') return
+    if (!ctx.openUser!(id, e.currentTarget)) return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  return (
+    <span className="mention" role="button" tabIndex={0} onClick={open} onKeyDown={open}>
+      @{name}
+    </span>
+  )
+}
 
 // <t:…:R> stays current; every style shows the full date on hover, as in Discord.
 function TimeMention({ seconds, style }: { seconds: number; style: string | undefined }) {
@@ -234,7 +253,7 @@ export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode
     else if (internal && internalName) out.push(<ChannelChip key={k} id={internal} name={ctx.openMessage && linkText ? linkText : internalName} url={url!} ctx={ctx} message={internalMatch?.[2]} />)
     else if (sessionId) out.push(sessionChannel && ctx.channelName(sessionChannel) ? <ChannelChip key={k} id={sessionChannel} name={ctx.channelName(sessionChannel)!} url={`${location.origin}/#/c/${sessionChannel}`} ctx={ctx} title={sessionId} /> : <span key={k} className="sem-id">{sessionId}</span>)
     else if (url) out.push(<Link key={k} url={url} ctx={ctx} title={linkText ? url : undefined}>{linkText ? inline(linkText, ctx, k) : url}</Link>)
-    else if (user) out.push(<span key={k} className="mention">@{ctx.userName(user) ?? 'unknown-user'}</span>)
+    else if (user) out.push(<UserMention key={k} id={user} ctx={ctx} />)
     else if (role) {
       const rgb = roleInfo?.color ? `${(roleInfo.color >> 16) & 255} ${(roleInfo.color >> 8) & 255} ${roleInfo.color & 255}` : null
       out.push(<span key={k} className={`mention${rgb ? ' role-mention' : ''}`} style={rgb ? ({ '--role': rgb } as React.CSSProperties) : undefined}>@{roleInfo?.name ?? 'unknown-role'}</span>)

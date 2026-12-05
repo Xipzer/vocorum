@@ -15,21 +15,28 @@ import { waysFor, type Way } from './SendWay.tsx'
 export { DESKTOP as DESK } from './viewport.ts'
 // iOS's long press is 500 ms; a send is a quick thing, so a touch sooner.
 export const HOLD_MS = 420
+// A hold with no word from its finger this long is over, however its end was lost.
+const HOLD_IDLE_MS = 8000
 export const KEYS: Record<Way, string> = isMac
   ? { interrupt: 'Enter', queue: '⌥Enter', fork: '⌘⇧Enter' }
   : { interrupt: 'Enter', queue: 'Alt+Enter', fork: 'Ctrl+Shift+Enter' }
 const HINT_KEY = 'vocorum:hint:hold-send'
 const HINT_MS = 4000
 
-/** The send button's hold, on touch: the ways pop up from it, the usual one nearest the thumb. */
+/** The send button's hold, on touch: the ways pop up from it, the usual one nearest the thumb.
+ *  From the press on, the hold listens on the whole page, not only on the button: it ends on the
+ *  finger's release wherever it is, on a cancelled touch (iOS cancels one for a call banner, a
+ *  system gesture or a scroll taking over), on a scroll, when the page is hidden or loses focus,
+ *  on a change of view, and after a while with no word from the finger at all. A second finger
+ *  is not a new hold. Only a release over a way sends. */
 export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void) {
   const [open, setOpen] = useState<DOMRect | null>(null)
   const [over, setOver] = useState<Way | null>(null)
-  const timer = useRef<number | undefined>(undefined)
-  const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
   const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const press = useRef<{ id: number; x: number; y: number; timer: number; heard: number; end: () => void } | null>(null)
+  const picked = useRef(pick)
+  picked.current = pick
   // The row under the finger: its height, and some way left of it, so a thumb that drifts
   // sideways still has it.
   const under = (x: number, y: number): Way | null => {
@@ -39,39 +46,81 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     }
     return null
   }
-  const close = () => {
-    window.clearTimeout(timer.current)
-    start.current = null
+  // The press is over: everything it listened to goes, and the menu with it.
+  const stop = () => {
+    press.current?.end()
+    press.current = null
     setOpen(null)
     setOver(null)
   }
-  const props = on
+  useEffect(() => () => press.current?.end(), [])
+  const begin = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const id = e.pointerId
+    const rect = e.currentTarget.getBoundingClientRect()
+    const mine = (ev: Event) => !('pointerId' in ev) || (ev as PointerEvent).pointerId === id
+    const release = (x: number, y: number) => {
+      const way = fired.current ? under(x, y) : null
+      stop()
+      if (way) picked.current(way)
+    }
+    const onMove = (ev: PointerEvent) => {
+      if (!mine(ev) || !press.current) return
+      press.current.heard = performance.now()
+      if (fired.current) return setOver(under(ev.clientX, ev.clientY))
+      if (Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 10) stop()
+    }
+    const onUp = (ev: PointerEvent) => { if (mine(ev)) release(ev.clientX, ev.clientY) }
+    // A touch that ends without a pointer event of its own (an old WebKit, a lost capture).
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (ev.touches.length) return
+      const t = ev.changedTouches[0]
+      release(t?.clientX ?? -1, t?.clientY ?? -1)
+    }
+    const cancel = (ev: Event) => { if (mine(ev)) stop() }
+    const hidden = () => { if (document.visibilityState === 'hidden') stop() }
+    const listen: Array<[EventTarget, string, EventListener]> = [
+      [document, 'pointermove', onMove as EventListener],
+      [document, 'pointerup', onUp as EventListener],
+      [document, 'pointercancel', cancel],
+      [document, 'touchend', onTouchEnd as EventListener],
+      [document, 'touchcancel', stop],
+      [document, 'scroll', stop],
+      [document, 'visibilitychange', hidden],
+      [window, 'blur', stop],
+      [window, 'hashchange', stop],
+      [window, 'popstate', stop],
+    ]
+    for (const [target, type, fn] of listen) target.addEventListener(type, fn, { capture: true, passive: true })
+    // No word from the finger for this long: whatever ended the touch was not heard.
+    const watchdog = window.setInterval(() => { if (press.current && performance.now() - press.current.heard > HOLD_IDLE_MS) stop() }, 1000)
+    const timer = window.setTimeout(() => {
+      if (!press.current) return
+      fired.current = true
+      press.current.heard = performance.now()
+      navigator.vibrate?.(8)
+      learnt()
+      setOpen(rect)
+    }, HOLD_MS)
+    press.current = {
+      id, x: e.clientX, y: e.clientY, timer, heard: performance.now(),
+      end: () => {
+        window.clearTimeout(timer)
+        window.clearInterval(watchdog)
+        for (const [target, type, fn] of listen) target.removeEventListener(type, fn, { capture: true })
+      },
+    }
+  }
+  const props = on || open
     ? {
         onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-          fired.current = false
           if (e.pointerType === 'mouse') return
           // The box keeps the caret, and the keyboard stays up.
           e.preventDefault()
-          start.current = { x: e.clientX, y: e.clientY }
-          const rect = e.currentTarget.getBoundingClientRect()
-          timer.current = window.setTimeout(() => {
-            fired.current = true
-            navigator.vibrate?.(8)
-            learnt()
-            setOpen(rect)
-          }, HOLD_MS)
+          // A second finger is not a new hold.
+          if (press.current) return
+          fired.current = false
+          begin(e)
         },
-        onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
-          if (fired.current) return setOver(under(e.clientX, e.clientY))
-          if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) window.clearTimeout(timer.current)
-        },
-        onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-          if (!fired.current) return window.clearTimeout(timer.current)
-          const way = under(e.clientX, e.clientY)
-          close()
-          if (way) pick(way)
-        },
-        onPointerCancel: close,
         onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
       }
     : null

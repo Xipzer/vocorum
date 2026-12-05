@@ -172,7 +172,8 @@ function AppUpdateGroup() {
 }
 
 export function UpdatesPage() {
-  return <Page title="Updates">
+  // The hub, then this app, one under the other at every width: two versions read top to bottom.
+  return <Page title="Updates" stacked>
     <HubUpdateGroup />
     {desktopUpdates && <AppUpdateGroup />}
   </Page>

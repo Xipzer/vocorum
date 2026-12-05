@@ -2,6 +2,13 @@
 // with the window closed, so alerts still arrive while only the tray icon runs.
 // The page subscribes with an IPC channel and gets the same {t, d} frames the
 // browser socket would give it, plus CLOSED when the connection drops.
+//
+// A frame of 8 KB or more would go to the page by Tauri's second path: the page is told to fetch
+// it from the app. A page that asks for pieces (events_subscribe { pieces: true }) gets it instead
+// as its text cut in pieces, each small enough for the first path, as {"t":"__PART","d":{id,i,n,s}};
+// the page joins them (web/src/native.ts). The page asks on Windows: there the web view gives a
+// Workspace page's frame the command bridge too (workspace.rs), and taking a waiting frame is the
+// one request Tauri answers from any page; with pieces no frame ever waits to be fetched.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,14 +32,17 @@ struct Inner {
   connected: bool,
   task: Option<tauri::async_runtime::JoinHandle<()>>,
   notify: bool,
+  pieces: bool,
+  piece_id: u64,
 }
 
 #[derive(Clone, Default)]
 pub struct Events(Arc<Mutex<Inner>>);
 
 impl Events {
-  pub async fn subscribe(&self, channel: Channel<Value>) {
+  pub async fn subscribe(&self, channel: Channel<Value>, pieces: bool) {
     let mut inner = self.0.lock().await;
+    inner.pieces = pieces;
     if inner.connected {
       let _ = channel.send(json!({ "t": "HELLO", "d": {} }));
     }
@@ -122,6 +132,10 @@ impl Events {
     let url = format!("wss://{}:{}/client/events", hub.config.name, hub.config.port);
     let mut request = url.into_client_request().map_err(|e| e.to_string())?;
     request.headers_mut().insert("authorization", format!("Bearer {token}").parse().map_err(|_| "bad token")?);
+    // The hub keeps each device's app version, to say when an app is too old for a feature.
+    if let Ok(label) = crate::protocol::app_label(app).parse() {
+      request.headers_mut().insert("x-vocorum-app", label);
+    }
     let tcp = tokio::time::timeout(Duration::from_secs(8), tokio::net::TcpStream::connect(hub.config.socket()?))
       .await
       .map_err(|_| "connect timed out")?
@@ -189,9 +203,18 @@ impl Events {
       let log = frame_log(app);
       let size = log.as_ref().map(|_| serde_json::to_string(&frame).map(|s| s.len()).unwrap_or(0));
       let started = std::time::Instant::now();
-      let sent = page.send(frame).is_ok();
+      let cut = if inner.pieces && text.len() >= PIECES_FROM { pieces(text) } else { Vec::new() };
+      let sent = if cut.is_empty() {
+        page.send(frame).is_ok()
+      } else {
+        let (id, n) = (inner.piece_id, cut.len());
+        cut.iter().enumerate().all(|(i, s)| page.send(json!({ "t": "__PART", "d": { "id": id, "i": i, "n": n, "s": s } })).is_ok())
+      };
+      if !cut.is_empty() {
+        inner.piece_id += 1;
+      }
       if let (Some(path), Some(size)) = (log, size) {
-        record_frame(&path, &kind, size, started.elapsed());
+        record_frame(&path, &kind, size, cut.len(), started.elapsed());
       }
       if !sent {
         inner.page = None;
@@ -209,14 +232,39 @@ fn frame_log(app: &AppHandle) -> Option<std::path::PathBuf> {
   dir.join("frame-log").exists().then(|| dir.join("frames.jsonl"))
 }
 
-fn record_frame(path: &std::path::Path, kind: &str, size: usize, took: Duration) {
+// Tauri hands a channel message under 8192 bytes of JSON to the page at once; a frame from this
+// size on is cut, with room for a hub text that Tauri would write a little longer.
+const PIECES_FROM: usize = 7600;
+// What a piece may weigh once it is a JSON string inside its own small frame.
+const PIECE_BYTES: usize = 7000;
+
+fn pieces(text: &str) -> Vec<&str> {
+  let (mut out, mut start, mut weight) = (Vec::new(), 0, 0);
+  for (i, c) in text.char_indices() {
+    let add = match c {
+      '"' | '\\' => 2,
+      c if (c as u32) < 0x20 => 6,
+      c => c.len_utf8(),
+    };
+    if weight + add > PIECE_BYTES {
+      out.push(&text[start..i]);
+      (start, weight) = (i, 0);
+    }
+    weight += add;
+  }
+  out.push(&text[start..]);
+  out
+}
+
+fn record_frame(path: &std::path::Path, kind: &str, size: usize, pieces: usize, took: Duration) {
   use std::io::Write;
   let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
   let line = json!({
     "at_ms": now.as_millis() as u64,
     "t": kind,
     "bytes": size,
-    "path": if size < 8192 { "eval" } else { "fetch" },
+    "path": if pieces > 0 { "pieces" } else if size < 8192 { "eval" } else { "fetch" },
+    "pieces": pieces,
     "handoff_us": took.as_micros() as u64,
   });
   if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
@@ -304,6 +352,25 @@ mod toast {
       if let Ok(history) = ToastNotificationManager::History() {
         let _ = history.RemoveGroupedTagWithId(&HSTRING::from(channel), &HSTRING::from(GROUP), &id);
       }
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{pieces, PIECES_FROM};
+  use serde_json::json;
+
+  #[test]
+  fn a_large_frame_is_cut_into_pieces_that_each_go_by_the_first_path_and_join_back() {
+    let text = json!({ "t": "MESSAGE_CREATE", "d": { "content": "say \"hi\" \\ é 漢字 😀 \n".repeat(4000), "n": 1 } }).to_string();
+    assert!(text.len() >= PIECES_FROM);
+    let cut = pieces(&text);
+    assert!(cut.len() > 1);
+    assert_eq!(cut.concat(), text);
+    for (i, s) in cut.iter().enumerate() {
+      let frame = json!({ "t": "__PART", "d": { "id": u64::MAX, "i": i, "n": cut.len(), "s": s } }).to_string();
+      assert!(frame.len() < 8192, "piece {i} is {} bytes", frame.len());
     }
   }
 }

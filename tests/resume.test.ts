@@ -92,3 +92,14 @@ test('long waits still fold with the short retries before a failure, but never o
   expect(isRetryOnly(bot('-# retrying in 58h 39m, at 4 Dec 12:05 UTC (attempt 2): Rate limited\n-# Retried now by Sam'))).toBe(false)
 })
 
+
+test('an account out of credit and a model that is not there: their own causes and words', () => {
+  expect(resumeControl('run-resume:a3:account')).toEqual({ attempt: 'a3', cause: 'account', model: null })
+  expect(resumeControl('run-resume:a4:model')).toEqual({ attempt: 'a4', cause: 'model', model: null })
+  expect(explain('account')).toBe('The account is out of credit or at its limit. Resume once it is topped up or has reset, or carry on with another model.')
+  expect(explain('model')).toBe('This model is not available. Pick another model to carry on.')
+  // A Resume button and a Switch model select of the same account failure read as account, not network.
+  const controls = [{ type: 2, custom_id: 'run-resume:a3:account', label: 'Resume' }, { type: 3, custom_id: 'run-resume:a3:account', options: [] }] as unknown as Component[]
+  expect(resumeCause(controls)).toBe('account')
+  expect(resumeCause([{ type: 3, custom_id: 'run-resume:a4:model', options: [] }] as unknown as Component[])).toBe('model')
+})

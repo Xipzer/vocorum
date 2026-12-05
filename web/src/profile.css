@@ -91,6 +91,17 @@
 .chip-dot.online { background: var(--ok); }
 .chip-dot.idle { background: var(--warn); }
 .chip-dot.busy { background: var(--busy); }
+/* Discord's Roles heading over the person's roles. */
+.profile-heading {
+  margin-top: 12px;
+  font: 600 12px/16px var(--font);
+  color: var(--text-strong);
+}
+.profile-heading + .profile-chips {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
 .profile-actions {
   display: grid;
   gap: 8px;

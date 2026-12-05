@@ -191,6 +191,8 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
       `Your devices: remove the hub's certificate (iPhone and iPad: Settings, General, VPN & Device Management; Mac: Keychain Access, System; Android: Settings, Security, Encryption & credentials, User credentials; Windows: certmgr.msc, Trusted Root Certification Authorities) and its passkey (in your password manager, under ${config?.privateListener?.names[0] ?? 'the hub name'}). Uninstall the Vocorum app where you installed it.`,
       'Tailscale: revoke any machine shares you made for friends.',
       `This code: delete ${repo} when you no longer need it.`,
+      // The install script's own Node.js (scripts/install.sh, install.ps1), when this hub runs on it.
+      ...(/[\\/]\.?vocorum-node[\\/]/.test(process.execPath) ? [`Node.js from the install script: delete ${path.dirname(process.execPath).replace(/[\\/]bin$/, '')} too.`] : []),
       'Kimaki on Discord keeps its own data in ~/.kimaki; it is not part of the hub.',
     ],
   }

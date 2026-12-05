@@ -12,6 +12,7 @@ import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, serverEmoji } from './emoji.tsx'
 import { Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { useStore } from './store.ts'
+import { isPhone } from './viewport.ts'
 
 type Item = [emoji: string, name: string]
 type Group = { name: string; emoji: Item[] }
@@ -49,9 +50,15 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
     })
   }, [anchor])
   const at = useMemo<SheetAt>(() => ({ rect: anchor, align: 'end', pane: pane?.getBoundingClientRect() }), [anchor, pane])
-  const spec: SheetSpec = { title: 'Pick an emoji', groups: [], popover: true, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => onPick(e))} /> }
+  // A phone has Discord's iPhone picker: a bottom sheet (search, grid, categories along its foot)
+  // moved by its handle and search, drawn up to full height or by typing in the search.
+  const phone = isPhone()
+  // One spec for as long as it is open: a new one while it slides away would be a new sheet.
+  const picked = useRef(onPick)
+  picked.current = onPick
+  const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, grows: phone ? '.emoji-head' : undefined, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => picked.current(e))} /> }), [phone, at, guildId])
   // In the pane, where the pane's own menus go: it takes the pane's surface colours.
-  return createPortal(<Sheet spec={spec} onClose={onClose} />, pane ?? document.body)
+  return createPortal(<Sheet spec={spec} onClose={onClose} />, phone ? document.body : (pane ?? document.body))
 }
 
 const Cell = memo(function Cell({ item, lit, pick, hover }: { item: Item; lit: boolean; pick: (emoji: string) => void; hover: (item: Item) => void }) {
@@ -330,6 +337,12 @@ function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) 
     const r = rail.current
     const item = r?.children[current] as HTMLElement | undefined
     if (!r || !item) return
+    // Along the foot of a phone's sheet the rail runs across.
+    if (r.scrollWidth > r.clientWidth) {
+      if (item.offsetLeft < r.scrollLeft) r.scrollLeft = item.offsetLeft - 8
+      else if (item.offsetLeft + item.offsetWidth > r.scrollLeft + r.clientWidth) r.scrollLeft = item.offsetLeft + item.offsetWidth + 8 - r.clientWidth
+      return
+    }
     if (item.offsetTop < r.scrollTop) r.scrollTop = item.offsetTop - 8
     else if (item.offsetTop + item.offsetHeight > r.scrollTop + r.clientHeight) r.scrollTop = item.offsetTop + item.offsetHeight + 8 - r.clientHeight
   }, [current])

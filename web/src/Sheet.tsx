@@ -12,11 +12,11 @@ import { PHONE, useMediaQuery } from './viewport.ts'
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** Desktop: a row over the items (the message menu's quick reactions). */ lead?: (finish: (run: () => void) => void) => ReactNode }
+export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; /** Phones: the sheet is moved only from these parts (its own list scrolls), and drawn up it grows to the full height (the emoji picker). */ grows?: string }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -117,7 +117,18 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const closing = useRef(false)
   const ended = useRef(false)
   const drag = useRef<{ y: number; t: number; dy: number } | null>(null)
-  const [offset, setOffset] = useState(0)
+  // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
+  // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
+  // that grows also says how far (--sheet-dy), for what it keeps at the foot of the screen.
+  const follow = (dy: number | null) => {
+    const el = panel.current
+    if (!el) return
+    el.classList.toggle('held', dy !== null)
+    el.style.transition = dy === null ? '' : 'none'
+    el.style.transform = dy ? `translateY(${dy}px)` : ''
+    if (spec.grows) el.style.setProperty('--sheet-dy', `${dy ?? 0}px`)
+  }
+  const [grown, setGrown] = useState(false)
   const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
@@ -352,6 +363,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         {action.check && <i className={`sheet-check${action.checked ? ' on' : ''}`}>{action.checked && <Tick />}</i>}
         {toggle && !action.check && <Switch label={action.label} checked={Boolean(action.checked)} decorative />}
         {(more || action.chevron) && <Icon name="chevron" size={18} className="sheet-more" />}
+        {action.end && !more && !action.chevron && <Icon name={action.end} size={18} className="sheet-more" />}
       </button>
     )
   }
@@ -370,12 +382,14 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     >
       <div
         ref={panel}
-        className={`sheet${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
+        onFocus={spec.grows && isPhone ? (e) => (e.target as Element).matches('input') && setGrown(true) : undefined}
+        className={`sheet${grown && isPhone ? ' grown' : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card ? -1 : undefined}
-        style={isPhone ? { transform: offset ? `translateY(${offset}px)` : undefined, transition: drag.current ? 'none' : undefined } : (pos ?? { visibility: 'hidden' })}
+        style={isPhone ? undefined : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
           if (!isPhone || (e.target as HTMLElement).closest('button')) return
           if (picker && !(e.target as Element).closest('.grab, .sheet-head')) return
+          if (spec.grows && !(e.target as Element).closest(`.grab, ${spec.grows}`)) return
           // Scrolled down, a drag scrolls the sheet back first.
           if (e.currentTarget.scrollTop > 0 && !(e.target as Element).closest('.grab, .sheet-head')) return
           drag.current = { y: e.clientY, t: performance.now(), dy: 0 }
@@ -383,22 +397,26 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         }}
         onPointerMove={(e) => {
           if (!drag.current) return
-          drag.current.dy = Math.max(0, e.clientY - drag.current.y)
-          setOffset(drag.current.dy)
+          // A sheet that grows follows a finger up too, to its full height.
+          drag.current.dy = spec.grows && !grown ? e.clientY - drag.current.y : Math.max(0, e.clientY - drag.current.y)
+          follow(drag.current.dy)
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
           const d = drag.current
           drag.current = null
           if (!d) return
           const speed = d.dy / Math.max(1, performance.now() - d.t)
-          if (d.dy > 110 || speed > 0.55) close()
-          else setOffset(0)
+          if (spec.grows && !grown && (d.dy < -60 || speed < -0.55)) { follow(null); setGrown(true); return }
+          if (spec.grows && grown && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); setGrown(false); return }
+          // Going, it goes from where the finger left it.
+          if (d.dy > 110 || speed > 0.55) { e.currentTarget.classList.remove('held'); close() }
+          else follow(null)
         }}
-        onPointerCancel={() => { drag.current = null; setOffset(0) }}
+        onPointerCancel={() => { drag.current = null; follow(null) }}
       >
         {isPhone && <div className="grab" />}
         {spec.card?.(finish)}
-        {!spec.card && <div className="sheet-head" hidden={spec.plain && !isPhone}>
+        {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone)}>
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">
             <div className="sheet-title">{spec.title}</div>
@@ -406,7 +424,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           </div>
           {picker && isPhone && <button className="choice-close" aria-label="Close selector" onClick={close}><Icon name="close" size={16} /></button>}
         </div>}
-        {!isPhone && !picker && spec.lead && <div className="sheet-lead">{spec.lead(finish)}</div>}
+        {!picker && spec.lead && <div className="sheet-lead">{spec.lead(finish, isPhone)}</div>}
         {isPhone && !picker && spec.preview && <div className="sheet-preview">{spec.preview}</div>}
         {picker ? picker.body(finish, close) : spec.groups
           .map((group, i) => ({ group, heading: isPhone ? spec.headings?.[i] : undefined }))
@@ -472,6 +490,8 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       fired.current = false
       if (e.pointerType === 'mouse') return
+      // A sheet or picker opened from here is portaled out, but React still passes its presses up to here.
+      if (!e.currentTarget.contains(e.target as Node)) return
       const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select')
       if (inner && inner !== e.currentTarget) return
       start.current = { x: e.clientX, y: e.clientY }

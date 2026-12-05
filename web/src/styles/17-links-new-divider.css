@@ -131,14 +131,12 @@
     z-index: 31;
     box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
   }
-  /* The member list follows a swipe in from the right; the chat gives way beneath it. */
+  /* The member list follows a swipe in from the right; the chat gives way beneath it. Where
+     each is comes from the swipe (usePhoneSwipes in App.tsx), on the element itself; the list
+     waits off screen until its first place. */
   html[data-pull] .app > .members-panel {
-    transform: translateX(var(--pull));
+    transform: translateX(100%);
     box-shadow: -12px 0 32px rgb(0 0 0 / 0.6);
-  }
-  html[data-pull] .app > .chat {
-    transform: translateX(calc(var(--pull-open) * -30%));
-    filter: brightness(calc(1 - 0.45 * var(--pull-open)));
   }
   html[data-pull='settle'] .app > :is(.members-panel, .chat) {
     transition: transform var(--nav) var(--nav-ease), filter var(--nav) var(--nav-ease);

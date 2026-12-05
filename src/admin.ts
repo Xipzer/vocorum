@@ -192,7 +192,7 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
   const p = adminPaths(paths)
   const steps: Array<{ step: string; detail: string }> = []
   const kimaki = options.kimaki ?? (await run('sh', ['-c', 'command -v kimaki']).then((r) => r.stdout.trim(), () => ''))
-  if (!kimaki) throw new Error('No kimaki command found. Install Kimaki first, or pass --kimaki <path to kimaki>')
+  if (!kimaki) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
   const command = resolveKimaki(kimaki)
 
   // 1. the Admin server, only the owner in it

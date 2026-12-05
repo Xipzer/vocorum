@@ -16,6 +16,7 @@ import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 import { throwawayHub } from './hub.ts'
+import { frameProbe, judgeProbe, publishProbe } from './workspace-probe.ts'
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -36,7 +37,7 @@ function check(name: string, ok: boolean, detail = '') {
 }
 
 // What the page does once it is signed in. It may only use what a page has.
-const pageScript = (bigVideoName: string) => `
+const pageScript = (bigVideoName: string, probeUrl: string) => `
   const out = { errors: [] }
   const post = () => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(out) })
   const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a)
@@ -120,6 +121,8 @@ const pageScript = (bigVideoName: string) => `
       out.cancel = { ...(await upload), events: events.length, last: events[events.length - 1] }
     }
     out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', (e) => String(e))
+    // Last: an agent's Workspace page in a frame tries to unpair the phone (workspace-probe.ts).
+    out.workspace = { features: out.info.features, ...(await ${frameProbe(probeUrl)}), paired: (await fetch('/app/info').then((r) => r.json())).paired }
   } catch (e) {
     out.errors.push(String(e && e.stack || e))
   }
@@ -141,9 +144,10 @@ try {
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'nullsrc=s=640x360:r=30,geq=random(1)*255:128:128', '-t', '4', '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '40M', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(work, 'vocorum-test-video.mp4')])
   const video = fs.readFileSync(path.join(work, 'vocorum-test-video.mp4'))
   const link = await hub.pairLink('iPhone simulator')
+  const probeUrl = await publishProbe(hub, 'forget_hub', {})
   const tarball = execFileSync('tar', ['-czf', '-', '-C', work, 'vocorum-test-png.png', 'heic-source.png', 'vocorum-test-video.mp4'], { maxBuffer: 256 * 1024 * 1024 })
   execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'rm -rf /tmp/vocorum-ios-sim && mkdir -p /tmp/vocorum-ios-sim && tar xzf - -C /tmp/vocorum-ios-sim'], { input: tarball })
-  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'cat > /tmp/vocorum-ios-sim/script.js'], { input: pageScript('vocorum-test-video.mp4') })
+  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'cat > /tmp/vocorum-ios-sim/script.js'], { input: pageScript('vocorum-test-video.mp4', probeUrl) })
   execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'umask 077; cat > /tmp/vocorum-ios-sim/link'], { input: link })
   const booted = ssh(`
     cd /tmp/vocorum-ios-sim
@@ -209,6 +213,15 @@ try {
   check('three started at once all arrive, at most two at a time', (report.together ?? []).length === 3 && report.together.every((r: any) => typeof r === 'number') && report.togetherMost <= 2, `${JSON.stringify(report.together)}, at most ${report.togetherMost} at once, ${report.togetherMs} ms`)
   check('a cancelled upload is rejected as cancelled', /cancelled/.test(report.cancel?.error ?? ''), JSON.stringify(report.cancel).slice(0, 200))
   check('uploading a photo that is gone says so', /no longer in your library/.test(report.goneUpload ?? ''), String(report.goneUpload).slice(0, 120))
+  // The phone has no "Update automatically" to witness with, so the page tries to unpair it.
+  let workspace = ''
+  try {
+    if (!report.workspace) throw new Error('the page did not get that far')
+    workspace = judgeProbe(report.workspace, report.workspace.paired === true ? null : 'unpaired the phone', false)
+  } catch (error) {
+    workspace = `FAILED ${(error as Error).message}`
+  }
+  check("an agent's Workspace page loads in a frame and cannot use the app", !workspace.startsWith('FAILED'), workspace.replace(/^FAILED /, ''))
   const leftover = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); ls "$data/tmp/photo-uploads" 2>/dev/null | wc -l`).trim()
   check('no temporary file is left on the phone', leftover === '0', `${leftover} left`)
 } finally {

@@ -7,7 +7,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Channel, SessionSummary } from './api.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { native } from './native.ts'
 import { plain } from './text.ts'
 
@@ -41,6 +41,7 @@ export function score(text: string, q: string) {
 export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: string | null; onOpen: (id: string) => void; onGuild: (id: string) => void; onClose: () => void }) {
   const state = useStore((d) => d.state)
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   const mentions = useStore((d) => d.mentions)
   const sessions = useStore((d) => d.sessions)
   const [query, setQuery] = useState('')
@@ -73,7 +74,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         if (prefix === '#' && thread) continue
         const parent = thread ? state.channels.find((p) => p.id === c.parent_id) : state.channels.find((p) => p.id === c.parent_id && p.type === 4)
         const archived = Boolean(c.thread_metadata?.archived)
-        const unread = snowflakeGt(c.last_message_id, seen[c.id])
+        const unread = snowflakeGt(lasts[c.id], seen[c.id])
         const session = thread ? sessions[c.id] : undefined
         // What needs the owner leads the list, and says why.
         const needs = session?.state === 'waiting' || session?.state === 'failed'
@@ -91,7 +92,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
       for (const u of state.users) add({ id: u.id, kind: 'person', label: u.global_name ?? u.username, hint: u.bot ? 'App' : `@${u.username}`, sub: u.bot ? 'App' : u.username, icon: 'at', unread: false, mentions: 0, open: () => (u.bot || u.id === state.me.id ? void navigator.clipboard?.writeText(`<@${u.id}>`) : void store.openDm({ recipient_id: u.id }).then((c) => onOpen(c.id)).catch(() => {})) }, 0)
     }
     return out.sort((a, b) => b.rank - a.rank).slice(0, 50)
-  }, [state, seen, mentions, sessions, query, current, onOpen, onGuild])
+  }, [state, seen, lasts, mentions, sessions, query, current, onOpen, onGuild])
 
   useEffect(() => (setPick(0), setMoved(false)), [query])
   useEffect(() => {

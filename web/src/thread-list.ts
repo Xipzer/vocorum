@@ -9,14 +9,15 @@ export const snowflakeTime = (id: string | null | undefined) => id ? Number((Big
 
 // Until when a thread stays in the list: its last activity plus its archive delay (0 once
 // archived). Activity decides whether a thread is in the list, never where it appears.
-export function listedUntil(thread: Channel) {
+// `newest` is the id of its newest message (the store keeps those apart from the threads).
+export function listedUntil(thread: Channel, newest: string | undefined) {
   const meta = thread.thread_metadata
   if (meta?.archived) return 0
-  const last = Math.max(snowflakeTime(thread.id), snowflakeTime(thread.last_message_id), Date.parse(meta?.archive_timestamp ?? '') || 0)
+  const last = Math.max(snowflakeTime(thread.id), snowflakeTime(newest), Date.parse(meta?.archive_timestamp ?? '') || 0)
   return last + (meta?.auto_archive_duration ?? 1440) * 60_000
 }
 
-export function indexThreads(threads: Channel[], now: number) {
+export function indexThreads(threads: Channel[], lasts: Record<string, string>, now: number) {
   const byParent = new Map<string, Channel[]>()
   const visible = new Set<string>()
   let nextExpiry = Infinity
@@ -25,7 +26,7 @@ export function indexThreads(threads: Channel[], now: number) {
     let siblings = byParent.get(thread.parent_id)
     if (!siblings) byParent.set(thread.parent_id, siblings = [])
     siblings.push(thread)
-    const expires = listedUntil(thread)
+    const expires = listedUntil(thread, lasts[thread.id])
     if (expires > now) {
       visible.add(thread.id)
       nextExpiry = Math.min(nextExpiry, expires)

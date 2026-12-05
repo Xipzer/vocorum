@@ -26,7 +26,7 @@ node bin/vocorum.js setup --dry-run
 ```
 
 `--dry-run` shows what setup will do. On a fresh clone it installs the packages first
-(about 470 MB), because setup needs them to run; it changes nothing else. Read it, then:
+(about 290 MB), because setup needs them to run; it changes nothing else. Read it, then:
 
 ```bash
 node bin/vocorum.js setup

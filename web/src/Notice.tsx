@@ -10,7 +10,7 @@ import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { effective } from './notify.ts'
-import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, store, THREAD_TYPES } from './store.ts'
+import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES } from './store.ts'
 import { plain } from './text.ts'
 
 const SHOWN_MS = 5000
@@ -33,7 +33,7 @@ function wanted(state: HubState, message: Message, current: string | null) {
   if (isDm(channel)) return true
   if (level === 'all') return true
   if (level === 'nothing') return false
-  return mentionsUser(message, state.me.id)
+  return mentionsUser(message, state.me.id, rolesHere(state, message.channel_id))
 }
 
 export function Notice({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (channelId: string, messageId: string) => void }) {

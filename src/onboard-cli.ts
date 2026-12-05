@@ -610,6 +610,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const name = [sub, ...rest].join(' ').trim()
     if (!name) throw new Error('usage: pair <device name> [--ttl 30m]')
     const config = requireConfig()
+    // A code is no use where no device can connect: the link would be one only this computer has.
+    if (!config.privateListener) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
     const ttlMs = duration(str(flags['ttl']) ?? '30m')
     if (ttlMs > 24 * 3_600_000) throw new Error('A pairing code lives at most 24 hours')
     const { HubStore } = await import('./store.ts')

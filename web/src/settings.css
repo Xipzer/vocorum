@@ -320,6 +320,44 @@
 .settings-heading + :not(.settings-note) {
   margin-top: 12px;
 }
+/* A section's own buttons beside its title and note, at the right edge. On a phone two or more
+   take a right-aligned row under the note, as a card's footer. */
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.settings-group-head:last-child {
+  margin-bottom: 0;
+}
+.settings-group-head-text {
+  flex: 1;
+  min-width: 0;
+}
+.settings-group-head-text > .settings-note:last-child {
+  margin-bottom: 0;
+}
+.settings-group-head > .settings-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child {
+  margin-top: -12px;
+}
+.settings-layer:not(.phone, .dialog) .settings-title + .settings-group > .settings-group-head:first-child .settings-note:first-child {
+  color: var(--text);
+}
+.settings-layer.phone .settings-group-head:has(.button + .button) {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.settings-layer.phone .settings-group-head:has(.button + .button) > .settings-group-head-text {
+  flex-basis: 100%;
+}
+.settings-layer.phone .settings-group-head:has(.button + .button) > .settings-actions {
+  margin-left: auto;
+}
 .settings-item {
   display: flex;
   align-items: center;
@@ -788,8 +826,21 @@ select.settings-input {
   gap: 16px;
   padding: 8px 0 16px;
 }
-.settings-server .settings-actions {
-  margin-top: 12px;
+.settings-server > .settings-item-text {
+  flex: 1;
+}
+.settings-server > .settings-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.settings-layer.phone .settings-server {
+  flex-wrap: wrap;
+}
+.settings-layer.phone .settings-server > .settings-item-text {
+  min-width: 120px;
+}
+.settings-layer.phone .settings-server > .settings-actions {
+  margin-left: auto;
 }
 
 /* Channels */
@@ -922,6 +973,8 @@ select.settings-input {
   flex-direction: column;
   background: var(--bg-1);
   animation: none;
+  /* A section on its way in or out stands off the right edge. */
+  overflow: clip;
   --set-row: 40px;
   --set-row-pad: 8px;
   --set-note-gap: 2px;
@@ -937,12 +990,70 @@ select.settings-input {
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+/* The list, as the layer opens. */
+.settings-push.list {
   animation: settings-push var(--move) var(--ease-out);
 }
 @keyframes settings-push {
   from {
     transform: translateX(24%);
     opacity: 0;
+  }
+}
+/* A section is pushed over the list as the app pushes a conversation over its list (navFrame in
+   App.tsx): in from the right over the whole width on the navigation curve, the list giving way
+   30% to the left and dimming beneath it; Back runs the same the other way. Transforms and a
+   filter only: nothing is laid out. Once covered the list is not drawn at all. */
+.settings-push.page {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--bg-1);
+  animation: settings-page-in var(--nav) var(--nav-ease);
+}
+.settings-push.page.off {
+  animation: settings-page-out var(--nav) var(--nav-ease) forwards;
+}
+.settings-push.list.under {
+  visibility: hidden;
+  animation: settings-list-under var(--nav) var(--nav-ease);
+}
+.settings-push.list.back {
+  animation: settings-list-back var(--nav) var(--nav-ease);
+}
+@keyframes settings-page-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes settings-page-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes settings-list-under {
+  from {
+    visibility: visible;
+  }
+  to {
+    visibility: visible;
+    transform: translateX(-30%);
+    filter: brightness(0.55);
+  }
+}
+@keyframes settings-list-back {
+  from {
+    transform: translateX(-30%);
+    filter: brightness(0.55);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-push.list,
+  .settings-push.list:is(.under, .back),
+  .settings-push.page,
+  .settings-push.page.off {
+    animation: none;
   }
 }
 .settings-phone-head {
@@ -1399,6 +1510,14 @@ select.settings-input {
       column-count: 1;
     }
   }
+  /* A page whose groups stay stacked (Updates: the hub, then this app) is one centred column of
+     the reading width however many groups it has. */
+  @container settings-page (min-width: 1336px) {
+    .settings-layer:not(.phone) .settings-content:has(> .settings-stack) {
+      max-width: 776px;
+      column-count: 1;
+    }
+  }
   .settings-content > * {
     break-inside: avoid;
   }
@@ -1538,4 +1657,36 @@ select.settings-input {
 }
 .settings-phone-list > .settings-version {
   margin: 20px 16px 8px;
+}
+
+/* Buttons in a settings row, a section's head or the server row are row buttons, as Discord
+   draws them: 32px on a desktop, 36px drawn on a phone with a 44pt touch area. */
+@media (min-width: 768px) {
+  .settings-item-control .button.medium,
+  .settings-group-head .button,
+  .settings-server .button {
+    height: 32px;
+    min-width: 0;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 767px) {
+  .settings-item-control .button,
+  .settings-member-main > .button,
+  .settings-group-head .button,
+  .settings-server .button,
+  .settings-actions > .button.small {
+    position: relative;
+    height: 36px;
+  }
+  .settings-item-control .button::after,
+  .settings-member-main > .button::after,
+  .settings-group-head .button::after,
+  .settings-server .button::after,
+  .settings-actions > .button.small::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
 }

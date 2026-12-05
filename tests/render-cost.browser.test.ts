@@ -77,7 +77,7 @@ afterAll(async () => {
 
 const scans = () => page.evaluate(() => (window as unknown as { emojiScans: { count: number } }).emojiScans.count)
 // How often the app drew a part, from its own stall log.
-const draws = (part: 'message' | 'sidebar' | 'workspace' | 'overview-row') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
+const draws = (part: 'app' | 'message' | 'sidebar' | 'workspace' | 'overview-row') => page.evaluate((part) => (window as unknown as { perfLog: () => { draws: Record<string, number> } }).perfLog().draws[part] ?? 0, part)
 const rowDraws = () => draws('message')
 
 test.skipIf(!ready)('a message or presence change elsewhere does not make the open chat read its text again; a rename still updates mentions', async () => {
@@ -125,8 +125,8 @@ test.skipIf(!ready)('an agent typing in the open chat shows who is working witho
   await page.locator('.chat-header .chat-sub', { hasText: 'is working' }).waitFor()
   await page.waitForTimeout(1500)
   expect((await rowDraws()) - before).toBe(0)
-  // It goes away by itself once the last typing notice has expired.
-  await page.locator('.footer-line', { hasText: 'is working' }).waitFor({ state: 'detached', timeout: 15_000 })
+  // It goes away by itself once the last typing notice has expired and its grace (working.ts) is over.
+  await page.locator('.footer-line', { hasText: 'is working' }).waitFor({ state: 'detached', timeout: 25_000 })
   expect((await rowDraws()) - before).toBe(0)
 }, 60_000)
 
@@ -146,6 +146,37 @@ test.skipIf(!ready)('a new message redraws only its own row; one elsewhere redra
   // A few rows at the end (the new one, its neighbour as they group), never the whole chat:
   // before rows were memoised this was every row in the chat for every message anywhere.
   expect((await rowDraws()) - before).toBeLessThanOrEqual(3)
+}, 60_000)
+
+test.skipIf(!ready)('a message elsewhere does not draw the app: the newest message ids are kept apart from the state', async () => {
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
+  await demo.website.send('Unread from here on')
+  await page.locator('.sidebar .channel.unread', { hasText: 'website' }).waitFor()
+  await page.waitForTimeout(600)
+  const heard = () => page.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals['MESSAGE_CREATE']?.n ?? 0)
+  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard() }
+  for (let i = 0; i < 3; i++) await demo.website.send(`More elsewhere ${i}`)
+  await expect.poll(async () => (await heard()) - before.heard).toBe(3)
+  await page.waitForTimeout(300)
+  // Each one moved the channel's last message id inside the state, and the app with the open chat was drawn for it.
+  expect((await draws('app')) - before.app).toBe(0)
+  expect((await draws('sidebar')) - before.list).toBe(0)
+}, 60_000)
+
+test.skipIf(!ready)('someone else\'s presence does not draw the app or the channel list: presence is kept apart from the state', async () => {
+  await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
+  await page.locator('.messages .message', { hasText: 'Line 19' }).waitFor()
+  await page.waitForTimeout(600)
+  const heard = () => page.evaluate(() => (window as unknown as { perfLog: () => { totals: Record<string, { n: number }> } }).perfLog().totals['PRESENCE_UPDATE']?.n ?? 0)
+  const before = { app: await draws('app'), list: await draws('sidebar'), heard: await heard() }
+  for (let i = 0; i < 3; i++) {
+    demo.bot.user!.setPresence({ activities: [{ name: `Working on step ${i}`, type: 4, state: `Working on step ${i}` }], status: 'online' })
+    await expect.poll(async () => (await heard()) - before.heard).toBeGreaterThan(i)
+  }
+  await page.waitForTimeout(300)
+  expect((await draws('app')) - before.app).toBe(0)
+  expect((await draws('sidebar')) - before.list).toBe(0)
 }, 60_000)
 
 test.skipIf(!ready)('a message in the open thread, read as it lands, never shows its row as unread', async () => {

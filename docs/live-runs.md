@@ -45,3 +45,11 @@ secret split across two sends is still found.
   reasoning from `offset` on with `text`. `{thread_id, run: null}`: the run ended.
 - `GET /client/threads/{id}/live` gives the whole state (`offset` 0), for a reader that opens the
   thread mid-run or missed an event (its text is shorter than an event's `offset`).
+- A window says which threads' live runs it shows in its focus report, `{op: 'focus', d: {channel_id,
+  visible, live: [thread ids]}}` (at most 20), and is sent `THREAD_LIVE` for those only; for a thread
+  it adds it is sent the whole state at once. It sends an empty list while hidden. A window whose
+  focus reports carry no `live` (an older app) is sent every thread's, as before.
+- Typing notices go the same way: `typing: [channel ids]` in the focus report (at most 20) names the
+  channels whose `TYPING_START` a window is sent, and for a channel it adds it is sent the notices
+  of the last ten seconds, each with `expires_in_ms`, what is left of its ten. Without `typing` it is
+  sent every channel's.

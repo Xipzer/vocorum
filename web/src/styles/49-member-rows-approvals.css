@@ -10,16 +10,39 @@ button.member {
   cursor: pointer;
 }
 .routine-meta {
-  font: 400 12px/16px var(--mono);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 400 12px/16px var(--font);
   color: var(--text-faint);
+}
+/* A routine that is not running as usual says so beside how often: paused in a quiet pill,
+   anything else (failed) in the danger colour. */
+.routine-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--fill-hover);
+  font: 600 11px/18px var(--font);
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+.reminder-row.routine.flagged .routine-state {
+  color: var(--danger-text);
+}
+.reminder-row.routine.paused .reminder-when,
+.reminder-row.routine.paused .reminder-text {
+  color: var(--text-muted);
 }
 .routine-meta:empty {
   display: none;
 }
 .scheduled-list .reminder-when { flex-wrap: wrap; }
 .scheduled-list .reminder-where,
-.scheduled-list .reminder-text,
-.scheduled-list .routine-meta {
+.scheduled-list .reminder-text {
   display: block;
   overflow: visible;
   overflow-wrap: anywhere;
@@ -27,6 +50,7 @@ button.member {
 }
 .scheduled-list .reminder-text { white-space: pre-wrap; -webkit-line-clamp: unset; }
 .scheduled-list .routine-meta:empty { display: none; }
+.scheduled-list .routine-meta { margin-top: 2px; }
 
 /* An agent's permission prompt: a solid card with the ask in words, the exact command,
    and Discord's buttons; amber while it waits, quiet once decided. */
@@ -127,3 +151,8 @@ button.member {
 .inline-requests .request-actions {
   justify-content: flex-start;
 }
+/* In Scheduled a reminder reads as every other row there: when and where first, what under it. */
+.scheduled-list .reminder-main > .reminder-when { order: -1; }
+/* A routine has no cancel cross (it is changed in Kimaki), but keeps its column: every row's text
+   ends on the same edge. */
+.scheduled-list .reminder-row.routine { padding-right: calc(8px + var(--hit) + 8px); }

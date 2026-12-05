@@ -115,7 +115,7 @@ async function open(name: string, reduced = false) {
   await context.addInitScript(motionRecorder)
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message ${name}`).waitFor()
+  await page.getByPlaceholder(`Message "${name}"`).waitFor()
   return page
 }
 // Where the box's bottom edge is, every frame, while `act` runs and for `ms` after.

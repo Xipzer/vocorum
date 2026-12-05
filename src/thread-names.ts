@@ -153,6 +153,17 @@ export class ThreadNames {
       }
       return { added }
     }
+    // GET /hub/threads/meta: the threads in this machine's servers with their name, role line,
+    // lifecycle, first title and the machine whose agent works there (a role may be set from a
+    // device, which the bot would not otherwise hear of). ?thread=<id> answers that one alone.
+    if (req.method === 'GET' && pathname === '/hub/threads/meta') {
+      const only = new URL(req.url ?? '/', 'http://x').searchParams.get('thread')
+      if (only !== null && !SNOWFLAKE.test(only)) bad('thread must be an id')
+      const guilds: string[] = []
+      for (const guild of this.hub.guildIds) if (await this.hub.machineInGuild(machine, guild)) guilds.push(guild)
+      const rows = await this.hub.twin.prisma.channel.findMany({ where: { guildId: { in: guilds }, type: { in: [...THREAD_TYPES] }, ...(only && { id: only }) }, select: { id: true, name: true, archived: true }, orderBy: { id: 'asc' } })
+      return { threads: rows.map((c) => ({ thread: c.id, name: c.name ?? '', ...this.fields(c.id, Boolean(c.archived)), machine: this.hub.sessions.summaryOf(c.id)?.machine ?? null })).map(({ title_history: _history, ...rest }) => rest) }
+    }
     const thread = /^\/hub\/threads\/(\d{1,20})\/meta$/.exec(pathname)?.[1]
     if (!thread || req.method !== 'PUT') throw new HttpError(404, 'Not found')
     if (!(await this.threadOf(thread, machine))) throw new HttpError(404, 'Unknown thread')

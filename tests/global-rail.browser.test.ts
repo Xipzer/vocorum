@@ -107,16 +107,18 @@ test.skipIf(!behaviour)('rail entries: their routes, the selected pill, the shor
 test.skipIf(!behaviour)('Mentions lists every server, marked with its server; a chooser narrows it to one', async () => {
   const p = await open()
   await f.go(p, '#/inbox')
-  const rows = p.locator('.mentions-page .mention-row')
+  const rows = p.locator('.mentions-page .cm-row')
   await expect.poll(() => rows.count()).toBe(2)
-  await rows.filter({ hasText: 'are you around tonight?' }).locator('.ov-where', { hasText: /^Friends · / }).waitFor()
-  await rows.filter({ hasText: 'the deploy needs your login' }).locator('.ov-where', { hasText: new RegExp(`^${f.hub.options.config.guildName} · `) }).waitFor()
+  // Each chat is a group, headed by its place and server.
+  const group = (text: string) => p.locator('.cm-group', { has: p.locator('.cm-row', { hasText: text }) }).locator('.cm-server')
+  expect(await group('are you around tonight?').textContent()).toBe('Friends')
+  expect(await group('the deploy needs your login').textContent()).toBe(f.hub.options.config.guildName)
   await p.getByRole('button', { name: 'Server: All servers' }).click()
   await p.getByRole('menuitemradio', { name: 'Friends' }).click()
   await expect.poll(() => rows.count()).toBe(1)
   expect(await rows.textContent()).toContain('are you around tonight?')
-  // One server: its name is in the chooser, not on every row.
-  expect(await rows.locator('.ov-where').textContent()).not.toContain('Friends')
+  // One server: its name is in the chooser, not on every group.
+  expect(await p.locator('.cm-where').textContent()).not.toContain('Friends')
   await p.getByRole('button', { name: 'Server: Friends' }).click()
   await p.getByRole('menuitemradio', { name: 'All servers' }).click()
   await expect.poll(() => rows.count()).toBe(2)
@@ -151,7 +153,7 @@ test.skipIf(!stills)('stills at 1440', async () => {
   await p.locator('.ov-item').first().waitFor()
   await still(p, '02-overview')
   await f.go(p, '#/inbox')
-  await p.locator('.mention-row').first().waitFor()
+  await p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor()
   await still(p, '03-mentions')
   const chooser = p.locator('.mention-scope')
   if (await chooser.count()) {
@@ -183,7 +185,7 @@ test.skipIf(!stills)('stills on a phone', async () => {
   await p.waitForTimeout(600)
   await still(p, '08-phone-drawer')
   await f.go(p, '#/inbox')
-  await p.locator('.mention-row').first().waitFor()
+  await p.locator('.mentions-page :is(.cm-row, .mention-row)').first().waitFor()
   await still(p, '09-phone-mentions')
   await p.context().close()
 }, 90_000)

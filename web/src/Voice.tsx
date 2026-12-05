@@ -14,6 +14,7 @@ import { can, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { canPickOutput, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { usePresence } from './store.ts'
 
 export const inVoice = (state: HubState, channelId: string) => (state.voice_states ?? []).filter((v) => v.channel_id === channelId)
 const connectionLabel = (v: VoiceUi) => v.status === 'connecting' ? 'Connecting…' : v.listenOnly ? 'Voice connected · Listen-only' : 'Voice connected'
@@ -64,7 +65,7 @@ export function VoicePeople({ state, channel }: { state: HubState; channel: Chan
 // What a bot in voice is doing while it is quiet: thinking, or the step it is on. Speaking
 // takes over (the ring says it); a person never shows one.
 function Activity({ state, id, speaking, tile }: { state: HubState; id: string; speaking: boolean; tile?: boolean }) {
-  const text = state.presence?.[id]?.activity
+  const text = usePresence(id)?.activity
   if (!text || speaking) return null
   return (
     <span className={tile ? 'voice-activity tile' : 'voice-activity'} role="status">

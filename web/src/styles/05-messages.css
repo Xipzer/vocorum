@@ -8,8 +8,24 @@
   padding-top: 8px;
   padding-bottom: 8px;
 }
+/* The jumped-to message: the tint is its own layer behind the words, so it can fade away
+   (opacity only) where it used to switch off. Chat.tsx takes the class off after both times. */
 .message.highlight {
+  isolation: isolate;
+}
+.message.highlight::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
+  animation: highlight-out var(--highlight-fade) linear var(--highlight-hold) forwards;
+}
+@keyframes highlight-out {
+  to {
+    opacity: 0;
+  }
 }
 /* The message being replied to stays highlighted while the reply bar is up, hovered or not. */
 .message.replying,

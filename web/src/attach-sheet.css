@@ -27,15 +27,24 @@
   box-shadow: inset 0 1px 0 var(--composer-rule);
   transition: transform var(--attach-move) var(--attach-ease), margin-bottom var(--attach-move) var(--attach-ease);
 }
-/* Drawn up above its half height (AttachSheet.tsx): taller by --attach-extra, over the chat and the
-   box, its room in the footer the same. While a finger holds it, it follows with no easing. */
+/* With the photo grid (AttachSheet.tsx) the drawer is always its full height, from under the header
+   to the bottom of the screen, over the chat and the box, laid out once; its room in the footer is
+   its half height's. It stands --attach-down lower than that by a transform: --attach-limit at
+   half, its foot below the screen; 0 drawn up; more on its way out. A finger moving it, and its
+   settling at a height, change that one transform and lay nothing out. While a finger holds it,
+   it follows with no easing. --attach-down is not inherited: the photos are not styled again as
+   it changes; the bar and the shade at the foot take it by name. */
+@property --attach-down { syntax: '<length>'; inherits: false; initial-value: 0px; }
 .attach-sheet.grid {
   z-index: 30;
-  height: calc(var(--attach-h) + var(--attach-extra, 0px));
-  margin-top: calc(10px - var(--attach-extra, 0px));
-  transition: transform var(--attach-move) var(--attach-ease), margin-bottom var(--attach-move) var(--attach-ease), height var(--attach-move) var(--attach-ease), margin-top var(--attach-move) var(--attach-ease);
+  height: calc(var(--attach-h) + var(--attach-limit, 0px));
+  margin-top: calc(10px - var(--attach-limit, 0px));
+  transform: translateY(var(--attach-down));
+  will-change: transform;
 }
-.attach-sheet.held {
+.attach-sheet.held,
+.attach-sheet.held .attach-bar,
+.attach-sheet.held::after {
   transition: none;
 }
 /* In the app, whose shell moves the window with the keyboard, the sheet keeps the keyboard's clock. */
@@ -43,7 +52,10 @@ html[data-kb] .attach-sheet {
   --attach-move: var(--kb-duration, 250ms);
   --attach-ease: var(--kb-curve, cubic-bezier(0.32, 0.72, 0, 1));
 }
-/* Below the screen, with no room: the box where it rests with no sheet. */
+/* Below the screen, with no room: the box where it rests with no sheet. Where the keyboard lies
+   over the page (the iPhone app's overlay, `over`) the sheet stays like this for as long as it is
+   open: the box is lifted over it by a transform, as it is over the keyboard, and carries the
+   sheet up into view with it, so its rise and fall lay nothing out. */
 .attach-sheet.below {
   margin-bottom: calc(-1 * (var(--attach-h) + 10px));
 }
@@ -147,8 +159,12 @@ html[data-kb] .attach-sheet {
   font: 500 11px/14px var(--font);
   color: var(--text);
 }
+/* The tick is on every photo, shown on a ticked one: it pops in over 160 ms and, unticked, goes
+   the way it came a little quicker, by its scale and opacity only. */
 .attach-tick {
-  animation: attach-tick 160ms var(--pop-ease);
+  transform: scale(0.4);
+  opacity: 0;
+  transition: transform 120ms var(--pop-ease), opacity 120ms var(--pop-ease);
   position: absolute;
   top: 6px;
   right: 6px;
@@ -169,11 +185,10 @@ html[data-kb] .attach-sheet {
 .attach-tick > svg path {
   stroke-width: 2.4;
 }
-@keyframes attach-tick {
-  from {
-    transform: scale(0.4);
-    opacity: 0;
-  }
+.attach-tile.on .attach-tick {
+  transform: none;
+  opacity: 1;
+  transition-duration: 160ms;
 }
 .attach-length {
   position: absolute;
@@ -246,7 +261,11 @@ html[data-kb] .attach-sheet {
   bottom: max(16px, env(safe-area-inset-bottom) - 9px);
   z-index: 2;
   margin: 0;
-  translate: -50% 0;
+  /* At the foot of what shows of the drawer: up by as much as the drawer stands down, and with it
+     once it is on its way out below its half height. */
+  --attach-down: inherit;
+  translate: -50% calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
+  transition: translate var(--attach-move) var(--attach-ease);
   width: max-content;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
 }
@@ -258,6 +277,8 @@ html[data-kb] .attach-sheet {
   height: 112px;
   background: linear-gradient(transparent, rgb(0 0 0 / 0.3));
   pointer-events: none;
+  translate: 0 calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
+  transition: translate var(--attach-move) var(--attach-ease);
 }
 
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
@@ -281,11 +302,16 @@ html[data-kb] .attach-sheet {
     animation: none;
     transition: none;
   }
+  .attach-sheet.grid .attach-bar,
+  .attach-sheet.grid::after {
+    transition: none;
+  }
   .composer .attach > svg {
     transition: none;
   }
-  .attach-tick {
-    animation: none;
+  .attach-tick,
+  .attach-tile.on .attach-tick {
+    transition: none;
   }
 }
 /* While the sheet is open the chat above it dims, as Discord's (its text at about 70%, measured on

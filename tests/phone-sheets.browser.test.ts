@@ -73,6 +73,26 @@ async function drag(page: Page, cdp: CDPSession, x: number, from: number, to: nu
   await page.waitForTimeout(400)
 }
 
+test.skipIf(!ready)('a phone: a finger that moves while it is held on a message opens no sheet, however slowly it moves', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 }, 'no-preference')
+  const b = (await page.locator('.messages .message').last().boundingBox())!
+  const y = b.y + 16
+  // A slow swipe back, a real finger (pointer events and touch events both): 0.9 s from the left
+  // edge to the middle, far longer than the hold.
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 24, y }] })
+  for (let i = 1; i <= 30; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 24 + i * 6, y }] })
+    await page.waitForTimeout(30)
+  }
+  expect(await page.locator('.sheet-layer').count()).toBe(0)
+  // The chat has followed the finger instead.
+  expect((await page.locator('.app > .chat').boundingBox())!.x).toBeGreaterThan(100)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(700)
+  expect(await page.locator('.sheet-layer').count()).toBe(0)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('a phone: a message sheet taller than the screen scrolls to Delete under a finger', async () => {
   const { page, cdp } = await phone({ width: 320, height: 568 })
   await hold(page, cdp)
@@ -90,7 +110,7 @@ test.skipIf(!ready)('a phone: a message sheet taller than the screen scrolls to 
 
 test.skipIf(!ready)('a phone: a pull down from the sheet\'s handle and from its top closes it', async () => {
   const { page, cdp } = await phone({ width: 390, height: 844 })
-  for (const start of ['.grab', '.sheet-head']) {
+  for (const start of ['.grab', '.sheet-double-tap']) {
     await hold(page, cdp)
     const at = (await page.locator(`.sheet-layer.phone ${start}`).boundingBox())!
     await drag(page, cdp, at.x + at.width / 2, at.y + at.height / 2, at.y + 260)
@@ -100,14 +120,24 @@ test.skipIf(!ready)('a phone: a pull down from the sheet\'s handle and from its 
 }, 60_000)
 
 // Each frame of a closing sheet, from the page's own clock: where its top stands and how dark
-// the backdrop still is, until the layer is gone.
-const closing = (page: Page, start: string) => page.evaluate((start) => new Promise<Array<{ t: number; top: number; dim: number }>>((done) => {
-  const out: Array<{ t: number; top: number; dim: number }> = []
+// the backdrop still is (the layer's ::before: its black at 72%, times how far it has faded),
+// until the layer is gone. `frames` are all of them; `leaving` those from the moment the sheet
+// set off (Back takes a moment to arrive), timed from then, as is `gone`, the first frame without it.
+const closing = (page: Page, start: string) => page.evaluate((start) => new Promise<{ frames: Array<{ t: number; top: number; dim: number }>; leaving: Array<{ t: number; top: number; dim: number }>; gone: number }>((done) => {
+  const frames: Array<{ t: number; top: number; dim: number }> = []
+  const leaving: Array<{ t: number; top: number; dim: number }> = []
   const t0 = performance.now()
+  const first = document.querySelector<HTMLElement>('.sheet-layer')!
+  let began = 0
+  new MutationObserver(() => { if (!began && first.dataset['leaving'] !== undefined) began = performance.now() }).observe(first, { attributes: true, attributeFilter: ['data-leaving'] })
   const tick = () => {
     const layer = document.querySelector('.sheet-layer')
-    if (!layer) return done(out)
-    out.push({ t: performance.now() - t0, top: layer.querySelector('.sheet')!.getBoundingClientRect().top, dim: Number(getComputedStyle(layer).backgroundColor.match(/[\d.]+(?=\))/)?.[0] ?? 1) })
+    const now = performance.now()
+    if (!layer) return done({ frames, leaving, gone: now - (began || t0) })
+    const dim = getComputedStyle(layer, '::before')
+    const at = { top: layer.querySelector('.sheet')!.getBoundingClientRect().top, dim: Number(dim.opacity) * Number(dim.backgroundColor.match(/[\d.]+(?=\))/)?.[0] ?? 1) }
+    frames.push({ t: now - t0, ...at })
+    if (began) leaving.push({ t: now - began, ...at })
     requestAnimationFrame(tick)
   }
   if (start === 'back') history.back()
@@ -121,14 +151,22 @@ test.skipIf(!ready)('a phone: a sheet slides back down as the backdrop clears, c
     await hold(page, cdp)
     await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
     const open = await page.locator('.sheet-layer .sheet').evaluate((el) => el.getBoundingClientRect().top)
-    const frames = await closing(page, start)
-    // Still on screen for about 240 ms, moving down all the way, the backdrop lighter as it goes.
-    expect(frames.at(-1)!.t, start).toBeGreaterThanOrEqual(200)
-    expect(frames.at(-1)!.top, start).toBeGreaterThan(open + (844 - open) * 0.8)
-    const mid = frames.find((f) => f.t > 80)!
-    expect(mid.top, start).toBeGreaterThan(open)
-    expect(mid.dim, start).toBeLessThan(0.72)
-    for (let i = 1; i < frames.length; i++) expect(frames[i]!.top, start).toBeGreaterThanOrEqual(frames[i - 1]!.top)
+    const { leaving: frames, gone } = await closing(page, start)
+    // Still on screen for its 240 ms, moving down all the way, the backdrop lighter as it goes.
+    // The close is timed by the first frame without the sheet: the last frame with it can come
+    // well before that on a busy machine (a frame or two not drawn).
+    expect(gone, start).toBeGreaterThanOrEqual(235)
+    expect(frames.length, start).toBeGreaterThan(2)
+    const last = frames.at(-1)!
+    expect(last.top, start).toBeGreaterThan(open)
+    expect(last.dim, start).toBeLessThan(frames[0]!.dim)
+    expect(last.dim, start).toBeLessThan(0.72)
+    // By 200 ms it is most of the way down.
+    if (last.t >= 200) expect(last.top, start).toBeGreaterThan(open + (844 - open) * 0.8)
+    for (let i = 1; i < frames.length; i++) {
+      expect(frames[i]!.top, start).toBeGreaterThanOrEqual(frames[i - 1]!.top)
+      expect(frames[i]!.dim, start).toBeLessThanOrEqual(frames[i - 1]!.dim)
+    }
   }
   await page.context().close()
 }, 60_000)
@@ -136,7 +174,7 @@ test.skipIf(!ready)('a phone: a sheet slides back down as the backdrop clears, c
 test.skipIf(!ready)('a phone with reduced motion: a sheet closes at once', async () => {
   const { page, cdp } = await phone({ width: 390, height: 844 })
   await hold(page, cdp)
-  const frames = await closing(page, 'tap')
+  const { frames } = await closing(page, 'tap')
   expect(frames.length).toBeLessThanOrEqual(2)
   await page.context().close()
 }, 60_000)
@@ -191,7 +229,7 @@ test.skipIf(!ready)('an iPad, upright and on its side: the message menu at the f
 test.skipIf(!ready)('a phone: the emoji picker opens on its grid without raising the keyboard, and no sheet is ringed as a whole', async () => {
   const { page, cdp } = await phone({ width: 390, height: 844 })
   await hold(page, cdp)
-  await page.locator('.sheet-item', { hasText: 'Add reaction' }).tap()
+  await page.locator('.sheet-layer.phone .sheet-quick.add').tap()
   const picker = page.locator('.emoji-picker')
   await picker.locator('.emoji-cell').first().waitFor()
   const state = () => page.evaluate(() => { const a = document.activeElement as HTMLElement; return { tag: a.tagName, sheet: a.classList.contains('sheet'), outline: getComputedStyle(a).outlineStyle } })
@@ -301,7 +339,7 @@ test.skipIf(!ready)('a phone: an emoji, a reaction and a settings choice show th
   const pill = await pressed(page, cdp, '.messages .message:last-child .reaction:not(.add)')
   expect(pill.down).not.toBe(pill.idle)
   await hold(page, cdp)
-  await page.locator('.sheet-item', { hasText: 'Add reaction' }).tap()
+  await page.locator('.sheet-layer.phone .sheet-quick.add').tap()
   await page.locator('.emoji-picker .emoji-cell').first().waitFor()
   const cell = await pressed(page, cdp, '.emoji-picker .emoji-cell')
   expect(cell.down).not.toBe(cell.idle)
@@ -365,12 +403,14 @@ test.skipIf(!ready)('a phone with a status bar and home indicator: the emoji pic
   for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 440, height: 956 }]) {
     const { page, cdp } = await phone(viewport, 'reduce', { insets: { top: 59, bottom: 34 } })
     await hold(page, cdp)
-    await page.locator('.sheet-item', { hasText: 'Add reaction' }).tap()
+    await page.locator('.sheet-layer.phone .sheet-quick.add').tap()
     const picker = page.locator('.emoji-picker')
     await picker.locator('.emoji-cell').first().waitFor()
     const r = (await picker.boundingBox())!
     expect(r.y, `${viewport.width}`).toBeGreaterThanOrEqual(59)
-    expect(r.y + r.height, `${viewport.width}`).toBeLessThanOrEqual(viewport.height - 34)
+    // A bottom sheet now: it reaches the foot, and its categories stop above the home indicator.
+    const stops = (await picker.locator('.emoji-rail-item').first().boundingBox())!
+    expect(stops.y + stops.height, `${viewport.width}`).toBeLessThanOrEqual(viewport.height - 34)
     await page.context().close()
   }
 }, 90_000)
@@ -384,8 +424,13 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   const at = (t: number) => page.evaluate((t) => {
     for (const a of document.getAnimations()) { a.pause(); a.currentTime = t }
     const layer = document.querySelector('.sheet-layer')!
-    return { opacity: Number(getComputedStyle(layer).opacity), dim: Number(getComputedStyle(layer).backgroundColor.match(/[\d.]+(?=\))/)?.[0] ?? 1), top: layer.querySelector('.sheet')!.getBoundingClientRect().top }
+    // The dim is the layer's ::before: its black at 72%, times how far its fade has come.
+    const dim = getComputedStyle(layer, '::before')
+    return { opacity: Number(getComputedStyle(layer).opacity), dim: Number(dim.opacity) * Number(dim.backgroundColor.match(/[\d.]+(?=\))/)?.[0] ?? 1), top: layer.querySelector('.sheet')!.getBoundingClientRect().top }
   }, t)
+  // Nothing on the layer or in the sheet animates a property that is painted or laid out on each
+  // frame: the rise and the fade are transform and opacity, which the compositor runs.
+  expect(await page.evaluate(() => [...new Set(document.querySelector('.sheet-layer')!.getAnimations({ subtree: true }).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort())).toEqual(['opacity', 'transform'])
   const early = await at(40), late = await at(200), end = await at(280)
   expect(early.opacity).toBe(1)
   expect(early.dim).toBeGreaterThan(0)
@@ -424,5 +469,180 @@ test.skipIf(!ready)('a phone: the name colour swatch takes a finger\'s 44pt and 
   expect([b.width, b.height]).toEqual([44, 44])
   // In the same place: the 6pt of clear edge lies outside where the 32pt swatch was.
   expect(await swatch.evaluate((el) => getComputedStyle(el).margin)).toBe('-6px')
+  await page.context().close()
+}, 60_000)
+
+test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the quick reactions with Add reaction at the end, the double tap line, and its cards in its order', async () => {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 440, height: 956 }]) {
+    const { page, cdp } = await phone(viewport)
+    // The owner's own message, as in the capture's place for Edit Message.
+    const sent = await page.evaluate((c) => fetch(`/client/channels/${c}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'zz-sheet-mine' }) }).then((r) => r.json()), demo.thread.id) as { id: string }
+    const row = page.locator(`#m-${sent.id}`)
+    await row.waitFor()
+    // Once the chat has come to rest on it: a finger put down while the list is still on its way
+    // to the new message lands on the one that was there before.
+    let b = (await row.boundingBox())!
+    await expect.poll(async () => { const was = b; await page.waitForTimeout(100); b = (await row.boundingBox())!; return b.y === was.y && b.y + b.height <= viewport.height }).toBe(true)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] })
+    const sheet = page.locator('.sheet-layer.phone .sheet')
+    await sheet.waitFor()
+    await page.waitForTimeout(100)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(400)
+    // No title: the message is in view.
+    expect(await sheet.locator('.sheet-head').isVisible()).toBe(false)
+    // The four quick reactions, then Add reaction at the row's right end; 48pt tiles 12pt apart, 16pt in.
+    const tiles = await sheet.locator('.sheet-lead .sheet-quick').evaluateAll((bs) => bs.map((el) => { const r = el.getBoundingClientRect(); return { label: el.getAttribute('aria-label'), x: r.x, right: r.right, w: r.width, h: r.height } }))
+    expect(tiles.map((t) => t.label)).toEqual(['React 👍', 'React ✅', 'React 👀', 'React ❤️', 'Add reaction'])
+    for (const t of tiles) expect([t.w, t.h]).toEqual([48, 48])
+    expect(tiles[0]!.x).toBe(16)
+    expect(tiles[1]!.x - tiles[0]!.right).toBe(12)
+    expect(tiles.at(-1)!.right).toBe(viewport.width - 16)
+    expect(await sheet.locator('.sheet-double-tap').innerText()).toMatch(/^Double tap a message to\s*Edit$/)
+    // The cards, in Discord's order, with what Vocorum adds after Discord's own; Delete Message red.
+    const cards = await sheet.locator('.sheet-group').evaluateAll((gs) => gs.map((g) => [...g.querySelectorAll('.sheet-item')].map((i) => (i as HTMLElement).innerText.trim())))
+    expect(cards).toEqual([
+      // In a thread, as in the capture: no Create Thread.
+      ['Edit Message', 'Reply', 'Forward'],
+      ['Copy Text', 'Mark Unread', 'Pin Message', 'Bookmark Message', 'Create Reminder', 'Mention', 'Copy Message Link', 'Copy Message ID', 'Select Messages'],
+      ['Delete Message'],
+    ])
+    expect(await sheet.locator('.sheet-item', { hasText: 'Delete Message' }).evaluate((el) => el.classList.contains('red'))).toBe(true)
+    expect(await sheet.locator('.sheet-item', { hasText: 'Create Reminder' }).locator('.sheet-more').count()).toBe(1)
+    await page.context().close()
+  }
+}, 90_000)
+
+test.skipIf(!ready)('a phone: a quick reaction reacts, Add reaction opens the picker, Mention fills the box, and a double tap on a message reacts with the chosen emoji', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 })
+  const sent = await page.evaluate((c) => fetch(`/client/channels/${c}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'zz-double-tap' }) }).then((r) => r.json()), demo.thread.id) as { id: string }
+  const row = page.locator(`#m-${sent.id}`)
+  await row.waitFor()
+  const open = async () => {
+    const b = (await row.locator('.markdown').first().boundingBox())!
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 20, y: b.y + b.height / 2 }] })
+    await page.locator('.sheet-layer.phone .sheet').waitFor()
+    await page.waitForTimeout(100)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForTimeout(400)
+  }
+  const mine = (emoji: string) => row.locator('.reaction.me', { has: page.locator(`img[alt="${emoji}"]`) })
+  await open()
+  await page.locator('.sheet-lead .sheet-quick', { has: page.locator('img[alt="✅"]') }).tap()
+  await page.locator('.sheet-layer').waitFor({ state: 'detached' })
+  await expect.poll(() => mine('✅').count()).toBe(1)
+  await open()
+  await page.locator('.sheet-quick.add').tap()
+  await page.locator('.emoji-picker .emoji-cell').first().waitFor()
+  await page.evaluate(() => history.back())
+  await page.locator('.emoji-picker').waitFor({ state: 'detached' })
+  await open()
+  await page.locator('.sheet-item', { hasText: 'Mention' }).tap()
+  await page.locator('.sheet-layer').waitFor({ state: 'detached' })
+  await expect.poll(() => page.locator('.composer textarea').first().inputValue()).toMatch(/^<@\d+> $/)
+  await page.locator('.composer textarea').first().fill('')
+  // Edit sets the double tap's emoji; a double tap on the text gives it, and a single tap does not.
+  await open()
+  await page.locator('.sheet-double-tap-edit').tap()
+  const picker = page.locator('.emoji-picker')
+  // One not given yet: the first smiley (the recent ones come first, ✅ among them).
+  const cell = picker.locator('section', { has: page.locator('h4', { hasText: 'Smileys & Emotion' }) }).locator('.emoji-cell').first()
+  await cell.locator('img').waitFor()
+  const chosen = (await cell.locator('img').getAttribute('alt'))!
+  await cell.tap()
+  await picker.waitFor({ state: 'detached' })
+  expect(await page.evaluate(() => localStorage.getItem('emoji:double-tap'))).toBe(chosen)
+  await page.locator('.composer textarea').first().evaluate((el) => (el as HTMLElement).blur())
+  const t = (await row.locator('.markdown').first().boundingBox())!
+  await page.touchscreen.tap(t.x + 20, t.y + t.height / 2)
+  await page.waitForTimeout(500)
+  expect(await mine(chosen).count()).toBe(0)
+  await page.touchscreen.tap(t.x + 20, t.y + t.height / 2)
+  await page.touchscreen.tap(t.x + 20, t.y + t.height / 2)
+  await expect.poll(() => mine(chosen).count()).toBe(1)
+  expect(await page.locator('.sheet-layer').count()).toBe(0)
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('a phone: the emoji picker is a bottom sheet: about 62% tall with the categories along its foot, drawn up or searching it is full height, and pulled down it goes', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 }, 'reduce', { insets: { top: 59, bottom: 34 } })
+  await hold(page, cdp)
+  await page.locator('.sheet-quick.add').tap()
+  const picker = page.locator('.sheet-layer.phone .sheet.emoji-picker')
+  await picker.locator('.emoji-cell').first().waitFor()
+  // What of the sheet is on the screen: it is always its full height, laid out once, and at 62%
+  // stands lower with its foot below the screen's bottom edge.
+  const shown = async () => { const b = (await picker.boundingBox())!; return { ...b, height: Math.min(b.y + b.height, 844) - b.y } }
+  const laid = () => picker.evaluate((el) => [(el as HTMLElement).offsetHeight, el.querySelector('.emoji-scroll')!.clientHeight].join(' '))
+  const laidOut = await laid()
+  expect(laidOut.split(' ')[0]).toBe(String(844 - 59 - 8))
+  let box = await shown()
+  expect(box.x).toBe(0)
+  expect(box.width).toBe(390)
+  expect(box.y + box.height).toBeCloseTo(844, 0)
+  expect(box.height).toBeCloseTo(844 * 0.62, 0)
+  const rail = (await picker.locator('.emoji-rail').boundingBox())!
+  expect(rail.y + rail.height).toBeCloseTo(844, 0)
+  expect(await picker.locator('.emoji-rail-item').first().evaluate((el) => el.getBoundingClientRect().height)).toBe(44)
+  expect(await picker.locator('.emoji-foot').isVisible()).toBe(false)
+  // The grid scrolls under a finger and the sheet stays where it is.
+  const grid = picker.locator('.emoji-scroll')
+  await drag(page, cdp, 200, box.y + 300, box.y + 100)
+  await expect.poll(() => grid.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  expect((await picker.boundingBox())!.y).toBeCloseTo(box.y, 0)
+  // At this height too the last emoji scrolls clear of the categories.
+  await grid.evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+  await expect.poll(async () => { const last = (await picker.locator('.emoji-cell').last().boundingBox())!; return last.y + last.height <= (await picker.locator('.emoji-rail').boundingBox())!.y }).toBe(true)
+  await grid.evaluate((el) => el.scrollTo({ top: 0 }))
+  // Held 40pt up by its handle, the categories stay at the foot of the screen and nothing is sized again.
+  const handle = (await picker.locator('.grab').boundingBox())!
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: handle.y + 2 }] })
+  for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: handle.y + 2 - i * 10 }] })
+  await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(box.y - 40, 0)
+  const held = (await picker.locator('.emoji-rail').boundingBox())!
+  expect(held.y + held.height).toBeCloseTo(844, 0)
+  expect(await laid()).toBe(laidOut)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(box.y, 0)
+  // Drawn up by its handle: full height, under the status bar.
+  const grab = (await picker.locator('.grab').boundingBox())!
+  await drag(page, cdp, 195, grab.y + 2, grab.y - 200)
+  await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(59 + 8, 0)
+  // It was slid there: its own box is the size it was, and the categories are still at the foot.
+  expect((await laid()).split(' ')[0]).toBe(laidOut.split(' ')[0])
+  const foot = (await picker.locator('.emoji-rail').boundingBox())!
+  expect(foot.y + foot.height).toBeCloseTo(844, 0)
+  // Down a little: back to its first height; down from there: gone.
+  const top = (await picker.locator('.grab').boundingBox())!
+  await drag(page, cdp, 195, top.y + 2, top.y + 150)
+  await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(box.y, 0)
+  const back = (await picker.locator('.grab').boundingBox())!
+  await drag(page, cdp, 195, back.y + 2, back.y + 260)
+  await picker.waitFor({ state: 'detached' })
+  await page.locator('.sheet-layer').waitFor({ state: 'detached' })
+  // A tap in the search draws it up, so the keyboard leaves the grid in view.
+  await hold(page, cdp)
+  await page.locator('.sheet-quick.add').tap()
+  await picker.locator('.emoji-cell').first().waitFor()
+  await picker.getByLabel('Search emoji').tap()
+  await expect.poll(async () => (await picker.boundingBox())!.y).toBeCloseTo(59 + 8, 0)
+  box = await shown()
+  expect(box.y + box.height).toBeCloseTo(844, 0)
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('a phone: a finger held on the emoji picker\'s handle does not open the message\'s menu behind it', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 })
+  await hold(page, cdp)
+  await page.locator('.sheet-quick.add').tap()
+  const picker = page.locator('.sheet-layer.phone .sheet.emoji-picker')
+  await picker.locator('.emoji-cell').first().waitFor()
+  const g = (await picker.locator('.grab').boundingBox())!
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: g.x + g.width / 2, y: g.y + 2 }] })
+  await page.waitForTimeout(800)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(300)
+  expect(await page.locator('.sheet-layer .sheet:not(.emoji-picker)').count()).toBe(0)
+  expect(await picker.count()).toBe(1)
   await page.context().close()
 }, 60_000)

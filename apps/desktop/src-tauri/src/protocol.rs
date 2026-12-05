@@ -13,7 +13,7 @@ use crate::State;
 
 // The web app's policy without frames (no remote players inside the app) and with
 // Tauri's IPC endpoints. Images from Discord's CDN stay, as in the browser.
-pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://images-ext-1.discordapp.net https://images-ext-2.discordapp.net https://i.ytimg.com; media-src 'self' blob: https://cdn.discordapp.com https://media.discordapp.net; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://images-ext-1.discordapp.net https://images-ext-2.discordapp.net https://i.ytimg.com; media-src 'self' blob: https://cdn.discordapp.com https://media.discordapp.net; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; worker-src 'none'; frame-src hubws: https://hubws.invalid; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 // Vocorum Live only (VOCORUM_LIVE_URL at build time): the page's files come from a dev server
 // on this PC, so a UI edit shows within seconds. No other build has this path to outside code.
@@ -219,10 +219,25 @@ fn mime(path: &str) -> &'static str {
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
 // "resumed": window event "vocorum:resumed" { hiddenMs } when he comes back to the app (Resumed.swift, lib.rs).
 // "keyboard-overlay": the page may opt in with <meta name="vocorum-keyboard" content="overlay"> (Keyboard.swift).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay"];
+// "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
+// "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace"];
 #[cfg(not(target_os = "ios"))]
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
-const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image"];
+// "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
+const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace"];
+
+/// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
+/// there is none; "0.2.57-preview; macos" from a preview). Sent when the event socket opens (events.rs).
+pub fn app_label(app: &AppHandle) -> String {
+  // A preview (an A/B slot, Vocorum Live) says the version it was built beside, marked, so the hub
+  // does not take it for a device that is behind.
+  let version = format!("{}{}", app.package_info().version, if crate::PREVIEW { "-preview" } else { "" });
+  match build_number() {
+    Some(build) => format!("{version}; build {build}; {}", std::env::consts::OS),
+    None => format!("{version}; {}", std::env::consts::OS),
+  }
+}
 
 #[cfg(target_os = "ios")]
 fn build_number() -> Option<String> {
@@ -349,7 +364,9 @@ mod tests {
     let directive = |name: &str| CSP.split(';').map(str::trim).find(|d| d.starts_with(&format!("{name} "))).unwrap().to_string();
     assert_eq!(directive("script-src"), "script-src 'self'");
     assert_eq!(directive("connect-src"), "connect-src 'self' ipc: http://ipc.localhost");
-    for name in ["worker-src", "frame-src", "object-src", "frame-ancestors", "base-uri", "form-action"] {
+    // Frames: only the app's own second scheme, which carries Workspace items (workspace.rs).
+    assert_eq!(directive("frame-src"), "frame-src hubws: https://hubws.invalid");
+    for name in ["worker-src", "object-src", "frame-ancestors", "base-uri", "form-action"] {
       assert!(directive(name).ends_with("'none'"), "{name}");
     }
     assert!(!CSP.contains("unsafe-eval") && !CSP.contains("http://*") && !CSP.contains("https://*"));

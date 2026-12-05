@@ -141,6 +141,30 @@ test('a posted message with an upload reaches the bot; the file is served only w
   }).toEqual({ unsigned: 404, tampered: 404, session: 200 })
 })
 
+test('a PDF is shown in place only when asked, and only a file that is one', async () => {
+  const send = async (name: string, type: string, body: Buffer, content: string) => {
+    const upload = await phone.json('/client/uploads', { method: 'POST', headers: { 'content-type': type, 'x-filename': name }, body })
+    await phone.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content, attachmentIds: [upload.id] } })
+    return (await waitFor(() => received.find((m) => m.content === content))).attachments.first()!.url
+  }
+  const headers = async (url: string) => {
+    const res = await fetch(url, { method: 'HEAD' })
+    return [res.headers.get('content-type'), res.headers.get('content-disposition')!.split(';')[0], res.headers.get('x-content-type-options'), res.headers.get('content-security-policy')]
+  }
+  const guard = ['nosniff', "default-src 'none'; sandbox"]
+  const real = await send('report.pdf', 'application/pdf', Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n'), 'a real pdf')
+  // Any link to it downloads, as before; the embed asks to be shown.
+  expect(await headers(real)).toEqual(['application/octet-stream', 'attachment', ...guard])
+  expect(await headers(`${real}&inline=1`)).toEqual(['application/pdf', 'inline', ...guard])
+  const shown = await fetch(`${real}&inline=1`, { headers: { range: 'bytes=0-4' } })
+  expect([shown.status, shown.headers.get('content-type'), await shown.text()]).toEqual([206, 'application/pdf', '%PDF-'])
+  // A page that calls itself a PDF, and a PDF's bytes under another type: both still download.
+  const page = await send('page.pdf', 'application/pdf', Buffer.from('<html><script>alert(1)</script></html>'), 'not a pdf')
+  expect(await headers(`${page}&inline=1`)).toEqual(['application/octet-stream', 'attachment', ...guard])
+  const other = await send('page.html', 'text/html', Buffer.from('%PDF-1.7 <script>alert(1)</script>'), 'pdf bytes as a page')
+  expect(await headers(`${other}&inline=1`)).toEqual(['application/octet-stream', 'attachment', ...guard])
+})
+
 test('bot uploads land on disk, not in the database as data: URIs', async () => {
   const channel = (await bot.channels.fetch(general)) as TextChannel
   const sent = await channel.send({ content: 'diagram', files: [new AttachmentBuilder(Buffer.from('PNGDATA'), { name: 'flow.png' })] })

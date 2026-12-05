@@ -79,7 +79,7 @@ beforeAll(async () => {
     if (data === undefined) return res.writeHead(route.includes('/threads/archived/') ? 200 : 404, { 'content-type': 'application/json' }).end(route.includes('/threads/archived/') ? '{"threads":[]}' : '{"message":"Unknown"}')
     // Pages: everything fits one page, so ?after= past the end is empty.
     const after = url.searchParams.get('after')
-    const list = Array.isArray(data) && after && after !== '0' ? [] : data
+    const list = Array.isArray(data) && after && after !== '0' ? data.filter((item: { id?: string }) => typeof item?.id === 'string' && BigInt(item.id) > BigInt(after)) : data
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(list))
   })
   await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve))
@@ -219,4 +219,19 @@ test('people not joined yet are marked pending, and only the owner can welcome t
   const alice = new TestDevice(t.hub, { 'tailscale-user-login': 'alice@example.org' })
   await alice.pair(await t.hub.store.createPairing("alice's second", { userId: ALICE }))
   expect((await alice.fetch(`/client/users/${CAROL}/welcome`, { method: 'POST', json: {} })).status).toBe(403)
+})
+
+test('a thread an agent of the hub works in is left alone: its Discord copy would show every reply twice', async () => {
+  const prisma = t.hub.twin.prisma
+  // Discord has new lines in two threads: the forum post, and the private thread where the hub's agent now works.
+  ;(routes[`/channels/${POST}/messages`] as unknown[]).push(message('1500000000000002001', POST, ALICE, 'Try watering less'))
+  ;(routes[`/channels/${PRIVATE}/messages`] as unknown[]).push(message('1500000000000002002', PRIVATE, BOT, 'The same reply, as the Discord bot posted it'))
+  await t.hub.twin.simulateUserMessage({ channelId: PRIVATE, userId: t.config.botUserId, content: 'The reply, as the hub has it' })
+  const lines: string[] = []
+  const report = await importDiscord(rest, config(), t.paths, { guilds: [G], log: (line) => lines.push(line) })
+  expect(report.guilds[G]!.live_threads).toBe(1)
+  expect(await prisma.message.findUnique({ where: { id: '1500000000000002001' } })).not.toBeNull()
+  expect(await prisma.message.findUnique({ where: { id: '1500000000000002002' } })).toBeNull()
+  expect(lines.some((line) => line.includes('1 threads left as they are'))).toBe(true)
+  expect(report.guilds[G]!.gaps).toEqual({})
 })

@@ -127,8 +127,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
 check('when the agent stops, the live thought folds in and the summary is its headline', async () => {
   if (other) return
   const p = await view(1440, 900)
-  // No typing: the agent is not working.
-  await expect.poll(() => p.locator('button.steps').last().innerText(), { timeout: 15_000 }).toMatch(/^4 steps\s+Resize the images before the build$/)
+  // No typing: the agent is not working, once the notice of a moment ago (which a window that
+  // opens the thread is told of) and its grace have run out.
+  await expect.poll(() => p.locator('button.steps').last().innerText(), { timeout: 30_000 }).toMatch(/^4 steps\s+Resize the images before the build$/)
   expect(await p.locator('.steps-live').count()).toBe(0)
   await p.context().close()
 }, 60_000)

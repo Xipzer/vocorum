@@ -7,8 +7,9 @@ import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
-import { authorName, store, useStore } from './store.ts'
+import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
+import { rolesOf } from './scope.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
 type Action = { label: string; icon: IconName; run: () => void }
@@ -20,13 +21,13 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
 
 function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void }) {
   const state = useStore((d) => d.state)
-  const typing = useStore((d) => (channelId ? d.typing[channelId]?.[of.user.id] : undefined))
+  const typing = useTyping(channelId)?.[of.user.id]
+  const p = usePresence(of.user.id)
   if (!state) return null
   const { user, machine } = of
-  const p = state.presence?.[user.id]
   const me = user.id === state.me.id
   const running = machine ? p?.machines?.find((m) => m.machine.toLowerCase() === machine.toLowerCase()) : undefined
-  const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state) : (p?.status ?? 'offline')
+  const status = machine ? (running?.online ? 'online' : 'offline') : me ? ownStatus(state, p) : (p?.status ?? 'offline')
   const custom = user.bot ? null : liveCustom(me ? state.user_status?.custom_status : p?.custom_status)
   const name = authorName(state.machine_bots, user, machine)
   const hue = user.color != null && !machine ? `#${user.color.toString(16).padStart(6, '0')}` : `rgb(${wallHue(machine ?? user.username)})`
@@ -45,6 +46,8 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
       ]
     : (p?.devices ?? []).map((d) => ({ dot: d.visible ? 'online' : 'idle', text: `${d.name}${d.visible ? '' : ' (away)'} · ${where(d.channel_id)}` }))
   const presence = user.bot ? null : user.pending ? 'Not joined yet' : STATUS_TEXT[status]
+  // Discord's Roles: what the person holds in the server the card was opened in.
+  const roles = machine ? [] : rolesOf(state, channelId ? store.channel(channelId) : undefined, user.id)
   const openDm = (to: { recipient_id: string }) => void store.openDm(to).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {})
   const actions: Action[] = [
     ...(!user.bot && !me && state.private_channels ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
@@ -72,6 +75,16 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
               <span key={c.text} className="profile-chip"><i className={`chip-dot ${c.dot}`} />{c.text}</span>
             ))}
           </div>
+        )}
+        {roles.length > 0 && (
+          <>
+            <div className="profile-heading">Roles</div>
+            <ul className="profile-chips" aria-label="Roles">
+              {roles.map((r) => (
+                <li key={r.id} className="profile-chip"><i className="chip-dot role" style={r.color ? { background: `#${r.color.toString(16).padStart(6, '0')}` } : undefined} />{r.name}</li>
+              ))}
+            </ul>
+          </>
         )}
         <div className="profile-actions">
           {actions.map((a, i) => (

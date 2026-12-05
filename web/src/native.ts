@@ -24,7 +24,8 @@ export async function appInfo(): Promise<Info> {
   info = (await (await fetch('/app/info', { cache: 'no-store' })).json()) as Info
   return info
 }
-if (native) void appInfo().catch(() => {})
+/** The app's info, once read at startup (null in a browser, or if it could not be read). */
+export const appReady: Promise<Info | null> = native ? appInfo().catch(() => null) : Promise.resolve(null)
 
 /** Whether the app around this page can do something an older app could not (see /app/info). */
 export const appCan = (feature: string) => Boolean(native && info?.features?.includes(feature))
@@ -39,15 +40,26 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
   void core().then(({ Channel, invoke }) => {
     if (closed) return
     const channel = new Channel<Frame>()
-    channel.onmessage = ({ t, d }) => {
+    // On Windows a large frame comes as its text in pieces (events.rs says why), in order; the last one completes it.
+    const parts = new Map<number, string[]>()
+    channel.onmessage = (frame) => {
       if (closed) return
+      if (frame.t === '__PART') {
+        const { id, i, n, s } = frame.d as { id: number; i: number; n: number; s: string }
+        const list = parts.get(id) ?? []
+        list[i] = s
+        if (i < n - 1) return void parts.set(id, list)
+        parts.delete(id)
+        frame = JSON.parse(list.join('')) as Frame
+      }
+      const { t, d } = frame
       if (t === 'HELLO') {
         onStatus(true)
         onOpen()
       } else if (t === 'CLOSED') onStatus(false)
       else onEvent(t, d)
     }
-    void invoke('events_subscribe', { channel })
+    void invoke('events_subscribe', { channel, pieces: /Windows/.test(navigator.userAgent) })
   })
   return () => {
     closed = true
@@ -120,4 +132,18 @@ export function nativeVoiceSocket(query: string): WebSocket {
     socket.onclose?.({ code: 1006, reason: 'Could not start voice in the app. Join again to retry.' })
   })
   return socket as unknown as WebSocket
+}
+
+// Workspace pages (a version's page_url, and the kit) are served by the hub. The app's web view
+// cannot load the hub itself (only the app trusts its CA), so inside the app they load through the
+// app's second scheme (workspace.rs). Call setWorkspaceOrigin once with workspace_origin from the
+// hub's state; frames take their src from workspaceUrl.
+export async function setWorkspaceOrigin(origin: string): Promise<void> {
+  if (appCan('workspace')) await invoke('workspace_origin', { origin })
+}
+
+/** Where a frame loads a Workspace page from: `origin + pageUrl` in a browser, the app's scheme in the app. */
+export function workspaceUrl(origin: string, pageUrl: string): string {
+  if (!appCan('workspace')) return origin + pageUrl
+  return (info?.platform === 'windows' || info?.platform === 'android' ? 'https://hubws.invalid' : 'hubws://localhost') + pageUrl
 }

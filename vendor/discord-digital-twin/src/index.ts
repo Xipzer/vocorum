@@ -925,6 +925,7 @@ export class DigitalDiscord {
     messageReference,
     mentions,
     mentionEveryone = false,
+    mentionRoles,
     type = MessageType.Default,
     flags = 0,
     extra,
@@ -942,6 +943,8 @@ export class DigitalDiscord {
     mentions?: APIUser[]
     // Discord's `mention_everyone`: the text has @everyone or @here and the author may use it.
     mentionEveryone?: boolean
+    // Discord's `mention_roles`: the roles the text mentions that the author may mention.
+    mentionRoles?: string[]
     type?: MessageType
     // e.g. MessageFlags.IsVoiceMessage
     flags?: number
@@ -967,6 +970,7 @@ export class DigitalDiscord {
         attachments: JSON.stringify(attachments ?? []),
         mentions: JSON.stringify(mentions ?? []),
         mentionEveryone,
+        mentionRoles: JSON.stringify(mentionRoles ?? []),
         messageReference: messageReference
           ? JSON.stringify(messageReference)
           : null,
@@ -1050,12 +1054,14 @@ export class DigitalDiscord {
     channelId,
     content,
     mentionEveryone,
+    mentionRoles,
   }: {
     messageId: string
     channelId: string
     content: string
     // Left out: as it was.
     mentionEveryone?: boolean
+    mentionRoles?: string[]
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
@@ -1071,7 +1077,7 @@ export class DigitalDiscord {
     }
     await this.prisma.message.update({
       where: { id: messageId },
-      data: { content, editedTimestamp: new Date(), ...(mentionEveryone !== undefined && { mentionEveryone }) },
+      data: { content, editedTimestamp: new Date(), ...(mentionEveryone !== undefined && { mentionEveryone }), ...(mentionRoles !== undefined && { mentionRoles: JSON.stringify(mentionRoles) }) },
     })
     const dbMessage = await this.prisma.message.findUniqueOrThrow({
       where: { id: messageId },

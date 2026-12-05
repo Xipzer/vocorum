@@ -67,6 +67,40 @@
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / 0.18);
 }
+/* Files dragged in over the window: Discord's notice, over everything and out of the pointer's way. */
+.drop-notice {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+.drop-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 300px;
+  max-width: calc(100vw - 48px);
+  padding: 28px 32px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--r-float);
+  background: var(--bg-2);
+  box-shadow: var(--shadow-float);
+  color: var(--text-muted);
+  font: 400 14px/20px var(--font);
+  text-align: center;
+}
+.drop-card svg {
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+.drop-card b {
+  font: 600 20px/24px var(--font);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
 /* Phones have the keyboard's emoji; tablets keep the button, as in Discord. */
 @media (pointer: coarse) and (max-width: 767px) {
   .composer .emoji-button {

@@ -27,8 +27,12 @@ import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
+import { WORKSPACE_FEATURE } from './workspace-items.ts'
+import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
+// Code in a message, fenced or inline: a mention inside it is text.
+const CODE = /```[\s\S]*?(```|$)|`[^`\n]*`/g
 const MAX_SELECTED_MESSAGES = 100
 
 export type ClientReaction = { emoji: string; count: number; me: boolean }
@@ -50,6 +54,9 @@ const nonceOf = (value: unknown): string | null => {
 
 // In /client/state features: a send with a nonce and enforce_nonce happens once (postMessage).
 export const MESSAGE_NONCE_FEATURE = 'message-nonce'
+
+// In /client/state features: mentions can be dismissed and restored (dismissMentions).
+const MENTIONS_DISMISS_FEATURE = 'mentions-dismiss'
 
 const badDelivery = (): never => {
   throw new HttpError(400, 'delivery must be queue or fork')
@@ -125,6 +132,16 @@ export class ClientApi {
         throw error
       }
     }
+    // What agents put beside the thread (workspace-items.ts): its items and all their versions.
+    if (method === 'GET' && (params = match('/client/threads/:id/workspace', pathname))) {
+      await this.channel(v, params['id']!)
+      return send(200, await this.hub.workspace.read(params['id']!, v.device.id))
+    }
+    if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/seen', pathname))) {
+      await this.channel(v, params['id']!)
+      return send(200, await this.hub.workspace.seen(params['id']!, params['item']!, v.device.id, (await readJson(req))['v']))
+    }
+    if (method === 'POST' && (params = match('/client/threads/:id/workspace/:item/actions', pathname))) return send(200, await this.workspaceAction(v, params['id']!, params['item']!, await readJson(req)))
     // What the thread's agent is doing right now (live-runs.ts): its reasoning and tools, whole.
     if (method === 'GET' && (params = match('/client/threads/:id/live', pathname))) {
       await this.channel(v, params['id']!)
@@ -243,6 +260,11 @@ export class ClientApi {
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       return send(200, await this.search(v, query.get('q') ?? '', { offset: Number(query.get('offset')) || 0, order: query.get('order') === 'oldest' ? 'oldest' : 'newest' }))
     }
+    // Plans and keys the agents run on (plan-usage.ts): the hub owner's alone.
+    if (method === 'GET' && pathname === '/client/usage/plans') {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees plans and keys')
+      return send(200, await this.hub.planUsage.read())
+    }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
     if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list() })
@@ -287,6 +309,7 @@ export class ClientApi {
     const managed = await this.hub.members.handle(req, pathname, v)
     if (managed !== undefined) return send(200, managed)
     if (method === 'GET' && pathname === '/client/inbox') return send(200, await this.inbox(v, new URL(req.url ?? '/', 'http://x').searchParams))
+    if (method === 'POST' && (pathname === '/client/mentions/dismiss' || pathname === '/client/mentions/restore')) return send(200, await this.dismissMentions(v, await readJson(req, TEXT_LIMIT), pathname.endsWith('/restore')))
     if (method === 'GET' && pathname === '/client/notifications') return send(200, await this.notificationState(v))
     if ((params = match('/client/guilds/:id/settings', pathname)) && method === 'PATCH') return send(200, await this.setGuildSettings(v, params['id']!, await readJson(req)))
     if ((params = match('/client/notifications/:scope', pathname)) && method === 'PUT') return send(200, await this.setNotification(v, params['scope']!, await readJson(req)))
@@ -450,7 +473,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
@@ -495,6 +518,9 @@ export class ClientApi {
       private_channels: await Promise.all(this.hub.dms.of(v.userId).map((dm) => this.hub.dms.toAPI(dm, v.userId))),
       // Discord user ids that are a hub user here (the owner's Discord account): resolve <@id> through it.
       user_aliases: this.hub.mirror.aliases(),
+      // Where Workspace pages and the kit are served: a version's page_url and /kit/ are paths on it.
+      // An empty string is this hub's own origin; frame a page from here, never from a guess.
+      workspace_origin: this.hub.workspace.origin,
     }
   }
 
@@ -592,6 +618,36 @@ export class ClientApi {
     return { total, ...('total_capped' in searched && { total_capped: true }), results: found.map((entry) => ({ ...entry, snippet: snippets.get(entry.message.id) ?? null })) }
   }
 
+  // Mentions he no longer wants in his list: gone from it and from the counts on all his devices
+  // (search.ts). One of {message_ids}, {channel_id} (every mention in that chat) or {before,
+  // guild_id?} (every mention older than that message, in one server if named). Restore takes the
+  // same, and brings back exactly what a dismissal answered when given its message_ids.
+  async dismissMentions(v: Viewer, body: Body, restore: boolean) {
+    const snowflake = (value: unknown, name: string) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : (() => { throw new HttpError(400, `${name} must be an id`) })())
+    const view = await this.hub.access.view(v.userId)
+    const channels = new Set([...view.channels].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+    const given = ['message_ids', 'channel_id', 'before'].filter((key) => body[key] !== undefined)
+    if (given.length !== 1) throw new HttpError(400, 'Give one of message_ids, channel_id or before')
+    let pick: Parameters<typeof this.hub.search.dismissMentions>[2]
+    if (body['message_ids'] !== undefined) {
+      if (!Array.isArray(body['message_ids'])) throw new HttpError(400, 'message_ids must be a list')
+      pick = { messageIds: body['message_ids'].map((id) => snowflake(id, 'message_ids')) }
+    } else if (body['channel_id'] !== undefined) {
+      pick = { channelId: snowflake(body['channel_id'], 'channel_id') }
+      if (!channels.has(pick.channelId!)) throw new HttpError(404, 'Unknown channel')
+    } else {
+      const guildId = body['guild_id'] === undefined || body['guild_id'] === null ? null : snowflake(body['guild_id'], 'guild_id')
+      if (guildId && !view.guilds.has(guildId)) throw new HttpError(404, 'Unknown server')
+      pick = { before: snowflake(body['before'], 'before'), ...(guildId && { guildChannels: new Set((await this.prisma.channel.findMany({ where: { guildId }, select: { id: true } })).map((c) => c.id)) }) }
+    }
+    const ids = await this.hub.search.dismissMentions(v.userId, channels, pick, restore)
+    // The unread mention counts as they are now: the rail badge and the bell follow.
+    const mentions = await this.hub.search.mentionCounts(v.userId, await this.hub.store.readState(v.userId), new Set(view.channels.keys()))
+    const result = { message_ids: ids, mentions }
+    if (ids.length) this.hub.events.send(restore ? 'MENTIONS_RESTORED' : 'MENTIONS_DISMISSED', result, { userId: v.userId })
+    return result
+  }
+
   async inbox(v: Viewer, query = new URLSearchParams()) {
     const channelId = query.get('channel_id'), guildId = query.get('guild_id')
     if ((channelId !== null && !/^\d{1,20}$/.test(channelId)) || (guildId !== null && !/^\d{1,20}$/.test(guildId)) || (channelId && guildId)) throw new HttpError(400, 'Choose one channel or server')
@@ -634,6 +690,7 @@ export class ClientApi {
     for (const b of await this.hub.store.dropBookmarks(by)) {
       if (this.hub.access.cachedCan(b.userId, b.channelId)) this.hub.events.send('SAVED_MESSAGE_DELETE', { channel_id: b.channelId, message_id: b.messageId }, { userId: b.userId })
     }
+    if ('messageIds' in by) await this.hub.search.forgetDismissals(by.messageIds)
     if ('messageIds' in by) return this.hub.store.dropKept(by)
     // A channel's messages go without an event each: the forwards among them are those no longer there.
     const forwards = await this.hub.store.forwards()
@@ -816,6 +873,7 @@ export class ClientApi {
       content: voice ? '' : content,
       attachments,
       mentionEveryone: !voice && (await this.mentionsEveryone(v, channel, content)),
+      mentionRoles: voice ? [] : await this.mentionedRoles(v, channel, content),
       flags: (voice ? MessageFlags.IsVoiceMessage : 0) | (Number(body['flags']) & MessageFlags.SuppressNotifications),
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
@@ -857,12 +915,24 @@ export class ClientApi {
     if (message.authorId !== v.userId) throw new HttpError(403, 'You can only edit your own messages')
     const content = messageText(str(body['content'], 'content'))
     const channel = await this.prisma.channel.findUniqueOrThrow({ where: { id: message.channelId } })
-    return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content, mentionEveryone: await this.mentionsEveryone(v, channel, content) })
+    return this.hub.twin.simulateUserMessageEdit({ channelId: message.channelId, messageId, content, mentionEveryone: await this.mentionsEveryone(v, channel, content), mentionRoles: await this.mentionedRoles(v, channel, content) })
   }
 
   // Discord's mention_everyone: @everyone or @here outside code, in a server, from someone who may mention everyone.
   private async mentionsEveryone(v: Viewer, channel: { id: string; guildId: string | null }, content: string) {
-    return Boolean(channel.guildId) && /(?<![\w@])@(everyone|here)\b/.test(content.replace(/```[\s\S]*?(```|$)|`[^`\n]*`/g, '')) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
+    return Boolean(channel.guildId) && /(?<![\w@])@(everyone|here)\b/.test(content.replace(CODE, '')) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
+  }
+
+  // Discord's mention_roles: this server's roles mentioned outside code that the author may mention, a
+  // mentionable role by anyone and any role with Mention Everyone. The @everyone role is not one of them.
+  private async mentionedRoles(v: Viewer, channel: { id: string; guildId: string | null }, content: string) {
+    if (!channel.guildId) return []
+    const ids = [...new Set([...content.replace(CODE, '').matchAll(/<@&(\d{5,20})>/g)].map((m) => m[1]!))].filter((id) => id !== channel.guildId)
+    if (ids.length === 0) return []
+    const roles = await this.prisma.role.findMany({ where: { guildId: channel.guildId, id: { in: ids } }, select: { id: true, mentionable: true } })
+    const any = roles.some((r) => !r.mentionable) && (await this.hub.access.can(v.userId, channel.id, P.MENTION_EVERYONE))
+    const allowed = new Set(roles.filter((r) => r.mentionable || any).map((r) => r.id))
+    return ids.filter((id) => allowed.has(id))
   }
 
   // Your own messages, or anyone's with Manage Messages.
@@ -1026,6 +1096,33 @@ export class ClientApi {
       throw error
     } finally {
       await choice.settle(acknowledged)
+    }
+  }
+
+  // A Workspace page's action, clicked to the item's machine; the answer says whether its agent took it.
+  async workspaceAction(v: Viewer, threadId: string, item: string, body: Body) {
+    const channel = await this.channel(v, threadId)
+    if (!THREAD_TYPES.has(channel.type) || !(await this.hub.access.can(v.userId, threadId, P.SEND_MESSAGES_IN_THREADS))) throw new HttpError(403, 'You cannot send messages here')
+    const click = await this.hub.workspace.action(threadId, item, v.userId, body)
+    let started: { id: string }
+    try {
+      started = await this.hub.twin.simulateButtonClick({ channelId: threadId, userId: v.userId, messageId: click.messageId, customId: click.customId })
+    } catch (error) {
+      click.forget()
+      throw error
+    }
+    try {
+      const ack = await this.waitForAck(started.id, { channel: threadId, kind: 'workspace' }, v.userId)
+      if (!ack.acknowledged && (await this.hub.twin.expireInteraction(started.id))) {
+        // Not taken in time: it cannot be acted on later.
+        click.forget()
+        return { custom_id: click.customId, result: 'unanswered' }
+      }
+      return { custom_id: click.customId, result: 'done' }
+    } catch (error) {
+      click.forget()
+      await this.hub.twin.expireInteraction(started.id).catch(() => {})
+      throw error
     }
   }
 

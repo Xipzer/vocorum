@@ -70,7 +70,7 @@ else {
 }
 
 Set-Location $HomeDir
-# The first run installs the packages (about 470 MB) and builds the app: a minute or two.
+# The first run installs the packages (about 290 MB) and builds the app: a minute or two.
 # Windows PowerShell 5 turns any line a program writes to stderr into an error: not here.
 $ErrorActionPreference = 'Continue'
 & $Node bin\vocorum.js setup --open 2>&1 | ForEach-Object { "$_" } | Tee-Object -Variable out | Out-Host

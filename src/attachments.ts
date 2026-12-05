@@ -232,7 +232,11 @@ export class AttachmentStore {
       return
     }
     // Inline only for media; everything else downloads. Never sniff into HTML.
-    const inline = /^(image|audio|video)\//.test(row.contentType) && !row.contentType.includes('svg')
+    const media = /^(image|audio|video)\//.test(row.contentType) && !row.contentType.includes('svg')
+    // A PDF is shown in place only when the request asks (?inline=1: an embed that draws it), and only
+    // a file that is one: uploaded as a PDF and starting as one. Any other link to it still downloads.
+    const pdf = !preview && !media && url.searchParams.get('inline') === '1' && row.contentType.split(';')[0]!.trim().toLowerCase() === 'application/pdf' && (await startsWith(file, '%PDF-'))
+    const inline = media || pdf
     // A long video or a large file is read in parts (seeking, resuming): one byte range per request.
     const asked = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''))
     let range: [number, number] | null = null
@@ -247,7 +251,7 @@ export class AttachmentStore {
     }
     res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': preview ? 'image/webp' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
@@ -357,5 +361,16 @@ export async function toOggOpus(data: Buffer, contentType: string): Promise<{ da
     return null
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true })
+  }
+}
+
+async function startsWith(file: string, magic: string) {
+  const handle = await fs.promises.open(file, 'r').catch(() => null)
+  if (!handle) return false
+  try {
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(magic.length), 0, magic.length, 0)
+    return bytesRead === magic.length && buffer.toString('latin1') === magic
+  } finally {
+    await handle.close()
   }
 }

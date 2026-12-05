@@ -45,7 +45,7 @@ export type KimakiOptions = { machine: string; guilds: string[]; kimaki?: string
 export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: KimakiOptions) {
   if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(options.machine)) throw new Error('Machine names are lower case letters, digits and dashes')
   const kimaki = options.kimaki ?? (await (WINDOWS ? run('where.exe', ['kimaki']) : run('sh', ['-c', 'command -v kimaki'])).then((r) => r.stdout.trim().split(/\r?\n/)[0]!.trim(), () => ''))
-  if (!kimaki) throw new Error('No kimaki command found. Install Kimaki first, or pass --kimaki <path to kimaki>')
+  if (!kimaki) throw new Error('No kimaki command found. Kimaki is the agent bot that answers in your channels: install it with npm install -g kimaki@latest (https://kimaki.dev), then run this again. Or pass --kimaki <path to kimaki>.')
   // A Kimaki given as its cli.js runs on this node.
   const command = /\.m?js$/.test(kimaki) ? `${process.execPath} ${kimaki}` : resolveKimaki(kimaki)
   const dataDir = path.join(paths.root, 'kimaki-data')

@@ -43,7 +43,7 @@ async function open(name: string) {
   await context.addInitScript(turns(KEYBOARD))
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message ${name}`).waitFor()
+  await page.getByPlaceholder(`Message "${name}"`).waitFor()
   return page
 }
 

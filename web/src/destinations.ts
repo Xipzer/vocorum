@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import type { Channel } from './api.ts'
 import { can, P } from './perms.ts'
-import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useStore } from './store.ts'
+import { dmName, isDm, snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { recentVisits, score } from './Switcher.tsx'
 import { plain } from './text.ts'
 
@@ -18,6 +18,7 @@ const writable = (c: Channel) => {
 export function useDestinations(query: string): Destination[] {
   const state = useStore((d) => d.state)
   const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
   return useMemo(() => {
     if (!state) return []
     const guilds = store.guilds()
@@ -33,9 +34,9 @@ export function useDestinations(query: string): Destination[] {
       if (!s) continue
       const parent = dm ? undefined : state.channels.find((p) => p.id === c.parent_id && (thread || p.type === 4))
       const at = recent.indexOf(c.id)
-      out.push({ channel: c, label, parent: parent?.name ?? '', server: dm ? '' : (guilds.find((g) => g.id === c.guild_id)?.name ?? ''), dm, thread, unread: snowflakeGt(c.last_message_id, seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
+      out.push({ channel: c, label, parent: parent?.name ?? '', server: dm ? '' : (guilds.find((g) => g.id === c.guild_id)?.name ?? ''), dm, thread, unread: snowflakeGt(lasts[c.id], seen[c.id]), rank: s * 100 + (at >= 0 ? 60 - at : 0) })
     }
-    const last = (d: Destination) => d.channel.last_message_id ?? '0'
+    const last = (d: Destination) => lasts[d.channel.id] ?? '0'
     return out.sort((a, b) => b.rank - a.rank || (snowflakeGt(last(a), last(b)) ? -1 : snowflakeGt(last(b), last(a)) ? 1 : 0)).slice(0, 50)
-  }, [state, seen, query])
+  }, [state, seen, lasts, query])
 }

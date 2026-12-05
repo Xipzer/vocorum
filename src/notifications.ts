@@ -156,6 +156,16 @@ export class Notifications {
     return out
   }
 
+  // The readers of a channel who hold one of these roles: whom a role mention reaches.
+  async holders(channelId: string, roleIds: string[]) {
+    if (roleIds.length === 0) return []
+    const guildId = (await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId }, select: { guildId: true } }))?.guildId
+    if (!guildId) return []
+    const readers = new Set(await this.readers(channelId))
+    const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId, userId: { in: [...readers] } }, select: { userId: true, roles: true } })
+    return members.filter((m) => (JSON.parse(m.roles) as string[]).some((id) => roleIds.includes(id))).map((m) => m.userId)
+  }
+
   private async onMessage(message: MessageData) {
     // Mirrored from Discord: the Discord app already notified about it.
     if (!message.author || message.origin === 'discord') return
@@ -168,12 +178,13 @@ export class Notifications {
     const text = getMessageVisibleText({ content: message.content ?? '', components: message.components ?? [] })
     const author = message.author.global_name ?? message.author.username ?? 'someone'
     const direct = this.hub.dms.get(message.channel_id) !== null
+    const byRole = new Set(await this.holders(message.channel_id, message.mention_roles ?? []))
     for (const userId of await this.readers(message.channel_id)) {
       if (userId === message.author.id) continue
       // A direct message notifies like a mention, as on Discord, unless the person muted it.
       if (direct && effectiveSetting(where.chain, await this.hub.store.notificationSettings(userId)).muted) continue
       const you = new RegExp(`<@!?${userId}>`, 'g')
-      const mention = direct || message.mention_everyone || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
+      const mention = direct || message.mention_everyone || byRole.has(userId) || (message.mentions ?? []).some((u) => u.id === userId) || you.test(`${message.content ?? ''}\n${text}`)
       if (!mention && ![0, 19].includes(message.type ?? 0)) continue
       const body = clip(text.replace(you, '@you').replace(/\s+/g, ' ').trim() || '(attachment)', 180)
       await this.deliver(userId, where, { kind: mention ? 'mention' : 'message', title: direct ? author : `${author} in #${where.name}`, body, message_id: message.id })
@@ -241,6 +252,7 @@ type MessageData = {
   content?: string
   components?: unknown[]
   mention_everyone?: boolean
+  mention_roles?: string[]
   flags?: number
   mentions?: Array<{ id: string }>
   author?: { id: string; username?: string; global_name?: string | null; bot?: boolean }

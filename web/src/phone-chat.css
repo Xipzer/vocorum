@@ -1,0 +1,113 @@
+/* The chat on a phone, measured against Discord's iPhone app (a 440pt-wide capture at 3x,
+   1pt = 1 CSS px). A desktop is untouched: every rule here is for a phone. */
+
+/* Rows. Text runs on a 21pt line and -# subtext on a 19pt one, a message of subtext alone too,
+   with 2pt between two subtext lines. A group starts 18pt below the line box above it, and its
+   avatar is level with the top of the name line; the time sits on the name's baseline. */
+@media (max-width: 767px) {
+  :root {
+    --group-gap: 12px;
+  }
+  :root:not([data-messages='compact']) .message .markdown {
+    line-height: calc(var(--chat-font, 16px) * 1.3125);
+  }
+  .subtext,
+  .relay,
+  .meta-line,
+  .steps-list .subtext,
+  .steps-live .subtext,
+  .message-body .markdown > .subtext:only-child {
+    line-height: 19px;
+  }
+  .markdown > .subtext + .subtext {
+    margin-top: 2px;
+  }
+  .message-head {
+    position: relative;
+    align-items: baseline;
+  }
+  .message-head > :not(.author, .message-time) {
+    align-self: center;
+  }
+  .message-head .avatar.inline,
+  .message:has(.reply-preview) .message-head .avatar.inline,
+  .message:has(.reply-preview.interaction) .message-head .avatar.inline {
+    left: calc(16px - var(--gutter));
+    top: 0;
+  }
+  .message:not(.compact):not(.system):not(.needs) {
+    min-height: calc(var(--row-pad) * 2 + 40px);
+  }
+}
+
+/* Replies. The line above a reply runs on to a second line and ends in an ellipsis, on a 19pt
+   line of 14pt text; an 18pt picture starts it, its middle 4.8pt above the first baseline, and the
+   spine leaves at that height and stops 3pt above the avatar, which sits 4pt under the reply. */
+.reply-line {
+  display: contents;
+}
+@media (max-width: 767px) {
+  .message .reply-preview:has(> .reply-line) {
+    display: block;
+    height: auto;
+    margin-bottom: 4px;
+    white-space: normal;
+  }
+  .message .reply-preview > .reply-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    line-height: 19px;
+    overflow-wrap: anywhere;
+  }
+  .reply-line > .reply-avatar {
+    display: inline-block;
+    position: relative;
+    top: -1.5px;
+    vertical-align: top;
+    margin-right: 5px;
+  }
+  .reply-line > .reply-avatar .avatar.inline {
+    width: 18px;
+    height: 18px;
+    font-size: 10px;
+  }
+  .message .reply-line > strong {
+    margin-right: 4px;
+  }
+  .message .reply-line > .reply-text {
+    display: inline;
+    overflow: visible;
+    white-space: normal;
+  }
+  .reply-line > .reply-media {
+    display: inline-block;
+    vertical-align: -3px;
+    margin-left: 4px;
+  }
+  .message .reply-preview:has(> .reply-line) > .reply-spine {
+    top: 7.5px;
+    bottom: -1px;
+    height: auto;
+  }
+}
+
+/* The header. 56pt under the status bar, a 19pt title with the subtitle 3pt under it, and the
+   search glass centred 32pt in from the right edge. The back arrow and its badge stay ours. */
+@media (max-width: 767px) {
+  .chat {
+    --header: 56px;
+  }
+  .chat > .chat-header {
+    padding-right: 10px;
+  }
+  .chat-header .chat-titles {
+    gap: 3px;
+  }
+  .chat-header .chat-title {
+    font-size: 19px;
+    line-height: 24px;
+  }
+}

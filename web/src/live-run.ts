@@ -7,10 +7,11 @@
 // THREAD_LIVE {thread_id, run, seq, reasoning: {block, offset, text} | null, tools} replaces the
 // reasoning from `offset` on; {thread_id, run: null} ends the run. GET /client/threads/{id}/live is
 // the whole state: asked for when a working thread is opened (or one open starts working), after a
-// reconnect, and when an event starts past the text held here.
+// reconnect, and when an event starts past the text held here. The hub sends a window the events of
+// the threads it says it shows ({op: 'focus', d: {live: [...]}}), and the whole state of one it adds.
 
 import { useSyncExternalStore } from 'react'
-import { api, type ThreadLive } from './api.ts'
+import { api, reportLive, type ThreadLive } from './api.ts'
 import { store } from './store.ts'
 
 export type LiveTool = { id: string; name: string; title: string | null; status: 'running' | 'done' | 'failed'; progress: string | null }
@@ -30,6 +31,12 @@ function tell(threadId: string) {
 }
 
 const watched = (threadId: string) => Boolean(listeners.get(threadId)?.size)
+
+// The hub is told which threads are looked at here, and sends the live runs of those only: none
+// while the page is hidden, and the run so far when it shows again.
+const hidden = () => typeof document !== 'undefined' && document.visibilityState !== 'visible'
+const tellHub = () => reportLive(hidden() ? [] : [...listeners].filter(([id, set]) => set.size || leaving.has(id)).map(([id]) => id).sort())
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', tellHub)
 
 // The whole state, as the hub answers it.
 function take(threadId: string, view: ThreadLive) {
@@ -94,6 +101,7 @@ const subscribe = (threadId: string) => {
       listeners.set(threadId, set)
       clearTimeout(leaving.get(threadId))
       leaving.delete(threadId)
+      if (first) tellHub()
       // Opened mid-run: the events so far are not here.
       if (first && !runs.has(threadId) && store.data.sessions[threadId]?.state === 'busy') askLive(threadId)
       return () => {
@@ -104,6 +112,7 @@ const subscribe = (threadId: string) => {
           if (set.size) return
           runs.delete(threadId)
           ended.delete(threadId)
+          tellHub()
         }, LET_GO_MS))
       }
     }

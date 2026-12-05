@@ -1,0 +1,272 @@
+// Dismissing mentions on the Mentions page: a line, a chat's lines, or everything that does not
+// need him leave the page for good, with Undo on a toast; the chats' counts follow; the columns
+// every line keeps stay where they are. On a phone a line's Dismiss follows its Jump, under the
+// chat's own beside Mark read. Dismiss all asks first when it would take more than 20. A hub that
+// does not keep dismissals shows none of it.
+// FOLD_SHOTS=before|after takes the stills for the pair (fold-kit.ts).
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { TextChannel } from 'discord.js'
+import { behaviour, ready, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+
+let f: Fold
+const DAY = 86_400_000
+const EPOCH = 1420070400000n
+let bump = 0n
+const snowflake = (ms: number) => (((BigInt(ms) - EPOCH) << 22n) | (bump++ & 0xfffn)).toString()
+
+async function past(channelId: string, userId: string, content: string, ago: number) {
+  const at = Date.now() - ago
+  const id = snowflake(at)
+  await f.hub.twin.simulateUserMessage({ id, channelId, userId, content })
+  await f.hub.twin.prisma.message.update({ where: { id }, data: { timestamp: new Date(at) } })
+  f.hub.search.queueIndex(id)
+  return id
+}
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const bot = f.demo.bot.user!.id
+  const me = `<@${f.owner}>`
+  const kimaki = f.demo.kimaki as TextChannel
+  const board = await kimaki.threads.create({ name: 'Price board (auto-updated)' })
+  const watch = await kimaki.threads.create({ name: 'Build box watcher' })
+  const release = await kimaki.threads.create({ name: 'Release notes' })
+  // A device's first window reads everything there is: what is seeded after it is unread.
+  for (const size of ['desktop', 'phone'] as const) {
+    const first = await f.page(size)
+    await f.go(first, '#/overview')
+    await first.context().close()
+  }
+  // The same alert on four days, a watcher's two lines, and a question: all unread.
+  for (let d = 4; d >= 1; d--) await past(board.id, bot, `${me} Price board health: market values are ${d} days old, so "under market" alerts may be off.`, d * DAY)
+  await past(board.id, bot, `${me} Listed: a used graphics card, 12% under market`, 6 * 3_600_000)
+  await past(watch.id, bot, `${me} Watcher alert: no heartbeat from the build box for 12 min`, 3 * DAY)
+  await past(watch.id, bot, `${me} The build box is back`, 2 * DAY)
+  await past(release.id, bot, `${me} Shall I rerun the flaky test before tagging?`, 3_600_000)
+  await f.demo.website.send(`${me} the deploy finished`)
+  await f.hub.search.flush()
+  await f.hub.events.flush()
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+// The Mentions page. `sent` gathers what the page told the hub; `feature: false` is a hub from
+// before it kept dismissals (its state without the feature's name).
+async function open(size: Size = 'desktop', { feature = true }: { feature?: boolean } = {}) {
+  const p = await f.page(size, { mentionsDensity: 'all' })
+  const sent: Array<{ what: string; ids: string[] }> = []
+  await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
+  if (!feature)
+    await p.route('**/client/state', async (r) => {
+      const answer = await r.fetch()
+      const state = (await answer.json()) as { features?: string[] }
+      await r.fulfill({ response: answer, json: { ...state, features: (state.features ?? []).filter((x) => x !== 'mentions-dismiss') } })
+    })
+  p.on('request', (r) => {
+    const what = /\/client\/mentions\/(dismiss|restore)$/.exec(new URL(r.url()).pathname)?.[1]
+    if (what) sent.push({ what, ids: (r.postDataJSON() as { message_ids: string[] }).message_ids })
+  })
+  await f.go(p, '#/inbox')
+  await p.locator('.mentions-page .cm-row').first().waitFor()
+  return { p, sent }
+}
+// What the hub lists for him now, and putting back what a case dismissed, for the cases after it.
+const listed = (p: Page) => p.evaluate(() => fetch('/client/inbox').then((r) => r.json()).then((d: { mentions: unknown[] }) => d.mentions.length))
+const putBack = (p: Page, sent: Array<{ what: string; ids: string[] }>) =>
+  p.evaluate((ids) => fetch('/client/mentions/restore', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message_ids: ids }) }).then((r) => r.status), sent.filter((x) => x.what === 'dismiss').flatMap((x) => x.ids))
+const rows = (p: Page) => p.locator('.mentions-page .cm-row')
+const row = (p: Page, text: string | RegExp) => rows(p).filter({ hasText: text })
+const group = (p: Page, text: string) => p.locator('.cm-group', { has: p.locator('.cm-row', { hasText: text }) })
+const edges = (p: Page, sel: string, side: 'left' | 'right') => p.locator(sel).evaluateAll((els, side) => [...new Set(els.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect()[side as 'left' | 'right'])))], side)
+const badge = (p: Page) => p.locator('.rail-global[aria-label^="Mentions"]').getAttribute('aria-label')
+
+test.skipIf(!behaviour)('a line, a chat and everything else are dismissed for good, with Undo; the counts follow and no column moves', async () => {
+  const { p, sent } = await open()
+  expect(await rows(p).count()).toBe(6)
+  await expect.poll(() => badge(p)).toBe('Mentions, 9 mentions')
+  // Every line keeps the same two right columns, the actions' one a button wider; the chat's
+  // Mark read sits over the lines' own and its Dismiss over theirs.
+  const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}` }))
+  expect(new Set(boxes).size).toBe(1)
+  expect(await edges(p, '.cm-time', 'right')).toHaveLength(1)
+  const right = Number(boxes[0]!.split('-')[1])
+  expect(right - Number(boxes[0]!.split('-')[0])).toBe(124)
+  expect(await edges(p, '.cm-group-head .cm-read', 'right')).toEqual([right - 96])
+  expect(await edges(p, '.cm-group-head .cm-dismiss-group', 'right')).toEqual([right])
+  await row(p, 'The build box is back').hover()
+  expect(await edges(p, '.cm-row:hover .cm-dismiss', 'right')).toEqual([right])
+  expect(await edges(p, '.cm-row:hover .cm-act:not(.cm-dismiss)', 'right')).toEqual([right - 96])
+  // Dismiss all ends on that edge too.
+  expect(await edges(p, '.cm-dismiss-all', 'right')).toEqual([right + 6])
+
+  // One line: gone at once, the hub told, the count one less; Undo brings it back where it was.
+  const said = () => p.locator('.mentions-page .cm-row .cm-main').allInnerTexts()
+  const before = await said()
+  await row(p, 'The build box is back').getByRole('button', { name: 'Dismiss' }).click()
+  await expect.poll(() => rows(p).count()).toBe(5)
+  expect(sent).toHaveLength(1)
+  expect([sent[0]!.what, sent[0]!.ids.length]).toEqual(['dismiss', 1])
+  await expect.poll(() => badge(p)).toBe('Mentions, 8 mentions')
+  await expect.poll(() => listed(p)).toBe(8)
+  const toast = p.locator('.cm-toast')
+  expect(await toast.innerText()).toMatch(/^Dismissed 1 mention\s+Undo$/)
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(said).toEqual(before)
+  expect([sent[1]!.what, sent[1]!.ids]).toEqual(['restore', sent[0]!.ids])
+  await expect.poll(() => badge(p)).toBe('Mentions, 9 mentions')
+  await expect.poll(() => listed(p)).toBe(9)
+  expect(await toast.count()).toBe(0)
+
+  // A folded line takes its repeats with it.
+  await row(p, 'Price board health').hover()
+  await row(p, 'Price board health').getByRole('button', { name: 'Dismiss' }).click()
+  await expect.poll(() => rows(p).count()).toBe(5)
+  expect(sent[2]!.ids).toHaveLength(4)
+  expect(await toast.innerText()).toMatch(/^Dismissed 4 mentions/)
+  await expect.poll(() => badge(p)).toBe('Mentions, 5 mentions')
+  // A chat: all its lines.
+  await group(p, 'Watcher alert').hover()
+  await group(p, 'Watcher alert').getByRole('button', { name: 'Dismiss all here' }).click()
+  await expect.poll(() => rows(p).count()).toBe(3)
+  expect(sent[3]!.ids).toHaveLength(2)
+  // Everything else: what asks him something stays.
+  await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
+  await expect.poll(said).toEqual([expect.stringContaining('Shall I rerun the flaky test before tagging?')])
+  expect(sent[4]!.ids).toHaveLength(2)
+  await expect.poll(() => badge(p)).toBe('Mentions, 1 mention')
+  // The hub has them gone for good: a fresh window of his lists the question alone.
+  expect(await listed(p)).toBe(1)
+  const again = await open()
+  await expect.poll(() => again.p.locator('.mentions-page .cm-row').count()).toBe(1)
+  await expect.poll(() => badge(again.p)).toBe('Mentions, 1 mention')
+  // Taken back on one device, they return on the other.
+  expect(await putBack(p, sent)).toBe(200)
+  await expect.poll(() => again.p.locator('.mentions-page .cm-row').count()).toBe(6)
+  await expect.poll(() => badge(again.p)).toBe('Mentions, 9 mentions')
+  await again.p.context().close()
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('a phone: a line\'s Dismiss after its Jump, under the chat\'s own beside Mark read', async () => {
+  const { p, sent } = await open('phone')
+  // Mark all read in the page's head is a row button: 36px drawn in the middle of the head, 44 to a finger.
+  const all = p.locator('.chat-header').getByRole('button', { name: 'Mark all read' })
+  const [allBox, headBox] = await Promise.all([all.boundingBox(), p.locator('.chat-header').boundingBox()])
+  expect(allBox!.height).toBe(36)
+  expect(Math.abs(allBox!.y + 18 - (headBox!.y + headBox!.height / 2))).toBeLessThanOrEqual(1)
+  expect(await all.evaluate((el) => getComputedStyle(el, '::after').height)).toBe('44px')
+  const head = group(p, 'Watcher alert').locator('.cm-group-head')
+  const [read, dismiss] = await Promise.all([head.getByRole('button', { name: 'Mark read' }).boundingBox(), head.getByRole('button', { name: 'Dismiss all here' }).boundingBox()])
+  expect(Math.round(dismiss!.x - (read!.x + read!.width))).toBe(8)
+  expect(Math.round(dismiss!.y)).toBe(Math.round(read!.y))
+  // Every line: Jump, then its Dismiss on the chat's Dismiss's edge.
+  expect(await edges(p, '.cm-row .cm-dismiss', 'right')).toEqual([Math.round(dismiss!.x + dismiss!.width)])
+  expect(await edges(p, '.cm-row .cm-jump', 'right')).toHaveLength(1)
+  const line = row(p, 'The build box is back')
+  const [jump, own] = await Promise.all([line.getByRole('button', { name: 'Jump' }).boundingBox(), line.getByRole('button', { name: 'Dismiss' }).boundingBox()])
+  expect(Math.round(own!.x - (jump!.x + jump!.width))).toBe(4)
+  await line.getByRole('button', { name: 'Dismiss' }).click()
+  await expect.poll(() => line.count()).toBe(0)
+  expect(sent[0]!.ids).toHaveLength(1)
+  await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => line.count()).toBe(1)
+  expect(sent.map((x) => x.what)).toEqual(['dismiss', 'restore'])
+  expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a hub that does not keep dismissals shows the page as it was', async () => {
+  const { p } = await open('desktop', { feature: false })
+  expect(await p.locator('.cm-dismiss, .cm-dismiss-all').count()).toBe(0)
+  const boxes = await p.locator('.mentions-page .cm-actions').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
+  expect(new Set(boxes)).toEqual(new Set([92]))
+  await p.context().close()
+}, 60_000)
+
+// A busy fortnight: more than 20 that do not need him.
+async function many() {
+  const nightly = await (f.demo.kimaki as TextChannel).threads.create({ name: 'Nightly checks' })
+  const jobs = ['backup', 'links', 'certificates', 'disk space', 'dependencies', 'uptime', 'spelling']
+  for (let i = 0; i < 21; i++) await past(nightly.id, f.demo.bot.user!.id, `<@${f.owner}> Nightly ${jobs[i % 7]} check passed (${['Mon', 'Tue', 'Wed'][Math.floor(i / 7)]})`, 2 * DAY + i * 3_600_000)
+  await f.hub.events.flush()
+}
+
+// Last of the cases: it leaves 21 more mentions on the hub.
+test.skipIf(!behaviour)('Dismiss all asks first when it would take more than 20, and takes none when he says no', async () => {
+  const first = await open()
+  // Eight that do not need him: gone at the click, as before.
+  await first.p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
+  await expect.poll(() => first.sent.length).toBe(1)
+  expect(await first.p.locator('.sheet-layer').count()).toBe(0)
+  expect(await putBack(first.p, first.sent)).toBe(200)
+  await first.p.context().close()
+  await many()
+  const { p, sent } = await open()
+  const were = await listed(p)
+  await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
+  const title = await p.locator('.sheet-title').innerText()
+  expect(title).toMatch(/^Dismiss \d+ mentions\?$/)
+  const n = Number(/\d+/.exec(title)![0])
+  expect(n).toBe(were - 1)
+  expect(await p.locator('.sheet-sub').innerText()).toBe('They leave Mentions for good. The messages stay.')
+  // No: nothing is told to the hub and every line is still there.
+  await p.keyboard.press('Escape')
+  await p.locator('.sheet-layer').waitFor({ state: 'detached' })
+  expect([sent.length, await listed(p)]).toEqual([0, were])
+  // Yes: all of them, in one request, with Undo as for any other.
+  await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
+  await p.locator('.sheet-item', { hasText: 'Dismiss all' }).click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect([sent[0]!.what, sent[0]!.ids.length]).toEqual(['dismiss', n])
+  await expect.poll(() => listed(p)).toBe(1)
+  await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => listed(p)).toBe(were)
+  await p.context().close()
+}, 90_000)
+
+for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
+  test.skipIf(!stills)(`stills: dismiss at ${name}`, async () => {
+    const { p } = await open(size)
+    await still(p, `dismiss-${name}`)
+    // The build before has no Dismiss: its page as it is, and a line under the pointer.
+    if (stage === 'before') {
+      if (size !== 'phone') {
+        const box = (await row(p, 'The build box is back').boundingBox())!
+        const at = { x: box.x + box.width - 30, y: box.y + box.height / 2 }
+        await p.mouse.move(at.x, at.y)
+        await still(p, `dismiss-${name}-hover`, undefined, { pointer: at })
+      }
+      await p.context().close()
+      return
+    }
+    if (size === 'phone') {
+      await row(p, 'The build box is back').getByRole('button', { name: 'Dismiss' }).click()
+    } else {
+      const line = row(p, 'The build box is back')
+      const box = (await line.boundingBox())!
+      const at = { x: box.x + box.width - 30, y: box.y + box.height / 2 }
+      await p.mouse.move(at.x, at.y)
+      await still(p, `dismiss-${name}-hover`, undefined, { pointer: at })
+      await line.getByRole('button', { name: 'Dismiss' }).click()
+    }
+    await p.locator('.cm-toast').waitFor()
+    await still(p, `dismiss-${name}-toast`)
+    await p.locator('.cm-toast').getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => row(p, 'The build box is back').count()).toBe(1)
+    await p.context().close()
+  }, 90_000)
+}
+
+// After the pairs: the question Dismiss all asks over 20.
+test.skipIf(!stills || stage === 'before')('stills: Dismiss all asks first', async () => {
+  await many()
+  for (const [name, size] of [['1440', 'desktop'], ['phone', 'phone']] as const) {
+    const { p } = await open(size)
+    await p.getByRole('button', { name: 'Dismiss all', exact: true }).click()
+    await p.locator('.sheet-title').waitFor()
+    await still(p, `dismiss-${name}-asks`)
+    await p.context().close()
+  }
+}, 90_000)

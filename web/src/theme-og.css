@@ -86,6 +86,8 @@
   --mention-text: #a9bbff;
   --needs-bg: rgb(234 152 0 / 0.08);
   --needs-bar: #ea9800;
+  --mention-bg: rgb(240 177 50 / 0.1);
+  --mention-bar: #f0b132;
   --highlight-bg: rgb(88 101 242 / 0.29);
   --new-line: #d22d39;
   --pill-bg: #2c2d32;

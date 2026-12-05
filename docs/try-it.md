@@ -24,7 +24,7 @@ The script:
 2. needs git. On Windows it installs Git for Windows with winget when git is missing;
    elsewhere it tells you the command,
 3. clones Vocorum into `~/vocorum` (`VOCORUM_HOME` picks another folder),
-4. runs `vocorum setup --open`, which installs the packages (about 470 MB), builds the app
+4. runs `vocorum setup --open`, which installs the packages (about 290 MB), builds the app
    and starts the hub as a service, so it comes back after a reboot,
 5. opens the app in your browser. Add `--no-browser` (`-NoBrowser` on Windows) to skip that.
 
@@ -66,7 +66,7 @@ Each step adds to what you have. Your messages stay.
 
 - **Your Discord history:** see [Move from Discord](migrate-from-discord.md). It works the same on an open hub.
 - **Your phone or another computer:** run `vocorum setup`. It shows which private address it will open and asks before it does. Then it prints a pairing link. Each device installs the hub's certificate once and makes its own passkey, as in [Install](install.md). This computer stays open at http://localhost. If this computer is on Tailscale, setup uses its Tailscale address, and your devices must be signed in to the same Tailscale account; the plan says so.
-- **The Vocorum desktop app on this computer:** run `vocorum pair <name> --here` and open the link it prints. The browser needs nothing.
+- **The Vocorum desktop app on this computer:** the app connects the way other devices do, so run `vocorum setup` first (the step above), then `vocorum pair <name> --here` and open the link it prints. The browser needs none of this.
 - **Pairing on this computer too:** run `vocorum config set localAccess off`, then `vocorum restart`. From then on this computer pairs like any other device, at the hub's own address. Add a device with `vocorum setup` and finish pairing it first: until then the command refuses, because no browser could get in.
 - **Open again:** `vocorum config set localAccess open`, then `vocorum restart`.
 

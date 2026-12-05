@@ -515,7 +515,8 @@ test.skipIf(!ready)('starting a reply shows its bar and highlights the message o
     const probe = document.createElement('div')
     probe.className = 'message highlight'
     el.parentElement!.append(probe)
-    const want = getComputedStyle(probe).backgroundColor
+    // A jumped-to message's tint is a layer behind its words (it fades away); the reply's is the row's own.
+    const want = getComputedStyle(probe, '::before').backgroundColor
     probe.remove()
     return [getComputedStyle(el).backgroundColor, want]
   })

@@ -154,18 +154,21 @@ export class Mirror {
     if (existing && existing.guildId !== guildId) throw new HttpError(409, 'That id belongs to another guild')
     const meta = channel.thread_metadata
     const archiveTime = typeof meta?.archive_timestamp === 'string' ? Date.parse(meta.archive_timestamp) : NaN
+    // What a later copy leaves out stays as the hub has it: a rename that says only the name must
+    // not unarchive the thread, drop its topic or forget who started it.
+    const said = (key: keyof DiscordChannel) => channel[key] !== undefined
     return {
       id: channel.id,
       guildId: guildId!,
       type: channel.type,
-      name: channel.name ?? null,
-      topic: channel.topic ?? null,
-      parentId: channel.parent_id ?? null,
-      position: channel.position ?? 0,
-      ownerId: channel.owner_id ? this.userId(channel.owner_id) : null,
-      archived: meta?.archived ?? false,
-      locked: meta?.locked ?? false,
-      autoArchiveDuration: meta?.auto_archive_duration ?? 1440,
+      name: said('name') || !existing ? (channel.name ?? null) : existing.name,
+      topic: said('topic') || !existing ? (channel.topic ?? null) : existing.topic,
+      parentId: said('parent_id') || !existing ? (channel.parent_id ?? null) : existing.parentId,
+      position: channel.position ?? existing?.position ?? 0,
+      ownerId: channel.owner_id ? this.userId(channel.owner_id) : (existing?.ownerId ?? null),
+      archived: meta?.archived ?? existing?.archived ?? false,
+      locked: meta?.locked ?? existing?.locked ?? false,
+      autoArchiveDuration: meta?.auto_archive_duration ?? existing?.autoArchiveDuration ?? 1440,
       ...(Number.isFinite(archiveTime) && { archiveTimestamp: new Date(archiveTime) }),
       availableTags: channel.available_tags,
       appliedTags: channel.applied_tags,
@@ -248,9 +251,13 @@ export class Mirror {
     const before = await this.prisma.message.findUnique({ where: { id: message.id }, select: { channelId: true, content: true, timestamp: true, editedTimestamp: true, pinned: true, attachments: true, flags: true, extra: true } })
     // A copy only ever updates its own copy: never a message in another channel
     // (a DM, another server) and never one typed in the hub.
+    // The message a thread was started from has the thread's id. A session's first prompt was
+    // copied into its thread; Discord lists that message in the thread's parent channel. It is the
+    // same message: its copy stays where the hub has it.
+    const starter = Boolean(before && before.channelId !== message.channel_id && before.channelId === message.id)
     if (before) {
       const origin = (await this.hub.store.db.execute({ sql: 'SELECT origin FROM message_origins WHERE message_id = ?', args: [message.id] })).rows[0]?.['origin']
-      if (before.channelId !== message.channel_id || origin !== 'discord') throw new HttpError(409, 'That message id belongs to another message')
+      if ((before.channelId !== message.channel_id && !starter) || origin !== 'discord') throw new HttpError(409, 'That message id belongs to another message')
     }
     const voice = await projectVoice(this.hub, message, before, files)
     const previousEdit = before?.editedTimestamp?.getTime() ?? null
@@ -294,7 +301,7 @@ export class Mirror {
     const created = await this.hub.twin.mirrorMessage(
       {
         id: message.id,
-        channelId: message.channel_id,
+        channelId: starter ? before!.channelId : message.channel_id,
         authorId,
         content,
         timestamp: message.timestamp ? new Date(message.timestamp) : before?.timestamp ?? new Date(),
@@ -373,15 +380,22 @@ export class Mirror {
     const existing = new Map((await prisma.message.findMany({ where: { id: { in: messages.map((m) => m.id) } }, select: { id: true, flags: true, content: true, editedTimestamp: true, pinned: true, extra: true, attachments: true } })).map((m) => [m.id, m]))
     const count = messages.length
     let voiceCreated = 0, voiceUpdated = 0
+    const refused: string[] = []
     const voiceIds = new Set(messages.filter((m) => isVoice(m.flags) || isVoice(existing.get(m.id)?.flags)).map((m) => m.id))
     const hasVoice = (m: DiscordMessage) => voiceIds.has(m.id)
     const voiced = messages.filter(hasVoice)
     if (voiced.length) {
       messages = messages.filter((m) => !hasVoice(m))
       for (const m of voiced) {
-        const result = await this.putOne(null, m, { quiet: true })
-        if ('change' in result && result.change === 'created') voiceCreated++
-        if ('change' in result && result.change === 'updated') voiceUpdated++
+        // One message the hub will not overwrite (its id is a message typed in the hub, or one in
+        // another place) must not stop the whole import: it is named in the answer and left alone.
+        const result = await this.putOne(null, m, { quiet: true }).catch((error) => {
+          if (!(error instanceof HttpError) || error.status !== 409) throw error
+          refused.push(m.id)
+          return null
+        })
+        if (result && 'change' in result && result.change === 'created') voiceCreated++
+        if (result && 'change' in result && result.change === 'updated') voiceUpdated++
       }
       await this.hub.search.flush()
     }
@@ -418,7 +432,9 @@ export class Mirror {
     // Files already copied to the hub keep their hub links.
     for (const r of changed) {
       const attachments = keepCopies(existing.get(r.id)!.attachments, r.attachments)
-      await prisma.message.update({ where: { id: r.id }, data: { ...r, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
+      // A changed copy stays in the channel the hub has it in (a thread's first prompt sits in its thread).
+      const { channelId: _channel, ...data } = r
+      await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
     }
     for (const [channelId, channel] of channels) {
       const added = fresh.filter((r) => r.channelId === channelId)
@@ -429,7 +445,7 @@ export class Mirror {
     }
     if (fresh.length) await this.hub.store.db.batch(fresh.map((r) => ({ sql: "INSERT OR IGNORE INTO message_origins (message_id, origin) VALUES (?, 'discord')", args: [r.id] })), 'write')
     await this.hub.search.writeMany([...fresh, ...changed].map((r) => ({ ...r, components: r.components, embeds: r.embeds, attachments: r.attachments })))
-    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated }
+    return { messages: count, created: fresh.length + voiceCreated, updated: changed.length + voiceUpdated, ...(refused.length && { refused }) }
   }
 
   // Origins for the client: 'discord' for mirrored messages; hub messages that have a Discord echo carry its id.
@@ -590,7 +606,12 @@ export class Mirror {
     }
     if (pathname === '/hub/mirror/machine-bot' && method === 'PUT') return this.machineBot(machine, await readJson(req))
     if (pathname === '/hub/mirror/routines' && method === 'PUT') return this.hub.routines.put(machine, req)
-    if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'PUT') return this.channel(machine, { ...(await readJson<DiscordChannel>(req)), id: params['id']! })
+    if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'PUT') {
+      // ?known=1: only a channel or thread the hub already has (a rename passed on from Discord must
+      // not bring an empty thread into being). One it does not have is answered 404, nothing written.
+      if (new URL(req.url ?? '/', 'http://x').searchParams.get('known') === '1' && !(await this.prisma.channel.findUnique({ where: { id: params['id']! }, select: { id: true } }))) throw new HttpError(404, 'The hub does not have that channel')
+      return this.channel(machine, { ...(await readJson<DiscordChannel>(req)), id: params['id']! })
+    }
     if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'DELETE') return this.deleteChannel(machine, params['id']!)
     if ((params = match('/hub/mirror/channels/:id/latest', pathname)) && method === 'GET') return this.latest(machine, params['id']!)
     if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'PUT') {

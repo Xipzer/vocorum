@@ -69,16 +69,51 @@ button img,
   left: 0;
   top: 50%;
   width: 4px;
-  height: 0;
-  border-radius: 0 4px 4px 0;
-  background: var(--text-strong);
-  transform: translateY(-50%);
+  /* A pill --pill px tall (8 for unread, 20 under the pointer in 27-states.css, 40 for the open
+     server), grown and shrunk by transforms alone so nothing is laid out again. Its two ends are
+     4px caps that only move, so they stay round at every height; the middle between them is the
+     part that is scaled. With nothing to show the whole pill is scaled away. */
+  height: 40px;
+  --pill: 8;
+  /* It grows over one time and goes over a shorter one: the state it is going to says which. */
+  --pill-time: var(--pill-shrink);
+  transform: translateY(-50%) scaleY(0);
+  transition: transform var(--pill-time) var(--ease-out);
+}
+.rail-pip::before,
+.rail-pip::after,
+.rail-pip > i {
+  content: '';
+  position: absolute;
+  left: 0;
+  width: 4px;
+  background: var(--pill-color, var(--text-strong));
+  transition: transform var(--pill-time) var(--ease-out);
+}
+.rail-pip > i {
+  top: 4px;
+  height: 32px;
+  transform: scaleY(calc((var(--pill) - 8) / 32));
+}
+.rail-pip::before {
+  top: 16px;
+  height: 4px;
+  border-top-right-radius: 4px;
+  transform: translateY(calc((var(--pill) - 8) * -0.5px));
+}
+.rail-pip::after {
+  top: 20px;
+  height: 4px;
+  border-bottom-right-radius: 4px;
+  transform: translateY(calc((var(--pill) - 8) * 0.5px));
 }
 .rail-item.unread .rail-pip {
-  height: 8px;
+  transform: translateY(-50%);
 }
 .rail-item.active .rail-pip {
-  height: 40px;
+  transform: translateY(-50%);
+  --pill: 40;
+  --pill-time: var(--pill-grow);
 }
 .rail-badge {
   position: absolute;
@@ -194,6 +229,10 @@ button img,
   font: 600 12px/16px var(--font);
   color: var(--text-quiet);
   text-align: left;
+}
+/* The fold chevron turns, as Discord's collapse icons do. */
+.category-name svg {
+  transition: transform var(--fold-turn) ease;
 }
 .category-name.collapsed svg {
   transform: rotate(-90deg);

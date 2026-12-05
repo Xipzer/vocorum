@@ -217,6 +217,27 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
   await dialog(page, 'Server settings').waitFor({ state: 'detached' })
 })
 
+test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the foot of full-screen settings, clear of the page's title", async () => {
+  // A window of the same device whose events socket never holds.
+  const q = await context.newPage()
+  await q.routeWebSocket(/client\/events/, (ws) => ws.close())
+  await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
+  await q.locator('.message').last().waitFor()
+  const pill = q.locator('.offline-notice', { hasText: "Can't reach the hub. Retrying." })
+  await pill.waitFor({ timeout: 8000 })
+  // In the chat it sits under the header.
+  expect(Math.round((await pill.boundingBox())!.y)).toBe(56)
+  await openServerSettings(q)
+  await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
+  const title = dialog(q, 'Server settings').locator('.settings-title')
+  await title.waitFor()
+  const [notice, heading] = await Promise.all([pill.boundingBox(), title.boundingBox()])
+  // The title's line runs under where the pill would be; the pill is 24px above the window's foot instead.
+  expect(heading!.y).toBeLessThan(56 + 32)
+  expect(Math.round(notice!.y + notice!.height)).toBe(800 - 24)
+  await q.close()
+}, 60_000)
+
 test.skipIf(!ready)('settings: search keeps the sections whose name or settings match, Enter opens the first', async () => {
   await openSettings(page)
   const user = dialog(page, 'User settings')

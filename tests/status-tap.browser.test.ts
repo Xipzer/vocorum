@@ -34,7 +34,9 @@ beforeAll(async () => {
   demo = await startDemoBot(hub)
   owner = await pairedDevice(hub, 'status-tap')
   const ch = await demo.kimaki.guild.channels.create({ name: 'status-tap', parent: demo.kimaki.parentId })
-  for (let i = 0; i < 40; i++) await ch.send(`Note ${i} <@${hub.options.config.ownerUserId}>\nA second line, so the chat runs several screens.`)
+  // Each note has a word of its own: the Mentions page folds lines that differ only in a number into one.
+  const word = (i: number) => [...String(i).padStart(2, '0')].map((d) => 'ghijklmnop'[Number(d)]).join('')
+  for (let i = 0; i < 40; i++) await ch.send(`Note ${i} ${word(i)} <@${hub.options.config.ownerUserId}>\nA second line, so the chat runs several screens.`)
   for (let i = 0; i < 16; i++) await (await ch.threads.create({ name: `Thread ${i}` })).send(`In thread ${i}`)
   for (let i = 0; i < 20; i++) await demo.kimaki.guild.channels.create({ name: `more-${i}`, parent: demo.kimaki.parentId })
   chat = ch.id

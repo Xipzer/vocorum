@@ -1,0 +1,412 @@
+// The iPhone app's overlay keyboard: an app whose /app/info lists "keyboard-overlay" is asked for
+// it by a meta, keeps the web view the whole screen, and before every keyboard move sets
+// --kb-height, --kb-duration, --kb-curve and data-kb on the root. The page moves the box with the
+// keyboard: read from the move's own timing, at every 1/60 s the box's bottom is 10pt above the
+// keyboard's top (or where it rests, while the keyboard is still in the home bar's room), nothing
+// is laid out during the move, and what he was reading stays in view. An app without the flag
+// keeps resizing its web view, as before. The shell is stood in for, with a 34pt home bar.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+
+const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
+const ready = Boolean(chrome && fs.existsSync(path.join(webDir, 'index.html')))
+const KEYBOARD = 336
+const HOME = 34
+const SCREEN = { width: 402, height: 874 }
+const CURVE = 'cubic-bezier(0.38, 0.7, 0.125, 1)'
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148'
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let owner: Awaited<ReturnType<typeof pairedDevice>>
+let browser: Browser
+let thread = ''
+
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  owner = await pairedDevice(t.hub); browser = await chromium.launch({ executablePath: chrome })
+  const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  const starter = (await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: 'about the keyboard' } })).id
+  thread = (await owner.json(`/client/channels/${general}/messages/${starter}/threads`, { method: 'POST', json: { name: 'Keyboard' } })).id as string
+  for (let i = 0; i < 30; i++) await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: `Entry ${i}: a line of the thread, so the chat runs past the screen.` } })
+}, 60_000)
+afterAll(async () => { if (ready) { await browser.close(); await t.cleanup() } })
+
+// Inside the iPhone app: the page is told it is the app, its events come over the hub's socket.
+const shell = `(() => {
+  const callbacks = new Map(); let next = 1
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (cb) => { const id = next++; callbacks.set(id, cb); return id },
+    unregisterCallback: (id) => callbacks.delete(id),
+    invoke: async (cmd, args) => {
+      if (cmd === 'events_subscribe') {
+        const id = args.channel.id; let i = 0
+        const ws = new WebSocket('ws://' + location.host + '/client/events')
+        ws.onmessage = (m) => callbacks.get(id)?.({ index: i++, message: JSON.parse(m.data) })
+        return null
+      }
+      if (cmd === 'window_maximized' || cmd === 'take_update_check' || cmd === 'auto_update') return false
+      return null
+    },
+  }
+})()`
+
+// `home`: the 34pt home bar's inset (a web view that ends at the keyboard's top has none there).
+async function open(features: string[], home = true) {
+  const context = await browser.newContext({ viewport: SCREEN, deviceScaleFactor: 3, isMobile: true, hasTouch: true, colorScheme: 'dark', reducedMotion: 'no-preference', userAgent: IPHONE, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await context.addInitScript(shell)
+  await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.50', platform: 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'phone', pendingLink: null, features } }))
+  const page = await context.newPage(); page.setDefaultTimeout(10_000)
+  if (home) await (await context.newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { bottom: HOME } } as never)
+  await visit(page, `${owner.origin}/#/c/${thread}`)
+  await page.locator('.chat-history .message', { hasText: 'Entry 29' }).waitFor()
+  return page
+}
+const atEnd = (page: Page) => page.waitForFunction(() => { const el = document.querySelector('.chat-history')!; return el.scrollHeight - el.clientHeight - el.scrollTop < 4 }, null, { polling: 'raf' })
+// The app, overlay: it marks the page and sets the keyboard's height before the keyboard moves.
+const overlay = (page: Page, up: boolean) => page.evaluate(([height, curve]) => {
+  const r = document.documentElement
+  r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string)
+  r.dataset['kb'] = height ? 'open' : 'closed'
+  r.style.setProperty('--kb-height', `${height}px`)
+}, [up ? KEYBOARD : 0, CURVE] as const)
+// The app, resizing: it marks the page, then the window's bottom edge follows the keyboard.
+async function resize(page: Page, up: boolean) {
+  await page.evaluate(([height, curve]) => { const r = document.documentElement; r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string); r.dataset['kb'] = height ? 'open' : 'closed'; r.style.setProperty('--kb-height', `${height}px`) }, [up ? KEYBOARD : 0, CURVE] as const)
+  for (let i = 1; i <= 5; i++) await page.setViewportSize({ width: SCREEN.width, height: Math.round(SCREEN.height - KEYBOARD * (up ? i / 5 : 1 - i / 5)) })
+}
+const settle = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { polling: 'raf' })
+// The message nearest above the box, and how far above it.
+const nearBox = (page: Page) => page.evaluate(() => {
+  const box = document.querySelector('.composer-box')!.getBoundingClientRect().top
+  const row = [...document.querySelectorAll<HTMLElement>('.chat-history .message')].filter((m) => m.getBoundingClientRect().bottom <= box + 0.5).at(-1)!
+  return { id: row.id, gap: Math.round(box - row.getBoundingClientRect().bottom) }
+})
+const gapOf = (page: Page, id: string) => page.evaluate((id) => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().top - document.getElementById(id)!.getBoundingClientRect().bottom), id)
+
+// The move, read from its own timing the moment it starts: at every 1/60 s, where the box's bottom
+// is (a paused copy of each running move laid over it), where the keyboard's top is on the curve
+// the app gave, and what layout says (heights and scroll, which must not change).
+const sampled = (page: Page, up: boolean) => page.evaluate(async ([height, curve, screen]) => {
+  const r = document.documentElement
+  r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string)
+  r.dataset['kb'] = height ? 'open' : 'closed'
+  r.style.setProperty('--kb-height', `${height}px`)
+  await Promise.resolve()
+  const m = /cubic-bezier\(([^,]+),([^,]+),([^,]+),([^)]+)\)/.exec(curve as string)!
+  const [x1, y1, x2, y2] = m.slice(1).map(Number) as [number, number, number, number]
+  const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3
+  const ease = (x: number) => { let lo = 0, hi = 1; for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < x) lo = mid; else hi = mid } return at(y1, y2, (lo + hi) / 2) }
+  const movers = [...document.querySelectorAll<HTMLElement>('.app .chat > .footer, .app .chat > .jump-dock.bottom, .app .chat > .chat-history')]
+  const runs = movers.flatMap((el) => el.getAnimations().filter((a) => a.id === 'kb-move').map((a) => ({ el, a: a as Animation })))
+  const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
+  const kb0 = height ? 0 : 336
+  const rows: Array<{ box: number; key: number; layout: string }> = []
+  for (let ms = 0; ms <= 250; ms += 1000 / 60) {
+    const copies = runs.map(({ el, a }) => { const e = a.effect as KeyframeEffect; const c = el.animate(e.getKeyframes(), { ...e.getTiming(), fill: 'both' }); c.pause(); c.currentTime = ms; return c })
+    const kb = kb0 + ((height as number) - kb0) * ease(Math.min(1, ms / 250))
+    rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, key: (screen as number) - kb, layout: [list.clientHeight, list.scrollHeight, list.scrollTop, footer.offsetHeight, footer.offsetTop].join(' ') })
+    for (const c of copies) c.cancel()
+  }
+  return { runs: runs.length, rows }
+}, [up ? KEYBOARD : 0, CURVE, SCREEN.height] as const)
+
+test.skipIf(!ready)('overlay: the app is asked for it, and the box rides 10pt above the keyboard at every frame with nothing laid out', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => document.querySelector('meta[name=vocorum-keyboard]')?.getAttribute('content') === 'overlay' && 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  const rest = await page.evaluate(() => document.querySelector('.composer-box')!.getBoundingClientRect().bottom)
+  expect(rest).toBe(SCREEN.height - HOME)
+  await page.locator('.composer textarea').tap()
+  const end = await nearBox(page)
+  for (const up of [true, false]) {
+    const move = await sampled(page, up)
+    expect(move.runs).toBeGreaterThanOrEqual(3)
+    for (const row of move.rows) expect(Math.abs(row.box - Math.min(SCREEN.height - HOME, row.key - 10)), `box ${row.box} keyboard ${row.key}`).toBeLessThanOrEqual(1)
+    expect(new Set(move.rows.map((r) => r.layout)).size, 'layout during the move').toBe(1)
+    await settle(page)
+    await page.waitForTimeout(50)
+    // The window never changed, and the reader's place held.
+    expect(await page.evaluate(() => [innerHeight, document.querySelector('.app')!.clientHeight])).toEqual([SCREEN.height, SCREEN.height])
+    expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(up ? SCREEN.height - KEYBOARD - 10 : SCREEN.height - HOME)
+    expect(await gapOf(page, end.id)).toBe(end.gap)
+  }
+  // Scrolled up: the same line stays as far above the box, up and down.
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight - el.clientHeight - 500; el.dispatchEvent(new Event('scroll')) })
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const read = await nearBox(page)
+  for (const up of [true, false]) {
+    await overlay(page, up)
+    await settle(page)
+    await page.waitForTimeout(50)
+    expect(Math.abs((await gapOf(page, read.id)) - read.gap)).toBeLessThanOrEqual(1)
+  }
+  // A new message while the keyboard is up lands in view above the box.
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')) })
+  await overlay(page, true)
+  await settle(page)
+  await owner.json(`/client/channels/${thread}/messages`, { method: 'POST', json: { content: 'One more while typing.' } })
+  await page.locator('.chat-history .message', { hasText: 'One more while typing.' }).waitFor()
+  await atEnd(page)
+  const last = await page.evaluate(() => [document.querySelector('.composer-box')!.getBoundingClientRect().top, [...document.querySelectorAll('.chat-history .message')].at(-1)!.getBoundingClientRect().bottom])
+  expect(last[1]).toBeLessThanOrEqual(last[0]!)
+  // A tall draft with the keyboard up: the box stops at 45% of what the keyboard leaves, above it,
+  // with chat in view under the header, and scrolls inside.
+  await page.locator('.composer textarea').fill(Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long draft`).join('\n'))
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const tall = await page.evaluate(() => {
+    const r = (s: string) => document.querySelector(s)!.getBoundingClientRect(), area = document.querySelector<HTMLTextAreaElement>('.composer textarea')!
+    return { header: r('.chat-header').bottom, top: Math.min(r('.chat > .footer').top, r('.footer > .status-line').top), box: r('.composer-box').bottom, scrolls: area.scrollHeight > area.clientHeight + 1 }
+  })
+  const visible = SCREEN.height - KEYBOARD
+  expect(tall.box).toBeLessThanOrEqual(visible - 10 + 1)
+  expect(tall.top - tall.header).toBeGreaterThanOrEqual(visible * 0.4)
+  expect(tall.scrolls).toBe(true)
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, and only the chat\'s own parts are styled for it', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  const start = await page.evaluate(async ([height, curve]) => {
+    const r = document.documentElement
+    const t0 = performance.now()
+    r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string)
+    r.dataset['kb'] = 'open'
+    r.style.setProperty('--kb-height', `${height}px`)
+    await Promise.resolve()
+    const runs = document.getAnimations().filter((a) => a.id === 'kb-move')
+    const value = (sel: string, name: string) => getComputedStyle(document.querySelector(sel)!).getPropertyValue(name)
+    return {
+      t0, now: performance.now(), pending: runs.map((a) => a.pending), started: runs.map((a) => Number(a.startTime)),
+      root: r.getAttribute('style') ?? '',
+      lift: [value('.chat > .footer', '--kb-lift'), value('.chat-history .message', '--kb-lift'), value('.chat-history', '--kb-lift')],
+      height: [value('html', '--kb-height'), value('.chat-history .message', '--kb-height')],
+    }
+  }, [KEYBOARD, CURVE] as const)
+  // Not waiting for the page's next frame to start: the move began when the app said so, so the
+  // first frame drawn is already where the keyboard is.
+  expect(start.started.length).toBeGreaterThanOrEqual(2)
+  expect(start.pending.every((p) => !p)).toBe(true)
+  for (const at of start.started) { expect(at).toBeGreaterThanOrEqual(start.t0); expect(at).toBeLessThanOrEqual(start.now) }
+  // Where the parts stand is on the chat, not the root, and reaches only the parts that use it: a
+  // message knows nothing of the lift or of the keyboard's height, so it is not styled again.
+  expect(start.root).not.toMatch(/--kb-(lift|list|spacer)/)
+  // The box rests 10pt above the home bar's room, so it rises by the keyboard's height less the rest of that room.
+  const LIFT = KEYBOARD - (HOME - 10)
+  expect(start.lift).toEqual([`${LIFT}px`, '0px', '0px'])
+  expect(start.height).toEqual([`${KEYBOARD}px`, '0px'])
+  await settle(page)
+  await page.waitForTimeout(50)
+  const boxBottom = () => page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))
+  expect(await boxBottom()).toBe(SCREEN.height - KEYBOARD - 10)
+  // The jump button, shown only once he scrolls up with the keyboard already up, stands above it too.
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
+  const jump = page.locator('.chat > .jump-dock.bottom .present-button')
+  await jump.waitFor()
+  expect((await jump.evaluate((el) => el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(SCREEN.height - KEYBOARD)
+  // A chat drawn with the keyboard still up has nothing written on it yet: it rests where the others do.
+  await page.evaluate(() => { const chat = document.querySelector<HTMLElement>('.app .chat')!; for (const name of ['--kb-lift', '--kb-list', '--kb-spacer']) chat.style.removeProperty(name) })
+  expect(await boxBottom()).toBe(SCREEN.height - KEYBOARD - 10)
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-history')!, '::after').height)).toBe(`${LIFT}px`)
+  // A sheet opened with the keyboard still up lies above it, and comes down with it.
+  await page.locator('.chat-header .chat-title').tap()
+  const sheet = page.locator('.sheet-layer.phone > .sheet')
+  await sheet.waitFor()
+  await settle(page)
+  await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD)
+  await overlay(page, false)
+  await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height)
+  await overlay(page, true)
+  await expect.poll(() => sheet.evaluate((el) => Math.round(el.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD)
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('overlay: the box\'s move is dated from when the app says it announced the keyboard, not from when the page heard', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  // The app's own write, as Keyboard.swift makes it: the time first, then the move. `ago`: how
+  // long before the page hears of it the app made it.
+  const announce = (up: boolean, ago: number | null) => page.evaluate(async ([height, curve, ago]) => {
+    const r = document.documentElement
+    const before = performance.now()
+    if (ago === null) delete r.dataset['kbAt']
+    else r.dataset['kbAt'] = String(Date.now() - (ago as number))
+    const stamped = performance.now()
+    r.style.setProperty('--kb-duration', '250ms'); r.style.setProperty('--kb-curve', curve as string)
+    r.style.setProperty('--kb-height', `${height}px`)
+    r.dataset['kb'] = height ? 'open' : 'closed'
+    await Promise.resolve()
+    const starts = document.getAnimations().filter((a) => a.id === 'kb-move').map((a) => Number(a.startTime))
+    return { before, stamped, heard: performance.now(), starts }
+  }, [up ? KEYBOARD : 0, CURVE, ago] as const)
+  // Held between the clock read either side of the thing measured, not within some milliseconds
+  // of one read: a page that is held up between two lines is then still measured rightly. (2 ms:
+  // the app's clock counts whole milliseconds.)
+  const within = (at: number, from: number, to: number) => { expect(at).toBeGreaterThanOrEqual(from - 2); expect(at).toBeLessThanOrEqual(to + 2) }
+  // Announced 40 ms ago: the move began 40 ms before the app's stamp, however long after it the
+  // page heard and styled itself, so it is at least 40 ms in on its first frame.
+  let move = await announce(true, 40)
+  expect(move.starts.length).toBeGreaterThanOrEqual(2)
+  for (const at of move.starts) within(at, move.before - 40, move.stamped - 40)
+  await settle(page)
+  // An app that does not say when (an older build): dated from when the page heard.
+  move = await announce(false, null)
+  expect(move.starts.length).toBeGreaterThanOrEqual(2)
+  for (const at of move.starts) within(at, move.stamped, move.heard)
+  await settle(page)
+  // A time from long ago dates nothing: the move does not start already over.
+  move = await announce(true, 4000)
+  expect(move.starts.length).toBeGreaterThanOrEqual(2)
+  for (const at of move.starts) within(at, move.stamped, move.heard)
+  await settle(page)
+  await page.waitForTimeout(50)
+  expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD - 10)
+  await page.context().close()
+}, 60_000)
+
+// The + sheet where the keyboard lies over the page: it takes no room and the box is lifted over
+// it as over the keyboard, by the same transform.
+const sheetState = (page: Page) => page.evaluate(() => {
+  const r = (s: string) => { const el = document.querySelector(s); return el ? el.getBoundingClientRect() : null }
+  const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
+  const sheet = r('.attach-sheet')
+  // Of the sheet, what is on the screen: with the photo grid its foot hangs below the bottom edge.
+  return { box: Math.round(r('.composer-box')!.bottom), sheet: sheet && [Math.round(sheet.top), Math.round(Math.min(sheet.bottom, innerHeight))], moves: document.getAnimations().filter((a) => a.id === 'kb-move' && a.playState === 'running').length, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' ') }
+})
+// Each frame until nothing moves: where the box's bottom is and what layout says.
+const watched = (page: Page, act: () => Promise<unknown>) => (async () => {
+  await page.evaluate(() => {
+    const w = window as unknown as { rows: Array<{ box: number; layout: string }>; watching: boolean }
+    w.rows = []; w.watching = true
+    const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
+    const tick = () => { w.rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' ') }); if (w.watching) requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+  })
+  await act()
+  await page.waitForTimeout(80)
+  await settle(page)
+  await page.waitForTimeout(80)
+  return page.evaluate(() => { const w = window as unknown as { rows: Array<{ box: number; layout: string }>; watching: boolean }; w.watching = false; return w.rows })
+})()
+
+test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the box still, and with no keyboard rises and goes with the box, nothing laid out', async () => {
+  // With the photo grid the sheet is as tall as the keyboard it takes over from.
+  const page = await open(['keyboard', 'keyboard-overlay', 'photos'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  await overlay(page, true)
+  await settle(page)
+  await page.waitForTimeout(50)
+  const up = SCREEN.height - KEYBOARD - 10
+  expect((await sheetState(page)).box).toBe(up)
+  // + with the keyboard up: the sheet is there at once, behind the keyboard, and the box has not moved.
+  const swap = await watched(page, async () => {
+    await page.locator('.icon-button.attach').tap()
+    await page.locator('.attach-sheet').waitFor()
+    // The keyboard goes: the app says so a moment later.
+    await overlay(page, false)
+  })
+  expect(new Set(swap.map((r) => Math.round(r.box))), 'the box while the keyboard leaves the sheet in its place').toEqual(new Set([up]))
+  expect(new Set(swap.map((r) => r.layout)).size).toBe(1)
+  let now = await sheetState(page)
+  expect(now.sheet).toEqual([SCREEN.height - KEYBOARD, SCREEN.height])
+  expect(await page.locator('.attach-sheet').evaluate((el) => [el.classList.contains('over'), el.classList.contains('below')])).toEqual([true, true])
+  // A tap in the box: the keyboard comes back over the sheet, and again nothing moves.
+  const back = await watched(page, async () => {
+    await page.locator('.composer textarea').tap()
+    await overlay(page, true)
+  })
+  expect(new Set(back.map((r) => Math.round(r.box)))).toEqual(new Set([up]))
+  await page.locator('.attach-sheet').waitFor({ state: 'detached' })
+  expect((await sheetState(page)).box).toBe(up)
+  // The keyboard goes down with no sheet: the box comes to rest.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await overlay(page, false)
+  await settle(page)
+  await page.waitForTimeout(50)
+  const rest = SCREEN.height - HOME
+  expect((await sheetState(page)).box).toBe(rest)
+  // + with no keyboard: the sheet rises with the box, by the box's transform on the sheet's clock.
+  const rise = await watched(page, async () => {
+    await page.locator('.icon-button.attach').tap()
+    await page.locator('.attach-sheet').waitFor()
+    const timing = await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').map((a) => { const t = (a.effect as KeyframeEffect).getTiming(); return `${t.duration} ${t.easing}` }))
+    expect(new Set(timing)).toEqual(new Set(['250 cubic-bezier(0.32, 0.72, 0, 1)']))
+  })
+  expect(Math.round(rise.at(-1)!.box)).toBe(up)
+  expect(rise.some((r) => r.box < rest - 20 && r.box > up + 20), 'frames with the box on its way up').toBe(true)
+  for (let i = 1; i < rise.length; i++) expect(rise[i]!.box).toBeLessThanOrEqual(rise[i - 1]!.box + 0.5)
+  // The footer and the list keep their sizes all the way: the room at the list's end is traded once, at the end.
+  expect(new Set(rise.map((r) => r.layout.split(' ').slice(1).join(' '))).size).toBe(1)
+  now = await sheetState(page)
+  expect(now.sheet).toEqual([SCREEN.height - KEYBOARD, SCREEN.height])
+  await atEnd(page)
+  // A touch on the chat puts it away: the box comes down the same way and the sheet is gone.
+  const fall = await watched(page, async () => {
+    await page.locator('.chat-header').dispatchEvent('pointerdown')
+    await page.locator('.attach-sheet').waitFor({ state: 'detached' })
+  })
+  expect(Math.round(fall.at(-1)!.box)).toBe(rest)
+  for (let i = 1; i < fall.length; i++) expect(fall[i]!.box).toBeGreaterThanOrEqual(fall[i - 1]!.box - 0.5)
+  await atEnd(page)
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('overlay: a + sheet shorter than the keyboard: the box comes down to it as the keyboard goes, and back up as it comes', async () => {
+  // No photo library: the sheet is its bar alone.
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  await overlay(page, true)
+  await settle(page)
+  await page.locator('.icon-button.attach').tap()
+  await page.locator('.attach-sheet').waitFor()
+  const tall = await page.locator('.attach-sheet').evaluate((el) => (el as HTMLElement).offsetHeight)
+  expect(tall).toBeLessThan(KEYBOARD)
+  expect((await sheetState(page)).box).toBe(SCREEN.height - KEYBOARD - 10)
+  const down = await sampled(page, false)
+  expect(down.runs).toBeGreaterThanOrEqual(2)
+  // Never under the keyboard on the way, and the sheet's foot never shows above the keyboard's top.
+  for (const row of down.rows) { expect(row.box).toBeLessThanOrEqual(row.key - 10 + 1); expect(row.box + 10 + tall).toBeGreaterThanOrEqual(row.key - 1) }
+  expect(new Set(down.rows.map((r) => r.layout)).size).toBe(1)
+  await settle(page)
+  await page.waitForTimeout(50)
+  expect(await sheetState(page)).toMatchObject({ box: SCREEN.height - tall - 10, sheet: [SCREEN.height - tall, SCREEN.height] })
+  await page.locator('.composer textarea').tap()
+  await overlay(page, true)
+  await settle(page)
+  await page.waitForTimeout(50)
+  expect((await sheetState(page)).box).toBe(SCREEN.height - KEYBOARD - 10)
+  await page.locator('.attach-sheet').waitFor({ state: 'detached' })
+  await page.context().close()
+}, 90_000)
+
+test.skipIf(!ready)('without the flag the app keeps resizing its web view, and the page moves nothing itself', async () => {
+  const page = await open(['keyboard'], false)
+  await page.waitForTimeout(400)
+  expect(await page.evaluate(() => [Boolean(document.querySelector('meta[name=vocorum-keyboard]')), 'kbOverlay' in document.documentElement.dataset])).toEqual([false, false])
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  await resize(page, true)
+  await settle(page)
+  await page.waitForTimeout(50)
+  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.chat > .footer')!).translate, document.querySelector('.chat > .footer')!.getAnimations().length])).toEqual(['none', 0])
+  expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD - 10)
+  await atEnd(page)
+  await page.context().close()
+}, 60_000)
