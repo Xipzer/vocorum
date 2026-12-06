@@ -23,24 +23,34 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
+// A request still on its way when the test closes its page is dropped with the page, not an error.
+async function edited(p: Page, answer: () => Promise<void>) {
+  try {
+    await answer()
+  } catch (e) {
+    // The page's context may already be going: its answers are disposed before the page reads as closed.
+    if (!p.isClosed() && !/has been disposed|has been closed/.test(String(e))) throw e
+  }
+}
+
 // The hub's summaries as it sends them for these two threads: one failed and waiting to retry,
 // one failed for good. `feature`: whether the hub says it marks retrying runs.
 async function open(feature: boolean, theme: 'vocorum' | 'og' = 'vocorum') {
   const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
-  await p.route('**/client/state', async (r) => {
+  await p.route('**/client/state', (r) => edited(p, async () => {
     const answer = await r.fetch()
     const state = (await answer.json()) as { features?: string[] }
     const features = (state.features ?? []).filter((x) => x !== 'session-retrying')
     await r.fulfill({ response: answer, json: { ...state, features: feature ? [...features, 'session-retrying'] : features } })
-  })
+  }))
   const failed = (id: string, more: Record<string, unknown>) => ({ state: 'failed', since: new Date(Date.now() - 4 * 60_000).toISOString(), error: ERROR, ...more, id })
   const edit = (s: Record<string, unknown>) => (s['id'] === retrying.id ? { ...s, ...failed(retrying.id, { retrying: true }) } : s['id'] === broken.id ? { ...s, ...failed(broken.id, {}) } : s)
-  await p.route('**/client/overview', async (r) => {
+  await p.route('**/client/overview', (r) => edited(p, async () => {
     const answer = await r.fetch()
     const body = (await answer.json()) as { sessions: Array<Record<string, unknown>> }
     await r.fulfill({ response: answer, json: { ...body, sessions: body.sessions.map(edit) } })
-  })
+  }))
   await p.routeWebSocket('**/client/events', (ws) => {
     const server = ws.connectToServer()
     server.onMessage((raw) => {

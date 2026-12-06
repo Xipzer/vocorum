@@ -97,7 +97,7 @@ const notificationsState = (p: Page) => p.evaluate(() => fetch('/client/notifica
 test.skipIf(!ready)('settings: server notification default, Esc closes', async () => {
   await openSettings(page)
   // Focus moves into the layer, on the current section.
-  expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('My account')
+  expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('My Account')
   await dialog(page).getByRole('button', { name: 'Notifications', exact: true }).click()
   await dialog(page).getByRole('heading', { name: 'Notifications' }).waitFor()
   await dialog(page).getByRole('radiogroup', { name: 'Server default' }).getByText('All messages').click()
@@ -195,7 +195,7 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
   await expect.poll(() => box('.settings-layer')).toEqual([40, 40, 1200, 720])
   expect(await box('.settings-side')).toEqual([41, 41, 252, 718])
   expect(await box('.settings-head')).toEqual([293, 41, 946, 49])
-  await user.locator('.settings-head').getByRole('heading', { name: 'My account' }).waitFor()
+  await user.locator('.settings-head').getByRole('heading', { name: 'My Account' }).waitFor()
   // Only the user's sections; the server's live in their own layer.
   await expect(user.getByRole('button', { name: 'Channels', exact: true }).count()).resolves.toBe(0)
   await user.getByRole('button', { name: 'Appearance', exact: true }).click()
@@ -213,7 +213,7 @@ test.skipIf(!ready)('settings: user settings are a centred dialog, server settin
   await openServerSettings(page)
   await expect.poll(() => box('.settings-layer')).toEqual([0, 0, 1280, 800])
   await expect(page.locator('.settings-scrim').count()).resolves.toBe(0)
-  await expect(dialog(page, 'Server settings').getByRole('button', { name: 'My account', exact: true }).count()).resolves.toBe(0)
+  await expect(dialog(page, 'Server settings').getByRole('button', { name: 'My Account', exact: true }).count()).resolves.toBe(0)
   await page.keyboard.press('Escape')
   await dialog(page, 'Server settings').waitFor({ state: 'detached' })
 })
@@ -245,7 +245,22 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
   const sections = () => user.locator('.settings-nav-item').allTextContents()
   const search = user.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('colour')
-  await expect.poll(sections).toEqual(['My account', 'Appearance'])
+  await expect.poll(sections).toEqual(['My Account', 'Appearance'])
+  // Discord's two groups: User Settings, then App Settings (Appearance, Accessibility, Notifications, Advanced).
+  await search.fill('')
+  const heads = await user.locator('.settings-nav-head').allTextContents()
+  expect(heads.slice(0, 2)).toEqual(['User Settings', 'App Settings'])
+  const grouped = await user.locator('.settings-nav').first().evaluate((nav) => {
+    const out: Record<string, string[]> = {}
+    let head = ''
+    for (const el of nav.querySelectorAll('.settings-nav-head, .settings-nav-item')) {
+      if (el.classList.contains('settings-nav-head')) out[(head = el.textContent!)] = []
+      else if (head) out[head]!.push(el.textContent!)
+    }
+    return out
+  })
+  expect(grouped['User Settings']).toEqual(['My Account', 'Devices', 'Privacy'])
+  expect(grouped['App Settings']!.slice(0, 4)).toEqual(['Appearance', 'Accessibility', 'Notifications', 'Advanced'])
   await search.fill('reduced motion')
   await expect.poll(sections).toEqual(['Appearance'])
   await search.press('Enter')
@@ -427,7 +442,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phon
   const p = await desktop.newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await openSettings(p)
-  const sections = ['My account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
+  const sections = ['My Account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
   for (const [i, name] of sections.entries()) {
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()

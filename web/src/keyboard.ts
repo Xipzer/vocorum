@@ -68,6 +68,13 @@ export const KEYBOARD_EVENT = 'vocorum:keyboard'
 let stand = 0
 let yielding = 0
 let follow = () => {}
+let lead = () => false
+/** The page is about to let go of the box itself (dropKeyboard): with the iPhone app's overlay the
+ *  box sets off down now, and the blur comes two frames later (the caller), so the page's frame is
+ *  already on screen when the keyboard sets off. Going down, a page frame reached the screen about
+ *  three frames after the keyboard had moved (Simulator films, Apps' trace), and the box stood,
+ *  then jumped. False where nothing moves: blur at once. */
+export const keyboardLeads = () => lead()
 /** The sheet's height while it is open, 0 when it closes (ignored while it waits for the keyboard). */
 export function keyboardStandIn(height: number) {
   if (!keyboardOverlay() || (height === 0 && yielding) || height === stand) return
@@ -163,14 +170,14 @@ export function installKeyboardOverlay() {
     place({ spacer, list })
     for (const { el, end } of ends) el.scrollTop = end ? el.scrollHeight : el.scrollTop + was - list
   }
-  const go = () => {
+  const go = (early = false) => {
     // When this page heard of the move, on the clock its animations run on: taken before anything
     // is read, as the first read is what styles the page for the app's own change.
     const heard = performance.now()
     // And on the app's clock, at the same instant: what this page then takes to style itself is
     // not time the keyboard was ahead by.
     const wall = Date.now()
-    const kb = px('--kb-height')
+    const kb = early ? 0 : px('--kb-height')
     // The keyboard has set off back over a sheet that was waiting for it.
     if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0 }
     const height = Math.max(kb, stand)
@@ -213,7 +220,7 @@ export function installKeyboardOverlay() {
     // so it is drawn first where the keyboard already is. An announcement from long ago (the
     // sheet's own move, a page that was held up) dates nothing.
     const said = Number(root.dataset['kbAt'])
-    const late = own ? 0 : wall - said
+    const late = own || early ? 0 : wall - said
     const began = heard - (late > 0 && late < 150 ? late : 0)
     // Coming up, the keyboard sets off some time after it is announced: 10 to 30 ms, and about
     // 90 ms the first time after the app starts, then plays its curve as if begun about 28 ms
@@ -263,9 +270,16 @@ export function installKeyboardOverlay() {
     place({ lift, list: 0, spacer: lift })
     rested()
     follow = go
+    lead = () => {
+      if (!keyboard || stand || yielding || root.dataset['kb'] !== 'open') return false
+      go(true)
+      // A blur that did not take the keyboard down after all: the box goes back up.
+      window.setTimeout(() => { if (!keyboard && px('--kb-height') > 0) go() }, 600)
+      return true
+    }
     watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb', 'data-kb-moving'] })
   })
-  return () => { watch.disconnect(); follow = () => {} }
+  return () => { watch.disconnect(); follow = () => {}; lead = () => false }
 }
 
 export function installKeyboardDock() {

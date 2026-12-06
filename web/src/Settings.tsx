@@ -913,15 +913,18 @@ function AdvancedPage() {
   )
 }
 
+// Discord's two groups: what is about you (User Settings), and how this app behaves (App Settings).
 const USER_SECTIONS: NavItem[] = [
-  { id: 'account', label: 'My account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
+  { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
   { id: 'devices', label: 'Devices', icon: 'phone', keywords: 'sessions sign out rename pair pairing code qr new device' },
-  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
+  { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
+]
+const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink layout column widths reduced motion' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
-  { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
-  { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },
+  { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
 ]
 const SERVER_SECTIONS: NavItem[] = [
   { id: 'server', label: 'Overview', icon: 'server', keywords: 'server name server icon' },
@@ -935,7 +938,7 @@ const SERVER_SECTIONS: NavItem[] = [
 const ALIASES: Record<string, string> = { overview: 'server', profile: 'account', 'my-account': 'account' }
 const toSection = (id?: string) => {
   const s = id ? (ALIASES[id] ?? id) : undefined
-  return s && [...USER_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
+  return s && [...USER_SECTIONS, ...APP_SECTIONS, ...SERVER_SECTIONS].some((i) => i.id === s) ? s : null
 }
 
 export function Settings({ initial, onClose }: { initial?: string; onClose: () => void }) {
@@ -946,16 +949,17 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const section = picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
   const user: NavGroup[] = [
+    { heading: 'User Settings', items: USER_SECTIONS },
     // Updates: this app's on desktop, the hub's own for its owner.
-    { heading: 'User settings', items: USER_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
-    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Sign out', icon: 'signout' as const, red: true, run: () => void signOut() }] }]),
+    { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
+    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: () => void signOut() }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }
   // Desktop splits them as Discord does: user settings in a dialog, server settings full-screen
   // (opened from the server menu). Phones keep one list with both.
   const serverSection = SERVER_SECTIONS.some((i) => i.id === section)
-  const groups: NavGroup[] = phone ? [user[0]!, server, ...user.slice(1)] : serverSection ? [server] : user
+  const groups: NavGroup[] = phone ? [user[0]!, user[1]!, server, ...user.slice(2)] : serverSection ? [server] : user
   const page =
     section === 'account' ? <AccountPage state={state} />
     : section === 'devices' ? <DevicesPage />
@@ -974,7 +978,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'permissions' ? <ServerPermissionsPage state={state} />
     : null
   return (
-    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!phone && !serverSection} footer={(phone || !serverSection) && <AppVersion />}>
+    <Shell label={phone ? 'Settings' : serverSection ? 'Server settings' : 'User Settings'} groups={groups} section={section} onSection={setPicked} title="Settings" onClose={onClose} dialog={!phone && !serverSection} footer={(phone || !serverSection) && <AppVersion />}>
       {page}
     </Shell>
   )

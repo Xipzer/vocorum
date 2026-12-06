@@ -800,6 +800,39 @@ test.skipIf(!ready)('the iPhone app: the system asks once; limited access offers
   } finally { await context.close() }
 }, 90_000)
 
+test.skipIf(!ready)('the iPhone app: a photo held in the grid pops up over the page, as Discord\'s; a tap puts it back, and a tap still ticks', async () => {
+  const viewport = { width: 390, height: 844 }
+  const id = await thread('Peek')
+  const context = await phone(viewport, true)
+  const page = await open(context, id, 'Peek')
+  try {
+    const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
+    const tile = await rect(page, '.attach-tile', 1)
+    const cdp = await context.newCDPSession(page)
+    const at = { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+    await page.waitForTimeout(650)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    const peek = page.locator('.attach-peek[role=dialog][aria-label="Photo preview"]')
+    await peek.waitFor()
+    // Larger than its tile, inside the screen, and the photo not ticked by the hold.
+    const card = await rect(page, '.attach-peek-card')
+    expect(card.w).toBeGreaterThan(tile.w * 2)
+    expect([card.x >= 0, card.bottom <= viewport.height]).toEqual([true, true])
+    expect(await photos.first().getAttribute('aria-pressed')).toBe('false')
+    await still(page, 'sheet-390x844-peek')
+    // A tap puts it back; the sheet is still open.
+    await peek.tap()
+    await peek.waitFor({ state: 'detached' })
+    expect(await sheet(page).count()).toBe(1)
+    // A plain tap still ticks the photo.
+    await photos.first().tap()
+    await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')
+  } finally { await context.close() }
+}, 90_000)
+
 test.skipIf(!ready)('desktop: + is still the menu', async () => {
   const id = await thread('Desk')
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })

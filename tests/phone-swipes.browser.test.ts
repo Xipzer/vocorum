@@ -341,6 +341,32 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   await page.context().close()
 })
 
+test.skipIf(!ready)('a row tapped while Back is still sliding the list in opens its chat, and the list does not come back over it', async () => {
+  const page = await phone()
+  // His report: tap a channel and its chat dismisses itself at once. Back, then a row while the
+  // list is still on its way in (the list was said open when that slide ended, over the new chat).
+  // (From 150 ms the row is out from under the chat sliding off, where a finger can tap it.)
+  for (const delay of [150, 220, 300]) {
+    if (await page.locator('.sidebar.open').count()) {
+      await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
+      await rest(page)
+    }
+    await page.locator('.chat-header .menu').tap()
+    await page.waitForTimeout(delay)
+    await page.locator('.sidebar .channel', { hasText: 'general' }).first().tap({ force: true })
+    await rest(page)
+    await page.waitForTimeout(400)
+    expect(await page.locator('.sidebar.open').count(), `the list after a tap ${delay} ms into Back`).toBe(0)
+    expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(0)
+    expect(await page.locator('.chat-header .chat-title').innerText()).toContain('general')
+    // And Back from there still goes to the list.
+    await page.locator('.chat-header .menu').tap()
+    await rest(page)
+    await page.locator('.sidebar.open').waitFor()
+  }
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a swipe back caught during a push takes the chat from where it is, with no jump', async () => {
   const page = await phone()
   await page.locator('.chat-header .menu').tap()

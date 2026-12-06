@@ -168,7 +168,7 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
         <div className="profile-group">
           <button className="profile-row red" onClick={() => finish(self.signOut!)}>
             <Icon name="signout" size={20} />
-            <span className="profile-row-text">Sign out</span>
+            <span className="profile-row-text">Log Out</span>
           </button>
         </div>
       )}

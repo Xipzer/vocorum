@@ -1107,17 +1107,17 @@ function ThreadCard({ id, name, thread }: { id: string; name: string; thread?: C
       <span className="thread-card-name">
         <i className={`st ${session?.state ?? 'idle'}`} />
         <span>{name}</span>
-        <span className="thread-card-count num">
-          {count ? `${count} ${count === 1 ? 'message' : 'messages'}` : 'Open'}
+        {/* Discord's "37 Messages ›"; its iPhone app shows the number alone, and says the word to a reader. */}
+        <span className="thread-card-count num" aria-label={count ? `${count} ${count === 1 ? 'Message' : 'Messages'}` : undefined}>
+          <span>{count ? <>{count}<span className="thread-card-word"> {count === 1 ? 'Message' : 'Messages'}</span></> : 'Open'}</span>
           <Icon name="chevron" size={12} />
         </span>
       </span>
-      {(session?.lastStep || last) && (
-        <span className="thread-card-meta">
-          {session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
-          {last && <span className="muted num">{ago(snowflakeDate(last))}</span>}
-        </span>
-      )}
+      <span className="thread-card-meta">
+        {session?.lastStep && <span className="thread-card-last">{session.lastStep}</span>}
+        {last && <span className="muted num">{ago(snowflakeDate(last))}</span>}
+        {!session?.lastStep && !last && <span className="thread-card-last quiet">There are no recent messages in this thread.</span>}
+      </span>
     </a>
   )
 }

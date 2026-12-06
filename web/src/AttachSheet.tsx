@@ -11,6 +11,8 @@
 // through file inputs: what they give is a file, attached as any other.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useLayer } from './layers.ts'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
@@ -58,6 +60,33 @@ export function AttachSheet({
 }) {
   // A drawer that can be drawn up to full height: the photo grid's, or the content's.
   const tall = Boolean(library) || Boolean(content)
+  // A photo held: it pops up over everything, from its tile, as Discord's grid does; a tap puts it back.
+  const [peek, setPeek] = useState<{ photo: Photo; from: DOMRect } | null>(null)
+  const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null)
+  const holdPhoto = (p: Photo) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse') return
+      const tile = e.currentTarget
+      window.clearTimeout(hold.current?.timer)
+      hold.current = { x: e.clientX, y: e.clientY, fired: false, timer: window.setTimeout(() => {
+        if (!hold.current || drag.current?.on) return
+        hold.current.fired = true
+        setPeek({ photo: p, from: tile.getBoundingClientRect() })
+      }, 450) }
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const h = hold.current
+      if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) { window.clearTimeout(h.timer); hold.current = null }
+    },
+    onPointerUp: () => { if (hold.current && !hold.current.fired) { window.clearTimeout(hold.current.timer); hold.current = null } },
+    onPointerCancel: () => { window.clearTimeout(hold.current?.timer); hold.current = null },
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    // The tap that ends a hold is the hold's, not a tick.
+    onClick: () => {
+      if (hold.current?.fired) return void (hold.current = null)
+      onToggle(p)
+    },
+  })
   const camera = useRef<HTMLInputElement>(null)
   const system = useRef<HTMLInputElement>(null)
   const [access, setAccess] = useState<PhotoAccess | null>(null)
@@ -341,7 +370,7 @@ export function AttachSheet({
                 const on = picked.has(p.id)
                 return (
                   <li key={p.id}>
-                    <button className={`attach-tile${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${p.kind === 'video' ? 'Video' : 'Photo'}${taken(p) ? `, ${taken(p)}` : ''}`} onClick={() => onToggle(p)}>
+                    <button className={`attach-tile${on ? ' on' : ''}`} aria-pressed={on} aria-label={`${p.kind === 'video' ? 'Video' : 'Photo'}${taken(p) ? `, ${taken(p)}` : ''}`} {...holdPhoto(p)}>
                       <img src={library.thumb(p.id, THUMB)} alt="" loading="lazy" decoding="async" draggable={false} />
                       {p.kind === 'video' && <span className="attach-length">{p.durationSecs ? length(p.durationSecs) : 'Video'}</span>}
                       <span className="attach-tick" aria-hidden="true"><Tick /></span>
@@ -362,6 +391,49 @@ export function AttachSheet({
         ))}
       </div>
       </>}
+      {peek && library && <Peek photo={peek.photo} from={peek.from} src={library.thumb(peek.photo.id, 512)} placeholder={library.thumb(peek.photo.id, THUMB)} on={picked.has(peek.photo.id)} onClose={() => setPeek(null)} />}
     </div>
+  )
+}
+
+// The held photo, popped up: grown from its tile to the middle of the screen over a dimmed page,
+// a transform and an opacity only, and back into the tile as it goes.
+const PEEK_MOVE = { duration: 260, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
+function Peek({ photo, from, src, placeholder, on, onClose }: { photo: Photo; from: DOMRect; src: string; placeholder: string; on: boolean; onClose: () => void }) {
+  const card = useRef<HTMLDivElement>(null)
+  const shade = useRef<HTMLDivElement>(null)
+  const going = useRef(false)
+  // Where it stands: as large as fits in 92% of the width and 70% of the height, kept to its shape.
+  const ratio = photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 1
+  const maxW = window.innerWidth * 0.92, maxH = window.innerHeight * 0.7
+  const w = Math.min(maxW, maxH * ratio), h = w / ratio
+  const box = { left: (window.innerWidth - w) / 2, top: (window.innerHeight - h) / 2, w, h }
+  const fromTransform = () => `translate(${from.left + from.width / 2 - (box.left + w / 2)}px, ${from.top + from.height / 2 - (box.top + h / 2)}px) scale(${Math.max(from.width / w, from.height / h)})`
+  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  useLayoutEffect(() => {
+    if (still()) return
+    card.current?.animate([{ transform: fromTransform(), opacity: 0.6 }, { transform: 'none', opacity: 1 }], PEEK_MOVE)
+    shade.current?.animate([{ opacity: 0 }, { opacity: 1 }], PEEK_MOVE)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const close = () => {
+    if (going.current) return
+    going.current = true
+    if (still() || !card.current) return onClose()
+    card.current.animate([{ transform: 'none', opacity: 1 }, { transform: fromTransform(), opacity: 0 }], { ...PEEK_MOVE, fill: 'forwards' })
+    shade.current?.animate([{ opacity: 1 }, { opacity: 0 }], { ...PEEK_MOVE, fill: 'forwards' }).finished.then(onClose, onClose)
+  }
+  useLayer(true, close)
+  // The finger that held the photo lifts over the preview: its click is not a tap to put it back.
+  const pressed = useRef(false)
+  return createPortal(
+    <div className="attach-peek" role="dialog" aria-label={`${photo.kind === 'video' ? 'Video' : 'Photo'} preview`} onPointerDown={() => (pressed.current = true)} onClick={() => pressed.current && close()}>
+      <div ref={shade} className="attach-peek-shade" />
+      <div ref={card} className={`attach-peek-card${on ? ' on' : ''}`} style={{ left: box.left, top: box.top, width: w, height: h }}>
+        <img src={src} alt="" draggable={false} style={{ backgroundImage: `url("${placeholder}")` }} />
+        {photo.kind === 'video' && <span className="attach-length">{photo.durationSecs ? length(photo.durationSecs) : 'Video'}</span>}
+      </div>
+    </div>,
+    document.body,
   )
 }

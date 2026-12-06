@@ -2141,6 +2141,14 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
   const card = page.locator('.thread-card').first()
   await card.waitFor()
   expect(await textLeft(card.locator('.thread-card-meta'))).toBe(await textLeft(card.locator('.thread-card-name')))
+  // Discord's desktop words: "N Messages ›" (or "1 Message ›").
+  expect((await card.locator('.thread-card-count').innerText()).trim()).toMatch(/^\d+ Messages?$/)
+  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'og']) {
+    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.waitForTimeout(200)
+    await card.screenshot({ path: `${process.env['CARD_SHOTS']}/thread-card-desktop-${theme}.png` })
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
   await page.locator('.chat-header button[aria-label="Threads"]').click()
   const row = page.locator('.side-panel .thread-row').first()
   await row.waitFor()
@@ -2177,6 +2185,15 @@ test.skipIf(!ready)('thread card on a phone: a long name gives way, the message 
     return count.right <= box.right - 8 && c.querySelector('.thread-card-count svg') !== null
   })
   expect(fits).toBe(true)
+  // Discord's iPhone card: the number alone, "3 ›", the word kept for a reader.
+  const count = card.locator('.thread-card-count')
+  expect((await count.innerText()).trim()).toMatch(/^\d+$/)
+  expect(await count.getAttribute('aria-label')).toMatch(/^\d+ Messages?$/)
+  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'og']) {
+    await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await p.waitForTimeout(200)
+    await card.screenshot({ path: `${process.env['CARD_SHOTS']}/thread-card-phone-${theme}.png` })
+  }
   await ctx.close()
 }, 60_000)
 

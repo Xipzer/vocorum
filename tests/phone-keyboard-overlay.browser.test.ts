@@ -279,6 +279,46 @@ test.skipIf(!ready)('overlay: the box\'s move is dated from when the app says it
   await page.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('overlay: a close the page starts itself (a sheet opening) sets the box off first, and lets go of the box two frames later', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+  await atEnd(page)
+  await page.locator('.composer textarea').tap()
+  await overlay(page, true)
+  await settle(page)
+  // A sheet opens over the chat (the header's options): the page drops the keyboard (layers.ts).
+  // Per frame from the tap: is the box's move running, and does the box still have the focus?
+  await page.evaluate(() => {
+    const w = window as unknown as { seen?: Promise<Array<[boolean, boolean]>> }
+    w.seen = new Promise((done) => {
+      const rows: Array<[boolean, boolean]> = []
+      const box = document.querySelector('.composer textarea')
+      const tick = () => {
+        rows.push([document.getAnimations().some((a) => a.id === 'kb-move' && a.playState === 'running'), document.activeElement === box])
+        if (rows.length < 8) requestAnimationFrame(tick)
+        else done(rows)
+      }
+      requestAnimationFrame(tick)
+    })
+  })
+  // A click with no focus moved, as a tap on a button is on the iPhone (Chrome's tap focuses it).
+  await page.locator('.chat-header .chat-title').evaluate((el) => (el as HTMLElement).click())
+  const rows = await page.evaluate(() => (window as unknown as { seen: Promise<Array<[boolean, boolean]>> }).seen)
+  const first = rows.findIndex(([moving]) => moving)
+  const blurred = rows.findIndex(([, focused]) => !focused)
+  expect(first, 'the box sets off').toBeGreaterThanOrEqual(0)
+  expect(blurred, 'the box lets go after it has set off').toBeGreaterThan(first)
+  // The app's word that the keyboard went: nothing new starts.
+  const before = await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').length)
+  await page.evaluate(() => { document.documentElement.dataset['kbAt'] = String(Date.now()) })
+  await overlay(page, false)
+  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').length)).toBe(before)
+  await settle(page)
+  await page.waitForTimeout(50)
+  expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - HOME)
+  await page.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('overlay: an app that says when the keyboard first moved: coming up, the box waits for it, then keeps to the keyboard\'s curve', async () => {
   const page = await open(['keyboard', 'keyboard-overlay', 'keyboard-moving'])
   await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)

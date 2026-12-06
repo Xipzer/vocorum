@@ -211,6 +211,8 @@ export class WorkspaceSites {
   }
 
   private async upgrade(port: number, req: http.IncomingMessage, socket: Duplex, head: Buffer) {
+    // Before the relay takes it: a reset browser socket must not throw in the hub.
+    socket.on('error', () => socket.destroy())
     const row = await this.current(port, req).catch(() => null)
     if (!row || !this.relay) return void socket.end('HTTP/1.1 403 Forbidden\r\n\r\n')
     const headers = sent(req.headers)

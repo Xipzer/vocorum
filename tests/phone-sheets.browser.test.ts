@@ -507,7 +507,7 @@ test.skipIf(!ready)('a phone: the name colour swatch takes a finger\'s 44pt and 
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
   await page.locator('.profile-dock button').tap()
-  await page.locator('.settings-phone-row', { hasText: 'My account' }).first().tap()
+  await page.locator('.settings-phone-row', { hasText: 'My Account' }).first().tap()
   const swatch = page.getByLabel('Name colour')
   await swatch.waitFor()
   const b = (await swatch.boundingBox())!

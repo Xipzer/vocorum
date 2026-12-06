@@ -45,7 +45,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number> }
+type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number }
 const motions = (page: Page) => page.evaluate(() => (window as unknown as { perfLog: () => { motions: Motion[] } }).perfLog().motions)
 
 test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the answer that landed during it', async () => {
@@ -66,5 +66,28 @@ test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the a
   expect(moved.some((m) => Object.keys(m.fetched).some((r) => r === '/client/channels/:id/messages'))).toBe(true)
   // Names and numbers only: no channel id anywhere in what is kept.
   expect(JSON.stringify(await motions(page))).not.toContain(other)
+  await ctx.close()
+}, 60_000)
+
+test.skipIf(!ready)('moves that overlap are named on the first one, and a list scrolled meanwhile is counted', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  await page.waitForTimeout(800)
+  const before = (await motions(page)).length
+  await page.evaluate(async () => {
+    const make = (cls: string) => { const el = document.createElement('div'); el.className = cls; el.style.cssText = 'position:fixed;top:0;left:0;width:40px;height:40px'; document.body.append(el); return el }
+    make('first-move').animate([{ transform: 'none' }, { transform: 'translateX(100px)' }], 600)
+    await new Promise((r) => setTimeout(r, 100))
+    make('second-move').animate([{ opacity: 1 }, { opacity: 0 }], 300)
+    document.querySelector('.messages')?.scrollBy(0, -200)
+  })
+  await expect.poll(async () => (await motions(page)).length).toBeGreaterThan(before)
+  const m = (await motions(page)).slice(before).find((x) => x.what === 'div.first-move')!
+  expect(m.also).toContain('div.second-move')
+  expect(m.scrolled).toBeGreaterThan(0)
   await ctx.close()
 }, 60_000)

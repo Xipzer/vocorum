@@ -301,11 +301,11 @@ function UserPanel({ state }: { state: HubState }) {
             </>
           )}
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
-            <Icon name="gear" size={20} /> User settings
+            <Icon name="gear" size={20} /> User Settings
           </button>
           {!signedIn.local && (
             <button className="menu-item red" onClick={() => void signOut()}>
-              <Icon name="signout" size={20} /> Sign out
+              <Icon name="signout" size={20} /> Log Out
             </button>
           )}
         </div>
@@ -428,7 +428,7 @@ const navMs = () => {
   const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
   return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
 }
-let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean; release?: () => void } | null = null
+let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean; release?: () => void; then?: () => void } | null = null
 // Where a running slide is now; it stops there and hands its place back.
 function navStop(): number | null {
   const run = navRun
@@ -466,19 +466,31 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   }
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
   const [a, b] = [navFrame(from), navFrame(to)]
-  const run: NonNullable<typeof navRun> = { from, to, end, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
   // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
   run.release = store.hold()
   navRun = run
   root.dataset['stack'] = ''
   void Promise.all(run.anims.map((x) => x.finished)).then(() => {
     if (navRun !== run) return
-    if (!then) return void navStop()
+    if (!run.then) return void navStop()
     run.held = true
     run.release?.()
-    then()
+    run.then()
     window.setTimeout(() => navRun === run && navStop(), 1000)
   }, () => {})
+}
+
+// A slide that says where it went only once it is over (`then`: Back, or a let-go swipe, to the
+// list) overtaken by a choice made meanwhile: a row tapped while the list was still sliding in.
+// Its word is dropped and it turns back to the chat from where it is. Without this the list was
+// said open as the slide ended, over the chat just tapped, which then never showed.
+export function navTurn(to: number): boolean {
+  const run = navRun
+  if (!run?.then || run.held) return false
+  run.then = undefined
+  if (run.to !== to) navSlide(run.from, to)
+  return true
 }
 
 // Phones, on the list: swipe left to bring the conversation behind it back in from the right,
@@ -1930,7 +1942,10 @@ function Main() {
   // shows that channel rather than leaving the list over it.
   useEffect(() => {
     const onHash = () => {
-      if (isPhone() && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) setDrawer(false)
+      if (isPhone() && /^#\/(c\/|overview$|inbox$)/.test(location.hash)) {
+        navTurn(0)
+        setDrawer(false)
+      }
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
@@ -2480,6 +2495,8 @@ function Main() {
   const open = (id: string) => {
     // The chat already open, from the list: no route change follows to say the list was left.
     if (id === current) listed.current = false
+    // Tapped on the list while it was still sliding in: a chat opened from the list, as any row is.
+    if (navTurn(0)) listed.current = true
     setModal(null)
     setRailLeft(null)
     setCurrent(id)
@@ -2729,7 +2746,7 @@ export function App() {
             Check again
           </button>
           <button className="link-button login-help" onClick={() => void signOut()}>
-            Sign out
+            Log Out
           </button>
         </div>
       </div>

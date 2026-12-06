@@ -42,6 +42,8 @@ export class WorkspaceRelay implements SiteRelay {
       this.links.get(machine)?.ws.close(4000, 'replaced')
       const link: Link = { ws, next: 1, streams: new Map() }
       this.links.set(machine, link)
+      // A bot whose connection drops (reset, network) is a closed link, never an error the hub dies of.
+      ws.on('error', () => ws.terminate())
       ws.on('message', (raw, binary) => this.frame(link, raw as Buffer, binary))
       ws.on('close', () => {
         if (this.links.get(machine) === link) this.links.delete(machine)
@@ -137,6 +139,10 @@ export class WorkspaceRelay implements SiteRelay {
       })
       body.on('data', (chunk: Buffer) => sending.data(chunk))
       body.on('end', () => sending.end())
+      body.on('error', () => {
+        sending.end()
+        sending.forget()
+      })
       // The browser went away before the end: the bot stops too.
       out.on('close', () => {
         if (!out.writableFinished) {
@@ -160,6 +166,8 @@ export class WorkspaceRelay implements SiteRelay {
           socket.write(`HTTP/1.1 101 Switching Protocols\r\n${lines.join('\r\n')}\r\n\r\n`)
           if (head.length) sending.data(head)
           socket.on('data', (chunk: Buffer) => sending.data(chunk))
+          // The browser's socket reset: it closes like any other end.
+          socket.on('error', () => socket.destroy())
           socket.on('close', () => {
             sending.end()
             sending.forget()

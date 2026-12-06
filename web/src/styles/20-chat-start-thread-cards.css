@@ -94,6 +94,12 @@ a.crumb-parent:hover {
   padding-left: 12px;
   color: var(--thread-count, var(--accent));
 }
+/* A thread with nothing recent says so, in italics, as Discord's. */
+.thread-card-last.quiet { font-style: italic; }
+/* A phone shows the number alone, as Discord's iPhone app ("250 ›"). */
+@media (max-width: 767px) {
+  .thread-card-word { display: none; }
+}
 .thread-card-meta {
   display: flex;
   gap: 8px;

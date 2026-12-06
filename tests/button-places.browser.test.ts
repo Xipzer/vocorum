@@ -97,7 +97,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   },
   {
     name: 'avatar-row',
-    open: (p, size) => settings(p, size, 'My account'),
+    open: (p, size) => settings(p, size, 'My Account'),
     buttons: (p) => p.getByRole('button', { name: /Upload avatar|Change avatar/ }),
     text: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }).locator('.settings-label'),
     crop: (p) => p.locator('.settings-item', { hasText: 'PNG, JPEG' }),

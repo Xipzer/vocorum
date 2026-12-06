@@ -142,6 +142,7 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   const [echo] = await once(ws, 'message')
   expect(String(echo)).toBe('echo ping')
   ws.close()
+  await once(ws, 'close')
 
   // Someone the hub does not let read the thread gets nothing.
   allowed = false
@@ -282,6 +283,15 @@ test('through the relay: the hub asks the bot to connect, and pages and sockets 
     const [echo] = await once(ws, 'message')
     expect(String(echo)).toBe('echo over the relay')
     ws.close()
+    await once(ws, 'close')
+    // A browser that drops its socket without a goodbye (a phone losing its network) costs nothing.
+    const dropped = new WebSocket(`wss://${new URL(url).host}/hmr`, { ca: ca() })
+    dropped.on('error', () => {})
+    await once(dropped, 'open')
+    dropped.send('then gone')
+    dropped.terminate()
+    const after = await get(url)
+    expect(after.status).toBe(200)
     // Nothing on the port: refused by the bot, and the site reads as stopped.
     await put(thread.id, 'relayed', { port: 1 })
     expect((await get(url)).status).toBe(502)

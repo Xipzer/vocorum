@@ -330,7 +330,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     )
     await p.locator('.user-panel-me').click()
     await p.locator('.menu-pop').getByRole('button', { name: 'Hyper pink' }).click()
-    await p.locator('.menu-pop').getByRole('button', { name: 'Sign out' }).click()
+    await p.locator('.menu-pop').getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
 
     const device_only = ['accent', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf']

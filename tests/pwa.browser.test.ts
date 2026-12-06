@@ -125,9 +125,9 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   await phone.screenshot({ path: path.join(shots, '7-phone-drawer.png') })
   await phone.close()
 
-  // Sign out, then sign back in with the passkey.
+  // Log out, then sign back in with the passkey.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: 'Log Out' }).click()
   await page.getByText('Sign in with passkey').click()
   await page.getByText('Fix footer on short turns').first().waitFor()
   expect((await hub.store.listDevices()).map((d) => d.name)).toEqual(['chromium'])

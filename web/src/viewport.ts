@@ -1,6 +1,7 @@
 // What the window is like: one hook for a media query, and the phone layout's breakpoint.
 
 import { useEffect, useState } from 'react'
+import { keyboardLeads } from './keyboard.ts'
 
 export const PHONE = '(max-width: 767px)'
 export const isPhone = () => window.matchMedia(PHONE).matches
@@ -49,5 +50,9 @@ export function dropKeyboard(when: 'change' | 'settled' = 'change') {
   if (!isPhone() || !window.matchMedia('(pointer: coarse)').matches) return
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || !el.matches(FIELD)) return
-  if (when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el)) el.blur()
+  if (!(when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el))) return
+  // The message box in the iPhone app: the box sets off first, the blur two frames later
+  // (keyboardLeads), unless the focus has gone elsewhere by then.
+  if (el.closest('.composer') && keyboardLeads()) return void requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === el && el.blur()))
+  el.blur()
 }

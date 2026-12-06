@@ -182,7 +182,7 @@ test.skipIf(!ready)('on an open hub this computer has no sign-out and its device
     await p.locator('.user-panel-me').click()
     await p.locator('.menu-pop').waitFor()
     await shot(p, 'defect5-open-menu-1584.png')
-    expect(await p.locator('.menu-pop').getByText('Sign out').count()).toBe(0)
+    expect(await p.locator('.menu-pop').getByText('Log Out').count()).toBe(0)
     await p.locator('.menu-pop').getByText('User settings').click()
     await p.getByRole('button', { name: 'Devices' }).first().click()
     const row = p.locator('.settings-list-row', { hasText: 'This computer' })

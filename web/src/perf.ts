@@ -160,12 +160,12 @@ export function useClock(now: () => number) {
 // hub events by type, answers to the app's own requests by the shape of their route (no ids),
 // and the script those cost. A move that stutters only when an answer lands says the cause is the
 // work the answer brings, not the move. Names and numbers only, as the rest of the log.
-type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[] }
+type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[]; also: string[]; scrolled: number; keyboard: number }
 type MotionTotal = { n: number; dropped: number; worst: number; janky: number; withAnswer: number; jankyWithAnswer: number }
 const motions: Motion[] = []
 const motionTotals: Record<string, MotionTotal> = {}
-const KEEP_MOTIONS = 100
-let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]> } | null = null
+const KEEP_MOTIONS = 200
+let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number } | null = null
 let running = 0
 
 const nameOf = (el: Element | null) => {
@@ -191,9 +191,15 @@ function frame(now: number) {
 function startMotion(what: string, ms: number) {
   const now = clock()
   if (!moving) {
-    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [] }
+    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9 }
     requestAnimationFrame(frame)
-  } else moving.ends = Math.max(moving.ends, now + ms)
+  } else {
+    // Another move while one runs (the keyboard under a drag, a sheet closing during a swipe): the
+    // overlaps are where a phone stutters, so each one is named, and marked when it began.
+    moving.ends = Math.max(moving.ends, now + ms)
+    if (what !== moving.what && !moving.also.includes(what) && moving.also.length < 6) moving.also.push(what)
+    moving.marks.push([now, `move ${what}`])
+  }
 }
 
 function finishMotion() {
@@ -223,7 +229,7 @@ function finishMotion() {
   if (dropped > 0 && answered) total.jankyWithAnswer++
   const route = typeof location === 'undefined' ? '' : location.hash
   const page = route.startsWith('#/c/') ? 'chat' : route.replace(/^#\/?/, '').split('/')[0] || 'home'
-  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst })
+  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst, also: m.also, scrolled: m.scrolled, keyboard: m.keyboard })
   if (motions.length > KEEP_MOTIONS) motions.splice(0, motions.length - KEEP_MOTIONS)
   dirty = true
 }
@@ -277,6 +283,20 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     ended()
   }
   document.addEventListener('touchend', lift, { capture: true, passive: true })
+  // A list scrolling and the keyboard moving (the visible viewport resizing) during a move: counted,
+  // and marked once per burst so the longest gap can name them.
+  document.addEventListener('scroll', (e) => {
+    if (!moving) return
+    const now = clock()
+    moving.scrolled++
+    if (now - moving.lastScroll > 100) moving.marks.push([now, `scroll ${nameOf(e.target instanceof Element ? e.target : null)}`])
+    moving.lastScroll = now
+  }, { capture: true, passive: true })
+  window.visualViewport?.addEventListener('resize', () => {
+    if (!moving) return
+    moving.keyboard++
+    moving.marks.push([clock(), 'keyboard'])
+  })
   document.addEventListener('touchcancel', lift, { capture: true, passive: true })
   // Answers to the app's own requests: when each landed, by route shape.
   const fetch = window.fetch

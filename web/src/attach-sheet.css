@@ -380,6 +380,39 @@ html[data-kb] .attach-sheet {
   display: none;
 }
 
+/* A photo held in the grid, popped up (AttachSheet Peek): over everything, the page dimmed and blurred. */
+.attach-peek {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+}
+.attach-peek-shade {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.attach-peek-card {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  will-change: transform;
+}
+.attach-peek-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: center / cover no-repeat;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.attach-peek-card.on {
+  box-shadow: 0 0 0 3px var(--accent), 0 16px 48px rgb(0 0 0 / 0.5);
+}
+
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
 @media (max-width: 767px) {
   .composer .attach > svg {

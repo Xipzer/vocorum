@@ -90,7 +90,9 @@ class PhotosPlugin: Plugin {
   @objc public override func load(webview: WKWebView) {
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
     DispatchQueue.main.async {
-      NSLog("[vocorum] page drawing at the screen's full rate: \(FrameRate.allowFull(webview))")
+      let rate = FrameRate.allowFull(webview)
+      NSLog("[vocorum] page drawing limit near 60 fps: \(rate)")
+      FrameRate.report(webview, rate)
       self.keyboard = Keyboard(webview: webview)
       self.statusTap = StatusTap(webview: webview)
       self.resumed = Resumed(webview: webview)
@@ -532,5 +534,6 @@ class PhotosPlugin: Plugin {
 
 @_cdecl("init_plugin_vocorum_photos")
 func initPlugin() -> Plugin {
+  FrameRate.beforeWebViews()
   return PhotosPlugin()
 }
