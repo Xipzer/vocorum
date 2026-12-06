@@ -1,6 +1,7 @@
 // A member's profile card, as Discord's popout: banner, avatar with presence, name, what
 // they are doing, and the member menu's actions as buttons. A bottom sheet on phones.
 
+import { useState } from 'react'
 import type { User } from './api.ts'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { E } from './emoji.tsx'
@@ -8,7 +9,8 @@ import { Icon, type IconName } from './icons.tsx'
 import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { plain, wallHue } from './text.ts'
 import { authorName, store, usePresence, useStore, useTyping } from './store.ts'
-import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
+import { liveCustom, ownStatus, STATUS_SUB, STATUS_TEXT } from './Status.tsx'
+import type { ChosenStatus } from './api.ts'
 import { rolesOf } from './scope.ts'
 
 export type ProfileOf = { user: User; machine?: string | null }
@@ -19,7 +21,15 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
   return { title, at, groups: [], card: (finish) => <ProfileCard of={of} channelId={channelId} finish={finish} /> }
 }
 
-function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void }) {
+/** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
+ *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
+export type SelfCard = { onCustom: () => void; settings: () => void; signOut?: () => void; accent?: { value: () => string; pick: (value: string) => void } }
+
+export function selfSheet(user: User, self: SelfCard): SheetSpec {
+  return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
+}
+
+function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId: string | null; finish: (run: () => void) => void; self?: SelfCard }) {
   const state = useStore((d) => d.state)
   const typing = useTyping(channelId)?.[of.user.id]
   const p = usePresence(of.user.id)
@@ -52,22 +62,32 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
   const actions: Action[] = [
     ...(!user.bot && !me && state.private_channels ? [{ label: 'Message', icon: 'chat' as const, run: () => openDm({ recipient_id: user.id }) }] : []),
     ...(me && sessionActions.settings ? [{ label: 'Edit Profile', icon: 'pencil' as const, run: () => sessionActions.settings?.('account') }] : []),
-    machine ? { label: 'Copy machine name', icon: 'copy', run: () => void navigator.clipboard?.writeText(machine) } : { label: 'Copy user ID', icon: 'copy', run: () => void navigator.clipboard?.writeText(user.id) },
+    ...(self ? [] : [machine ? { label: 'Copy machine name', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(machine) } : { label: 'Copy user ID', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(user.id) }]),
   ]
   return (
     <>
       <div className="profile-banner" style={{ background: hue }} />
+      {self && (
+        <button className="icon-button profile-close" aria-label="Close" onClick={() => finish(() => {})}>
+          <Icon name="close" size={20} />
+        </button>
+      )}
       <div className="profile-avatar">
         <Avatar id={user.id} name={name} size="panel" version={user.avatar} src={machine ? machineIcon(state.machine_icons, machine, 'avatar') : null} />
         <i className={`presence ${status}`} role="img" aria-label={STATUS_TEXT[status]} />
       </div>
+      {self && (
+        <button className="profile-bubble" onClick={() => finish(self.onCustom)}>
+          {custom ? <E>{custom.text}</E> : <><Icon name="plus" size={16} /><span>Set a custom status</span></>}
+        </button>
+      )}
       <div className="profile-body">
         <div className="profile-name"><E>{name}</E></div>
         <div className="profile-user">
           {user.username}
           {user.bot && <span className="bot-tag">BOT</span>}
         </div>
-        {custom && <div className="profile-custom"><E>{custom.text}</E></div>}
+        {custom && !self && <div className="profile-custom"><E>{custom.text}</E></div>}
         {presence && <div className="profile-presence">{presence}</div>}
         {chips.length > 0 && (
           <div className="profile-chips" aria-label={user.bot ? 'Machine and state' : 'Devices'}>
@@ -94,7 +114,64 @@ function ProfileCard({ of, channelId, finish }: { of: ProfileOf; channelId: stri
             </button>
           ))}
         </div>
+        {self && <SelfSections self={self} finish={finish} />}
       </div>
+      {self && (
+        <div className="profile-dock">
+          <button onClick={() => finish(self.settings)}>
+            <Icon name="gear" size={22} />
+            Settings
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => void) => void }) {
+  const chosen = useStore((d) => d.state?.user_status?.status ?? 'online')
+  const [accent, setAccent] = useState(() => self.accent?.value() ?? '')
+  const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.say)
+  return (
+    <>
+      <div className="profile-heading">Status</div>
+      <div className="profile-group" role="radiogroup" aria-label="Status">
+        {(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => (
+          <button key={s} className="profile-row" role="radio" aria-checked={chosen === s} onClick={() => pick(s)}>
+            <i className={`status-icon ${s}`} />
+            <span className="profile-row-text">
+              {STATUS_TEXT[s]}
+              {STATUS_SUB[s] && <small>{STATUS_SUB[s]}</small>}
+            </span>
+            {chosen === s && <i className="profile-row-on" aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      {self.accent && (
+        <>
+          <div className="profile-heading">Accent colour</div>
+          <div className="profile-group" role="radiogroup" aria-label="Accent colour">
+            {([['cyan', 'Cyber cyan'], ['pink', 'Hyper pink']] as const).map(([value, label]) => {
+              const on = value === 'pink' ? accent === 'pink' : accent !== 'pink'
+              return (
+                <button key={value} className="profile-row" role="radio" aria-checked={on} onClick={() => (setAccent(value), self.accent!.pick(value))}>
+                  <i className="swatch" style={{ background: `var(--${value})` }} />
+                  <span className="profile-row-text">{label}</span>
+                  {on && <i className="profile-row-on" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {self.signOut && (
+        <div className="profile-group">
+          <button className="profile-row red" onClick={() => finish(self.signOut!)}>
+            <Icon name="signout" size={20} />
+            <span className="profile-row-text">Sign out</span>
+          </button>
+        </div>
+      )}
     </>
   )
 }

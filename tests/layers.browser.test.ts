@@ -177,7 +177,7 @@ test.skipIf(!ready)('every dialog has a role and a name, keeps Tab inside, close
     {
       name: /^Delete 1 message\?$/,
       open: async () => {
-        await menu('Select messages')
+        await menu('Select Messages')
         await page.locator('.selection-dock').getByRole('button', { name: 'Delete' }).click()
       },
       back: () => page.locator('.selection-dock').getByRole('button', { name: 'Delete' }),

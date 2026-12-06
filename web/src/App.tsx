@@ -35,12 +35,12 @@ import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
 import { BOARD_AUTO_OPEN, WORKSPACE_OPEN, boardForLocation, holdBoardShut, setBoardLocation } from './board-route.ts'
 import { clearAsked, markAsked } from './board-asks.ts'
-import { profileSheet } from './Profile.tsx'
+import { profileSheet, selfSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
-import { dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
+import { PHONE, dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { LoadingMark } from './components.tsx'
@@ -219,6 +219,8 @@ function Tree({ children }: { children: React.ReactNode }) {
 function UserPanel({ state }: { state: HubState }) {
   const [open, setOpen] = useState(false)
   const [customOpen, setCustomOpen] = useState(false)
+  // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
+  const [self, setSelf] = useState<SheetSpec | null>(null)
   const [accent, setAccent] = useState(localStorage.getItem('accent') ?? 'cyan')
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
@@ -262,7 +264,16 @@ function UserPanel({ state }: { state: HubState }) {
   }
   return (
     <div className="user-panel" ref={panel}>
-      <button ref={trigger} className="user-panel-me" onClick={() => (setOpen(!open), setAccent(localStorage.getItem('accent') ?? 'cyan'))} aria-expanded={open} aria-label="Settings" title="Settings">
+      <button ref={trigger} className="user-panel-me" onClick={() => {
+        if (isPhone() && me) return setSelf(selfSheet(me, {
+          onCustom: () => setCustomOpen(true),
+          settings: () => sessionActions.settings?.(),
+          signOut: signedIn.local ? undefined : () => void signOut(),
+          accent: savedTheme() === 'vocorum' ? { value: () => localStorage.getItem('accent') ?? 'cyan', pick } : undefined,
+        }))
+        setOpen(!open)
+        setAccent(localStorage.getItem('accent') ?? 'cyan')
+      }} aria-expanded={open} aria-label="Settings" title="Settings">
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
           <SystemLight status={status} />
@@ -299,6 +310,7 @@ function UserPanel({ state }: { state: HubState }) {
           )}
         </div>
       )}
+      {self && <Sheet spec={self} onClose={() => setSelf(null)} />}
       {customOpen && <CustomStatusModal state={state} onClose={() => setCustomOpen(false)} />}
       <SettingsHost />
     </div>
@@ -416,13 +428,14 @@ const navMs = () => {
   const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
   return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
 }
-let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean } | null = null
+let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean; release?: () => void } | null = null
 // Where a running slide is now; it stops there and hands its place back.
 function navStop(): number | null {
   const run = navRun
   if (!run) return null
   navRun = null
   const eased = run.anims[0]?.effect?.getComputedTiming().progress
+  run.release?.()
   run.end?.()
   for (const a of run.anims) a.cancel()
   delete document.documentElement.dataset['stack']
@@ -454,12 +467,15 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
   const [a, b] = [navFrame(from), navFrame(to)]
   const run: NonNullable<typeof navRun> = { from, to, end, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
+  run.release = store.hold()
   navRun = run
   root.dataset['stack'] = ''
   void Promise.all(run.anims.map((x) => x.finished)).then(() => {
     if (navRun !== run) return
     if (!then) return void navStop()
     run.held = true
+    run.release?.()
     then()
     window.setTimeout(() => navRun === run && navStop(), 1000)
   }, () => {})
@@ -1241,14 +1257,14 @@ function OlderThreads({ threads, lasts, title = 'More threads', onOpen, onSeeAll
 
 // "N older", folded: marked as its threads' own rows would be when it hides one that waits on
 // him or failed (the status mark), is unread (bright) or mentions him (the count).
-function OlderRow({ threads, unread, mentions, onClick }: { threads: Channel[]; unread: (t: Channel) => boolean; mentions: number; onClick: () => void }) {
+function OlderRow({ threads, unread, mentions, onClick, where }: { threads: Channel[]; unread: (t: Channel) => boolean; mentions: number; onClick: () => void; where?: string }) {
   const states = useStore((d) => Object.fromEntries(threads.map((t) => [t.id, d.sessions[t.id]?.state])), sameValues)
   const all = Object.values(states)
   const needs = all.includes('waiting') ? 'waiting' : all.includes('failed') ? 'failed' : undefined
   const fresh = threads.filter(unread).length
   const tell = [needs && `${all.filter((x) => x === needs).length} ${STATE_LABEL[needs]}`, fresh && `${fresh} unread`, mentions && `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}`].filter(Boolean).join(', ')
   return (
-    <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older${tell ? `: ${tell}` : ''}`}>
+    <button className={`channel older${fresh ? ' unread' : ''}`} data-thread-row="" data-thread-activity={needs} onClick={onClick} aria-label={`${threads.length} older ${threads.length === 1 ? 'thread' : 'threads'}${where ? ` in #${where}` : ''}${tell ? `: ${tell}` : ''}`}>
       <span className="channel-name">{`${threads.length} older`}</span>
       {mentions > 0 && <span className="badge num">{mentions}</span>}
     </button>
@@ -1576,7 +1592,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
 
   return (
-    <nav className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`}>
+    <nav className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
       {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} scheduled={scheduled} railPick={railPick} onGuild={onGuild} onOpen={onOpen} />}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}
       <div className="side-main">
@@ -1647,10 +1663,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
         {favouriteRows.length > 0 && (
           <div className="category">
-            <button className={`category-name${favouritesHidden ? ' collapsed' : ''}`} onClick={() => toggle(favouritesKey)} aria-expanded={!favouritesHidden}>
-              <Icon name="down" size={14} />
-              Favorites
-            </button>
+            <h3 className="category-head">
+              <button className={`category-name${favouritesHidden ? ' collapsed' : ''}`} onClick={() => toggle(favouritesKey)} aria-expanded={!favouritesHidden}>
+                <Icon name="down" size={14} />
+                Favorites
+              </button>
+            </h3>
             {!favouritesHidden && favouriteRows}
           </div>
         )}
@@ -1681,7 +1699,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                         "Hide older" under them (no preview: they are all in view). */}
                     {!hidden && older.length > 0 && !showOlder[channel.id] && (
                       <OlderThreads threads={older} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
-                        <OlderRow threads={older} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
+                        <OlderRow threads={older} where={channel.name ?? undefined} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}
                     {!hidden && older.length > 0 && showOlder[channel.id] && (
@@ -1699,10 +1717,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             <div
               key={category?.id ?? 'root'}
               className={`category${category && drag?.category ? ` drop-target${line(category.id)}` : ''}`}
-              onDragOver={category && drag?.category ? (e) => over(e, category.id, e.currentTarget.firstElementChild!) : undefined}
+              onDragOver={category && drag?.category ? (e) => over(e, category.id, e.currentTarget.querySelector('.category-name')!) : undefined}
               onDrop={drag ? place : undefined}
             >
+              {/* A heading for VoiceOver's rotor; it takes no box of its own (display: contents). */}
               {category && (
+                <h3 className="category-head">
                 <PressButton
                   onPress={(at) =>
                     setSheet({
@@ -1730,6 +1750,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                   {machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <img className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} alt="" />}
                   {category.name}
                 </PressButton>
+                </h3>
               )}
               {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. */}
               {category && !drag && can(P.MANAGE_CHANNELS, category) && (
@@ -1890,6 +1911,21 @@ function Main() {
   const state = useStore((d) => d.state)
   const [current, setCurrent] = useRoute()
   const [drawer, setDrawer] = useState(() => !location.hash && isPhone())
+  // Phones: the pane that is covered (the chat under the list, or the list under a chat) is hidden
+  // from VoiceOver, which read and tapped it through the one in front. aria-hidden, not inert: inert
+  // has the whole pane styled and laid out again as it changes (the list of 880 threads: 40 to 50
+  // ms more layout on each open and Back at 4x), and a finger cannot reach a covered pane anyway.
+  // Written on the elements after every render (a chat is new on each channel), only where it changes.
+  const phone = useMediaQuery(PHONE)
+  useLayoutEffect(() => {
+    for (const el of document.querySelectorAll<HTMLElement>('.app > .sidebar, .app > section')) {
+      const covered = phone && (el.classList.contains('sidebar') ? !drawer : drawer)
+      if ((el.getAttribute('aria-hidden') === 'true') !== covered) {
+        if (covered) el.setAttribute('aria-hidden', 'true')
+        else el.removeAttribute('aria-hidden')
+      }
+    }
+  })
   // On phones, arriving at a channel from outside the list (a notification, a link, Back)
   // shows that channel rather than leaving the list over it.
   useEffect(() => {

@@ -153,3 +153,138 @@
 .author-avatar {
   display: contents;
 }
+
+/* Phones: his own profile, opened by tapping himself, as Discord's iPhone app shows it: the
+   whole height, a taller banner with a close button on it, a bigger avatar with a custom status
+   bubble beside it, then his status, accent colour and sign out as grouped rows, and Settings in
+   a bar that floats over the foot. */
+.sheet-layer.phone .sheet.self-sheet {
+  height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  max-height: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0;
+}
+.self-sheet .profile-banner {
+  height: 140px;
+  background: var(--accent) !important;
+}
+.self-sheet .profile-close {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 0.35);
+  color: #fff;
+}
+.self-sheet .grab {
+  display: none !important;
+}
+.sheet-layer.phone .self-sheet .profile-avatar {
+  top: 84px;
+  left: 10px;
+}
+.sheet-layer.phone .self-sheet .profile-avatar .avatar.panel {
+  width: 92px;
+  height: 92px;
+  font-size: 36px;
+}
+.self-sheet .profile-bubble {
+  position: absolute;
+  top: 150px;
+  left: 124px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: calc(100% - 140px);
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--bg-4);
+  color: var(--text-muted);
+  font: italic 500 15px/20px var(--font);
+  text-align: left;
+}
+.self-sheet .profile-bubble span,
+.self-sheet .profile-bubble {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sheet-layer.phone .self-sheet .profile-body {
+  padding-top: 58px;
+}
+.self-sheet .profile-name {
+  font-size: 26px;
+  line-height: 32px;
+}
+.self-sheet .profile-heading {
+  margin: 20px 0 8px;
+}
+.self-sheet .profile-group {
+  overflow: hidden;
+  margin-top: 8px;
+  border-radius: var(--r-group);
+  background: var(--group);
+}
+.self-sheet .profile-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 16px;
+  color: var(--text-strong);
+  font: 500 16px/20px var(--font);
+  text-align: left;
+}
+.self-sheet .profile-row + .profile-row {
+  border-top: 1px solid var(--group-line);
+}
+.self-sheet .profile-row.red {
+  color: var(--danger-text);
+}
+.self-sheet .profile-row-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.self-sheet .profile-row-text small {
+  color: var(--text-muted);
+  font: 400 13px/18px var(--font);
+}
+.self-sheet .profile-row-on {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* Last in the sheet and stuck to its foot as it scrolls (the sheet moves by a transform, under
+   which a fixed bar would scroll with it). */
+.self-sheet .profile-dock {
+  position: sticky;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: fit-content;
+  margin: 24px auto 0;
+  display: flex;
+  padding: 6px;
+  border-radius: 20px;
+  background: var(--bg-4);
+  box-shadow: var(--shadow-float);
+}
+.self-sheet .profile-dock button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 96px;
+  min-height: 56px;
+  justify-content: center;
+  color: var(--text-strong);
+  font: 600 13px/16px var(--font);
+}

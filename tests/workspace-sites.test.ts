@@ -119,7 +119,11 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   const res = await put(thread.id, 'app', { port: sitePort, path: '/dashboard', title: 'Dev app' })
   expect(res.status).toBe(200)
   const published = (await res.json()) as { v: number; url: string; site: { status: string; port: number; path: string } }
-  expect(published).toMatchObject({ v: 1, url: `https://127.0.0.1:${first}/dashboard`, site: { status: 'unknown', port: sitePort, path: '/dashboard' } })
+  expect(published).toMatchObject({ v: 1, site: { status: 'unknown', port: sitePort, path: '/dashboard' } })
+  // A port of the range: the first free one (under a full test run another process may hold the first).
+  const given = Number(/^https:\/\/127\.0\.0\.1:(\d+)\/dashboard$/.exec(published.url)?.[1])
+  expect(given).toBeGreaterThanOrEqual(first)
+  expect(given).toBeLessThanOrEqual(first + 39)
   await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['id'] === 'app' && (f.d['site'] as { url?: string })?.url === published.url))
 
   const page = await get(published.url, { cookie: '__Host-hub_session=secret; hub_local_session=also; app=1' })
@@ -132,7 +136,7 @@ test('a site gets a port of its own, is served through the relay, and the hub co
   expect(item).toMatchObject({ id: 'app', kind: 'site', title: 'Dev app', versions: [], site: { status: 'running', url: published.url } })
 
   // Its socket (a dev server's live reload) passes through.
-  const ws = new WebSocket(`wss://127.0.0.1:${first}/hmr`, { ca: ca() })
+  const ws = new WebSocket(`wss://127.0.0.1:${given}/hmr`, { ca: ca() })
   await once(ws, 'open')
   ws.send('ping')
   const [echo] = await once(ws, 'message')

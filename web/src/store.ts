@@ -971,15 +971,35 @@ class Store {
     try {
       change()
     } finally {
-      if (--this.applying === 0) {
-        if (this.untold) {
-          this.untold = false
-          for (const listener of this.listeners) listener()
-        }
-        this.newest.tell()
-        this.present.tell()
-      }
+      this.settle()
     }
+  }
+  private settle() {
+    if (--this.applying === 0) {
+      if (this.untold) {
+        this.untold = false
+        for (const listener of this.listeners) listener()
+      }
+      this.newest.tell()
+      this.present.tell()
+    }
+  }
+  // A phone's slide between the list and a chat, or one chat over another (App.tsx navSlide): what
+  // arrives meanwhile (the new chat's messages, its links and queue, a live update) is applied,
+  // and the parts are told once it is over, not in the middle of the move. On his iPhone every
+  // chat push dropped a frame or two with 85 to 103 ms of drawing inside the 350 ms slide.
+  // Never held for more than a second.
+  hold(): () => void {
+    this.applying++
+    let held = true
+    const release = () => {
+      if (!held) return
+      held = false
+      window.clearTimeout(cap)
+      this.settle()
+    }
+    const cap = window.setTimeout(release, 1000)
+    return release
   }
 
   private applyEvent(t: string, d: any) {

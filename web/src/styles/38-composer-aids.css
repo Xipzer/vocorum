@@ -101,10 +101,4 @@
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
-/* Phones have the keyboard's emoji; tablets keep the button, as in Discord. */
-@media (pointer: coarse) and (max-width: 767px) {
-  .composer .emoji-button {
-    display: none;
-  }
-}
 

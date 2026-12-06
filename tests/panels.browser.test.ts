@@ -240,7 +240,7 @@ test.skipIf(!ready)('pins: pin from the More menu, see it in the panel, unpin', 
   // As on Discord the toolbar has Forward where Pin was: Pin is under More.
   expect(await message.locator('.message-actions').getByRole('button').evaluateAll((b) => b.map((e) => e.getAttribute('aria-label')).slice(-4))).toEqual(['Add reaction', 'Reply', 'Forward', 'More'])
   await message.locator('.message-actions').getByRole('button', { name: 'More' }).click()
-  await page.getByRole('menuitem', { name: 'Pin', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Pin Message', exact: true }).click()
   await page.locator('.message.system', { hasText: 'pinned' }).waitFor()
   await page.getByRole('button', { name: 'Pinned messages' }).click()
   const pin = page.locator('.pin', { hasText: 'Found it' })
@@ -709,7 +709,7 @@ test.skipIf(!ready)('message bands: every row has the same 2px inside its hover 
     await page.waitForTimeout(800)
     const off = await page.evaluate(`[...document.querySelectorAll('.message:not(.needs)')].map((m) => {
       const r = m.getBoundingClientRect()
-      const kids = [...m.querySelectorAll('.message-body > *, :scope > *')].filter((k) => !k.classList.contains('message-actions') && getComputedStyle(k).display !== 'none' && k.getBoundingClientRect().height > 0)
+      const kids = [...m.querySelectorAll('.message-body > *, :scope > *')].filter((k) => !k.classList.contains('message-actions') && !k.classList.contains('visually-hidden') && getComputedStyle(k).display !== 'none' && k.getBoundingClientRect().height > 0)
       // Discord keeps some blocks a little below the row's top (a container or image 2px, a
       // code block 6px, discord-reference/blocks.md): that margin is the block's, not the band's.
       const lead = (el) => { let m = 0; for (let e = el; e; e = e.firstElementChild) m += parseFloat(getComputedStyle(e).marginTop) || 0; return m }
@@ -2420,7 +2420,7 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
   await demo.thread.send('zz-remind-me')
   const msg = p.locator('.message').filter({ has: p.getByText('zz-remind-me', { exact: true }) })
   await msg.click({ button: 'right' })
-  await p.locator('.sheet-item', { hasText: 'Remind me' }).click()
+  await p.locator('.sheet-item', { hasText: 'Create Reminder' }).click()
   await p.locator('.sheet-item', { hasText: 'In 1 hour' }).click()
   await p.getByText(/^Reminder set for /).waitFor()
   await p.evaluate(() => (document.querySelector('.inbox-button') as HTMLElement).click())

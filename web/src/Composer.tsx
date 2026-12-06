@@ -8,7 +8,7 @@ import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
-import { EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
+import { EmojiDrawer, EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
 import { authorName, machineOf, store, useStore } from './store.ts'
 import { peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -1352,10 +1352,12 @@ export function Composer({
   // back as the keyboard comes is the room the window loses (`leaving`). With no keyboard at all,
   // the sheet lifts the box as it rises and lowers it as it goes. A turn taken halfway carries on
   // from where the sheet is.
-  const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding' } | null>(null)
+  // What takes the keyboard's place under the box: the + sheet, or the emoji picker (Discord's
+  // iPhone box has both; one stands in for the other in place, the keyboard key brings it back).
+  const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding'; kind: 'attach' | 'emoji' } | null>(null)
   const addingNow = phone && !command && !recording ? adding : null
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const openAdding = () => {
+  const openAdding = (kind: 'attach' | 'emoji' = 'attach') => {
     const keyboard = keyboardUp()
     const shell = keyboardShell()
     // As tall as the keyboard it takes over from, so the box does not move. On a short screen (a
@@ -1367,7 +1369,7 @@ export function Composer({
     const height = Math.round(Math.max(116, Math.min(keyboardHeight() || 336, window.innerHeight * 0.55, room)))
     textarea.current?.blur()
     settleKeyboard()
-    setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift' })
+    setAdding({ height, phase: keyboard && !shell ? 'swap' : 'lift', kind })
   }
   // Where the keyboard lies over the page the sheet takes no room and the box is lifted over it
   // (keyboard.ts): closing lowers the box by that lift, and a keyboard on its way back keeps it.
@@ -1401,6 +1403,13 @@ export function Composer({
   useEffect(() => setAdding(null), [draftKey, phone])
   // Open, and not on its way out.
   const opened = Boolean(addingNow && addingNow.phase !== 'leaving' && addingNow.phase !== 'yielding')
+  // One drawer, two contents: the other's button swaps them in place, as Discord's does.
+  const openedAs = opened ? addingNow!.kind : null
+  const toggleDrawer = (kind: 'attach' | 'emoji') => {
+    if (openedAs === kind) return closeAdding(true)
+    if (openedAs) return setAdding((a) => (a ? { ...a, kind } : a))
+    openAdding(kind)
+  }
   useBackCloses(opened, () => closeAdding())
   // A touch anywhere above the box (the chat, the header) puts the sheet away, as Discord's does;
   // the touch goes on to what it landed on.
@@ -1690,7 +1699,7 @@ export function Composer({
             ) : (
               phone ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
-                <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${opened ? ' on' : ''}`} onClick={() => (opened ? closeAdding(true) : openAdding())} aria-label="Add to message" aria-controls={opened ? attachId : undefined} aria-expanded={opened}>
+                <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" size={20} />
                 </button>
               ) : (
@@ -1796,6 +1805,13 @@ export function Composer({
               />
             )}
             {!recording && (
+              phone && touchPhone ? (
+              // A phone: Discord's iPhone box, the picker in the keyboard's place; while it is open
+              // the button is the keyboard's, and brings the keyboard back in its place.
+              <button ref={emojiButton} className="icon-button emoji-button" onPointerDown={(e) => e.preventDefault()} onClick={() => toggleDrawer('emoji')} aria-label={openedAs === 'emoji' ? 'Keyboard' : 'Emoji'} aria-controls={openedAs === 'emoji' ? attachId : undefined} aria-expanded={openedAs === 'emoji'}>
+                <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} />
+              </button>
+              ) :
               <button ref={emojiButton} className="icon-button emoji-button" aria-label="Emoji" title="Emoji" onMouseDown={(e) => e.preventDefault()} onClick={() => {
                   if (emojiAt) return setEmojiAt(null)
                   // Above the whole box, 8px clear of it, right edge on the button (Discord's spot).
@@ -1862,7 +1878,11 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet id={attachId} library={library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} />}
+      {addingNow && <AttachSheet id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onPick={(emoji) => {
+        rememberEmoji(emoji)
+        // As the picker over the box does: where the caret was, a server emoji as :name: while typing.
+        replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)
+      }} /> : undefined} />}
       {plusMenu && <Sheet spec={plusMenu} onClose={() => setPlusMenu(null)} />}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </>

@@ -3,11 +3,14 @@
 // with the camera first, and a bar of actions floating over it. A tap on a photo ticks it and
 // adds it to the message; another tap takes it out again.
 //
-// The grid needs the photo library, which only the iPhone app can read (photos.ts). Without it
-// the sheet is the bar alone, with Camera in it. Camera and Photos are the system's own, through
-// file inputs, everywhere: what they give is a file, attached as any other.
+// The grid needs the photo library, which only the iPhone app can read (photos.ts). Camera is the
+// grid's first tile and never in the bar, as on Discord (his ruling); with no library to show
+// (no access yet, or turned down) the camera tile stands alone above the note. Without the
+// library at all (a browser) the sheet is the bar alone, and Photos (the system's picker, which
+// offers the camera too) is the way to a new picture. Camera and Photos are the system's own,
+// through file inputs: what they give is a file, attached as any other.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
@@ -30,6 +33,7 @@ export function AttachSheet({
   onPicked,
   onFiles,
   onClose,
+  content,
 }: {
   id: string
   library: PhotoLibrary | null
@@ -39,7 +43,7 @@ export function AttachSheet({
   phase: 'swap' | 'lift' | 'leaving' | 'yielding'
   /** How tall the keyboard is, or was: a shorter sheet hands the box over at its height. */
   keyboard: number
-  /** After Photos (and Camera, when there is no grid). */
+  /** After Photos. */
   actions: AttachAction[]
   /** The library's photos that are in the message. */
   picked: ReadonlySet<string>
@@ -48,7 +52,12 @@ export function AttachSheet({
   onPicked: (photos: Photo[]) => void
   onFiles: (files: FileList) => void
   onClose: () => void
+  /** In place of the photos and the bar: the emoji picker opened from the box (Composer). It is a
+   *  drawer of two heights as the photo grid is, and scrolls in its own list. */
+  content?: ReactNode
 }) {
+  // A drawer that can be drawn up to full height: the photo grid's, or the content's.
+  const tall = Boolean(library) || Boolean(content)
   const camera = useRef<HTMLInputElement>(null)
   const system = useRef<HTMLInputElement>(null)
   const [access, setAccess] = useState<PhotoAccess | null>(null)
@@ -153,7 +162,7 @@ export function AttachSheet({
   const measure = () => {
     const el = panel.current
     const chat = el?.closest('.chat')
-    if (!el || !chat || !library) return (top.current = 0)
+    if (!el || !chat || !tall) return (top.current = 0)
     const header = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
     top.current = Math.max(0, Math.round(chat.getBoundingClientRect().bottom - height - header))
     setLimit(top.current)
@@ -164,21 +173,21 @@ export function AttachSheet({
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [library, height])
+  }, [tall, height])
   useLayoutEffect(() => {
     if (!over || !panel.current) return
     // Its half height: what the box stands over, whatever height the drawer is drawn up to.
-    keyboardStandIn(panel.current.offsetHeight - (library ? limit : 0))
+    keyboardStandIn(panel.current.offsetHeight - (tall ? limit : 0))
     return () => keyboardStandIn(0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [over, library, height, limit])
+  }, [over, tall, height, limit])
   // How far down from its full height the drawer stands (`limit` at half, more on its way out),
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
   const down = (p: number) => `${limit - p}px`
   const show = (p: number) => panel.current?.style.setProperty('--attach-down', `${top.current - p}px`)
   const full = pos > 0 && pos >= limit - 2
-  const place = (library
+  const place = (tall
     ? { '--attach-kb': `${keyboard}px`, '--attach-h': `${height}px`, '--attach-limit': `${limit}px`, '--attach-down': down(pos) }
     : { '--attach-kb': `${keyboard}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) }) as unknown as React.CSSProperties
   // Speed is read from the events' own times (when the finger moved), never from when they are
@@ -203,7 +212,7 @@ export function AttachSheet({
     if (!d?.on) return
     const top = fullAt(), now = at.current
     const fresh = e.timeStamp - d.last.t < 100 ? d.v : 0
-    const heights = library ? [0, top] : [0]
+    const heights = tall ? [0, top] : [0]
     let to: number | 'close'
     if (fresh > 0.5) to = now > 2 ? (heights.filter((h) => h < now - 2).at(-1) ?? 0) : 'close'
     else if (fresh < -0.5) to = heights.find((h) => h > now + 2) ?? heights.at(-1)!
@@ -230,13 +239,13 @@ export function AttachSheet({
       if (!d.on) {
         if (Math.abs(dy) <= 6 && Math.abs(dx) <= 6) return
         if (Math.abs(dx) >= Math.abs(dy)) return void (drag.current = null)
-        const grid = (e.target as Element).closest?.('.attach-photos')
+        const grid = (e.target as Element).closest?.('.attach-photos, .emoji-scroll')
         const atTop = !grid || grid.scrollTop <= 0
         const isFull = d.p > 0 && d.p >= fullAt() - 2
         // The photos' own scroll: down while scrolled, up while full.
         if (grid && ((dy > 0 && !atTop) || (dy < 0 && isFull))) return void (drag.current = null)
         // Up with nothing higher to go to (no grid): nothing to do.
-        if (dy < 0 && (!library || isFull)) return void (drag.current = null)
+        if (dy < 0 && (!tall || isFull)) return void (drag.current = null)
         d.on = true
         d.y = f.clientY
         setHeld(true)
@@ -256,7 +265,7 @@ export function AttachSheet({
       el.removeEventListener('touchcancel', cancel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [library])
+  }, [tall])
   // A mouse (a tablet's pointer) drags the handle itself.
   const grab = {
     onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
@@ -275,7 +284,6 @@ export function AttachSheet({
     e.target.value = ''
   }
   const bar: AttachAction[] = [
-    ...(library ? [] : [{ key: 'camera', label: 'Camera', icon: 'camera' as const, run: () => camera.current?.click() }]),
     // In the app, iOS's own picker, which hands back the chosen photos without reading them (a file
     // input copies every one into the page first, which hangs on a large pick); else the file input.
     { key: 'photos', label: 'Photos', icon: 'image', run: () => (library?.pick ? void library.pick().then((chosen) => { if (chosen.length) onPicked(chosen) }, () => {}) : system.current?.click()) },
@@ -283,8 +291,9 @@ export function AttachSheet({
   ]
 
   return (
-    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${library ? ' grid' : ''}${held ? ' held' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label="Add to message" aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={place}>
+    <div ref={panel} id={id} data-swipe="off" className={`attach-sheet ${phase}${over ? ' over' : ''}${over || !placed || phase === 'leaving' ? ' below' : ''}${tall ? ' grid' : ''}${content ? ' content' : ''}${held ? ' held' : ''}`} data-height={full ? 'full' : 'half'} role="region" aria-label={content ? 'Emoji' : 'Add to message'} aria-hidden={phase === 'leaving' || phase === 'yielding' || undefined} inert={phase === 'leaving' || phase === 'yielding' || undefined} style={place}>
       <div className="attach-grab" {...grab} />
+      {content ?? <>
       <input ref={camera} type="file" accept="image/*,video/*" capture hidden onChange={takeFiles} />
       <input ref={system} type="file" accept="image/*,video/*" multiple hidden onChange={takeFiles} />
       {library && (
@@ -296,6 +305,14 @@ export function AttachSheet({
           }}
         >
           {access === 'denied' || access === 'undetermined' ? (
+            <>
+            <ul className="attach-grid" aria-label="Recent photos">
+              <li>
+                <button className="attach-tile camera" aria-label="Camera" onClick={() => camera.current?.click()}>
+                  <Icon name="camera" size={32} />
+                </button>
+              </li>
+            </ul>
             <div className="attach-quiet">
               <p>{access === 'denied' ? 'Vocorum cannot see your photos.' : 'Your recent photos show here.'}</p>
               {access === 'denied' ? (
@@ -304,6 +321,7 @@ export function AttachSheet({
                 <button className="button success" onClick={() => void library.request().then(allowed, () => {})}>Allow access</button>
               )}
             </div>
+            </>
           ) : (
             <ul className="attach-grid" aria-label="Recent photos">
               <li>
@@ -343,6 +361,7 @@ export function AttachSheet({
           </button>
         ))}
       </div>
+      </>}
     </div>
   )
 }

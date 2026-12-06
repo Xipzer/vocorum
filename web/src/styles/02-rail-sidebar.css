@@ -210,6 +210,11 @@ button img,
 .channel-list::-webkit-scrollbar {
   display: none;
 }
+/* The heading round a category's name (VoiceOver's rotor): no box of its own. */
+.category-head {
+  display: contents;
+  font: inherit;
+}
 .category {
   margin-top: 16px;
 }

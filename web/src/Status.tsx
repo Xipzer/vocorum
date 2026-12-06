@@ -8,7 +8,7 @@ import { Icon } from './icons.tsx'
 import { store } from './store.ts'
 
 export const STATUS_TEXT: Record<PresenceStatus, string> = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', invisible: 'Invisible', offline: 'Offline' }
-const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
+export const STATUS_SUB: Partial<Record<ChosenStatus, string>> = { dnd: 'You will not receive desktop notifications', invisible: 'You will appear offline' }
 
 export const liveCustom = (c: CustomStatus | null | undefined, now = Date.now()) => (c && (c.expires_at === null || c.expires_at > now) ? c : null)
 

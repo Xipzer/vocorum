@@ -310,11 +310,10 @@ test.skipIf(!ready)('on a touch phone the user menu and the message box suggesti
   }
   await box.fill('')
   await p.getByRole('button', { name: 'Channels' }).first().tap()
+  // His own profile sheet (a phone opens it from his name): its rows.
   await p.locator('.user-panel-me').tap()
-  await p.locator('.menu-pop .menu-item').first().waitFor()
-  // Measured once it has grown out of the panel.
-  await p.locator('.menu-pop').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
-  expect(Math.min(...(await heights('.menu-pop .menu-item')))).toBeGreaterThanOrEqual(44)
+  await p.locator('.self-sheet .profile-row').first().waitFor()
+  expect(Math.min(...(await heights('.self-sheet .profile-row')))).toBeGreaterThanOrEqual(44)
   await p.context().close()
 })
 

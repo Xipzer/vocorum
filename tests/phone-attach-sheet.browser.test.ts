@@ -1,7 +1,8 @@
 // The + sheet on a phone, as Discord's on iPhone. + turns to an X and a sheet opens under the
 // message box, where the keyboard was, with the chat still in view above. In a browser or a
-// home-screen app it is a bar of actions: Camera, Photos, Files, Schedule and Voice. In the
-// iPhone app it also has a grid of recent photos from the library: a tap ticks a photo and puts
+// home-screen app it is a bar of actions: Photos, Files, Schedule and Voice (Photos, the system's
+// picker, offers the camera there). In the iPhone app it also has a grid of recent photos from the
+// library, the camera its first tile: a tap ticks a photo and puts
 // its thumbnail above the box, nothing is uploaded until Send, and the app then sends each
 // original straight to the hub, with its progress on the thumbnail and on Send.
 // The app's shell is stood in for here: the commands and addresses of the photo bridge, with a
@@ -212,8 +213,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await expect.poll(() => page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.7')
       expect(await page.locator('.composer-box').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
       // Discord's bar: 68pt tall with 16pt corners, each action 68pt wide, a 24pt glyph over a 12pt label.
-      expect(await bar(page).getByRole('button').allInnerTexts()).toEqual(['Camera', 'Photos', 'Files', 'Schedule', 'Voice'])
-      expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, 5 * 68 + 14, viewport.width / 2])
+      // As Discord's: no Camera in the bar (it is the grid's first tile), Photos before Files.
+      expect(await bar(page).getByRole('button').allInnerTexts()).toEqual(['Photos', 'Files', 'Schedule', 'Voice'])
+      expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, 4 * 68 + 14, viewport.width / 2])
       expect(await bar(page).evaluate((el) => { const b = el.querySelector('button')!, g = b.querySelector('svg')!.getBoundingClientRect(); return [getComputedStyle(el).borderRadius, b.getBoundingClientRect().width, g.width, g.height, getComputedStyle(b).fontSize] })).toEqual(['16px', 68, 24, 24, '12px'])
       // The chat is still there above, at its end.
       const last = await rect(page, '.messages .message >> nth=-1')
@@ -221,14 +223,15 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(last.bottom).toBeLessThanOrEqual(boxUp.y)
       expect(await page.locator('.messages').evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight))).toBeLessThanOrEqual(1)
 
-      // Camera and Photos are the system's own, through file inputs.
+      // Camera and Photos are the system's own, through file inputs (the camera's is the grid's tile).
       expect(await page.locator('.attach-sheet input[type=file]').evaluateAll((all) => all.map((i) => [(i as HTMLInputElement).accept, i.hasAttribute('capture'), (i as HTMLInputElement).multiple]))).toEqual([['image/*,video/*', true, false], ['image/*,video/*', false, true]])
       let chooser = page.waitForEvent('filechooser')
       await bar(page).getByRole('button', { name: 'Photos' }).tap()
       await (await chooser).setFiles([{ name: 'IMG_0001.png', mimeType: 'image/png', buffer: icon }, { name: 'IMG_0002.png', mimeType: 'image/png', buffer: icon }])
       await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy)').count()).toBe(2)
+      expect(await bar(page).getByRole('button', { name: 'Camera' }).count()).toBe(0)
       chooser = page.waitForEvent('filechooser')
-      await bar(page).getByRole('button', { name: 'Camera' }).tap()
+      await bar(page).getByRole('button', { name: 'Photos' }).tap()
       await (await chooser).setFiles([{ name: 'image.png', mimeType: 'image/png', buffer: icon }])
       chooser = page.waitForEvent('filechooser')
       await bar(page).getByRole('button', { name: 'Files' }).tap()
@@ -690,7 +693,7 @@ test.skipIf(!ready)('the app says whether it has the photo library: then there i
       await still(page, `features-${(features ?? ['none']).join('-')}`)
       if (grid) await page.locator('.attach-grid').waitFor()
       else { await page.waitForTimeout(300); expect(await page.locator('.attach-grid, .attach-photos').count()).toBe(0) }
-      expect(await bar(page).getByRole('button').first().innerText()).toBe(grid ? 'Photos' : 'Camera')
+      expect(await bar(page).getByRole('button').first().innerText()).toBe('Photos')
     } finally { await context.close() }
   }
 }, 90_000)
@@ -784,13 +787,13 @@ test.skipIf(!ready)('the iPhone app: the system asks once; limited access offers
     await page.evaluate(() => { window.__shell.access = 'granted'; document.dispatchEvent(new Event('visibilitychange')) })
     await expect.poll(() => tiles.count()).toBe(61)
     expect(await page.locator('.attach-tile.more').count()).toBe(0)
-    // Denied: no grid, a quiet line and the way to Settings. The bar is still there.
+    // Denied: no photos, the camera tile alone, a quiet line and the way to Settings. The bar is still there.
     await plus(page).tap()
     await page.evaluate(() => { window.__shell.access = 'denied' })
     await page.locator('.composer textarea').blur()
     await plus(page).tap()
     await page.getByText('Vocorum cannot see your photos.').waitFor()
-    expect([await tiles.count(), await bar(page).getByRole('button').allInnerTexts()]).toEqual([0, ['Photos', 'Files', 'Schedule', 'Voice']])
+    expect([await tiles.count(), await tiles.first().getAttribute('aria-label'), await bar(page).getByRole('button').allInnerTexts()]).toEqual([1, 'Camera', ['Photos', 'Files', 'Schedule', 'Voice']])
     await still(page, 'sheet-390x844-denied')
     await sheet(page).getByRole('button', { name: 'Settings' }).tap()
     await expect.poll(() => shellState(page, (s) => [s.settings, s.asked])).toEqual([1, 1])

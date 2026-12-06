@@ -17,4 +17,6 @@ else if (['start', 'stop', 'restart'].includes(cmd)) {
   if (!u) process.exit(5)
   Object.assign(u, cmd === 'stop' ? { ActiveState: 'inactive', SubState: 'dead', MainPID: 0, InactiveEnterTimestamp: new Date().toISOString() } : { ActiveState: 'active', SubState: 'running', MainPID: 4242 + Math.floor(Math.random() * 100), ActiveEnterTimestamp: new Date(Date.now() + 1000).toISOString() })
   save()
-} else process.exit(1)
+// As journalctl -u <unit> _SYSTEMD_INVOCATION_ID=<id>: that run's log from state.journal[<id>].
+} else if (cmd === '-u') console.log(state.journal?.[rest.find((a) => a.startsWith('_SYSTEMD_INVOCATION_ID='))?.slice(23)] ?? '')
+else process.exit(1)

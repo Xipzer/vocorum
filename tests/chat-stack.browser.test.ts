@@ -121,6 +121,34 @@ test.skipIf(!ready)('a link or notification: Back returns to the chat before, th
   await page.context().close()
 })
 
+test.skipIf(!ready)('what the hub sends while a chat pushes over another is drawn once the slide is over, not in the middle of it', async () => {
+  const page = await phone(a)
+  // Start the push to B and, in the same task, have a new message for B arrive from the hub.
+  const mid = await page.evaluate(async (b) => {
+    location.hash = `#/c/${b}`
+    await new Promise((r) => setTimeout(r, 0))
+    return Boolean(document.querySelector('.chat-ghost')) && document.querySelector('.app > .chat')!.getAnimations().some((x) => !(x instanceof CSSAnimation) && !(x instanceof CSSTransition))
+  }, b)
+  expect(mid, 'B slides in').toBe(true)
+  const sent = owner.json(`/client/channels/${b}/messages`, { method: 'POST', json: { content: 'Arrived mid-slide' } })
+  // Every frame of the slide: is the new message drawn yet, and is the slide still running?
+  const frames = await page.evaluate(() => new Promise<Array<[boolean, boolean]>>((resolve) => {
+    const rows: Array<[boolean, boolean]> = []
+    const tick = () => {
+      const running = document.querySelector('.app > .chat')!.getAnimations().some((x) => !(x instanceof CSSAnimation) && !(x instanceof CSSTransition) && x.playState === 'running')
+      rows.push([running, [...document.querySelectorAll('.app > .chat .message')].some((m) => m.textContent?.includes('Arrived mid-slide'))])
+      if (!running && rows.length > 2) resolve(rows)
+      else requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }))
+  await sent
+  expect(frames.filter(([running, drawn]) => running && drawn), 'drawn while the slide runs').toEqual([])
+  await page.locator('.app > .chat .message', { hasText: 'Arrived mid-slide' }).waitFor()
+  await settled(page)
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a thread from its channel, a session from Overview, a mention from Mentions: Back returns to where it was opened from', async () => {
   const page = await phone(demo.kimaki.id)
   // Thread card in the channel.

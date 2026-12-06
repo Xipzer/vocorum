@@ -281,7 +281,7 @@ test.skipIf(!ready)('a phone: the settings sliders\' marks never run into each o
     const { page } = await phone(viewport)
     await page.getByRole('button', { name: 'Channels' }).first().tap()
     await page.locator('.user-panel-me').tap()
-    await page.locator('.menu-item', { hasText: 'User settings' }).tap()
+    await page.locator('.profile-dock button').tap()
     await page.locator('.settings-phone-row', { hasText: 'Accessibility' }).tap()
     await page.locator('.settings-slider').first().waitFor()
     const rows = await page.locator('.settings-slider').evaluateAll((sliders) => sliders.map((s) => [...s.querySelectorAll('.settings-slider-mark > span')].map((m) => { const r = m.getBoundingClientRect(); return { text: (m as HTMLElement).innerText, left: r.left, right: r.right } })))
@@ -292,17 +292,13 @@ test.skipIf(!ready)('a phone: the settings sliders\' marks never run into each o
   }
 }, 60_000)
 
-test.skipIf(!ready)('a phone: the user menu goes away on a tap outside it, and its button still toggles it', async () => {
-  const { page } = await phone({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Channels' }).first().tap()
+test.skipIf(!ready)('an iPad: the user menu goes away on a tap outside it, and its button still toggles it', async () => {
+  const { page } = await phone({ width: 820, height: 1180 })
   const menu = page.locator('.user-panel .menu-pop')
   await page.locator('.user-panel-me').tap()
   await menu.waitFor()
-  await page.touchscreen.tap(200, 160)
+  await page.touchscreen.tap(600, 300)
   await menu.waitFor({ state: 'detached' })
-  // That tap only put the menu away: the list is still there, nothing under it was opened.
-  await page.waitForTimeout(300)
-  expect(await page.locator('.sidebar.open').count()).toBe(1)
   await page.locator('.user-panel-me').tap()
   await menu.waitFor()
   await page.locator('.user-panel-me').tap()
@@ -310,11 +306,41 @@ test.skipIf(!ready)('a phone: the user menu goes away on a tap outside it, and i
   await page.context().close()
 })
 
+test.skipIf(!ready)('a phone: tapping himself opens his profile as a sheet, as Discord does: status, accent, settings, sign out', async () => {
+  const { page } = await phone({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Channels' }).first().tap()
+  await page.locator('.user-panel-me').tap()
+  const sheet = page.locator('.sheet.self-sheet')
+  await sheet.waitFor()
+  expect(await page.locator('.user-panel .menu-pop').count()).toBe(0)
+  // The whole height but the status bar's room, with the X on the banner.
+  const box = (await sheet.boundingBox())!
+  expect(Math.round(box.height)).toBeGreaterThan(844 - 60)
+  for (const name of ['Online', 'Idle', 'Do Not Disturb', 'Invisible']) await sheet.getByRole('radio', { name: new RegExp(`^${name}`) }).waitFor()
+  await sheet.getByRole('radio', { name: /^Idle/ }).tap()
+  await expect.poll(() => sheet.getByRole('radio', { name: /^Idle/ }).getAttribute('aria-checked')).toBe('true')
+  await sheet.getByRole('radio', { name: /^Online/ }).tap()
+  await expect.poll(() => sheet.getByRole('radio', { name: /^Online/ }).getAttribute('aria-checked')).toBe('true')
+  // Every row a finger can reach easily.
+  for (const h of await sheet.locator('.profile-row').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))) expect(h).toBeGreaterThanOrEqual(44)
+  await sheet.getByRole('button', { name: 'Close' }).tap()
+  await sheet.waitFor({ state: 'detached' })
+  // The custom status bubble opens its dialog; Settings in the bar opens settings.
+  await page.locator('.user-panel-me').tap()
+  await sheet.locator('.profile-bubble').tap()
+  await page.getByRole('dialog').filter({ hasText: /custom status/i }).first().waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.user-panel-me').tap()
+  await sheet.locator('.profile-dock button').tap()
+  await page.locator('.settings-phone-list').waitFor()
+  await page.context().close()
+})
+
 test.skipIf(!ready)('a phone: a settings switch answers a finger within 44pt of it and looks the same', async () => {
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
-  await page.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await page.locator('.profile-dock button').tap()
   // Privacy's first switch: Appearance has none since the Workspace stopped being a column.
   await page.locator('.settings-phone-row', { hasText: 'Privacy' }).first().tap()
   const sw = page.getByRole('switch').first()
@@ -366,7 +392,7 @@ test.skipIf(!ready)('a phone: an emoji, a reaction and a settings choice show th
   await page.locator('.emoji-picker').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
-  await page.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await page.locator('.profile-dock button').tap()
   await page.locator('.settings-phone-row', { hasText: 'Notifications' }).first().tap()
   const radio = await pressed(page, cdp, '.settings-layer.phone .settings-radio:not(.on):not(.disabled)')
   expect(radio.down).not.toBe(radio.idle)
@@ -465,7 +491,7 @@ test.skipIf(!ready)('a phone: the channel list in settings has 44pt up, down and
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
-  await page.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await page.locator('.profile-dock button').tap()
   await page.locator('.settings-phone-row', { hasText: /^Channels$/ }).first().tap()
   const tools = page.locator('.settings-row-tools').first()
   await tools.waitFor()
@@ -480,7 +506,7 @@ test.skipIf(!ready)('a phone: the name colour swatch takes a finger\'s 44pt and 
   const { page } = await phone({ width: 390, height: 844 })
   await page.getByRole('button', { name: 'Channels' }).first().tap()
   await page.locator('.user-panel-me').tap()
-  await page.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await page.locator('.profile-dock button').tap()
   await page.locator('.settings-phone-row', { hasText: 'My account' }).first().tap()
   const swatch = page.getByLabel('Name colour')
   await swatch.waitFor()
@@ -523,14 +549,53 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     expect(cards).toEqual([
       // In a thread, as in the capture: no Create Thread.
       ['Edit Message', 'Reply', 'Forward'],
-      ['Copy Text', 'Mark Unread', 'Pin Message', 'Bookmark Message', 'Create Reminder', 'Mention', 'Copy Message Link', 'Copy Message ID', 'Select Messages'],
+      // Copy Message ID only in Developer Mode, as Discord's; no Reactions row (a long press on a
+      // reaction lists who reacted, as on Discord).
+      ['Copy Text', 'Mark Unread', 'Pin Message', 'Bookmark Message', 'Create Reminder', 'Mention', 'Copy Message Link', 'Select Messages'],
       ['Delete Message'],
     ])
     expect(await sheet.locator('.sheet-item', { hasText: 'Delete Message' }).evaluate((el) => el.classList.contains('red'))).toBe(true)
     expect(await sheet.locator('.sheet-item', { hasText: 'Create Reminder' }).locator('.sheet-more').count()).toBe(1)
+    if (process.env['SHEET_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await page.waitForTimeout(200)
+      await page.screenshot({ path: `${process.env['SHEET_SHOTS']}/sheet-${viewport.width}-${theme}.png`, animations: 'disabled' })
+    }
     await page.context().close()
   }
 }, 90_000)
+
+test.skipIf(!ready)('a phone: Developer Mode in Settings, Advanced, adds Copy Message ID to the message sheet', async () => {
+  const { page, cdp } = await phone({ width: 390, height: 844 })
+  const thread = page.url()
+  await page.getByRole('button', { name: 'Channels' }).first().tap()
+  await page.locator('.user-panel-me').tap()
+  await page.locator('.profile-dock button').tap()
+  await page.locator('.settings-phone-row', { hasText: 'Advanced' }).first().tap()
+  const toggle = page.getByRole('switch', { name: 'Developer Mode' })
+  expect(await toggle.getAttribute('aria-checked')).toBe('false')
+  await toggle.tap()
+  expect(await toggle.getAttribute('aria-checked')).toBe('true')
+  expect(await page.evaluate(() => localStorage.getItem('developer-mode'))).toBe('1')
+  await page.reload()
+  await page.locator('.composer textarea').waitFor()
+  expect(page.url()).toBe(thread)
+  const sent = await page.evaluate((c) => fetch(`/client/channels/${c}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: 'zz-developer' }) }).then((r) => r.json()), demo.thread.id) as { id: string }
+  const row = page.locator(`#m-${sent.id}`)
+  await row.waitFor()
+  // Once the chat has come to rest on it.
+  let b = (await row.locator('.markdown').first().boundingBox())!
+  await expect.poll(async () => { const was = b; await page.waitForTimeout(100); b = (await row.locator('.markdown').first().boundingBox())!; return b.y === was.y && b.y + b.height <= 844 }).toBe(true)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 20, y: b.y + b.height / 2 }] })
+  const sheet = page.locator('.sheet-layer.phone .sheet')
+  await sheet.waitFor()
+  await page.waitForTimeout(100)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForTimeout(400)
+  const second = await sheet.locator('.sheet-group').nth(1).locator('.sheet-item').allInnerTexts()
+  expect(second.map((t) => t.trim()).slice(-3)).toEqual(['Copy Message Link', 'Copy Message ID', 'Select Messages'])
+  await page.context().close()
+}, 60_000)
 
 test.skipIf(!ready)('a phone: a quick reaction reacts, Add reaction opens the picker, Mention fills the box, and a double tap on a message reacts with the chosen emoji', async () => {
   const { page, cdp } = await phone({ width: 390, height: 844 })

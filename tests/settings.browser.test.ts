@@ -78,7 +78,8 @@ afterAll(async () => {
 const dialog = (p: Page, name = 'Settings') => p.getByRole('dialog', { name })
 const openSettings = async (p: Page) => {
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
-  await p.getByRole('button', { name: 'User settings' }).click()
+  // A computer's Settings opens a menu with User settings; a phone's opens his profile sheet, whose dock holds Settings.
+  await p.getByRole('button', { name: 'User settings' }).or(p.locator('.profile-dock button')).click()
   await dialog(p).waitFor()
 }
 // Server settings are their own full-screen layer, opened from the server menu.

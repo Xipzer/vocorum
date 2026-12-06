@@ -60,7 +60,7 @@ check('the message menu bookmarks, the toolbar shows it filled, and the Inbox li
   const id = await post('The release checklist lives here.')
   const p = await open()
   await menu(p, id)
-  await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Bookmark Message', exact: true }).click()
   await expect.poll(saved).toEqual([id])
   await p.locator(`#m-${id}`).hover()
   await p.locator(`#m-${id} .message-actions`).getByRole('button', { name: 'Remove bookmark' }).waitFor()
@@ -75,7 +75,7 @@ check('the message menu bookmarks, the toolbar shows it filled, and the Inbox li
   await expect.poll(saved).toEqual([])
   await p.keyboard.press('Escape')
   await menu(p, id)
-  await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).waitFor()
+  await p.getByRole('menuitem', { name: 'Bookmark Message', exact: true }).waitFor()
   await p.context().close()
 }, 45_000)
 
@@ -98,7 +98,7 @@ check('a bookmark made while the state reloads is kept when the older answer arr
   reload()
   await asked
   await menu(p, id)
-  await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Bookmark Message', exact: true }).click()
   await expect.poll(saved).toEqual([id])
   await p.locator(`#m-${id}`).hover()
   const filled = p.locator(`#m-${id} .message-actions`).getByRole('button', { name: 'Remove bookmark' })
@@ -117,13 +117,13 @@ check('a bookmarks load that failed is tried again on the next state load', asyn
   let fail = true
   const p = await open((page) => page.route('**/client/bookmarks', (route) => (fail ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"busy"}' }) : route.continue())))
   await menu(p, id)
-  expect(await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).count()).toBe(0)
+  expect(await p.getByRole('menuitem', { name: 'Bookmark Message', exact: true }).count()).toBe(0)
   await p.keyboard.press('Escape')
   fail = false
   const loaded = p.waitForResponse((r) => r.url().endsWith('/client/bookmarks') && r.ok())
   reload()
   await loaded
   await menu(p, id)
-  await p.getByRole('menuitem', { name: 'Bookmark', exact: true }).waitFor()
+  await p.getByRole('menuitem', { name: 'Bookmark Message', exact: true }).waitFor()
   await p.context().close()
 }, 45_000)

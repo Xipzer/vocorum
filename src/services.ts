@@ -3,6 +3,7 @@
 // Polled, with every change kept as a history (started, stopped, failed,
 // restarted, new version) and the threads whose commands name the unit.
 
+import { maskSecrets } from './workspace-board.ts'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,11 +13,13 @@ import type { Hub } from './hub.ts'
 import { kimakiDirs, type Links } from './links.ts'
 
 const exec = promisify(execFile)
-// VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests).
-const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(cmd === 'systemctl' ? (process.env['VOCORUM_SYSTEMCTL'] ?? 'systemctl') : cmd, args, options)
+// VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests), and journalctl too unless
+// VOCORUM_JOURNALCTL names its own.
+const stand = (cmd: string) => (cmd === 'systemctl' ? (process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd === 'journalctl' ? (process.env['VOCORUM_JOURNALCTL'] ?? process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd)
+const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(stand(cmd), args, options)
 const POLL_MS = 15_000
 const UNIT = /^[A-Za-z0-9@._:-]+\.(service|timer)$/
-const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'Triggers']
+const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
 
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
 export type ServiceSummary = {
@@ -36,6 +39,11 @@ export type ServiceSummary = {
   // A service started by a timer names it; the timer names the service it runs.
   timer: string | null
   runs: string | null
+  // A timer: how often it runs, in words ("every 2 hours"), or its own spec when it has no plain
+  // words. A service a timer runs: its last finished run, and the first line of its log that says
+  // why, when it failed.
+  schedule?: string | null
+  lastRun?: { at: string; ok: boolean; error: string | null } | null
 }
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 export type ServiceVerb = 'start' | 'stop' | 'restart'
@@ -51,6 +59,54 @@ function stamp(value: string | undefined): string | null {
   if (!value || value === 'n/a' || value === '0') return null
   const ms = Date.parse(value.replace(/^\w{3} /, '').replace(/ ([A-Z]{2,5})$/, ''))
   return Number.isNaN(ms) ? null : new Date(ms).toISOString()
+}
+
+const plural = (n: number, word: string) => (n === 1 ? `every ${word}` : `every ${n} ${word}s`)
+const SPAN: Record<string, string> = { us: 'microsecond', ms: 'millisecond', s: 'second', sec: 'second', m: 'minute', min: 'minute', h: 'hour', hr: 'hour', d: 'day', w: 'week' }
+const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' }
+
+/** How often a timer runs, in words, from systemctl show's TimersCalendar and TimersMonotonic. */
+export function scheduleOf(u: Record<string, string>): string | null {
+  const mono = /OnUnit(?:Active|Inactive)U?Sec=([^;}]+)/.exec(u['TimersMonotonic'] ?? '')?.[1]?.trim()
+  if (mono) {
+    const parts = [...mono.matchAll(/(\d+)\s*([a-z]+)/g)]
+    if (parts.length === 1 && SPAN[parts[0]![2]!]) return plural(Number(parts[0]![1]), SPAN[parts[0]![2]!]!)
+    return `every ${mono}`
+  }
+  const spec = /OnCalendar=([^;}]+)/.exec(u['TimersCalendar'] ?? '')?.[1]?.trim()
+  if (!spec) return null
+  const m = /^(?:(\w{3}(?:[,.]+\w{3})*) )?\*-\*-\* ([\d*/,]+):([\d*/,]+)(?::[\d*/,.]+)?$/.exec(spec)
+  if (!m) return spec
+  const [, day, h, min] = m as unknown as [string, string | undefined, string, string]
+  const step = (part: string) => /^(?:\*|0+)\/(\d+)$/.exec(part)?.[1]
+  if (!day && step(h)) return plural(Number(step(h)), 'hour')
+  if (!day && h === '*' && step(min)) return plural(Number(step(min)), 'minute')
+  if (!day && h === '*' && /^\d+$/.test(min)) return 'every hour'
+  if (/^\d+$/.test(h) && /^\d+$/.test(min)) {
+    const at = `${h.padStart(2, '0')}:${min.padStart(2, '0')}`
+    if (!day) return `every day at ${at}`
+    if (DAYS[day]) return `every ${DAYS[day]} at ${at}`
+  }
+  return spec
+}
+
+/** What a failed run's log says went wrong, as shown: a key or token in it masked, as boards are. */
+export function reasonOf(log: string): string | null {
+  const line = failingLine(log)
+  return line === null ? null : maskSecrets(line)
+}
+
+/** The first line of a failed run's log that says what went wrong, else its last line. */
+export function failingLine(log: string): string | null {
+  const lines = log
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .split('\n')
+    .map((l) => l.replace(/^(?:\[[\w.-]+\]\s*)+/, '').replace(/\s+/g, ' ').trim())
+    .filter((l) => l && !/^[{[]/.test(l))
+  const found = lines.find((l) => /\b(?:FAIL(?:ED)?|ERROR|FATAL)\b|\b\w*Error\b|\b(?:error|fatal|panic):|Exception\b|Traceback/.test(l)) ?? lines.at(-1)
+  // A test runner's "FAIL tests/x.test.ts > the test's name" says which test: its name alone.
+  const line = found?.replace(/^(?:FAIL(?:ED)?|[×✗✘])\s+/, '').replace(/^\S+\.(?:test|spec)\.[cm]?[jt]sx?\s*>\s*/, '')
+  return line ? (line.length > 300 ? `${line.slice(0, 299)}…` : line) : null
 }
 
 export function statusOf(u: Record<string, string>): ServiceStatus {
@@ -107,6 +163,8 @@ export class Services {
   private originsAt = 0
   readonly available: Promise<boolean>
   private userDir = path.join(os.homedir(), '.config/systemd/user')
+  // Why a failed run failed, by its invocation: read from the journal once per run.
+  private reasons = new Map<string, string | null>()
 
   constructor(
     private readonly hub: Hub,
@@ -198,6 +256,8 @@ export class Services {
         threads: this.origins.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
         timer: triggeredBy.get(unit) ?? null,
         runs: kind === 'timer' ? (u['Triggers'] || null) : null,
+        ...(kind === 'timer' && { schedule: scheduleOf(u) }),
+        ...(kind === 'service' && triggeredBy.has(unit) && { lastRun: await this.lastRun(u, status) }),
         fileMtime,
       }
       const before = this.units.get(unit)
@@ -218,12 +278,29 @@ export class Services {
     if (!first && (changed.length || removed.length)) this.emit('SERVICES', { services: this.list(), changed, removed })
   }
 
+  // A timer's job's last finished run: when, whether it passed, and if not, why.
+  private async lastRun(u: Record<string, string>, status: ServiceStatus): Promise<ServiceSummary['lastRun']> {
+    // While it runs, the run before it is still the last one finished.
+    if (status === 'running' || status === 'starting') return this.units.get(u['Id']!)?.lastRun ?? null
+    const at = stamp(u['ExecMainExitTimestamp'])
+    if (!at) return null
+    const ok = u['Result'] === 'success'
+    if (ok) return { at, ok, error: null }
+    const id = u['InvocationID'] ?? ''
+    if (id && !this.reasons.has(id)) {
+      const log = await run('journalctl', ['--user', '-u', u['Id']!, `_SYSTEMD_INVOCATION_ID=${id}`, '-o', 'cat', '--no-pager'], { maxBuffer: 8 << 20, timeout: 10_000 }).then((r) => r.stdout, () => '')
+      if (this.reasons.size > 200) this.reasons.clear()
+      this.reasons.set(id, reasonOf(log))
+    }
+    return { at, ok, error: this.reasons.get(id) ?? null }
+  }
+
   private diff(before: (ServiceSummary & { fileMtime: number | null }) | undefined, next: ServiceSummary & { fileMtime: number | null }, first: boolean): ServiceEvent[] {
     const at = next.since ? Date.parse(next.since) : Date.now()
     if (!before) return first ? [] : [{ unit: next.unit, at: Date.now(), kind: 'appeared', detail: next.status }]
     const out: ServiceEvent[] = []
     const verb: Partial<Record<ServiceStatus, string>> = { running: 'started', waiting: 'started', stopped: 'stopped', failed: 'failed', restarting: 'crashed' }
-    if (before.status !== next.status && verb[next.status]) out.push({ unit: next.unit, at, kind: verb[next.status]!, detail: next.status === 'failed' ? next.sub : null })
+    if (before.status !== next.status && verb[next.status]) out.push({ unit: next.unit, at, kind: verb[next.status]!, detail: next.status === 'failed' ? (next.lastRun?.error ?? next.sub) : null })
     else if (before.status === next.status && next.status === 'running' && before.since !== next.since) out.push({ unit: next.unit, at, kind: 'restarted', detail: null })
     if (next.restarts > before.restarts && next.status !== 'restarting') out.push({ unit: next.unit, at, kind: 'crashed', detail: `restarted automatically (${next.restarts})` })
     if (before.version && next.version && before.version !== next.version) out.push({ unit: next.unit, at, kind: 'version', detail: `${before.version} → ${next.version}` })

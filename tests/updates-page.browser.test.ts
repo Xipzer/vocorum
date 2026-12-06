@@ -77,7 +77,8 @@ async function open(update: object | (() => object), { app, phone, install }: { 
   await page.addInitScript(`window.sockets = []; window.WebSocket = class extends WebSocket { constructor(...a) { super(...a); window.sockets.push(this) } }`)
   await visit(page, `${origin}/`)
   await page.locator('.user-panel-me').click()
-  await page.getByRole('button', { name: 'User settings' }).first().click()
+  // A phone opens his profile sheet, with Settings in its bar; elsewhere the menu.
+  await page.locator('.profile-dock button').or(page.getByRole('button', { name: 'User settings' })).first().click()
   await page.getByRole('button', { name: 'Updates', exact: true }).first().click()
   await page.getByRole('heading', { name: 'Your hub' }).waitFor()
   return page

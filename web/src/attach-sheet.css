@@ -281,6 +281,105 @@ html[data-kb] .attach-sheet {
   transition: translate var(--attach-move) var(--attach-ease);
 }
 
+/* The emoji picker opened from the box (EmojiDrawer), as Discord's iPhone one: in the keyboard's
+   place under the box, the search on top, the emoji, and the categories along the foot of what
+   shows (up by as much as the drawer stands down, as the bar over the photos). No shade. */
+.attach-sheet.content::after {
+  display: none;
+}
+.attach-sheet.content .emoji-drawer {
+  position: static;
+  z-index: auto;
+  flex: 1;
+  min-height: 0;
+  width: auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.attach-sheet.content .emoji-drawer :is(.emoji-head, .emoji-body) {
+  display: contents;
+}
+/* Passed down by name to the categories (not inherited: the emoji are not styled again as it moves). */
+.attach-sheet.content :is(.emoji-drawer, .emoji-body) {
+  --attach-down: inherit;
+}
+/* The keyboard key in the box while the picker is open: a glyph alone, as Discord's. */
+.composer .emoji-button[aria-expanded='true'] {
+  background: none;
+  color: var(--text-strong);
+}
+.attach-sheet.content .emoji-drawer .emoji-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 0 calc(var(--attach-limit, 0px) + 52px + max(8px, env(safe-area-inset-bottom)));
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+/* Discord's: ten across on an upright phone, the emoji about 30pt. Rows stay the picker's 48px (it
+   draws only the rows near the view by that height). */
+.attach-sheet.content .emoji-drawer .emoji-grid {
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+}
+.attach-sheet.content .emoji-drawer .emoji-cell {
+  font-size: 30px;
+}
+.attach-sheet.content .emoji-drawer .emoji-cell img.emoji {
+  width: 30px;
+  height: 30px;
+}
+.attach-sheet.content .emoji-drawer .emoji-rail {
+  --attach-down: inherit;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  width: auto;
+  height: auto;
+  padding: 0 12px max(8px, env(safe-area-inset-bottom));
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-top: 1px solid var(--composer-rule);
+  background: var(--composer-fill);
+  translate: 0 calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
+  transition: translate var(--attach-move) var(--attach-ease);
+}
+.attach-sheet.content.held .emoji-drawer .emoji-rail {
+  transition: none;
+}
+.attach-sheet.content .emoji-drawer .emoji-rail-item {
+  width: 44px;
+  height: 44px;
+}
+.attach-sheet.content .emoji-drawer .emoji-rail-item img.emoji {
+  width: 22px;
+  height: 22px;
+}
+.attach-sheet.content .emoji-drawer .emoji-rail-item[aria-current]::before {
+  left: 10px;
+  top: 0;
+  width: 24px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+}
+.attach-sheet.content .emoji-drawer .emoji-rail-item[aria-current] {
+  background: none;
+}
+.attach-sheet.content .emoji-drawer .emoji-foot {
+  display: none;
+}
+
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
 @media (max-width: 767px) {
   .composer .attach > svg {

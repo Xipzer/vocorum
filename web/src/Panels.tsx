@@ -1361,6 +1361,40 @@ function until(iso: string | null): string {
   return `next ${new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
 }
 
+function ago(iso: string): string {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
+  if (s < 60) return 'just now'
+  const [n, word] = s < 3600 ? [Math.round(s / 60), 'min'] : s < 86_400 ? [Math.round(s / 3600), 'hour'] : [Math.round(s / 86_400), 'day']
+  return `${n} ${word}${n === 1 || word === 'min' ? '' : 's'} ago`
+}
+
+// A scheduled job in one line: how often, and how its last run went ("Runs every 2 hours · last
+// run failed 24 min ago: <why>"). An older hub sends neither the schedule nor the run, so the
+// job's own state stands in for the last run then, without a reason.
+function scheduleLine(timer: Service, job: Service | undefined) {
+  const head = timer.status === 'stopped' ? 'Schedule paused' : timer.schedule ? `Runs ${timer.schedule}` : 'Runs on a schedule'
+  if (job?.status === 'running' || job?.status === 'starting') return { tone: 'ok', text: `${head} · running now` }
+  const last = job?.lastRun ?? (job && job.since && (job.status === 'failed' || job.status === 'waiting' || job.status === 'stopped') ? { at: job.since, ok: job.status !== 'failed', error: null } : null)
+  if (!last) return { tone: timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · has not run yet` }
+  const tail = last.ok ? `last run passed ${ago(last.at)}` : `last run failed ${ago(last.at)}${last.error ? `: ${last.error}` : ''}`
+  return { tone: !last.ok ? 'bad' : timer.status === 'stopped' ? 'warn' : 'ok', text: `${head} · ${tail}` }
+}
+
+// Version changes come several to a run (each step of a sync moves the checkout): those of one
+// unit within half an hour of each other read as one row, "4 new versions · a → e".
+type HistoryRow = ServiceEvent & { count: number }
+function historyRows(events: ServiceEvent[]): HistoryRow[] {
+  const rows: HistoryRow[] = []
+  for (const e of events) {
+    const last = rows.at(-1)
+    if (last && e.kind === 'version' && last.kind === 'version' && last.unit === e.unit && last.at - e.at < 30 * 60_000) {
+      const from = e.detail?.split(' → ')[0], to = last.detail?.split(' → ').at(-1)
+      rows[rows.length - 1] = { ...last, count: last.count + 1, detail: from && to ? `${from} → ${to}` : last.detail }
+    } else rows.push({ ...e, count: 1 })
+  }
+  return rows
+}
+
 // A timer and the service it runs read as one scheduled job.
 function scheduled(timer: Service, all: Service[]): Service['status'] {
   const job = all.find((s) => s.unit === timer.runs)
@@ -1465,6 +1499,8 @@ export function ServicesPanel({ onClose, onOpen, threadId }: { onClose: () => vo
   )
 }
 
+// What an older hub put after "Failed": systemd's own word for it, the same thing said twice.
+const SYSTEMD_RESULT = /^(?:failed|exit-code|signal|core-dump|timeout|watchdog|resources|start-limit-hit|dead)$/
 const EVENT_TEXT: Record<string, string> = { started: 'Started', stopped: 'Stopped', failed: 'Failed', crashed: 'Crashed', restarted: 'Restarted', version: 'New version', appeared: 'First seen', removed: 'Removed', 'unit file changed': 'Unit file changed', 'start requested': 'Start requested', 'stop requested': 'Stop requested', 'restart requested': 'Restart requested' }
 
 function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: string; service?: Service; all: Service[]; onBack: () => void; onClose: () => void; onOpen: (id: string) => void }) {
@@ -1481,23 +1517,32 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
       (e: Error) => setError(e.message),
     )
   }, [unit, key, job?.unit])
-  const act = (verb: 'start' | 'stop' | 'restart', at: { x: number; y: number }) =>
+  // A timer's own words: Run now starts its job once, Pause and Resume stop and start the timer.
+  const words = (verb: 'start' | 'stop' | 'restart', target: string) =>
+    service?.kind === 'timer'
+      ? target !== unit
+        ? { title: `Run ${short(unit)} now?`, label: 'Run now', subtitle: 'Runs it once, now. The schedule stays as it is.' }
+        : verb === 'stop'
+          ? { title: `Pause the schedule of ${short(unit)}?`, label: 'Pause schedule', subtitle: 'It does not run again until you resume it. A run in progress finishes.' }
+          : { title: `Resume the schedule of ${short(unit)}?`, label: 'Resume schedule', subtitle: 'It runs on its schedule again.' }
+      : { title: `${verb[0]!.toUpperCase()}${verb.slice(1)} ${short(unit)}?`, label: `${verb[0]!.toUpperCase()}${verb.slice(1)}`, subtitle: unit === 'vocorum.service' && verb !== 'start' ? 'This is the hub itself: the app reconnects when it is back.' : 'Runs systemctl --user on the hub machine.' }
+  const act = (verb: 'start' | 'stop' | 'restart', at: { x: number; y: number }, target = unit) =>
     setSheet({
       at,
-      title: `${verb[0]!.toUpperCase()}${verb.slice(1)} ${short(unit)}?`,
+      title: words(verb, target).title,
       confirm: true,
-      subtitle: unit === 'vocorum.service' && verb !== 'start' ? 'This is the hub itself: the app reconnects when it is back.' : 'Runs systemctl --user on the hub machine.',
+      subtitle: words(verb, target).subtitle,
       groups: [
         [
           {
-            label: `${verb[0]!.toUpperCase()}${verb.slice(1)}`,
-            icon: verb === 'stop' ? 'stop' : verb === 'start' ? 'play' : 'unarchive',
-            red: verb === 'stop',
+            label: words(verb, target).label,
+            icon: verb === 'stop' ? (service?.kind === 'timer' ? 'pause' : 'stop') : verb === 'start' ? 'play' : 'unarchive',
+            red: verb === 'stop' && service?.kind !== 'timer',
             run: () => {
               setBusy(true)
               setError(null)
               store
-                .controlService(unit, verb)
+                .controlService(target, verb)
                 .catch((e: Error) => setError(e.message))
                 .finally(() => setBusy(false))
             },
@@ -1526,6 +1571,12 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
           <>
             {service.description && <p className="service-desc">{service.description}</p>}
             <div className="status-rows">
+              {service.kind === 'timer' ? (
+                <div className={`status-row ${scheduleLine(service, job).tone}`}>
+                  <i />
+                  <span>{scheduleLine(service, job).text}</span>
+                </div>
+              ) : (
               <div className={`status-row ${service.status === 'failed' || service.status === 'restarting' ? 'bad' : service.status === 'running' ? 'ok' : 'warn'}`}>
                 <i />
                 <span>
@@ -1534,6 +1585,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
                   {service.status === 'failed' && service.sub ? ` (${service.sub})` : ''}
                 </span>
               </div>
+              )}
             </div>
             <dl className="facts num">
               {service.pid ? (
@@ -1545,29 +1597,36 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
               {service.kind === 'timer' && (
                 <>
                   <dt>Next run</dt>
-                  <dd>{service.next ? new Date(service.next).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'none'}</dd>
-                  {job && (
-                    <>
-                      <dt>Last run</dt>
-                      <dd>
-                        {SERVICE_LABEL[job.status]}
-                        {job.since ? ` · ${since(job.since)} ago` : ''}
-                      </dd>
-                    </>
-                  )}
+                  <dd>{service.status === 'stopped' ? 'paused' : service.next ? new Date(service.next).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : 'none'}</dd>
                 </>
               )}
-              <dt>Restarts</dt>
-              <dd>{service.restarts}</dd>
-              {service.version && (
+              {service.kind === 'service' && (
+                <>
+                  <dt>Restarts</dt>
+                  <dd>{service.restarts}</dd>
+                </>
+              )}
+              {(service.version ?? job?.version) && (
                 <>
                   <dt>Version</dt>
-                  <dd>{service.version}</dd>
+                  <dd>{service.version ?? job?.version}</dd>
                 </>
               )}
               <dt>Boot</dt>
               <dd>{service.transient ? 'one-off (systemd-run)' : service.enabled ? 'starts on boot' : 'manual'}</dd>
             </dl>
+            {service.kind === 'timer' ? (
+              <div className="service-actions">
+                {job && (
+                  <button className="button primary" disabled={busy || job.status === 'running' || job.status === 'starting'} onClick={(e) => act('start', at(e), job.unit)}>
+                    {job.status === 'running' || job.status === 'starting' ? 'Running' : 'Run now'}
+                  </button>
+                )}
+                <button className="button" disabled={busy} onClick={(e) => act(service.status === 'stopped' ? 'start' : 'stop', at(e))}>
+                  {service.status === 'stopped' ? 'Resume schedule' : 'Pause schedule'}
+                </button>
+              </div>
+            ) : (
             <div className="service-actions">
               {live && service.kind === 'service' && (
                 <button className="button" disabled={busy} onClick={(e) => act('restart', at(e))}>
@@ -1584,6 +1643,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
                 </button>
               )}
             </div>
+            )}
             {error && <div className="error">{error}</div>}
             {service.threads.length > 0 && (
               <>
@@ -1606,13 +1666,13 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
         <div className="panel-section">History</div>
         {events?.length === 0 && <p className="panel-note">Nothing recorded yet.</p>}
         <ol className="history">
-          {events?.map((e, i) => (
+          {events && historyRows(events).map((e, i) => (
             <li key={i} className={e.kind === 'failed' || e.kind === 'crashed' ? 'bad' : ''}>
               <span className="num">{new Date(e.at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</span>
               <span>
-                {EVENT_TEXT[e.kind] ?? e.kind}
-                {e.unit !== unit ? ` (${short(e.unit)})` : ''}
-                {e.detail ? <span className="muted"> · {e.detail}</span> : null}
+                {e.count > 1 ? `${e.count} new versions` : (EVENT_TEXT[e.kind] ?? e.kind)}
+                {e.unit !== unit && e.unit !== service?.runs ? ` (${short(e.unit)})` : ''}
+                {e.kind === 'failed' ? (e.detail && !SYSTEMD_RESULT.test(e.detail) ? `: ${e.detail}` : null) : e.detail ? <span className="muted"> · {e.detail}</span> : null}
               </span>
             </li>
           ))}

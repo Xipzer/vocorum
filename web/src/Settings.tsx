@@ -4,6 +4,7 @@
 // like Discord on iOS. Two layers share the shell: user and server settings, and one
 // channel's settings (Discord's Edit Channel).
 
+import { developerMode, setDeveloperMode } from './developer.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
@@ -898,6 +899,20 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
   )
 }
 
+// Discord's Advanced page: Developer Mode, kept on this device.
+function AdvancedPage() {
+  const [on, setOn] = useState(developerMode)
+  return (
+    <Page title="Advanced">
+      <Group note="Saved on this device.">
+        <Item label="Developer Mode" note="Shows menu items for people writing bots, such as Copy Message ID.">
+          <Switch label="Developer Mode" checked={on} onChange={(v) => { setDeveloperMode(v); setOn(v) }} />
+        </Item>
+      </Group>
+    </Page>
+  )
+}
+
 const USER_SECTIONS: NavItem[] = [
   { id: 'account', label: 'My account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
   { id: 'devices', label: 'Devices', icon: 'phone', keywords: 'sessions sign out rename pair pairing code qr new device' },
@@ -906,6 +921,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'updates', label: 'Updates', icon: 'download', keywords: 'check for updates update automatically version' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
+  { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },
 ]
 const SERVER_SECTIONS: NavItem[] = [
   { id: 'server', label: 'Overview', icon: 'server', keywords: 'server name server icon' },
@@ -948,6 +964,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'accessibility' ? <AccessibilityPage state={state} />
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
+    : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage state={state} />
     : section === 'channels' ? <ChannelsPage state={state} />
     : section === 'server-notifications' ? <ServerNotificationsPage state={state} />

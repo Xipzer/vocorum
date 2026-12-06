@@ -16,7 +16,7 @@ const open = async (motion: 'no-preference' | 'reduce') => {
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel-me').tap()
-  await p.locator('.menu-item', { hasText: 'User settings' }).tap()
+  await p.locator('.profile-dock button').tap()
   await p.locator('.settings-phone-list').waitFor()
   await p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).length === 0)
   return p
@@ -66,7 +66,7 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   // Covered, the list is not drawn; its own box never changed.
   await expect.poll(() => p.locator(list).evaluate((el) => getComputedStyle(el).visibility)).toBe('hidden')
   expect([await left(p, page), await laid()]).toEqual([0, before])
-  await expect.poll(() => p.getByRole('heading', { level: 1 }).allInnerTexts()).toEqual(['Appearance'])
+  await expect.poll(() => p.locator('.settings-layer').getByRole('heading', { level: 1 }).allInnerTexts()).toEqual(['Appearance'])
 
   await p.locator(page).getByRole('button', { name: 'Back' }).tap()
   await p.locator(`${page}.off`).waitFor()

@@ -172,10 +172,10 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).tap()
-  // The menu is still sliding up a moment: its items are tapped once it is at rest.
-  await page.getByRole('button', { name: 'User settings' }).waitFor()
+  // His profile sheet is still sliding up a moment: its Settings is tapped once it is at rest.
+  await page.locator('.profile-dock button').waitFor()
   await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity), null, { polling: 'raf' })
-  await page.getByRole('button', { name: 'User settings' }).tap()
+  await page.locator('.profile-dock button').tap()
   await page.locator('.settings-layer .settings-phone-list').waitFor()
   expect(await page.locator('.settings-layer .settings-phone-list').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(300)
   await expectTop('.settings-layer .settings-phone-list', 'settings')

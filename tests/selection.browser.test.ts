@@ -27,7 +27,7 @@ const count = async (p: Page, n: number) => { await expect.poll(() => dock(p).ge
 const enter = async (p: Page, id: string) => {
   await row(p,id).hover()
   await row(p,id).getByRole('button', { name: 'More', exact: true }).click()
-  await p.getByRole('menuitem', { name: 'Select messages', exact: true }).click()
+  await p.getByRole('menuitem', { name: 'Select Messages', exact: true }).click()
   await count(p, 1)
 }
 const review = async (p: Page, n: number) => {

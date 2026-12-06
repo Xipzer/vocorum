@@ -40,7 +40,7 @@ const older = (p: Page) => p.locator('.sidebar .channel.older')
 test.skipIf(!behaviour)('"N older" says when it hides a thread waiting on him, unread, or mentioning him', async () => {
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await expect.poll(() => older(p).last().getAttribute('aria-label')).toBe('2 older: 1 waiting for you, 2 unread, 1 mention')
+  await expect.poll(() => older(p).last().getAttribute('aria-label')).toBe('2 older threads in #website: 1 waiting for you, 2 unread, 1 mention')
   expect(await older(p).last().getAttribute('data-thread-activity')).toBe('waiting')
   expect(await older(p).last().getAttribute('class')).toContain('unread')
   expect(await older(p).last().locator('.badge').textContent()).toBe('1')

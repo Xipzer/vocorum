@@ -1,6 +1,7 @@
 // The message pane: header, messages (grouped like Discord, tool lines folded
 // into steps) and the footer, which is the whole input area.
 
+import { developerMode } from './developer.ts'
 import { isMac } from './columns.ts'
 import { memo, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
@@ -737,8 +738,7 @@ const MessageItem = memo(function MessageItem({
           ...(person ? [{ label: 'Message', icon: 'chat' as const, run: () => void store.openDm({ recipient_id: message.author.id }).then((c) => (location.hash = `#/c/${c.id}`)).catch(() => {}) }] : []),
           ...(message.local ? [] : [{ label: 'Mention', icon: 'at' as const, run: mention }]),
           { label: 'Copy Message Link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          { label: 'Copy Message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) },
-          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(developerMode() ? [{ label: 'Copy Message ID', icon: 'hash' as const, run: () => void navigator.clipboard?.writeText(message.id) }] : []),
           ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
@@ -757,24 +757,28 @@ const MessageItem = memo(function MessageItem({
       subtitle: plain(message.content, ctx.userName, ctx.channelName).slice(0, 80) || undefined,
       groups: [
         [
-          { label: 'Add reaction', icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
-          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          { label: 'Add Reaction', icon: 'smile', more: true, run: () => setPicker('rect' in at ? at.rect : new DOMRect(at.x, at.y, 0, 0)) },
+        ],
+        [
+          ...(mine && message.content ? [{ label: 'Edit Message', icon: 'pencil' as const, run: () => setEditing(message.content) }] : []),
           { label: 'Reply', icon: 'reply', run: () => onReply(message) },
           ...(message.local ? [] : [{ label: 'Forward', icon: 'forward' as const, run: () => setDialog('forward') }]),
           ...(!message.local && canStartThread(message, store.channel(channelId)) ? [{ label: 'Create Thread', icon: 'thread' as const, run: () => setDialog('thread') }] : []),
-          ...(onSelect ? [{ label: 'Select messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
         [
-          ...(message.content ? [{ label: 'Copy text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
-          ...(store.data.reminders ? [{ label: 'Remind me', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
-          { label: 'Mark unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
-          { label: 'Copy message link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
-          { label: 'Copy message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) },
-          ...(pinOk ? [{ label: message.pinned ? 'Unpin' : 'Pin', icon: 'pin' as const, run: () => void api.pin(channelId, message.id, !message.pinned).catch((e: Error) => onError(e.message)) }] : []),
-          ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove bookmark' : 'Bookmark', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
+          ...(pinOk ? [{ label: message.pinned ? 'Unpin Message' : 'Pin Message', icon: 'pin' as const, run: () => void api.pin(channelId, message.id, !message.pinned).catch((e: Error) => onError(e.message)) }] : []),
+          ...(bookmarks && !message.local ? [{ label: bookmarked ? 'Remove Bookmark' : 'Bookmark Message', icon: bookmarked ? ('bookmarked' as const) : ('bookmark' as const), run: toggleBookmark }] : []),
+          ...(store.data.reminders ? [{ label: 'Create Reminder', icon: 'clock' as const, run: () => onSheet(remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`))), more: () => remindSheet(at, { channelId, messageId: message.id }, onError, (r) => store.notice(`Reminder set for ${remindTime(r.at)}.`)) }] : []),
+          { label: 'Mark Unread', icon: 'eye', run: () => store.markUnread(channelId, message.id) },
+          { label: 'Copy Message Link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channelId}/${message.id}`) },
+          // Vocorum's own, after Discord's.
+          ...(message.reactions_summary?.length ? [{ label: 'Reactions', icon: 'smile' as const, run: () => showReactions(message.reactions_summary![0]!.emoji) }] : []),
+          ...(onSelect ? [{ label: 'Select Messages', icon: 'check' as const, run: () => onSelect(message.id) }] : []),
         ],
-        mine && message.content ? [{ label: 'Edit', icon: 'pencil', run: () => setEditing(message.content) }] : [],
-        mine || canManage ? [{ label: 'Delete', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        mine || canManage ? [{ label: 'Delete Message', icon: 'trash', red: true, run: () => confirmDelete(at) }] : [],
+        // Discord's desktop shows the ID last, in Developer Mode only.
+        developerMode() ? [{ label: 'Copy Message ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(message.id) }] : [],
       ],
     })
   // As in Discord, deleting asks first: there is no undo.
@@ -878,7 +882,7 @@ const MessageItem = memo(function MessageItem({
     <>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? ' sending' : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={moved} tabIndex={-1} onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? ' sending' : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={moved} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -972,6 +976,8 @@ const MessageItem = memo(function MessageItem({
         {tapPicker && <EmojiPicker anchor={tapPicker} guildId={store.guildOf(channelId)} onPick={setDoubleTap} onClose={() => setTapPicker(null)} />}
         {!feed && (message as Message & { thread?: { id: string } }).thread?.id !== channelId && message.id !== channelId && <StarterThread messageId={message.id} threadId={(message as Message & { thread?: { id: string } }).thread?.id} ctx={ctx} />}
       </div>
+      {/* What a long press opens, for VoiceOver (and the iPhone's other ways in): not shown, out of the Tab order. */}
+      {!privateReply && <button className="visually-hidden" tabIndex={-1} aria-label="More actions" onClick={(e) => openMenu(below(e.currentTarget))} />}
       {hot && !privateReply && <div className="message-actions" role="toolbar" aria-label="Message actions">
         {QUICK.map((emoji) => (
           <button key={emoji} className={`quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => toggle(emoji)} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`} title={mineOn(emoji) ? `Remove ${emoji}` : `React ${emoji}`}>
@@ -1905,7 +1911,7 @@ export function Chat({
   }
 
   return (
-    <section ref={selection.pane} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
+    <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // An open menu or dialog is the top layer and had Escape before this (layers.ts).
       if (e.key === 'Escape' && selection.picked) {
         e.preventDefault(); e.stopPropagation(); selection.cancel()
@@ -1944,7 +1950,7 @@ export function Chat({
               }}
             />
           ) : (
-            <div className="crumbs">
+            <div className="crumbs" role="heading" aria-level={1}>
               {parent && !split && (
                 <>
                   <a className="crumb-parent desk-only wide-only" href={`#/c/${parent.id}`} title={`Go to #${parent.name}`}>

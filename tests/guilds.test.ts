@@ -110,6 +110,9 @@ test('leaving a guild: GUILD_DELETE, and the bot loses access', async () => {
 })
 
 test('guilds survive a restart and channels outside them stay hidden', async () => {
+  // The bots are done: gone before their hub, so nothing of theirs reconnects to a closed port.
+  await bot.destroy()
+  await other.destroy()
   await t.hub.stop()
   const { Hub } = await import('../src/hub.ts')
   t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: `${t.paths.root}/web` })

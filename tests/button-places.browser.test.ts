@@ -30,7 +30,7 @@ async function settings(p: Page, size: Size, section: string, server = false) {
   if (size === 'phone') {
     await p.getByRole('button', { name: 'Channels' }).first().tap()
     await p.locator('.user-panel-me').tap()
-    await p.locator('.menu-item', { hasText: 'User settings' }).tap()
+    await p.locator('.profile-dock button').tap()
     await p.locator('.settings-phone-row', { hasText: new RegExp(`^${section}$`) }).first().tap()
   } else if (server) {
     await p.locator('.side-title').first().click()

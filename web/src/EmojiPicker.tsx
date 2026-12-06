@@ -61,6 +61,16 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
   return createPortal(<Sheet spec={spec} onClose={onClose} />, phone ? document.body : (pane ?? document.body))
 }
 
+/** Discord's iPhone picker opened from the message box: in the keyboard's place, under the box
+ *  (the + sheet's drawer, AttachSheet), the search, the emoji and the categories along its foot. */
+export function EmojiDrawer({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) => void }) {
+  return (
+    <div className="emoji-picker emoji-drawer">
+      <Emoji guildId={guildId} onPick={onPick} />
+    </div>
+  )
+}
+
 const Cell = memo(function Cell({ item, lit, pick, hover }: { item: Item; lit: boolean; pick: (emoji: string) => void; hover: (item: Item) => void }) {
   return (
     <button className="emoji-cell" onClick={() => pick(item[0])} onMouseEnter={() => hover(item)} aria-label={item[1] || item[0]}>
@@ -107,7 +117,7 @@ function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) 
     // Another server's emoji in the recent list can't be sent here: leave them out.
     const recent = used.filter((e) => !customName(e) || names.has(e))
     return [
-      { name: 'Frequently used', emoji: recent.map((e): Item => [e, names.get(e) ?? '']), mark: <Icon name="clock" /> },
+      { name: 'Frequently Used', emoji: recent.map((e): Item => [e, names.get(e) ?? '']), mark: <Icon name="clock" /> },
       { name: serverName, emoji: server, mark: guildIcon ? <img className="emoji-rail-server" src={guildIcon} alt="" /> : server[0] && emojify(server[0][0]) },
       ...groups.map((g) => ({ ...g, mark: emojify(GROUP_MARK[g.name] ?? g.emoji[0]?.[0] ?? '') })),
     ].filter((g) => g.emoji.length)
