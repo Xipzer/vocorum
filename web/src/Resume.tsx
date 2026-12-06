@@ -89,7 +89,7 @@ function ErrorLine({ error, ctx, className }: { error: string; ctx: MarkdownCont
 }
 
 /** The row's controls: its buttons side by side on one line (stacked at full width on a phone),
- *  and a select on its own line under them. `lead`: the one primary button; others are grey. */
+ *  and a select on its own line under them. `lead`: the one green (go) button; others are grey. */
 export function Controls({ controls, interact, lead }: { controls: Component[]; interact: Interact; lead?: Component }) {
   const buttons = controls.filter((c) => c.type === 2)
   const selects = controls.filter((c) => c.type !== 2)
@@ -97,7 +97,7 @@ export function Controls({ controls, interact, lead }: { controls: Component[]; 
     <div className="resume-actions">
       {buttons.length > 0 && (
         <div className="resume-buttons">
-          {buttons.map((c, i) => <Button key={`${c['custom_id']}-${i}`} c={{ ...c, style: !lead || c === lead ? 1 : 2 }} interact={interact} disabled={false} first={i === 0} />)}
+          {buttons.map((c, i) => <Button key={`${c['custom_id']}-${i}`} c={{ ...c, style: !lead || c === lead ? 3 : 2 }} interact={interact} disabled={false} first={i === 0} />)}
         </div>
       )}
       {selects.map((c, i) => <div key={`${c['custom_id']}-${i}`} className="resume-select"><Select c={c} interact={interact} disabled={false} /></div>)}

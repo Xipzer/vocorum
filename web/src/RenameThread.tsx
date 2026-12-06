@@ -102,7 +102,7 @@ function RenameDialog({ spec, suggester, onClose }: { spec: Open; suggester: Ren
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={busy || !name.trim()}>
+          <button type="submit" className="button medium success" disabled={busy || !name.trim()}>
             {busy ? 'Saving…' : 'Save'}
           </button>
         </>

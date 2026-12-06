@@ -67,7 +67,7 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={!ready}>
+          <button type="submit" className="button medium success" disabled={!ready}>
             {busy ? 'Creating…' : 'Create Thread'}
           </button>
         </>
@@ -128,7 +128,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       footer={
         <>
           <input className="forward-note" value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
-          <button type="submit" className="button medium primary" disabled={!picked.length || busy}>
+          <button type="submit" className="button medium success" disabled={!picked.length || busy}>
             {busy ? 'Sending…' : 'Send'}
           </button>
         </>

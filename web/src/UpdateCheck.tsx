@@ -116,7 +116,7 @@ export function UpdateCheck() {
     </div>
     <form method="dialog" className="modal-footer">
       {found && !installing && <button className="button medium" autoFocus={false}>Later</button>}
-      {found ? <button type="button" className="button medium primary" autoFocus disabled={installing} onClick={install}>Restart to update</button> : <button className="button medium primary" autoFocus>Done</button>}
+      {found ? <button type="button" className="button medium success" autoFocus disabled={installing} onClick={install}>Restart to update</button> : <button className="button medium" autoFocus>Done</button>}
     </form>
     </div>
   </dialog> : null
@@ -160,7 +160,7 @@ function AppUpdateGroup() {
   return <Group title="This app">
     <Item label={label} note={installed ? note : undefined}>
       {state !== 'installing' && (next
-        ? <button className="button medium primary" onClick={install}>Restart to update</button>
+        ? <button className="button medium success" onClick={install}>Restart to update</button>
         : <button className="button medium" disabled={state === 'checking'} onClick={() => check()}>Check now</button>)}
     </Item>
     {error && <p className="settings-feedback bad" role="alert">{error}</p>}

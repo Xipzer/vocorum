@@ -176,7 +176,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           const buttons = resume.locator('.resume-buttons .button')
           const boxes = await buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
           for (const r of boxes) expect(r.top).toBeGreaterThanOrEqual(why.y + why.height)
-          expect(await resume.locator('.button.primary').count()).toBe(boxes.length)
+          expect(await resume.locator('.button.success').count()).toBe(boxes.length)
           const select = scene === 'blocked' ? (await resume.locator('.resume-select .select-trigger').boundingBox())! : null
           if (select) expect(select.y).toBeGreaterThanOrEqual(why.y + why.height)
           if (width < 768) {

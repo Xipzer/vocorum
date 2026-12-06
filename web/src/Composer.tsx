@@ -255,7 +255,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={!valid}>
+          <button type="submit" className="button medium success" disabled={!valid}>
             Save
           </button>
         </>

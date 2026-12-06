@@ -305,7 +305,7 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
         <span className="queue-title">Waiting for the agent</span>
         <span className="queue-total num">{items.length}</span>
         {canMerge && (
-          <button type="button" className="button queue-merge" aria-disabled={(merging && !merging.failed) || undefined} onClick={() => void merge('all')} title="Merge every waiting message into one, sent as one turn">
+          <button type="button" className="button success queue-merge" aria-disabled={(merging && !merging.failed) || undefined} onClick={() => void merge('all')} title="Merge every waiting message into one, sent as one turn">
             Merge now
           </button>
         )}

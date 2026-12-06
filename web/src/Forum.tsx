@@ -130,7 +130,7 @@ export function Forum({ channel, state, onMenu, onOpen, onSearch }: { channel: C
               </div>
             )}
             {canPost && !composing && (
-              <button className="button primary" onClick={() => setComposing(true)}>
+              <button className="button success" onClick={() => setComposing(true)}>
                 <Icon name="plus" size={16} />
                 New post
               </button>
@@ -243,7 +243,7 @@ function NewPost({ forum, onOpen, onClose }: { forum: Channel; onOpen: (id: stri
         <button type="button" className="button" onClick={onClose}>
           Cancel
         </button>
-        <button type="submit" className="button primary" disabled={!ready}>
+        <button type="submit" className="button success" disabled={!ready}>
           Post
         </button>
       </div>

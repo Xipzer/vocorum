@@ -563,7 +563,7 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
     await touch('touchStart')
     await page.locator('.recording-label').waitFor()
     await page.getByText('Release to Send', { exact: true }).waitFor()
-    // Discord's bar: the bin where the + was, the timer, the waveform and a 36pt accent Send square under the finger.
+    // Discord's bar: the bin where the + was, the timer, the waveform and a 36pt green Send square under the finger.
     expect(await page.getByRole('button', { name: 'Add to message' }).count()).toBe(0)
     await page.getByRole('button', { name: 'Discard voice message' }).waitFor()
     const send = page.getByRole('button', { name: 'Send voice message' })
@@ -579,13 +579,13 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
         .concat([pill.left === 16, innerWidth - pill.right === 16, pill.height === 58])
     })
     expect(inside).toEqual([true, true, true, true, true, true])
-    // Send and the shut lock are the theme's accent with a white glyph, in cyan and in pink.
+    // Send is the go green with a white glyph, whichever the accent, cyan or pink.
     for (const tone of ['cyan', 'pink']) {
       const look = () => page.evaluate((tone) => {
         if (tone === 'pink') document.documentElement.dataset['accent'] = 'pink'
         else delete document.documentElement.dataset['accent']
         const probe = document.createElement('i')
-        probe.style.cssText = 'background: var(--accent); color: #fff'
+        probe.style.cssText = 'background: var(--success-button); color: #fff'
         document.body.append(probe)
         const want = [getComputedStyle(probe).backgroundColor, getComputedStyle(probe).color]
         probe.remove()

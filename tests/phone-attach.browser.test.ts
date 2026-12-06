@@ -99,14 +99,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       expect(last.bottom).toBeLessThanOrEqual(row.y + 24)
       expect(last.y).toBeGreaterThan(0)
 
-      // Send is there with a file alone: Discord's 36pt square, 11pt inside the box's edge, in the accent.
+      // Send is there with a file alone: Discord's 36pt square, 11pt inside the box's edge, in the go green.
       expect(await page.locator('.composer .mic').count()).toBe(0)
       const send = await rect(page, '.composer .send')
       expect([send.w, send.h, box.right - send.right, send.y - box.y, box.bottom - send.bottom]).toEqual([36, 36, 11, 11, 11])
       expect(await page.locator('.composer .send').evaluate((el) => {
-        const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--accent)'
-        const accent = getComputedStyle(probe).backgroundColor; probe.remove()
-        return [getComputedStyle(el).backgroundColor === accent, getComputedStyle(el).borderRadius]
+        const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--success-button)'
+        const green = getComputedStyle(probe).backgroundColor; probe.remove()
+        return [getComputedStyle(el).backgroundColor === green, getComputedStyle(el).borderRadius]
       })).toEqual([true, '8px'])
 
       // A tap on a thumbnail: its options, as Discord's. The file's name, its picture large, then

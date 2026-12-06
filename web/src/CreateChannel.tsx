@@ -61,7 +61,7 @@ export function CreateChannelDialog({ guildId, category = false, parent, onClose
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={!ready}>
+          <button type="submit" className="button medium success" disabled={!ready}>
             {busy ? 'Creating…' : `Create ${what}`}
           </button>
         </>

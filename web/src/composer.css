@@ -577,18 +577,18 @@
   }
 }
 
-/* Send: Discord's rounded square in the theme's accent (blurple in OG), a filled arrow on
+/* Send: Discord's rounded square in the go colour (green in both themes), a filled arrow on
    it. Phones: 36pt in the 44pt slot, as on iPhone; desktop keeps the 32px control. */
 .composer {
   position: relative;
 }
 .composer .send {
-  background: var(--accent);
+  background: var(--success-button);
   color: #fff;
   border-radius: 8px;
 }
 .composer .send:is(:hover, :active):not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, #000);
+  background: color-mix(in srgb, var(--success-button) 88%, #000);
   color: #fff;
 }
 .composer .send > svg {

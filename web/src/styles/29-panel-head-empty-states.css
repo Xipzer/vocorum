@@ -71,7 +71,8 @@
   flex: 0 1 auto;
 }
 
-/* Discord's button colours carry meaning: success green, danger red, primary accent, secondary neutral. */
+/* The app's own buttons: green goes (save, send, create, run, approve), grey is neutral, red destroys.
+   Accent (primary) is left to bots' own buttons. */
 .button.success {
   background: var(--success-button);
   color: #fff;
@@ -84,4 +85,7 @@
 }
 .button.success:active:not(:disabled) {
   background: color-mix(in srgb, var(--success-button), #000 20%);
+}
+.button.success:focus-visible {
+  outline-color: var(--success-ring);
 }

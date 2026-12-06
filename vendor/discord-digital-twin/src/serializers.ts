@@ -12,8 +12,8 @@
 // For enum bitfield "zero" values (no flags set), we use a small helper
 // that keeps the cast localized to one place.
 
-import { snowflakeDate } from './snowflake.ts'
-import { FORUM_TYPES, parseTags, type ForumTag } from './forum-tags.ts'
+import { snowflakeDate } from './snowflake.js'
+import { FORUM_TYPES, parseTags, type ForumTag } from './forum-tags.js'
 import {
   GuildMemberFlags,
   GuildSystemChannelFlags,

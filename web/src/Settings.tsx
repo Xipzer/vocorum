@@ -14,6 +14,7 @@ import { applyAccent, applyTheme, savedTheme, type Theme } from './App.tsx'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
+import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { useModal } from './layers.ts'
@@ -302,7 +303,7 @@ function AccountPage({ state }: { state: HubState }) {
           <div className="settings-actions">
             <input className="settings-color" type="color" value={color ?? current ?? '#e3e3e9'} aria-label="Name colour" onChange={(e) => setColor(e.target.value)} />
             {color !== null && color !== current && (
-              <button className="button medium primary" onClick={() => void colour.run(() => api.patchMe({ color: parseInt(color.slice(1), 16) }).then(applyUser).then(() => setColor(null)))}>
+              <button className="button medium success" onClick={() => void colour.run(() => api.patchMe({ color: parseInt(color.slice(1), 16) }).then(applyUser).then(() => setColor(null)))}>
                 Save colour
               </button>
             )}
@@ -532,6 +533,12 @@ function ThemeTiles({ value, onChange }: { value: Theme; onChange: (theme: Theme
 function AppearancePage() {
   const [theme, setTheme] = useState(savedTheme)
   const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
+  const [backdrop, setBackdrop] = useState(savedChatBackground)
+  const setChatBackground = (next: Partial<ChatBackground>) => {
+    const value = { ...backdrop, ...next }
+    setBackdrop(value)
+    saveChatBackground(value)
+  }
   const columns = useColumns()
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   const linked = useLinkedList()
@@ -553,7 +560,7 @@ function AppearancePage() {
         <ThemeTiles value={theme} onChange={pickTheme} />
       </Group>
       {theme === 'vocorum' && (
-        <Group title="Accent colour" note="Used for the selection, focus and primary buttons in the Vocorum theme. Saved on this device.">
+        <Group title="Accent colour" note="Used for the selection, focus and highlights in the Vocorum theme. Saved on this device.">
           <Radios
             name="accent"
             label="Accent colour"
@@ -564,6 +571,16 @@ function AppearancePage() {
               { id: 'pink', label: 'Hyper pink', swatch: 'var(--pink)' },
             ]}
           />
+        </Group>
+      )}
+      {theme === 'vocorum' && (
+        <Group title="Chat background" note="Behind the messages in the Vocorum theme. When both are on, the gradient sits over the dots. Saved on this device.">
+          <Item label="Dot pattern" note="A faint grid of dots across the chat.">
+            <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
+          </Item>
+          <Item label="Background gradient" note="A soft glow in the top corner, coloured for each channel.">
+            <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
+          </Item>
         </Group>
       )}
       <Group title="Layout">
@@ -784,7 +801,7 @@ function CreateChannel({ guildId, categories, category, onDone }: { guildId: str
         <button type="button" className="button medium" onClick={onDone}>
           Cancel
         </button>
-        <button type="submit" className="button medium primary" disabled={!name.trim()}>
+        <button type="submit" className="button medium success" disabled={!name.trim()}>
           Create
         </button>
       </div>
@@ -838,7 +855,7 @@ function ChannelsPage({ state }: { state: HubState }) {
             <button className="button small" onClick={() => setCreating('category')}>
               Create category
             </button>
-            <button className="button small primary" onClick={() => setCreating('channel')}>
+            <button className="button small success" onClick={() => setCreating('channel')}>
               Create channel
             </button>
           </>
@@ -922,7 +939,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
 ]
 const APP_SECTIONS: NavItem[] = [
-  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink layout column widths reduced motion' },
+  { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink chat background dot pattern dots gradient layout column widths reduced motion' },
   { id: 'accessibility', label: 'Accessibility', icon: 'accessibility', keywords: 'text readability text size in chat font scaling visual density chat message display default compact cozy avatars space between message groups spacing preview' },
   { id: 'notifications', label: 'Notifications', icon: 'bell', keywords: 'server default all messages only mentions nothing push test custom mute' },
   { id: 'advanced', label: 'Advanced', icon: 'code', keywords: 'developer mode copy message id' },

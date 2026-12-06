@@ -108,7 +108,7 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
         )}
         <div className="profile-actions">
           {actions.map((a, i) => (
-            <button key={a.label} className={`button${i === 0 ? ' primary' : ''}`} onClick={() => finish(a.run)}>
+            <button key={a.label} className={`button${i === 0 ? ' success' : ''}`} onClick={() => finish(a.run)}>
               <Icon name={a.icon} size={16} />
               {a.label}
             </button>

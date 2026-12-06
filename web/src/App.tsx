@@ -117,7 +117,7 @@ function Login({ onDone }: { onDone: () => void }) {
         {!pairing && (
           <>
             <button
-              className="button primary wide"
+              className="button success wide"
               disabled={busy}
               onClick={() =>
                 void run('signin', async () => {
@@ -148,7 +148,7 @@ function Login({ onDone }: { onDone: () => void }) {
             {pairError && <span role="alert"> · {pairError}</span>}
           </label>
           <input id="pairing-code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
-          <button className={`button wide${pairing ? ' primary' : ''}`} disabled={busy || code.trim().length < 6} autoFocus={pairing}>
+          <button className={`button wide${pairing ? ' success' : ''}`} disabled={busy || code.trim().length < 6} autoFocus={pairing}>
             {pairing ? 'Create passkey' : 'Pair this device'}
           </button>
         </form>
@@ -1858,7 +1858,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
               <Empty icon="chat" title="No direct messages yet">
                 Talk to one person, away from the channels.
               </Empty>
-              <button className="button primary" onClick={(e) => start(below(e.currentTarget))}>
+              <button className="button success" onClick={(e) => start(below(e.currentTarget))}>
                 New message
               </button>
             </div>
@@ -2730,7 +2730,7 @@ export function App() {
             <h1>Can't reach the hub</h1>
             <p>{/can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}</p>
           </div>
-          <button className="button primary wide" onClick={() => void check()}>
+          <button className="button success wide" onClick={() => void check()}>
             Try again
           </button>
         </div>
@@ -2744,7 +2744,7 @@ export function App() {
             <h1>No servers yet</h1>
             <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
           </div>
-          <button className="button primary wide" onClick={() => void check()}>
+          <button className="button success wide" onClick={() => void check()}>
             Check again
           </button>
           <button className="link-button login-help" onClick={() => void signOut()}>

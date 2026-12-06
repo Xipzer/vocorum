@@ -196,7 +196,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
           <Icon name="download" size={28} />
           <p>This version of the app cannot show pages.</p>
           <p className="ws-meta">Update the app to see it here, or download the page and open it in a browser.</p>
-          <a className="button medium primary wsp-download" href={version.url} download={version.filename}>
+          <a className="button medium success wsp-download" href={version.url} download={version.filename}>
             Download {version.filename}
           </a>
         </div>
@@ -218,7 +218,7 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
               <button type="button" className="button medium" onClick={() => asked.settle(false)}>
                 Cancel
               </button>
-              <button type="submit" className="button medium primary">
+              <button type="submit" className="button medium success">
                 Open link
               </button>
             </>

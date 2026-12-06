@@ -157,7 +157,7 @@ function ModalForm({ modal, ctx, onClose, onResult }: Props) {
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={busy || invalid}>
+          <button type="submit" className="button medium success" disabled={busy || invalid}>
             {busy ? 'Submitting…' : 'Submit'}
           </button>
         </>

@@ -145,7 +145,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
               <div className="settings-actions">
                 <input className="settings-color" type="color" disabled={!editable} value={color ?? current ?? '#a3a3ae'} aria-label="Role colour" onChange={(e) => setColor(e.target.value)} />
                 {color !== null && color !== current && (
-                  <button className="button medium primary" onClick={() => (patch({ color: parseInt(color.slice(1), 16) }), setColor(null))}>
+                  <button className="button medium success" onClick={() => (patch({ color: parseInt(color.slice(1), 16) }), setColor(null))}>
                     Save colour
                   </button>
                 )}
@@ -268,7 +268,7 @@ export function RolesPage({ state }: { state: HubState }) {
       <Group
         note="Roles group people and bots and decide what they can do. Higher roles come first; you can manage the ones below your own highest role."
         action={
-          <button className="button small primary" disabled={!ctx.canRoles} onClick={create}>
+          <button className="button small success" disabled={!ctx.canRoles} onClick={create}>
             Create role
           </button>
         }
@@ -319,7 +319,7 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
       title="Invite a person"
       note="A new account on this hub, with a pairing code for their first device. They join this server; give them roles below."
       action={!open && (
-        <button className="button small primary" onClick={() => (setOpen(true), setResult(null))}>
+        <button className="button small success" onClick={() => (setOpen(true), setResult(null))}>
           Invite a person
         </button>
       )}
@@ -350,7 +350,7 @@ function InvitePerson({ ctx, state }: { ctx: GuildCtx; state: HubState }) {
             <button type="button" className="button medium" onClick={() => setOpen(false)}>
               Cancel
             </button>
-            <button type="submit" className="button medium primary" disabled={username.trim().length < 2}>
+            <button type="submit" className="button medium success" disabled={username.trim().length < 2}>
               Create invite
             </button>
           </div>
@@ -704,7 +704,7 @@ export function PairDevice() {
       title="Pair another device"
       note={here ? 'This page is open at an address only this computer can use. A phone or another computer connects at the hub’s private address: a code from here works typed in there, its QR code does not.' : 'A short-lived code that signs another of your devices in as you.'}
       action={!open && (
-        <button className="button small primary" onClick={() => (setOpen(true), setCode(null))}>
+        <button className="button small success" onClick={() => (setOpen(true), setCode(null))}>
           Pair another device
         </button>
       )}
@@ -742,7 +742,7 @@ export function PairDevice() {
           <button type="button" className="button medium" onClick={() => setOpen(false)}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary">
+          <button type="submit" className="button medium success">
             Get a code
           </button>
         </form>

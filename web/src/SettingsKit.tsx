@@ -213,7 +213,7 @@ export function TextSetting({ label, note, value, max, placeholder, allowEmpty, 
           <input {...props} onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && void save()} />
         )}
         {changed && (
-          <button className="button medium primary" data-save={id} disabled={!valid || busy} onClick={() => void save()}>
+          <button className="button medium success" data-save={id} disabled={!valid || busy} onClick={() => void save()}>
             Save
           </button>
         )}

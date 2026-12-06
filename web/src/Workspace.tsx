@@ -477,7 +477,7 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
           <div className="look-nopdf">
             <Icon name="file" size={28} />
             <p>This PDF cannot be shown here.</p>
-            <a className="button medium primary" href={url} download={attachment.filename}>
+            <a className="button medium success" href={url} download={attachment.filename}>
               Download {attachment.filename}
             </a>
           </div>

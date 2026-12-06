@@ -57,7 +57,7 @@ function WhenDialog({ spec, onClose }: { spec: WhenSpec; onClose: () => void }) 
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary" disabled={busy}>
+          <button type="submit" className="button medium success" disabled={busy}>
             {spec.action}
           </button>
         </>

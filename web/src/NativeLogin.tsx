@@ -44,7 +44,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
         </div>
         {paired !== null && (
           <>
-            <button className="button primary wide" disabled={busy} onClick={() => void run(signInApp)}>
+            <button className="button success wide" disabled={busy} onClick={() => void run(signInApp)}>
               Sign in
             </button>
             <div className="login-divider">
@@ -63,7 +63,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
             {error && <span role="alert"> · {error}</span>}
           </label>
           <input id="pairing-link" className="code-input link" value={link} onChange={(e) => setLink(e.target.value.trim())} placeholder="vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
-          <button className={`button wide${paired === null ? ' primary' : ''}`} disabled={busy || !link.startsWith('vocorum://pair')}>
+          <button className={`button wide${paired === null ? ' success' : ''}`} disabled={busy || !link.startsWith('vocorum://pair')}>
             Pair this app
           </button>
         </form>

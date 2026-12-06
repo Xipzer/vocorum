@@ -1721,7 +1721,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
             {service.kind === 'timer' ? (
               <div className="service-actions">
                 {job && (
-                  <button className="button primary" disabled={busy || job.status === 'running' || job.status === 'starting'} onClick={(e) => act('start', at(e), job.unit)}>
+                  <button className="button success" disabled={busy || job.status === 'running' || job.status === 'starting'} onClick={(e) => act('start', at(e), job.unit)}>
                     {job.status === 'running' || job.status === 'starting' ? 'Running' : 'Run now'}
                   </button>
                 )}
@@ -1741,7 +1741,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
                   Stop
                 </button>
               ) : (
-                <button className="button primary" disabled={busy} onClick={(e) => act('start', at(e))}>
+                <button className="button success" disabled={busy} onClick={(e) => act('start', at(e))}>
                   Start
                 </button>
               )}
@@ -2010,7 +2010,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
                 {search}
               </div>
               {creates && (
-                <button className="button primary thread-create" onClick={onCreate}>
+                <button className="button success thread-create" onClick={onCreate}>
                   Create
                 </button>
               )}
@@ -2038,7 +2038,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
               {search}
             </div>
             {creates && (
-              <button className="button primary thread-create" onClick={onCreate}>
+              <button className="button success thread-create" onClick={onCreate}>
                 Create
               </button>
             )}

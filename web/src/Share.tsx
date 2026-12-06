@@ -78,7 +78,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="button medium primary" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
+          <button type="button" className="button medium success" disabled={!target || busy || (!text.trim() && !files.length)} onClick={() => void send()}>
             {busy ? 'Sending…' : 'Send'}
           </button>
         </>

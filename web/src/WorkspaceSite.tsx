@@ -170,7 +170,7 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
         <Icon name="external" size={28} />
         <p>This version of the app cannot show live sites.</p>
         <p className="ws-meta">Update the app to see it here, or open it in the browser.</p>
-        <a className="button medium primary wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
+        <a className="button medium success wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
           Open in the browser
         </a>
       </div>

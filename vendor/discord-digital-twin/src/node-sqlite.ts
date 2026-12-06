@@ -148,7 +148,7 @@ function driverError(error: unknown) {
 }
 
 export class PrismaNodeSqlite extends PrismaLibSql {
-  createClient(config: { url: string }) {
+  override createClient(config: { url: string }) {
     return new NodeSqliteClient(config.url) as never
   }
 }

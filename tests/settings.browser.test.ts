@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -92,6 +92,24 @@ const openServerSettings = async (p: Page) => {
   await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
   await dialog(p, 'Server settings').waitFor()
 }
+// A button's fill against the token it should wear, in the Vocorum theme and in OG (buttons ease
+// their fill, so each theme is polled).
+async function expectFill(p: Page, button: Locator, value: string) {
+  await p.mouse.move(1, 1)
+  for (const theme of ['vocorum', 'og']) {
+    await p.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await expect.poll(() => button.evaluate((el, value) => {
+      const probe = document.createElement('div')
+      probe.style.background = value
+      el.parentElement!.append(probe)
+      const pair = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor]
+      probe.remove()
+      return pair[0] === pair[1] ? 'same' : pair.join(' vs ')
+    }, value), { message: `${theme}: ${value}` }).toBe('same')
+  }
+  await p.evaluate(() => delete document.documentElement.dataset['theme'])
+}
+
 const notificationsState = (p: Page) => p.evaluate(() => fetch('/client/notifications').then((r) => r.json()))
 
 test.skipIf(!ready)('settings: server notification default, Esc closes', async () => {
@@ -178,6 +196,8 @@ test.skipIf(!ready)('settings: the OG theme gives the chat Discord’s colour, s
 test.skipIf(!ready)('settings: display name, then a channel created, edited and deleted', async () => {
   await openSettings(page)
   await dialog(page).getByRole('textbox', { name: 'Display name' }).fill('Captain')
+  // Save goes: the green of a success button, never the accent, in both themes.
+  await expectFill(page, dialog(page).getByRole('button', { name: 'Save' }), 'var(--success-button)')
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await page.locator('.user-panel-name', { hasText: 'Captain' }).waitFor()
   await dialog(page).locator('.settings-profile-name', { hasText: 'Captain' }).waitFor()

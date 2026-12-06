@@ -157,7 +157,7 @@ export function HubUpdateGroup() {
     <Group title="Your hub">
       <Item label={label} note={note}>
         {!running && (releases.length > 0 ? (
-          <button className="button medium primary" onClick={() => act('install', () => api.hubUpdateInstall())}>
+          <button className="button medium success" onClick={() => act('install', () => api.hubUpdateInstall())}>
             {failed ? 'Try again' : 'Update now'}
           </button>
         ) : (

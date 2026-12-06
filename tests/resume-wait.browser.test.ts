@@ -191,7 +191,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
           // The buttons side by side on one line (stacked on a phone), the select on its own line below.
           const buttons = resume.locator('.resume-buttons .button')
           expect(await buttons.allInnerTexts()).toEqual(scene === 'login' ? ['How to log in', 'Retry now'] : ['Retry now'])
-          expect(await resume.locator('.button.primary').allInnerTexts()).toEqual([scene === 'login' ? 'How to log in' : 'Retry now'])
+          expect(await resume.locator('.button.success').allInnerTexts()).toEqual([scene === 'login' ? 'How to log in' : 'Retry now'])
           const boxes = await buttons.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
           const select = (await resume.locator('.resume-select .select-trigger').boundingBox())!
           const actions = (await resume.locator('.resume-actions').boundingBox())!

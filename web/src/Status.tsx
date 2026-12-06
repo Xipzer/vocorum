@@ -87,7 +87,7 @@ export function CustomStatusModal({ state, onClose }: { state: HubState; onClose
           <button type="button" className="button medium" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className="button medium primary">
+          <button type="submit" className="button medium success">
             Save
           </button>
         </>

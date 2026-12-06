@@ -6,4 +6,6 @@ try {
     document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121214')
   }
   if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
+  if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
+  if (localStorage.getItem('chatGradient') === 'off') root.dataset.gradient = 'off'
 } catch (e) {}

@@ -271,7 +271,7 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
         <div className="image-editor-head">
           <button className="button" onClick={onClose}>Cancel</button>
           <span className="image-editor-title">Edit image</span>
-          <button className="button primary" onClick={() => void done()} disabled={!img || saving || !changed}>Done</button>
+          <button className="button success" onClick={() => void done()} disabled={!img || saving || !changed}>Done</button>
         </div>
         <div ref={stage} className="image-editor-stage">
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}

@@ -489,6 +489,8 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
   await panel.getByRole('button', { name: 'Stop' }).click()
   await page.locator('.sheet').getByRole('menuitem', { name: 'Stop' }).click()
   await panel.getByRole('button', { name: 'Start' }).waitFor()
+  // Start runs it: the green of a go action, in both themes.
+  await expectFill(panel.getByRole('button', { name: 'Start' }), 'var(--success-button)')
   await panel.locator('.history li', { hasText: /^.*Stopped/ }).waitFor()
 })
 
