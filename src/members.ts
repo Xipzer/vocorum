@@ -44,6 +44,7 @@ export class Members {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
     if (pathname === '/client/devices/pair' && method === 'POST') return this.pairOwnDevice(v, await readJson(req))
+    if (pathname === '/client/devices/pair/outcome' && method === 'POST') return this.pairingOutcome(v, await readJson(req))
     if ((params = match('/client/guilds/:id/invites', pathname)) && method === 'POST') return this.invite(v, params['id']!, await readJson(req))
     if ((params = match('/client/guilds/:id/members/:user', pathname)) && method === 'DELETE') return this.removeMember(v, params['id']!, params['user']!)
     if ((params = match('/client/guilds/:id/members/:user/roles', pathname)) && method === 'PUT') return this.setRoles(v, params['id']!, params['user']!, await readJson(req))
@@ -74,11 +75,21 @@ export class Members {
   // --- people
 
   // A code for another device of the viewer (10 minutes).
+  // Add a device: a short code the new device types or scans, ten minutes, once. With no name the
+  // device names itself. qr and app_link are null when no other device can reach the hub.
   private async pairOwnDevice(v: Viewer, body: Record<string, unknown>) {
-    const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : 'device'
+    const name = typeof body['name'] === 'string' && body['name'].trim() ? body['name'].trim().slice(0, 64) : ''
     const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
-    const code = await this.hub.store.createPairing(name, { userId })
-    return { code, expires_at: Date.now() + 10 * 60_000 }
+    const { code: full, short: code } = await this.hub.store.createDevicePairing(name, { userId })
+    const listener = this.hub.privateListener
+    const links = listener?.pairingLinks(full) ?? { setup: null, app: null }
+    return { code, expires_at: Date.now() + 10 * 60_000, hub: listener ? { name: listener.config.names[0] ?? listener.config.address, short: listener.shortName } : null, qr: links.setup, app_link: links.app }
+  }
+
+  // Whether the code Add a device showed has been used, and by which device. Only its maker asks.
+  private async pairingOutcome(v: Viewer, body: Record<string, unknown>) {
+    const userId = v.userId === this.hub.options.config.ownerUserId ? null : v.userId
+    return this.hub.store.pairingOutcome(typeof body['code'] === 'string' ? body['code'] : '', userId)
   }
 
   // { username, global_name? }: a new person, with a pairing code for their first device.

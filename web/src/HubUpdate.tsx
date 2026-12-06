@@ -109,7 +109,7 @@ export function HubUpdateGroup() {
         // The updater takes a moment to say it runs: until then the hub still shows the run before.
         if (busy === 'install' && (next.run?.started_at ?? 0) === click.current.run) {
           if (Date.now() - click.current.at < 60_000) return
-          setError('The update did not start. On the hub computer, vocorum update says why.')
+          setError('The update did not start. Try again in a minute; if it still does not start, the hub’s update log says why.')
           return setBusy(null)
         }
         setBusy(null)
@@ -176,7 +176,7 @@ export function HubUpdateGroup() {
       <Item label="Update automatically" note="The hub installs new versions by itself when no agent is working. Off: it tells you, and you choose when.">
         <Switch label="Update the hub automatically" checked={update.mode === 'auto'} disabled={update.mode === 'off'} onChange={(on) => void api.hubUpdateMode(on ? 'auto' : 'notify').then(set, (e) => setError(message(e)))} />
       </Item>
-      {update.mode === 'off' && <p className="settings-note">Update checks are off for this hub (vocorum config set updates notify turns them on).</p>}
+      {update.mode === 'off' && <p className="settings-note">Update checks are off for this hub. Whoever set it up turned them off; they can turn them back on.</p>}
     </Group>
   )
 }

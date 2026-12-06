@@ -19,7 +19,7 @@
 .side-title.static {
   cursor: default;
 }
-/* Discord's DM rows: 42 tall, a 32 avatar with its status, the name at 16. */
+/* Discord's DM rows: 42 tall, a 32 avatar with its status, the name at 16 (regular on a computer). */
 .dm-list .channel.dm-row {
   height: 42px;
   gap: 12px;
@@ -30,7 +30,11 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: 500 16px/20px var(--font);
+  font: var(--dm-name-font);
+}
+/* An unread one keeps its weight (Discord's unread DM weight isn't measured). */
+.dm-row.unread .channel-name {
+  font-weight: var(--fw-medium);
 }
 .dm-avatar {
   position: relative;

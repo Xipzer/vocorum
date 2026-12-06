@@ -3,7 +3,7 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
@@ -37,6 +37,7 @@ import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardUp, settleKeyboard, softKeyboardUp } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { levelByte, waveformOf } from './waveform.ts'
+import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 
 type Upload = DraftFile
 
@@ -750,6 +751,10 @@ export function Composer({
   const uploads = useDraftFiles(draftFiles, draftKey)
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
   const [command, setCommand] = useState<Command | null>(null)
+  // A Vocorum command's card over the box (vocorum-commands.tsx).
+  const [card, setCard] = useState<VocorumCommand | null>(null)
+  const [cardArgs, setCardArgs] = useState('')
+  const closeCard = useCallback(() => setCard(null), [])
   const [pick, setPick] = useState(0)
   // The text Escape closed the command list on: it opens again once the text changes.
   const [slashClosed, setSlashClosed] = useState<string | null>(null)
@@ -1093,7 +1098,11 @@ export function Composer({
   }, [replyTo])
 
   const slashQuery = !command && !recording && /^\/(\S*)$/.exec(text)?.[1]
-  const matches = typeof slashQuery === 'string' && slashClosed !== text ? matchCommands(commands, slashQuery) : []
+  // Vocorum's own commands first, then the bot's, each group best match first, as Discord lists
+  // each app's commands together.
+  const own = useMemo(() => vocorumCommandsFor(channelId), [channelId, hub?.me.id])
+  const matches = typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(commands, slashQuery)] : []
+  const grouped = matches.some(isVocorum) && matches.some((m) => !isVocorum(m))
   useEffect(() => setPick(0), [slashQuery])
   const commandList = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -1221,10 +1230,14 @@ export function Composer({
     setBar({ x: at.y === end.y ? (at.x + end.x) / 2 : at.x + 60, y: at.y })
   }, [caret.start, caret.end])
 
-  const chooseCommand = (c: Command) => {
-    setCommand(c)
+  const chooseCommand = (c: Command, args = '') => {
     setText('')
     setPick(0)
+    if (!isVocorum(c)) return setCommand(c)
+    setCommand(null)
+    setCardArgs(args)
+    if (c.Card) setCard(c)
+    else c.run?.({ channelId, close: () => setCard(null), args })
   }
 
   const addFiles = (files: FileList | File[]) => { glideRow.current = true; draftFiles.add(draftKey, files) }
@@ -1357,7 +1370,7 @@ export function Composer({
   // What takes the keyboard's place under the box: the + sheet, or the emoji picker (Discord's
   // iPhone box has both; one stands in for the other in place, the keyboard key brings it back).
   const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding'; kind: 'attach' | 'emoji' } | null>(null)
-  const addingNow = phone && !command && !recording ? adding : null
+  const addingNow = !desktop && !command && !recording ? adding : null
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const openAdding = (kind: 'attach' | 'emoji' = 'attach') => {
     const keyboard = keyboardUp()
@@ -1441,6 +1454,10 @@ export function Composer({
   // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
   const send = async (way?: Way) => {
     const delivery = deliveryNow(way)
+    // A Vocorum command typed with words after it ("/add-device iPad") runs here, never sent.
+    const typed = /^\/([\w-]+)\s+([\s\S]+)$/.exec(text.trim())
+    const ownTyped = typed && own.find((c) => c.name === typed[1])
+    if (ownTyped) return chooseCommand(ownTyped, typed[2]!.trim())
     if (matches.length && slashQuery !== '') {
       chooseCommand(matches[pick] ?? matches[0]!)
       return
@@ -1615,21 +1632,32 @@ export function Composer({
           </div>
         )}
         {command && <SlashForm command={command} channelId={channelId} channels={channels} onCancel={() => setCommand(null)} onResult={onResult} />}
+        {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
         {matches.length > 0 && (
           // Discord's list: a heading, then a row a command: the app's picture, the name over its
           // description, and the app's name at the end.
           <div className="palette commands" role="listbox" aria-label="Commands" ref={commandList}>
-            <div className="commands-head" role="presentation">{slashQuery ? `Commands matching /${slashQuery}` : 'Commands'}</div>
-            {matches.map((c, index) => (
-              <button key={c.id} role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
-                {app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} src={app.src} />}
-                <span className="command-text">
-                  <span className="slash-name">/{c.name}</span>
-                  {c.description && <span className="command-description">{c.description}</span>}
-                </span>
-                {app && <span className="command-app">{app.name}</span>}
-              </button>
-            ))}
+            {/* One heading level: with both groups listed, each group's name is its heading and its
+                rows drop the app's name; with one, the list's heading and each row's app as before. */}
+            {!grouped && <div className="commands-head" role="presentation">{slashQuery ? `Commands matching /${slashQuery}` : 'Commands'}</div>}
+            {matches.map((c, index) => {
+              const ours = isVocorum(c)
+              // A group's name over its first row, when both groups have rows.
+              const group = grouped && (index === 0 || ours !== isVocorum(matches[index - 1]!))
+              return (
+                <Fragment key={c.id}>
+                  {group && <div className="commands-head commands-group" role="presentation">{ours ? 'Vocorum' : (app?.name ?? 'Bot')}</div>}
+                  <button role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}${ours ? ' vocorum' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
+                    {ours ? <span className="command-glyph" aria-hidden="true"><Icon name={c.icon} size={18} /></span> : app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} src={app.src} />}
+                    <span className="command-text">
+                      <span className="slash-name">/{c.name}</span>
+                      {c.description && <span className="command-description">{c.description}</span>}
+                    </span>
+                    {!grouped && (ours ? <span className="command-app">Vocorum</span> : app && <span className="command-app">{app.name}</span>)}
+                  </button>
+                </Fragment>
+              )
+            })}
           </div>
         )}
         {suggestions.length > 0 && (
@@ -1737,7 +1765,7 @@ export function Composer({
                 <TrashGlyph />
               </button>
             ) : (
-              phone ? (
+              !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
                 <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" size={20} />

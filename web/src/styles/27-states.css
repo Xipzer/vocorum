@@ -132,7 +132,7 @@
 .sheet-item,
 .menu-item {
   height: auto;
-  min-height: 34px;
+  min-height: var(--menu-item-h);
   border-radius: var(--r-inline);
 }
 @media (hover: hover) {
@@ -192,11 +192,11 @@
 .side-panel {
   --backdrop: var(--bg-2);
 }
-/* Buttons: one height (32), 12px sides, one semibold weight; secondary is a white overlay
-   (not a field); primary darkens. */
+/* Buttons: one height (32), 12px sides, Discord's 14/18 medium label (semibold on a phone);
+   secondary is a white overlay (not a field); primary darkens. */
 .button {
-  padding: 0 var(--control-pad);
-  font: 600 14px/20px var(--font);
+  padding: 0 var(--button-pad);
+  font: var(--button-font);
   background: var(--button-fill, var(--fill-control-hover));
 }
 @media (hover: hover) {

@@ -1309,8 +1309,15 @@
 /* Embeds the same way: the rule runs all round, the colour bar sits inside it. */
 .embed-card {
   border-left: 0;
-  border-radius: 4px;
+  border-radius: var(--r-inline);
   padding-left: 16px;
+}
+/* Discord's desktop embed starts 2px under its top, each part 8 under the one above (its grid's
+   padding); its iPhone app isn't measured, so a phone keeps ours. */
+@media (min-width: 768px) {
+  .embed-card {
+    padding-top: 2px;
+  }
 }
 
 /* An image's own menu (image-menu.tsx) opens over the viewer too. */

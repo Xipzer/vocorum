@@ -54,3 +54,30 @@
   color: var(--text-faint);
 }
 
+
+/* The app's first screen: scan or type the code another device shows. */
+.login-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.login-advanced .code-input + .login-label,
+.login-advanced .login-row + .login-label {
+  margin-top: var(--control-pad);
+}
+.login-row {
+  display: flex;
+  gap: 8px;
+}
+.login-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.login-links {
+  display: flex;
+  justify-content: center;
+  gap: var(--control-pad);
+}
+div.login-error {
+  margin-bottom: var(--control-pad);
+}

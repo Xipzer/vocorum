@@ -42,12 +42,21 @@
   min-height: 56px;
   padding: 0 12px;
 }
-.image-editor-head .button {
-  min-height: 44px;
-  padding: 0 16px;
+/* Cancel and Done are ordinary buttons: 32 on a computer; on a phone Discord's 40 with the
+   44pt touch target kept outside the box. */
+@media (max-width: 767px) {
+  .image-editor-head .button {
+    position: relative;
+    height: var(--button-h-touch);
+  }
+  .image-editor-head .button::after {
+    content: '';
+    position: absolute;
+    inset: calc((var(--button-h-touch) - var(--hit)) / 2) 0;
+  }
 }
 .image-editor-title {
-  font: 600 16px/20px var(--font);
+  font: var(--fw-semibold) var(--fs-body) / 20px var(--font);
   color: var(--text-strong);
 }
 .image-editor-stage {
@@ -142,7 +151,7 @@
   padding: 0 14px;
   border-radius: 18px;
   background: var(--fill-control-hover);
-  font: 500 14px/18px var(--font);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text);
 }
 .image-editor-chip.on {
@@ -177,8 +186,8 @@
   min-width: 68px;
   min-height: 56px;
   padding-top: 6px;
-  border-radius: 12px;
-  font: 500 12px/16px var(--font);
+  border-radius: var(--r-float);
+  font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text);
 }
 .image-editor-tool.on {

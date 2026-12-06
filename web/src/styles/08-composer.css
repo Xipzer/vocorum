@@ -19,7 +19,7 @@
   gap: 8px;
   min-height: 24px;
   padding: 2px 8px 0;
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
 /* The line above the message box (who is working or typing, what is scheduled) lies over room the
@@ -66,7 +66,7 @@
 }
 .footer-line strong {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .footer-line .icon-button {
   margin-left: auto;
@@ -79,7 +79,7 @@
   padding: 0 4px;
   border: 0;
   background: none;
-  font: 700 12px/16px var(--font);
+  font: var(--fw-bold) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
   cursor: pointer;
 }
@@ -180,7 +180,7 @@
   outline: none;
   resize: none;
   padding: 11px 4px;
-  font-size: 16px;
+  font-size: var(--fs-body);
   line-height: 22px;
   max-height: 33dvh;
   min-width: 0;
@@ -244,6 +244,16 @@
   .composer::-webkit-scrollbar {
     width: 7px;
   }
+  /* A touch tablet (an iPad): its scroll bars lie over the content and take no room, so the box
+     keeps no room for one and Send is as far in from the right edge as + from the left, as on
+     Discord's iPad (with the room given back on the right, Send sat 5pt from the edge). */
+  @media (pointer: coarse) {
+    .composer {
+      margin-right: 0;
+      padding-right: 3px;
+      scrollbar-gutter: auto;
+    }
+  }
   .composer::-webkit-scrollbar-track {
     background: transparent;
   }
@@ -251,7 +261,7 @@
     background: var(--bg-1);
     background-clip: padding-box;
     border-right: 3px solid transparent;
-    border-radius: 4px;
+    border-radius: var(--r-inline);
     min-height: 40px;
   }
   @supports not selector(::-webkit-scrollbar) {
@@ -322,9 +332,27 @@
   white-space: nowrap;
 }
 .slash-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--text-strong);
   white-space: nowrap;
+}
+/* Discord's desktop autocomplete (people, channels, emoji, a command's choices): 5px corners,
+   32 rows of 14/16 medium text with 3px corners. Its command list keeps its own measure
+   (33-slash-commands.css); a phone keeps ours (not measured there). */
+@media (min-width: 768px) {
+  .palette:not(.commands) {
+    border-radius: var(--suggest-r);
+  }
+  .palette:not(.commands) .slash-item {
+    align-items: center;
+    min-height: var(--suggest-row-h);
+    padding-block: 0;
+    border-radius: var(--suggest-row-r);
+    font: var(--suggest-font);
+  }
+  .palette:not(.commands) .slash-name {
+    font-weight: inherit;
+  }
 }
 .tab {
   padding: 6px 0;

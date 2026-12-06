@@ -85,16 +85,19 @@ node bin\vocorum.js setup
 
 ## 2. Sign in on a device
 
-Setup printed a pairing link. For more devices, on the hub:
+Setup printed a pairing link and a QR code for your first device. After that, add
+devices from any device that is signed in: **Settings, Devices, Add a device** shows a
+QR code and a short code (it works once, for ten minutes). On the hub computer of a hub
+you tried open, its own browser is signed in already, so start there.
 
-```bash
-vocorum pair my-phone
-```
+**With the Vocorum app** (desktop, iPhone or iPad): open it and choose **Scan QR code**
+or **Enter code**. That is all: the app checks the hub's certificate by itself and needs
+no profile, DNS or passkey steps. A browser that is signed in on the same device can hand
+over in one tap: Add a device, **Open in app**.
 
-The link works once, for 30 minutes. On the device, connected to your private
-network:
+**In a browser**, on the device, connected to your private network:
 
-1. Scan the QR code or open the link. It opens the hub's setup page.
+1. Scan the QR code with the camera, or open the link. It opens the hub's setup page.
 2. Install the certificate so the device trusts your hub:
    - **iPhone or iPad:** download the profile, then Settings, Profile
      Downloaded, Install. Then Settings, General, About, Certificate Trust
@@ -111,10 +114,8 @@ network:
 
 Next time, the device signs in with its passkey.
 
-**Using the desktop or iPhone app instead?** Run
-`vocorum pair my-laptop --app` and open the link on that device. The
-app needs no certificate, DNS or passkey steps: the link tells it which
-certificate to trust. See [apps/desktop/README.md](../apps/desktop/README.md).
+From a terminal on the hub, `vocorum pair my-phone` prints the same kind of link
+(`--app` for the app, see [apps/desktop/README.md](../apps/desktop/README.md)).
 
 Using the Vocorum app on the hub computer itself (or on Windows when the hub runs
 in WSL)? Run `vocorum pair <name> --here` and open the link on that computer.

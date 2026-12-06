@@ -3,7 +3,8 @@
 // The index keeps no copy of the text (the twin has it): snippets for a page
 // of results are cut from the twin's messages.
 // Query syntax follows Discord: free text, "exact phrases", from:, in:,
-// has:file|image|link|pin, mentions:me, before:, after:, during: (YYYY-MM-DD).
+// has:file|image|video|media|link|pin, mentions:me, before:, after:, during: (YYYY-MM-DD). As
+// Discord's tabs: media is pictures and videos, file the other files, attachment any of them.
 
 import { getMessageVisibleText } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -21,6 +22,7 @@ const SCHEMA = [
     ts INTEGER NOT NULL,
     has_file INTEGER NOT NULL,
     has_image INTEGER NOT NULL,
+    has_video INTEGER NOT NULL,
     has_link INTEGER NOT NULL,
     pinned INTEGER NOT NULL
   )`,
@@ -34,7 +36,8 @@ const SCHEMA = [
 // Bumped when what the index stores changes: the index is rebuilt once.
 // 3: FTS rows keyed by the message id as rowid (deletes were full scans).
 // 4: no copy of the text in the index, integer keys (half the size).
-const INDEX_VERSION = '4'
+// 5: videos apart (has_video), and has_file only for files that are neither picture nor video.
+const INDEX_VERSION = '5'
 // A Workspace Board's carrier message is not in the chat, so it never counts as a mention.
 const NOT_CARRIER = 'message_id NOT IN (SELECT message FROM panels)'
 // Mentions a person dismissed are gone from their list and counts on every device. Kept apart
@@ -43,6 +46,8 @@ const DISMISSALS = 'CREATE TABLE IF NOT EXISTS mention_dismissals (user_id TEXT 
 const NOT_DISMISSED = 'NOT EXISTS (SELECT 1 FROM mention_dismissals d WHERE d.user_id = message_mentions.user_id AND d.message_id = message_mentions.message_id)'
 const META = `CREATE TABLE IF NOT EXISTS search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 const TOTAL_CAP = 5000
+// The app asks has:media and a has:file without pictures only of a hub that says so.
+export const SEARCH_MEDIA_FEATURE = 'search-media'
 
 type Row = {
   id: string
@@ -131,6 +136,17 @@ function bodyOf(row: Pick<Row, 'content' | 'components' | 'embeds' | 'attachment
   const visible = getMessageVisibleText({ content: row.content, components })
   const body = [visible, ...embeds.flatMap((e) => [e.title ?? '', e.description ?? '']), ...attachments.map((a) => a.filename ?? '')].join('\n').trim()
   return { components, attachments, visible, body }
+}
+
+// What an attachment is, by its type or, without one, its name.
+const IMAGE = /\.(?:png|jpe?g|gif|webp|avif|bmp|svg|heic)$/i
+const VIDEO = /\.(?:mp4|mov|webm|mkv|m4v|avi)$/i
+export function fileKind(a: { filename?: string; content_type?: string }): 'image' | 'video' | 'file' {
+  // A type that says nothing (none, or bytes) leaves it to the name.
+  const type = a.content_type && a.content_type !== 'application/octet-stream' ? a.content_type : ''
+  if (type.startsWith('image/') || (!type && IMAGE.test(a.filename ?? ''))) return 'image'
+  if (type.startsWith('video/') || (!type && VIDEO.test(a.filename ?? ''))) return 'video'
+  return 'file'
 }
 
 // About 16 words around the first hit, hits marked **like this**, … where text was cut.
@@ -280,11 +296,15 @@ export class SearchIndex {
     const { components, attachments, visible, body } = bodyOf(row)
     const mentioned = [...new Set([...[...`${row.content}\n${visible}`.matchAll(/<@!?(\d{5,20})>/g)].map((m) => m[1]!), ...listedMentions(row.mentions), ...everyone])].filter((id) => id !== row.authorId)
     const media = JSON.stringify(components)
+    const kinds = attachments.map(fileKind)
+    // A media gallery's items: videos by their type, the rest pictures.
+    const gallery = media.includes('"type":12')
+    const galleryVideo = gallery && /"content_type":"video\//.test(media)
     return [
       {
-        sql: `INSERT INTO message_index (id, channel_id, author_id, bot, ts, has_file, has_image, has_link, pinned)
-              VALUES (CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(id) DO UPDATE SET has_file = excluded.has_file, has_image = excluded.has_image, has_link = excluded.has_link,
+        sql: `INSERT INTO message_index (id, channel_id, author_id, bot, ts, has_file, has_image, has_video, has_link, pinned)
+              VALUES (CAST(? AS INTEGER), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(id) DO UPDATE SET has_file = excluded.has_file, has_image = excluded.has_image, has_video = excluded.has_video, has_link = excluded.has_link,
                 pinned = excluded.pinned`,
         args: [
           row.id,
@@ -292,8 +312,9 @@ export class SearchIndex {
           row.authorId,
           bot ? 1 : 0,
           row.timestamp.getTime(),
-          attachments.length > 0 || media.includes('"type":13') ? 1 : 0,
-          attachments.some((a) => a.content_type?.startsWith('image/')) || media.includes('"type":12') ? 1 : 0,
+          kinds.includes('file') || media.includes('"type":13') ? 1 : 0,
+          kinds.includes('image') || (gallery && !galleryVideo) ? 1 : 0,
+          kinds.includes('video') || galleryVideo ? 1 : 0,
           /https?:\/\//.test(body) ? 1 : 0,
           row.pinned ? 1 : 0,
         ],
@@ -337,8 +358,8 @@ export class SearchIndex {
       args.push(...scope)
     }
     for (const has of query.has) {
-      const column = { file: 'has_file', attachment: 'has_file', image: 'has_image', link: 'has_link', pin: 'pinned', pinned: 'pinned' }[has]
-      if (column) where.push(`i.${column} = 1`)
+      const test = { file: 'i.has_file = 1', image: 'i.has_image = 1', video: 'i.has_video = 1', media: '(i.has_image = 1 OR i.has_video = 1)', attachment: '(i.has_file = 1 OR i.has_image = 1 OR i.has_video = 1)', link: 'i.has_link = 1', pin: 'i.pinned = 1', pinned: 'i.pinned = 1' }[has]
+      if (test) where.push(test)
     }
     if (query.mentionsMe) {
       where.push(`i.id IN (SELECT CAST(message_id AS INTEGER) FROM message_mentions WHERE user_id = ? AND ${NOT_DISMISSED})`)

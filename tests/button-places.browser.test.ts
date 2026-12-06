@@ -63,9 +63,9 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   {
     name: 'pair-device',
     open: (p, size) => settings(p, size, 'Devices'),
-    buttons: (p) => p.getByRole('button', { name: 'Pair another device' }),
-    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Pair another device' }) }).locator('.settings-note'),
-    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Pair another device' }) }),
+    buttons: (p) => p.getByRole('button', { name: 'Add a device' }),
+    text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }).locator('.settings-note'),
+    crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Add a device' }) }),
   },
   {
     name: 'roles',

@@ -25,7 +25,8 @@ for arg in "$@"; do
 done
 
 say() { printf '\n%s\n' "$*"; }
-fail() { printf '\n%s\n' "$*" >&2; exit 1; }
+# Every failure says why and its one fix; every step by hand is in Advanced setup (docs/install.md).
+fail() { printf '\n%s\nEvery step by hand: https://github.com/Xipzer/vocorum/blob/main/docs/install.md\n' "$*" >&2; exit 1; }
 
 # Node 22.16 or newer, from the PATH or from an earlier run of this script.
 node_ok() {

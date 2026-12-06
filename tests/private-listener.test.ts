@@ -13,9 +13,9 @@ import { promisify } from 'node:util'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
-import { answerDns, assertSpecificAddress, inCidr } from '../src/private-listener.ts'
+import { answerDns, assertSpecificAddress, enrolPage, inCidr } from '../src/private-listener.ts'
 import { SoftAuthenticator } from './authenticator.ts'
-import { startTestHub } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub } from './helpers.ts'
 
 const NAME = 'hub.home.arpa'
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -141,7 +141,7 @@ test('setup page: a pairing code opens the app on pairing, and each step shows a
   expect(iphone.indexOf('/vocorum-mac.mobileconfig')).toBeGreaterThan(iphone.indexOf('<details>'))
   const mac = await (await fetch(`http://127.0.0.1:${port}/`, { headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' } })).text()
   expect(mac.indexOf('/vocorum-mac.mobileconfig')).toBeLessThan(mac.indexOf('<details>'))
-  // Anything but a 10-character code is ignored, never echoed.
+  // Anything but a 6- or 10-character code is ignored, never echoed.
   const bad = await (await fetch(`http://127.0.0.1:${port}/?code=%22%3E%3Cscript%3E`)).text()
   expect(bad).not.toContain('#pair=')
   expect(bad).not.toContain('<script')
@@ -151,6 +151,75 @@ test('setup page: a pairing code opens the app on pairing, and each step shows a
   expect(tick.headers['content-type']).toBe('image/svg+xml')
   expect(tick.headers['set-cookie']).toBeUndefined()
   expect(tick.body.toString()).toContain('<svg')
+})
+
+test('Add a device: a short code, a QR the app can check the hub with, and word of which device used it', async () => {
+  const owner = await pairedDevice(hub, 'laptop')
+  const added = await owner.json('/client/devices/pair', { method: 'POST', json: {} })
+  expect(added.code).toMatch(/^[A-Z2-9]{6}$/)
+  expect(added.hub).toEqual({ name: NAME, short: NAME })
+  const fp = crypto.createHash('sha256').update(new crypto.X509Certificate(ca).raw).digest('hex')
+  const http = hub.privateListener!.httpPort!
+  const qr = new URL(added.qr)
+  expect(`${qr.origin}${qr.pathname}`).toBe(`http://127.0.0.1:${http}/`)
+  // The QR and the app link carry the full code, which the hub-wide cap on typed codes never blocks.
+  const full = qr.searchParams.get('code')!
+  expect(full).toMatch(/^[A-Z2-9]{10}$/)
+  expect(Object.fromEntries(qr.searchParams)).toEqual({ code: full, h: NAME, p: String(hub.privateListener!.port), fp })
+  expect(Object.fromEntries(new URL(added.app_link).searchParams)).toEqual({ h: NAME, a: '127.0.0.1', p: String(hub.privateListener!.port), hp: String(http), fp, c: full })
+  // The setup page the QR opens leads to the app; a typed code finds the same facts here.
+  const page = await (await fetch(added.qr)).text()
+  expect(page.indexOf('Open in the Vocorum app')).toBeLessThan(page.indexOf('<h2>'))
+  expect(page).toContain(`href="vocorum://pair?`)
+  expect(await (await fetch(`http://127.0.0.1:${http}/vocorum-hub.json`)).json()).toEqual({ name: NAME, short: NAME, address: '127.0.0.1', port: hub.privateListener!.port, httpPort: http, fingerprint: fp })
+
+  // Waiting, then used by an app that names itself.
+  expect(await owner.json('/client/devices/pair/outcome', { method: 'POST', json: { code: added.code } })).toEqual({ state: 'ready', device: null })
+  const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  const registered = await fetch(`${hub.localUrl}/client/auth/app/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': LOGIN }, body: JSON.stringify({ code: added.code.toLowerCase(), publicKey, name: 'iPad' }) })
+  expect(registered.status).toBe(200)
+  expect(((await registered.json()) as { device: { name: string } }).device.name).toBe('iPad')
+  expect(await owner.json('/client/devices/pair/outcome', { method: 'POST', json: { code: added.code } })).toEqual({ state: 'used', device: 'iPad' })
+  // Only whoever made the code hears of it: for anyone else it is as good as expired.
+  expect(await hub.store.pairingOutcome(added.code, 'someone-else')).toEqual({ state: 'expired', device: null })
+  // A name given when the code was made wins over the device's own.
+  const named = await owner.json('/client/devices/pair', { method: 'POST', json: { name: 'Kitchen tablet' } })
+  const second = await fetch(`${hub.localUrl}/client/auth/app/register`, { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': LOGIN }, body: JSON.stringify({ code: named.code, publicKey, name: 'iPad' }) })
+  expect(((await second.json()) as { device: { name: string } }).device.name).toBe('Kitchen tablet')
+})
+
+test('a hub on a Tailscale name asks for no hosts file or DNS profile step', () => {
+  const page = (hostsLine: string, userAgent: string) => enrolPage({ appUrl: 'https://x', fingerprint: 'AA', hostsLine, code: null, userAgent })
+  for (const ua of ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)', 'Mozilla/5.0 (Windows NT 10.0)']) {
+    const tailnet = page('100.64.1.2 box.tail1234.ts.net', ua)
+    expect(tailnet).not.toContain('/etc/hosts')
+    expect(tailnet).not.toContain('hosts file')
+    expect(tailnet).not.toContain('Vocorum names')
+    expect(page('10.0.0.2 hub.home.arpa', ua)).toMatch(/\/etc\/hosts|hosts file|Vocorum names/)
+  }
+})
+
+test('a code that did not work says why: never made here, already used, or expired', async () => {
+  const publicKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  await expect(hub.auth.registerApp({ code: 'QQQQQQ', publicKey }, '10.8.0.1')).rejects.toThrow('Unknown pairing code')
+  const used = (await hub.store.createDevicePairing('')).short
+  await hub.auth.registerApp({ code: used, publicKey }, '10.8.0.2')
+  await expect(hub.auth.registerApp({ code: used, publicKey }, '10.8.0.3')).rejects.toThrow('Pairing code already used')
+  const old = (await hub.store.createDevicePairing('', { ttlMs: -1 })).short
+  await expect(hub.auth.registerApp({ code: old, publicKey }, '10.8.0.4')).rejects.toThrow('Pairing code expired')
+})
+
+test('wrong typed codes from many peers together are limited, and the QR code still works', async () => {
+  for (let i = 0; i < 30; i++) hub.auth.noteWrongCode(`10.9.0.${i}`)
+  const { code, short } = await hub.store.createDevicePairing('')
+  expect(short).toMatch(/^[A-Z0-9]{6}$/)
+  const publicKey = () => crypto.generateKeyPairSync('ed25519').publicKey.export({ format: 'jwk' }).x as string
+  await expect(hub.auth.registerApp({ code: short, publicKey: publicKey() }, '10.9.1.1')).rejects.toThrow(/Scan the QR code instead/)
+  // Many peers guessing cannot stop the QR or the app link, which carry the full code.
+  const paired = await hub.auth.registerApp({ code, publicKey: publicKey() }, '10.9.1.1')
+  expect(paired.device.name).toBe('New device')
+  // One use for both: the typed code went with it.
+  expect(await hub.store.findPairing(short)).toBeNull()
 })
 
 test('connections from outside the allowed networks are dropped', async () => {

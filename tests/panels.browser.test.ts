@@ -198,7 +198,7 @@ test.skipIf(!ready)('search: Ctrl+F opens the panel, filters work, a result jump
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.locator('.chat-title', { hasText: 'kimaki' }).waitFor()
   await page.keyboard.press('Control+f')
-  const box = page.getByPlaceholder('Search messages')
+  const box = page.getByRole('textbox', { name: 'Search messages' })
   await box.fill('flamingo in:#kimaki')
   const result = page.locator('.result', { hasText: 'flamingo' })
   await result.waitFor()
@@ -220,7 +220,7 @@ test.skipIf(!ready)('search: a result that starts with a mention shows the name,
   const name = await mention.textContent()
   expect(name).toMatch(/^@\D/)
   await page.keyboard.press('Control+f')
-  await page.getByPlaceholder('Search messages').fill('heron')
+  await page.getByRole('textbox', { name: 'Search messages' }).fill('heron')
   const snippet = page.locator('.result .snippet', { hasText: 'heron' })
   await snippet.waitFor()
   await expect(snippet.textContent()).resolves.toBe(`${name} the heron survey is in #kimaki`)
@@ -565,14 +565,15 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
     await page.waitForTimeout(350)
   }
   const start = await width()
-  // The user panel and the composer make one bar: their top rules line up.
+  // The user panel and the composer make a pair: their bottom rules line up.
   {
-    // The dock: composer and user panel are the same height, tops level, 8px from their edges.
+    // The dock: composer and user panel end level, 8px from their edges, at Discord's heights
+    // (58 and 56).
     const panelBox = (await page.locator('.user-panel').boundingBox())!
     const footerBox = (await page.locator('.footer').boundingBox())!
     const chatBox = (await page.locator('.chat').boundingBox())!
-    expect(Math.round(panelBox.y)).toBe(Math.round(footerBox.y))
-    expect(Math.round(panelBox.height)).toBe(Math.round(footerBox.height))
+    expect(Math.round(panelBox.y + panelBox.height)).toBe(Math.round(footerBox.y + footerBox.height))
+    expect([Math.round(panelBox.height), Math.round(footerBox.height)]).toEqual([56, 58])
     expect(Math.round(panelBox.x)).toBe(8)
     expect(Math.round(footerBox.x - chatBox.x)).toBe(8)
     expect(Math.round(chatBox.x + chatBox.width - footerBox.x - footerBox.width)).toBe(8)
@@ -684,10 +685,11 @@ test.skipIf(!ready)('thread card: the message that started a thread carries its 
   await page.locator('.chat:not(.split) .chat-title', { hasText: 'kimaki' }).waitFor()
   await expect(split.locator('.thread-card').count()).resolves.toBe(0)
   {
-    // Every dock piece: same height, same bottom, and 16px between neighbours (8 + 8).
+    // Every dock piece: the same bottom, Discord's heights (the panel 56, each box 58), and 16px
+    // between neighbours (8 + 8).
     const boxes = await Promise.all(['.user-panel', '.chat:not(.split) .footer', '.split-panel .footer'].map(async (sel) => (await page.locator(sel).boundingBox())!))
     expect(new Set(boxes.map((b) => Math.round(b.y + b.height))).size).toBe(1)
-    expect(new Set(boxes.map((b) => Math.round(b.height))).size).toBe(1)
+    expect(boxes.map((b) => Math.round(b.height))).toEqual([56, 58, 58])
     expect(Math.round(boxes[1]!.x - boxes[0]!.x - boxes[0]!.width)).toBe(16)
     expect(Math.round(boxes[2]!.x - boxes[1]!.x - boxes[1]!.width)).toBe(16)
   }
@@ -2207,7 +2209,7 @@ test.skipIf(!ready)('sign-in: a bad pairing code shows in the field label, in pl
   await p.getByRole('button', { name: 'Pair this device' }).click()
   const label = p.locator('.login-label.bad')
   await label.waitFor()
-  expect(await label.textContent()).toBe('Pairing code · Expired, used or not found. Ask for a new one.')
+  expect(await label.textContent()).toBe('Pairing code · That code is not right. Check it against the other screen.')
   await ctx.close()
 }, 60_000)
 
@@ -2234,8 +2236,8 @@ test.skipIf(!ready)('a server with no channels welcomes the owner with first ste
   // An earlier test may have left Overview as the last view; ask for a channel that isn't there.
   await visit(p, `${origin}/#/c/1`)
   await p.getByRole('heading', { name: /Welcome to/ }).waitFor()
-  for (const step of ['Connect a machine', 'Move from Discord', 'Pair another device', 'Invite people']) await p.locator('.welcome-step', { hasText: step }).waitFor()
-  await p.locator('.welcome-step', { hasText: 'Pair another device' }).click()
+  for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await p.locator('.welcome-step', { hasText: step }).waitFor()
+  await p.locator('.welcome-step', { hasText: 'Add a device' }).click()
   await p.locator('.settings-layer').getByText('Devices').first().waitFor()
   await p.close()
 }, 60_000)
@@ -2254,11 +2256,11 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
     await r.fulfill({ json: j })
   })
   await visit(p, `${origin}/#/c/${general}`)
-  for (const step of ['Connect a machine', 'Move from Discord', 'Pair another device', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
-  // Opened at this computer's own address: the way to add devices is named, and a code can still be made.
-  await p.locator('.channel-start .welcome-step', { hasText: 'Pair another device' }).click()
-  await p.locator('.settings-layer').getByText('vocorum setup', { exact: true }).waitFor()
-  await p.locator('.settings-layer').getByRole('button', { name: 'Pair another device' }).waitFor()
+  for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
+  // A hub with no private network: Add a device says no other device can reach it yet.
+  await p.locator('.channel-start .welcome-step', { hasText: 'Add a device' }).click()
+  await p.locator('.settings-layer').getByRole('button', { name: 'Add a device' }).click()
+  await p.locator('.settings-layer').getByText(/No other device can reach this hub yet/).waitFor()
   await p.close()
 }, 60_000)
 

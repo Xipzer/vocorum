@@ -13,7 +13,7 @@
 import crypto from 'node:crypto'
 import type http from 'node:http'
 import type { AuthenticationResponseJSON, AuthenticatorTransportFuture, RegistrationResponseJSON } from '@simplewebauthn/server'
-import type { DeviceRow, HubStore } from './store.ts'
+import { isShortCode, type DeviceRow, type HubStore } from './store.ts'
 
 // __Host-: only ever sent back to this exact host, over HTTPS, for path /.
 export const SESSION_COOKIE = '__Host-hub_session'
@@ -30,11 +30,18 @@ const APP_SESSION_TTL_MS = 12 * 3600_000
 // What an app signs: this prefix, the challenge and its key id, one per line.
 export const APP_LOGIN_PREFIX = 'vocorum-app-login'
 export const APP_APPROVE_PREFIX = 'vocorum-app-approve'
-// Wrong codes per peer (address plus verified Tailscale login). No global
-// lock: one peer must never be able to stop everyone else from pairing, and
-// single-use ~49-bit codes that expire make guessing hopeless anyway.
+// Wrong codes per peer (address plus verified Tailscale login). Full codes have no global lock: one
+// peer must never be able to stop everyone else from pairing, and single-use ~49-bit codes that
+// expire make guessing hopeless anyway. Typed 6-character codes (~29 bits) also have a hub-wide cap,
+// so many peers cannot share their guesses; the QR and app link carry the full code and stay usable.
+// The name a device gives itself when its code left it to the device (Add a device).
+const ownName = (name: unknown) => (typeof name === 'string' && name.trim() ? name.trim().replace(/\s+/g, ' ').slice(0, 64) : 'New device')
+
 const PAIRING_FAILURE_LIMIT = 10
+// Across every peer, for typed codes only: 30 wrong in 10 minutes.
+const PAIRING_FAILURE_HUB_LIMIT = 30
 const PAIRING_FAILURE_WINDOW_MS = 10 * 60_000
+const TYPED_LOCKED = 'Too many wrong codes were typed on this hub. Scan the QR code instead, or wait 10 minutes.'
 
 // Loaded on first use: it is ~25 MB of resident memory the idle hub does not need.
 const webauthn = () => import('@simplewebauthn/server')
@@ -189,8 +196,9 @@ export class HubAuth {
   }
 
   // Before any look at a pairing code: a locked-out peer learns nothing about codes.
-  checkPairingLock(peer: string) {
+  checkPairingLock(peer: string, code?: unknown) {
     if (this.pairingLocked(peer)) throw new HttpError(429, 'Too many wrong pairing codes. Wait 10 minutes.')
+    if (typeof code === 'string' && isShortCode(code) && this.typedLocked()) throw new HttpError(429, TYPED_LOCKED)
   }
 
   // One peer guessing codes cannot lock everyone else out of pairing.
@@ -204,19 +212,26 @@ export class HubAuth {
     return (this.pairingFailures.get(peer)?.length ?? 0) >= PAIRING_FAILURE_LIMIT
   }
 
+  // Typed codes, every peer together (pairingLocked has just dropped old failures).
+  private typedLocked() {
+    let all = 0
+    for (const times of this.pairingFailures.values()) all += times.length
+    return all >= PAIRING_FAILURE_HUB_LIMIT
+  }
+
   // POST /client/auth/register/options {code}
-  async registrationOptions(origin: string, body: { code?: unknown }, peer = '') {
-    if (this.pairingLocked(peer)) throw new HttpError(429, 'Too many wrong pairing codes. Wait 10 minutes.')
+  async registrationOptions(origin: string, body: { code?: unknown; name?: unknown }, peer = '') {
+    this.checkPairingLock(peer, body.code)
     const pairing = typeof body.code === 'string' ? await this.store.findPairing(body.code) : null
     if (!pairing) {
       this.noteWrongCode(peer)
-      throw new HttpError(403, 'Unknown or expired pairing code')
+      throw new HttpError(403, await this.codeProblem(body.code))
     }
     const options = await (await webauthn()).generateRegistrationOptions({
       rpName: this.options.rpName,
       rpID: new URL(origin).hostname,
-      userName: `${pairing.userId ?? 'owner'} (${pairing.deviceName})`,
-      userDisplayName: pairing.deviceName,
+      userName: `${pairing.userId ?? 'owner'} (${pairing.deviceName || ownName(body.name)})`,
+      userDisplayName: pairing.deviceName || ownName(body.name),
       attestationType: 'none',
       authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
     })
@@ -225,7 +240,7 @@ export class HubAuth {
       kind: 'register',
       origin,
       codeHash: pairing.codeHash,
-      deviceName: pairing.deviceName,
+      deviceName: pairing.deviceName || ownName(body.name),
       userId: pairing.userId,
       expiresAt: Date.now() + CHALLENGE_TTL_MS,
     })
@@ -248,6 +263,7 @@ export class HubAuth {
     // Single use: a second enrollment with the same code fails here.
     if (!challenge.codeHash || !(await this.store.consumePairing(challenge.codeHash))) throw new HttpError(403, 'Pairing code already used or expired')
     const device = await this.store.createDevice(challenge.deviceName ?? 'device', challenge.userId ?? null)
+    await this.store.notePairingDevice(challenge.codeHash, device.id)
     const { credential } = verification.registrationInfo
     await this.store.addCredential({ id: credential.id, deviceId: device.id, publicKey: credential.publicKey, counter: credential.counter, transports: credential.transports ?? [] })
     const session = await this.store.createSession(device.id, SESSION_TTL_MS)
@@ -309,10 +325,16 @@ export class HubAuth {
   // Whether a pairing code is valid now, without using it. Wrong codes count
   // toward the same per-peer limit as pairing.
   async pairingCodeValid(code: string, peer: string) {
-    if (this.pairingLocked(peer)) throw new HttpError(429, 'Too many wrong pairing codes. Wait 10 minutes.')
+    this.checkPairingLock(peer, code)
     if (await this.store.findPairing(code)) return true
     this.noteWrongCode(peer)
     return false
+  }
+
+  // Why a code did not work, in words the screens turn into the one fix (web/src/login.ts).
+  private async codeProblem(code: unknown) {
+    const state = typeof code === 'string' ? await this.store.codeState(code) : 'unknown'
+    return state === 'expired' ? 'Pairing code expired' : state === 'used' ? 'Pairing code already used' : 'Unknown pairing code'
   }
 
   noteWrongCode(peer: string) {
@@ -324,18 +346,19 @@ export class HubAuth {
   // approvalKey (optional): a public key held behind Touch ID, Face ID or
   // Windows Hello (P-256 point, or RSA SubjectPublicKeyInfo; see approvalPublicKey). Only then can the app approve
   // requests. It is set at pairing only: a stolen session cannot add one.
-  async registerApp(body: { code?: unknown; publicKey?: unknown; approvalKey?: unknown }, peer = '') {
+  async registerApp(body: { code?: unknown; publicKey?: unknown; approvalKey?: unknown; name?: unknown }, peer = '') {
     const publicKey = typeof body.publicKey === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.publicKey) ? Buffer.from(body.publicKey, 'base64url') : null
     if (!publicKey || publicKey.length !== 32) throw new HttpError(400, 'publicKey must be a raw Ed25519 key, 32 bytes base64url')
     const approvalKey = body.approvalKey === undefined || body.approvalKey === null ? null : parseApprovalKey(body.approvalKey)
-    if (this.pairingLocked(peer)) throw new HttpError(429, 'Too many wrong pairing codes. Wait 10 minutes.')
+    this.checkPairingLock(peer, body.code)
     const pairing = typeof body.code === 'string' ? await this.store.findPairing(body.code) : null
     if (!pairing) {
       this.noteWrongCode(peer)
-      throw new HttpError(403, 'Unknown or expired pairing code')
+      throw new HttpError(403, await this.codeProblem(body.code))
     }
     if (!(await this.store.consumePairing(pairing.codeHash))) throw new HttpError(403, 'Pairing code already used or expired')
-    const device = await this.store.createDevice(pairing.deviceName, pairing.userId, 'app')
+    const device = await this.store.createDevice(pairing.deviceName || ownName(body.name), pairing.userId, 'app')
+    await this.store.notePairingDevice(pairing.codeHash, device.id)
     const keyId = crypto.randomBytes(16).toString('base64url')
     await this.store.addAppKey(keyId, device.id, publicKey, approvalKey)
     return { device: { id: device.id, name: device.name, userId: device.userId }, keyId }

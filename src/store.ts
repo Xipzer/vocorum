@@ -327,6 +327,10 @@ export class HubStore {
     // Several people: devices and pairing codes belong to a user (NULL: the owner).
     await this.addColumn('devices', 'user_id', 'TEXT')
     await this.addColumn('pairings', 'user_id', 'TEXT')
+    // The device a code made, so the screen that showed the code can say it was used.
+    await this.addColumn('pairings', 'device_id', 'TEXT')
+    // Add a device: a 6-character code to type beside the full code, which the QR and app link carry.
+    await this.addColumn('pairings', 'short_hash', 'TEXT')
     await this.addColumn('profiles', 'show_presence', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'show_activity', 'INTEGER NOT NULL DEFAULT 1')
     await this.addColumn('profiles', 'tailscale_login', 'TEXT')
@@ -747,25 +751,58 @@ export class HubStore {
   // --- devices and pairing
 
   // userId: who the new device belongs to (null: the owner). An invite for a new person lasts longer.
+  // A device name of '' lets the device name itself when it pairs.
   async createPairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000 }: { userId?: string | null; ttlMs?: number } = {}): Promise<string> {
-    // 10 characters of Crockford-ish base32: ~50 bits, single use, 10 minutes.
-    const alphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
-    const code = Array.from(crypto.randomBytes(10), (byte) => alphabet[byte % alphabet.length]).join('')
-    await this.db.execute({ sql: 'INSERT INTO pairings (code_hash, device_name, expires_at, user_id) VALUES (?, ?, ?, ?)', args: [sha256(normalizeCode(code)), deviceName, Date.now() + ttlMs, userId] })
-    return code
+    // 10 characters of Crockford-ish base32: ~50 bits, single use.
+    for (;;) {
+      const code = randomCode(10)
+      const added = await this.db.execute({ sql: 'INSERT OR IGNORE INTO pairings (code_hash, device_name, expires_at, user_id) VALUES (?, ?, ?, ?)', args: [sha256(code), deviceName, Date.now() + ttlMs, userId] })
+      if (added.rowsAffected) return code
+    }
+  }
+
+  // Add a device: the full code (QR, app link) and a 6-character one (~29 bits) a person types from
+  // another screen, both for the same single use. Only typed codes come under the hub-wide guess cap,
+  // so many peers guessing can never stop a QR or a link from working.
+  async createDevicePairing(deviceName: string, { userId = null, ttlMs = 10 * 60_000 }: { userId?: string | null; ttlMs?: number } = {}): Promise<{ code: string; short: string }> {
+    const code = await this.createPairing(deviceName, { userId, ttlMs })
+    for (;;) {
+      const short = randomCode(SHORT_CODE_LENGTH)
+      const taken = await this.rows('SELECT 1 FROM pairings WHERE short_hash = ? AND used_at IS NULL AND expires_at > ?', [sha256(short), Date.now()])
+      if (taken.length) continue
+      await this.db.execute({ sql: 'UPDATE pairings SET short_hash = ? WHERE code_hash = ?', args: [sha256(short), sha256(code)] })
+      return { code, short }
+    }
+  }
+
+  async notePairingDevice(codeHash: string, deviceId: string) {
+    await this.db.execute({ sql: 'UPDATE pairings SET device_id = ? WHERE code_hash = ?', args: [deviceId, codeHash] })
+  }
+
+  // What became of a code someone was shown: still waiting, used (by which device), or expired.
+  async pairingOutcome(code: string, userId: string | null): Promise<{ state: 'ready' | 'used' | 'expired'; device: string | null }> {
+    const [row] = await this.rows(`SELECT p.used_at, p.expires_at, p.user_id, d.name FROM pairings p LEFT JOIN devices d ON d.id = p.device_id WHERE p.${codeColumn(code)} = ?`, [sha256(normalizeCode(code))])
+    if (!row || (row['user_id'] == null ? null : String(row['user_id'])) !== userId) return { state: 'expired', device: null }
+    if (row['used_at'] != null) return { state: 'used', device: row['name'] == null ? null : String(row['name']) }
+    return { state: Number(row['expires_at']) > Date.now() ? 'ready' : 'expired', device: null }
   }
 
   async findPairing(code: string): Promise<{ codeHash: string; deviceName: string; userId: string | null } | null> {
-    const codeHash = sha256(normalizeCode(code))
-    const [row] = await this.rows('SELECT * FROM pairings WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?', [codeHash, Date.now()])
-    return row ? { codeHash, deviceName: String(row['device_name']), userId: row['user_id'] == null ? null : String(row['user_id']) } : null
+    const [row] = await this.rows(`SELECT * FROM pairings WHERE ${codeColumn(code)} = ? AND used_at IS NULL AND expires_at > ?`, [sha256(normalizeCode(code)), Date.now()])
+    return row ? { codeHash: String(row['code_hash']), deviceName: String(row['device_name']), userId: row['user_id'] == null ? null : String(row['user_id']) } : null
   }
 
   // What became of a pairing code: still usable, used, or expired (or unknown, counted as expired).
   async pairingState(code: string): Promise<'ready' | 'used' | 'expired'> {
-    const [row] = await this.rows('SELECT used_at, expires_at FROM pairings WHERE code_hash = ?', [sha256(normalizeCode(code))])
-    if (row?.['used_at'] != null) return 'used'
-    return row && Number(row['expires_at']) > Date.now() ? 'ready' : 'expired'
+    return (await this.codeState(code)).replace('unknown', 'expired') as 'ready' | 'used' | 'expired'
+  }
+
+  // The same, telling apart a code this hub never made (or replaced) from one that expired.
+  async codeState(code: string): Promise<'ready' | 'used' | 'expired' | 'unknown'> {
+    const [row] = await this.rows(`SELECT used_at, expires_at FROM pairings WHERE ${codeColumn(code)} = ?`, [sha256(normalizeCode(code))])
+    if (!row) return 'unknown'
+    if (row['used_at'] != null) return 'used'
+    return Number(row['expires_at']) > Date.now() ? 'ready' : 'expired'
   }
 
   async consumePairing(codeHash: string): Promise<boolean> {
@@ -902,6 +939,13 @@ export class HubStore {
     }
   }
 }
+
+const SHORT_CODE_LENGTH = 6
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
+const randomCode = (length: number) => Array.from(crypto.randomBytes(length), (byte) => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('')
+/** A typed Add a device code (6 characters), as against a full one. */
+export const isShortCode = (code: string) => normalizeCode(code).length === SHORT_CODE_LENGTH
+const codeColumn = (code: string) => (isShortCode(code) ? 'short_hash' : 'code_hash')
 
 export function normalizeCode(code: string) {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '')

@@ -18,7 +18,7 @@
 
 /* Phone type and sizes, measured from Discord on iPhone (1pt = 1 CSS px): 14pt categories
    44.8pt below the row above and 39pt above the next, a 14.7pt "#", 48pt server icons 12pt
-   apart, a 56pt user panel, a 57pt composer and a 13pt header subtitle. */
+   apart, a 56pt user panel, a 57pt composer and a 12pt header sub-line. */
 @media (max-width: 767px) {
   :root {
     --dock-h: 56px;
@@ -45,7 +45,7 @@
     height: 48px;
   }
   .chat-sub {
-    font-size: 13px;
+    font: var(--chat-sub-font);
   }
 }
 
@@ -78,7 +78,7 @@
 .system-pop {
   position: fixed;
   left: 8px;
-  bottom: calc(var(--dock-h) + 16px + env(safe-area-inset-bottom));
+  bottom: calc(var(--panel-h) + 16px + env(safe-area-inset-bottom));
   width: min(320px, calc(100vw - 16px));
   display: none;
   flex-direction: column;

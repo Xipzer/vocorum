@@ -1,6 +1,6 @@
 // Chat text uses the whole lane at every window size, as in Discord: a paragraph, the steps, a
-// quote, a code block, a relay line, a forward and the message box end 40px from the lane's right
-// edge (Discord's 30px of message padding and its 10px scrollbar gutter), on a 4K screen too.
+// quote, a code block, a relay line, a forward and the message box end 26px from the lane's right
+// edge (Discord's 16px of message padding and our 10px scrollbar gutter), on a 4K screen too.
 // Embeds and pictures keep Discord's own sizes. Needs `pnpm build:web` and a Playwright Chromium.
 //
 // FULL_WIDTH_DIST  another build's web/dist, drawn with the same thread for stills (checks skipped)
@@ -29,7 +29,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
 const ready = Boolean(executablePath) && fs.existsSync(path.join(webDir, 'index.html'))
 
 // Discord's text ends this far from the lane's right edge.
-const PAD = 40
+const PAD = 26
 
 function png(width: number, height: number) {
   const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })

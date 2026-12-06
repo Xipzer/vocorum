@@ -3,12 +3,13 @@
   position: fixed;
   z-index: 100;
   pointer-events: none;
-  padding: 6px 10px;
+  min-height: var(--tooltip-h);
+  padding: var(--tooltip-pad);
   border-radius: var(--r-control);
   border: 1px solid var(--float-line, var(--line-raised));
   background: var(--float-bg, var(--bg-4));
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
-  font: 500 14px/18px var(--font);
+  font: var(--tooltip-font);
   color: var(--tip-text, var(--text-strong));
   white-space: nowrap;
   transform: translate(-50%, calc(-100% - 8px));

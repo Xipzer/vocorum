@@ -4,7 +4,7 @@
 // app so alerts arrive with the window closed. In a browser none of this loads.
 
 type Frame = { t: string; d: any }
-type Info = { version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; update?: string | null; features?: string[] }
+type Info = { version: string; build?: string; platform: string; paired: boolean; signedOut: boolean; origin: string | null; device: string | null; pendingLink: string | null; /** A link the app is pairing from now: the hub's short name. */ pairing?: string | null; update?: string | null; features?: string[] }
 
 export const native = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -95,6 +95,19 @@ export function sendNativeFocus(focus: { channel_id: string | null; visible: boo
 
 export const setNativeAlerts = (on: boolean) => invoke<string>('set_alerts', { on })
 export const pairApp = (link: string) => invoke('pair', { link })
+// A code typed from another device's screen (app feature "pair-code"). hub: the name shown under the
+// code, when the app found no hub by itself (its error then starts with NO_HUB). Errors start with a
+// fixed word: NO_HUB, BAD_CODE, NO_NETWORK.
+export const pairAppByCode = (code: string, hub: string | null) => invoke<{ hub: string }>('pair_by_code', { code, hub })
+// Advanced setup (app feature "pair-advanced"): everything by hand. Either a pairing link, or the
+// hub's address, ports, its certificate fingerprint (null: trust what the hub shows, as a typed
+// code does) and a code; name: what this device is called (null: its own name).
+export type AdvancedPairing = { link: string; name: string | null } | { address: string; port: number; httpPort: number; fingerprint: string | null; code: string; name: string | null }
+export const pairAppAdvanced = (pairing: AdvancedPairing) =>
+  appCan('pair-advanced') ? invoke<{ hub: string }>('pair_advanced', { pairing }) : 'link' in pairing ? pairApp(pairing.link) : Promise.reject(new Error('This app needs an update for Advanced setup. Paste the pairing link from Add a device instead.'))
+// The camera, for the QR code another device shows (app feature "scan-qr"). The text it read, or null
+// when cancelled; NO_CAMERA where there is none.
+export const scanQr = () => invoke<string | null>('scan_qr')
 export const signInApp = () => invoke('sign_in')
 export const approveInApp = (id: string) => invoke('approve_request', { id })
 // Seeing or changing a vault secret, confirmed with the app's approval key (Face ID, Touch ID, Windows Hello).

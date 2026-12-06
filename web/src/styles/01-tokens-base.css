@@ -101,6 +101,8 @@
   --r-float: 12px;
   --r-group: var(--r-float);
   --r-sheet: 20px;
+  /* The top corners of a phone's action sheet: 24 on Discord's iPhone app (F19). */
+  --r-sheet-top: 24px;
   /* One control height: buttons, fields, selects, menu rows (44 on phones), and one side
      padding for text buttons (16 on phones). */
   --control: 32px;
@@ -109,7 +111,8 @@
   /* One card padding: callouts, code, files, embeds. */
   --card-pad: 10px 12px;
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
-  --header: 48px;
+  /* Discord's channel and server headers: 49 (--custom-channel-header-height). */
+  --header: 49px;
   --sidebar: 264px;
   /* The least width the chat keeps beside a wide docked panel (an output at full size, the
      split view): with less room than that the panel floats over the chat instead. */
@@ -123,6 +126,75 @@
   --body: 15px;
   --body-line: 22px;
   --hit: 32px;
+  /* Sizes measured from Discord (the parity size table of 6 Dec: desktop from its stylesheets at
+     default density, phone from iPhone captures, 1pt = 1px). A role's size lives here once; the
+     phone block below overrides the ones its app draws differently. What Discord sets in code or
+     wasn't measured keeps our value. */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  --fs-body: 16px;
+  --lh-body: 22px;
+  --fs-small: 14px;
+  --lh-small: 18px;
+  --fs-meta: 12px;
+  --lh-meta: 16px;
+  /* Buttons: small 32, medium 40, large 44, a 14/18 medium label, 16/18 on medium. On a phone
+     Discord's buttons are 40 tall with a 14 semibold label: one drawn at that size keeps a 44 target
+     outside its box (--button-h-touch). Phones keep our 44 and padding elsewhere (not measured). */
+  --fw-button: var(--fw-medium);
+  --button-h: var(--control);
+  --button-h-md: 40px;
+  --button-h-lg: 44px;
+  --button-h-touch: 40px;
+  --button-pad: var(--control-pad);
+  --button-pad-md: 16px;
+  --button-font: var(--fw-button) var(--fs-small) / var(--lh-small) var(--font);
+  /* Dialogs: 442 wide, 16 24 0 over the title, 8 24 0 round the body, 16 24 under it. */
+  --dialog-w: 442px;
+  --dialog-pad-head: 16px 24px 0;
+  --dialog-pad-body: 8px 24px 0;
+  --dialog-pad-foot: 16px 24px;
+  /* A menu row: 34 (8 around an 18 line); a phone's action-sheet row: 56. */
+  --menu-item-h: 34px;
+  --sheet-row-h: 56px;
+  /* Popouts (Threads, Pinned, Inbox, a profile card): 12 corners. */
+  --popout-r: var(--r-float);
+  /* Tooltips: 32 tall, 8 12 inside (our 1px rule is part of that), 14/16 medium. */
+  --tooltip-h: 32px;
+  --tooltip-pad: 7px 11px;
+  --tooltip-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
+  /* Desktop autocomplete (people, channels, emoji): 32 rows of 14/16 medium, 5 and 3 corners. */
+  --suggest-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
+  --suggest-row-h: 32px;
+  --suggest-r: 5px;
+  --suggest-row-r: 3px;
+  /* The user panel: 56 tall with a 16 name (its stylesheet says 14; Discord's screen draws 16), the
+     same on a phone. */
+  --panel-h: 56px;
+  --panel-name: var(--fw-medium) var(--fs-body) / 20px var(--font);
+  /* The chat header: a 16/20 medium title over a 14/18 topic (the topic's weight, 400 or 500, isn't
+     separable on Discord's screen: ours). */
+  --chat-title-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+  --chat-sub-font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  /* Settings on a computer: the page's name in the top bar 16/20 medium, section headings 24 (their
+     weight isn't separable on Discord's screen: ours; their line is heading-xl's 1.25), row labels
+     16/20 medium, descriptions 14/18 regular. */
+  --fs-heading: 24px;
+  /* A dialog's title: 20/24 semibold (Discord's screen, d-01). */
+  --fs-title: 20px;
+  --dialog-title-font: var(--fw-semibold) var(--fs-title) / 24px var(--font);
+  /* A DM row's name: 16 regular at rest on a computer (Discord's screen), 16 medium on its iPhone. */
+  --dm-name-font: var(--fw-regular) var(--fs-body) / 20px var(--font);
+  --settings-title-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+  --settings-heading-font: var(--fw-medium) var(--fs-heading) / 30px var(--font);
+  --settings-label-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+  --settings-note-font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  /* Header tool buttons are 32 boxes (a 20 glyph); on a phone the back button is a 40 box. Where a
+     box is under 44 on a phone, its touch target stays 44 around it. */
+  --header-icon: 32px;
+  --header-back: 40px;
   --fast: 120ms;
   --move: 220ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -189,6 +261,13 @@
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
+    /* Discord's iPhone app: 16/21.5 body, 14 semibold button labels, an 18 bold header title over
+       a 12 sub-line. */
+    --lh-body: 21px;
+    --fw-button: var(--fw-semibold);
+    --chat-title-font: var(--fw-bold) 18px / 22px var(--font);
+    --dm-name-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
+    --chat-sub-font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   }
 }
 @media (prefers-reduced-motion: reduce) {

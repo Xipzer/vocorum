@@ -47,6 +47,8 @@ test('search finds text, phrases, components and files, with filters, and follow
   const answer = await thread.send('The reducer skipped turns with no text, so the footer went missing.')
   await general.send({ flags: 1 << 15, components: [{ type: 17, accent_color: 0xf59e0b, components: [{ type: 10, content: 'Deploy of kimaki.dev failed: timeout' }] }] } as never)
   await general.send({ content: 'diagram', files: [new AttachmentBuilder(Buffer.from('png'), { name: 'architecture-flow.png' })] })
+  await general.send({ content: 'notes', files: [new AttachmentBuilder(Buffer.from('notes'), { name: 'release-notes.pdf' })] })
+  await general.send({ content: 'demo', files: [new AttachmentBuilder(Buffer.from('mp4'), { name: 'walkthrough.mp4' })] })
   await phone.json(`/client/channels/${general.id}/messages`, { method: 'POST', json: { content: 'why is the footer missing?' } })
 
   expect((await search('footer')).total).toBe(2)
@@ -57,7 +59,13 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect(phrase.results[0].snippet).toContain('**no text**')
   expect((await search('deploy timeout')).total).toBe(1)
   expect((await search('architecture')).total).toBe(1)
-  expect((await search('has:file')).total).toBe(1)
+  // Discord's tabs: Files are the other files, Media pictures and videos; attachment is any.
+  expect((await search('has:file')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['notes'])
+  expect((await search('has:image')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['diagram'])
+  expect((await search('has:video')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['demo'])
+  expect((await search('has:media')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['demo', 'diagram'])
+  expect((await search('has:attachment')).total).toBe(3)
+  expect((await phone.json('/client/state')).features).toContain('search-media')
   expect((await search('footer from:me')).total).toBe(1)
   expect((await search('footer from:Kimaki')).total).toBe(1)
   expect((await search(`footer in:${thread.id}`)).total).toBe(1)

@@ -176,8 +176,42 @@ mark {
 .mention-row.unread .ov-title {
   font-weight: 600;
 }
-.mention-row > .ov-line {
+.mention-row > .ov-line,
+.mention-open > .ov-line {
   display: block;
+}
+/* The row's text is one button; Jump and × sit at its top right, shown on hover or focus and
+   always on touch, as on the Mentions page. */
+.mention-row {
+  position: relative;
+}
+.mention-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mention-actions {
+  position: absolute;
+  top: var(--r-inline);
+  right: var(--r-inline);
+  display: flex;
+  align-items: center;
+  gap: var(--r-inline);
+  visibility: hidden;
+}
+.mention-row:is(:hover, :focus-within) .mention-actions {
+  visibility: visible;
+}
+@media (hover: none) {
+  .mention-actions {
+    visibility: visible;
+  }
 }
 .ov .ov-title {
   white-space: normal;
@@ -230,4 +264,8 @@ mark {
 /* The inbox's For you and Unreads: lined up with the title, under it. */
 .panel-meta.inbox-tabs {
   padding: var(--r-control) var(--control-pad) var(--r-inline);
+}
+/* A phone hides the Mentions page's small actions; the inbox row keeps its × beside Jump. */
+.mention-actions .cm-dismiss {
+  display: grid;
 }

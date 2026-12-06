@@ -1,50 +1,159 @@
-// The sign-in card inside the app: the same card as the browser's, but the app
-// pairs with a link (it carries the hub's address and certificate fingerprint)
-// and signs in with its own device key instead of a passkey.
+// The app's first screen. Quick setup, the default: scan the QR code a signed-in device shows
+// (Settings, Devices, Add a device) or type its short code, and the app finds the hub itself.
+// Advanced setup, behind a quiet link on every quick screen and offered when quick setup fails:
+// the hub's address and ports, its certificate fingerprint, a code or pairing link, and this
+// device's name. What was filled in carries over both ways. A signed-in browser on this same
+// device can also hand its sign-in over with one tap: the app pairs from that link by itself.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { loginError } from './login.ts'
-import { appInfo, pairApp, signInApp } from './native.ts'
+import { appCan, appInfo, pairApp, pairAppAdvanced, pairAppByCode, scanQr, signInApp } from './native.ts'
+import { pairLinkOf } from './pair-link.ts'
+
+type Step = 'start' | 'code' | 'advanced'
+
+// "ABC123", "abc 123" or "ABC-123" all read as ABC123.
+// The app's camera, by the name of either app build.
+const canScan = () => appCan('scan') || appCan('scan-qr')
+
+const clean = (text: string) => text.toUpperCase().replace(/[^A-Z0-9]/g, '')
+
+const hubOf = (link: string) => {
+  try {
+    return new URL(link).searchParams.get('h')?.split('.')[0] ?? null
+  } catch {
+    return null
+  }
+}
+
+// Why quick setup failed, in plain words with its one fix. The app's errors start with one of
+// these words (the hub's own say which code problem it was; see web/src/login.ts). `then` is what
+// the screen offers next: the hub name field, or Advanced setup with everything kept.
+export const FAILURES: Record<string, { text: string; then?: 'hub' | 'advanced' | 'code' }> = {
+  NO_HUB: { text: 'This app did not find your hub by itself. Type the hub name shown under the code.', then: 'hub' },
+  NOT_ON_TAILNET: { text: 'This device is not on your Tailscale network. Open Tailscale, sign in with the account your hub uses, then try again.' },
+  HUB_UNREACHABLE: { text: 'Your hub did not answer. Check the hub computer is on and online, or enter its address in Advanced setup.', then: 'advanced' },
+  NO_NETWORK: { text: 'This device is offline. Connect to Wi-Fi or mobile data, then try again.' },
+  NO_CAMERA: { text: 'This device has no camera here. Enter the code instead.', then: 'code' },
+  CAMERA_DENIED: { text: 'Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or enter the code instead.', then: 'code' },
+  NOT_VOCORUM: { text: 'That QR code is not from Vocorum. Scan the one under Settings, Devices, Add a device.' },
+  CERT_MISMATCH: { text: "The hub's certificate does not match, so nothing was sent. Someone may be in between: scan the QR code instead, which checks it, or compare the fingerprint in Advanced setup.", then: 'advanced' },
+  HUB_TOO_OLD: { text: 'Your hub is too old for codes. Scan the QR code instead, or update the hub first.' },
+}
 
 export function NativeLogin({ onDone }: { onDone: () => void }) {
-  const [link, setLink] = useState('')
   const [paired, setPaired] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    const load = () =>
-      void appInfo()
-        .then((i) => {
-          setPaired(i.paired ? (i.origin ?? '') : null)
-          if (i.pendingLink) setLink(i.pendingLink)
-        })
-        .catch(() => {})
-    load()
-    window.addEventListener('vocorum-pair-link', load)
-    return () => window.removeEventListener('vocorum-pair-link', load)
-  }, [])
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true)
+  const [step, setStep] = useState<Step>('start')
+  // One set of fields for both ways, so switching keeps what was typed.
+  const [code, setCode] = useState('')
+  const [hub, setHub] = useState<string | null>(null)
+  const [port, setPort] = useState('47443')
+  const [httpPort, setHttpPort] = useState('47080')
+  const [fingerprint, setFingerprint] = useState('')
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<{ text: string; then?: 'hub' | 'advanced' | 'code' } | null>(null)
+  const handed = useRef<string | null>(null)
+  // What went wrong, from the app's 'WORD: message' or the hub's own words, as its sentence and fix.
+  const fail = (text: string) => {
+    // The app also says hub-not-found in words: the same as NO_HUB.
+    const kind = /^([A-Z_]+): /.exec(text)?.[1] ?? (/hub-not-found/.test(text) ? 'NO_HUB' : undefined)
+    const known = kind ? FAILURES[kind] : undefined
+    if (kind === 'BAD_CODE') setError({ text: loginError(new Error(text.slice(kind.length + 2))) })
+    else if (known) {
+      setError(known)
+      if (known.then === 'hub') setHub((h) => h ?? '')
+    } else if (text !== 'cancelled') setError({ text: kind ? text.slice(kind.length + 2) : text, then: 'advanced' })
+  }
+  const run = async (doing: string, fn: () => Promise<void>) => {
+    setBusy(doing)
     setError(null)
     try {
       await fn()
       onDone()
     } catch (e) {
-      setError(loginError(e))
+      fail(loginError(e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
+  useEffect(() => {
+    const load = () =>
+      void appInfo()
+        .then((i) => {
+          setPaired(i.paired ? (i.origin ?? '') : null)
+          // Opened by a link, the app may have started pairing before this page listened.
+          if (i.pairing) setBusy(`Adding this device to ${i.pairing}…`)
+          // A link opened here (a browser on this device handing over): with no hub yet this screen
+          // pairs from it at once; with one, it waits in Advanced setup to be chosen.
+          const pending = i.pendingLink
+          if (!pending || handed.current === pending) return
+          handed.current = pending
+          setCode(pending)
+          if (i.paired) setStep('advanced')
+          else void run(`Adding this device to ${hubOf(pending) ?? 'your hub'}…`, () => pairApp(pending))
+        })
+        .catch(() => {})
+    load()
+    // A link opened while the app has no hub: the app pairs from it at once and reports here.
+    const pairing = (e: Event) => (setError(null), setBusy(`Adding this device to ${String((e as CustomEvent).detail ?? 'your hub')}…`))
+    const done = () => (setBusy(null), onDone())
+    const failed = (e: Event) => (setBusy(null), fail(String((e as CustomEvent).detail ?? 'That did not work. Try again.')))
+    const events: Array<[string, (e: Event) => void]> = [['vocorum-pair-link', load], ['vocorum-pairing', pairing], ['vocorum-paired', done], ['vocorum-pair-failed', failed]]
+    for (const [event, fn] of events) window.addEventListener(event, fn)
+    return () => {
+      for (const [event, fn] of events) window.removeEventListener(event, fn)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const scan = () =>
+    void run('Adding this device…', async () => {
+      const text = await scanQr()
+      if (text === null) throw new Error('cancelled')
+      const found = pairLinkOf(text)
+      if (!found) throw new Error(`NOT_VOCORUM: ${text}`)
+      setCode(found)
+      await pairApp(found)
+    })
+  const link = pairLinkOf(code)
+  const typed = link ? '' : clean(code)
+  const shown = typed.length > 3 && typed.length <= 6 ? `${typed.slice(0, 3)} ${typed.slice(3)}` : typed
+  const go = (next: Step) => (setError(null), setStep(next))
+  // Advanced: a link carries everything; a code goes to the address given, checked against the
+  // fingerprint when there is one.
+  const advanced = () =>
+    void run('Adding this device…', async () => {
+      if (link) return void (await pairAppAdvanced({ link, name: name.trim() || null }))
+      await pairAppAdvanced({ address: (hub ?? '').trim(), port: Number(port) || 47443, httpPort: Number(httpPort) || 47080, fingerprint: fingerprint.replace(/[^0-9a-fA-F]/g, '').toLowerCase() || null, code: typed, name: name.trim() || null })
+    })
+  const quiet = (label: string, next: Step) => (
+    <button className="link-button login-help" onClick={() => go(next)}>
+      {label}
+    </button>
+  )
   return (
     <div className="login">
       <div className="login-card">
         <div className="login-head">
-          <h1>{paired ? 'Vocorum' : 'Pair this app'}</h1>
-          <p>{paired ? new URL(paired).hostname : 'Paste the pairing link from your hub.'}</p>
+          <h1>{paired !== null && step === 'start' ? 'Vocorum' : step === 'advanced' ? 'Advanced setup' : 'Add this device'}</h1>
+          <p>{busy ?? (step === 'advanced' ? 'Every detail by hand, for a hub the app cannot find or a check of its certificate.' : paired !== null && step === 'start' ? new URL(paired).hostname : 'On a device that is signed in, open Settings, Devices, Add a device.')}</p>
         </div>
-        {paired !== null && (
+        {error && (
+          <div className="login-error" role="alert">
+            {error.text}
+            {error.then === 'advanced' && step !== 'advanced' && (
+              <>
+                {' '}
+                <button className="link-button" onClick={() => go('advanced')}>
+                  Open Advanced setup
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {paired !== null && step === 'start' && (
           <>
-            <button className="button success wide" disabled={busy} onClick={() => void run(signInApp)}>
+            <button className="button success wide" disabled={busy !== null} onClick={() => void run('Signing in…', signInApp)}>
               Sign in
             </button>
             <div className="login-divider">
@@ -52,24 +161,97 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
             </div>
           </>
         )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run(() => pairApp(link))
-          }}
-        >
-          <label className={`login-label${error ? ' bad' : ''}`} htmlFor="pairing-link">
-            Pairing link
-            {error && <span role="alert"> · {error}</span>}
-          </label>
-          <input id="pairing-link" className="code-input link" value={link} onChange={(e) => setLink(e.target.value.trim())} placeholder="vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
-          <button className={`button wide${paired === null ? ' success' : ''}`} disabled={busy || !link.startsWith('vocorum://pair')}>
-            Pair this app
-          </button>
-        </form>
-        <p className="login-help">
-          No link? On the hub machine, run <code>vocorum pair &lt;device&gt; --app</code>
-        </p>
+        {step === 'start' && (
+          <div className="login-choices">
+            {canScan() && (
+              <button className={`button wide${paired === null ? ' success' : ''}`} disabled={busy !== null} onClick={scan}>
+                Scan QR code
+              </button>
+            )}
+            <button className="button wide" disabled={busy !== null} onClick={() => go(appCan('pair-code') ? 'code' : 'advanced')}>
+              Enter code
+            </button>
+          </div>
+        )}
+        {step === 'code' && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void run('Adding this device…', async () => void (link ? await pairApp(link) : await pairAppByCode(typed, hub?.trim() || null)))
+            }}
+          >
+            <label className="login-label" htmlFor="pairing-code">
+              Code
+            </label>
+            <input id="pairing-code" className="code-input" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} autoFocus />
+            {hub !== null && (
+              <>
+                <label className="login-label" htmlFor="pairing-hub">
+                  Hub
+                </label>
+                <input id="pairing-hub" className="code-input link" value={hub} onChange={(e) => setHub(e.target.value)} placeholder="Shown under the code" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+              </>
+            )}
+            <button className="button success wide" disabled={busy !== null || (!link && typed.length < 6) || (hub !== null && !hub.trim())}>
+              Add this device
+            </button>
+          </form>
+        )}
+        {step === 'advanced' && (
+          <form
+            className="login-advanced"
+            onSubmit={(e) => {
+              e.preventDefault()
+              advanced()
+            }}
+          >
+            <label className="login-label" htmlFor="adv-code">
+              Code or pairing link
+            </label>
+            <input id="adv-code" className="code-input link" value={link ? code : shown} onChange={(e) => setCode(pairLinkOf(e.target.value) ? e.target.value.trim() : clean(e.target.value).slice(0, 10))} placeholder="ABC 123, or vocorum://pair…" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+            {!link && (
+              <>
+                <label className="login-label" htmlFor="adv-hub">
+                  Hub address
+                </label>
+                <input id="adv-hub" className="code-input link" value={hub ?? ''} onChange={(e) => setHub(e.target.value)} placeholder="Its name or IP address, as on the other device" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                <div className="login-row">
+                  <div>
+                    <label className="login-label" htmlFor="adv-port">
+                      Port
+                    </label>
+                    <input id="adv-port" className="code-input link" inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+                  </div>
+                  <div>
+                    <label className="login-label" htmlFor="adv-http">
+                      Setup port
+                    </label>
+                    <input id="adv-http" className="code-input link" inputMode="numeric" value={httpPort} onChange={(e) => setHttpPort(e.target.value.replace(/\D/g, '').slice(0, 5))} />
+                  </div>
+                </div>
+                <label className="login-label" htmlFor="adv-fp">
+                  Certificate fingerprint
+                </label>
+                <input id="adv-fp" className="code-input link" value={fingerprint} onChange={(e) => setFingerprint(e.target.value)} placeholder="Optional: shown on the hub's setup page" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+              </>
+            )}
+            <label className="login-label" htmlFor="adv-name">
+              This device's name
+            </label>
+            <input id="adv-name" className="code-input link" value={name} onChange={(e) => setName(e.target.value)} placeholder="Leave empty to use its own" maxLength={64} autoComplete="off" />
+            <button className="button success wide" disabled={busy !== null || !(link || (typed.length >= 6 && (hub ?? '').trim()))}>
+              Add this device
+            </button>
+          </form>
+        )}
+        {step === 'advanced' ? quiet('Quick setup', 'start') : step === 'code' ? (
+          <div className="login-links">
+            {quiet('Back', 'start')}
+            {appCan('pair-advanced') && quiet('Advanced setup', 'advanced')}
+          </div>
+        ) : (
+          appCan('pair-advanced') && quiet('Advanced setup', 'advanced')
+        )}
       </div>
     </div>
   )

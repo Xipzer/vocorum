@@ -7,7 +7,7 @@
   width: min(680px, 100%);
   background: var(--float-bg, var(--sheet));
   border: 1px solid var(--float-line, var(--line-raised));
-  border-radius: var(--r-float);
+  border-radius: var(--r-control);
   box-shadow: var(--shadow-float);
   display: flex;
   flex-direction: column;
@@ -44,7 +44,7 @@
 }
 .switcher-head {
   padding: 10px 10px 6px;
-  font: 600 14px/18px var(--font);
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
 }
 .switcher-item {
   display: flex;
@@ -57,12 +57,14 @@
   border-radius: var(--r-inline);
   background: transparent;
   color: var(--text-muted);
-  font: 500 16px/20px var(--font);
+  font: var(--fw-regular) var(--fs-body) / 20px var(--font);
   text-align: left;
   cursor: pointer;
 }
+/* Unread rows are heavier on Discord's screen; ours keep the medium they had. */
 .switcher-item.unread {
   color: var(--text-strong);
+  font-weight: var(--fw-medium);
 }
 .switcher-item.picked {
   background: var(--fill-selected);
@@ -102,7 +104,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);
-  font: 400 14px/18px var(--font);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
 }
 .switcher-side {
   flex: none;
@@ -111,20 +113,20 @@
 .switcher-empty {
   padding: 16px 10px;
   color: var(--text-faint);
-  font: 400 14px/18px var(--font);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
 }
 .switcher-tip {
   padding: 10px 20px 12px 30px;
   color: var(--text-faint);
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .switcher-tip kbd {
   display: inline-block;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-inline);
   background: var(--bg-4);
   color: var(--text);
-  font: 600 12px/16px var(--font);
+  font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 /* Shortcut sheet: one raised cap per key, capitals, with a lower lip. */
 .shortcut-row .keys {
@@ -133,7 +135,7 @@
   align-items: center;
   gap: 4px;
   color: var(--text-muted);
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .shortcut-row kbd {
   display: inline-grid;
@@ -141,7 +143,7 @@
   min-width: 21px;
   height: 23px;
   padding: 0 6px 4px;
-  border-radius: 4px;
+  border-radius: var(--r-inline);
   background: var(--bg-4);
   box-shadow: inset 0 0 0 1px var(--line-raised), inset 0 -4px 0 var(--line-raised);
   color: var(--text-strong);
@@ -160,7 +162,7 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--line-card);
   color: var(--text);
-  font: 400 14px/18px var(--font);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
 }
 .shortcut-row:last-child {
   border-bottom: 0;
@@ -197,6 +199,6 @@
     margin: 0;
     text-align: center;
     color: var(--text-strong);
-    font: 600 16px/20px var(--font);
+    font: var(--fw-semibold) var(--fs-body) / 20px var(--font);
   }
 }

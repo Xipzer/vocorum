@@ -78,3 +78,27 @@
   text-align: left;
 }
 
+
+/* A touch tablet (an iPad), as Discord's there: the header is the phone's, so the title keeps its
+   room. The glyph, the name and a ›, a tap on it opens the options (where the rest of the buttons
+   are), the parent channel under it, and Search alone at the right. */
+@media (min-width: 768px) and (pointer: coarse) {
+  .chat-header .desk-only {
+    display: none !important;
+  }
+  .chat-header .phone-only-button {
+    display: inline-grid;
+  }
+  .chat-title .title-more {
+    display: block;
+    flex: none;
+    margin-left: -2px;
+    color: var(--text-muted);
+  }
+  .chat-header .sub-parent {
+    display: inline;
+  }
+  .chat-header .sub-parent + .sub-topic {
+    display: none;
+  }
+}

@@ -2,6 +2,9 @@
 // address fails, naming it (keepBrowsersOffline in helpers.ts).
 import { afterAll, afterEach, beforeAll, expect } from 'vitest'
 
+// Hubs in tests never fetch a link preview from the internet (link-previews.ts).
+process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
+
 let take: (() => string[]) | undefined
 
 beforeAll(async () => {

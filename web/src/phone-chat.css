@@ -26,6 +26,10 @@
     position: relative;
     align-items: baseline;
   }
+  /* The name is semibold there (16pt, crawl 2130 shot 002); a computer's stays medium. */
+  .author {
+    font-weight: var(--fw-semibold);
+  }
   .message-head > :not(.author, .message-time) {
     align-self: center;
   }
@@ -94,8 +98,10 @@
   }
 }
 
-/* The header. 56pt under the status bar, a 19pt title with the subtitle 3pt under it, and the
-   search glass centred 32pt in from the right edge. The back arrow and its badge stay ours. */
+/* The header. 56pt under the status bar, an 18pt bold title with the 12pt sub-line 3pt under it,
+   and the search glass centred 32pt in from the right edge. Discord draws the back button as a
+   40pt box and the search as a 32pt one: ours are those boxes, each centred where its 44pt
+   target was, and the target stays 44 around it. The back arrow and its badge stay ours. */
 @media (max-width: 767px) {
   .chat {
     --header: 56px;
@@ -107,7 +113,27 @@
     gap: 3px;
   }
   .chat-header .chat-title {
-    font-size: 19px;
-    line-height: 24px;
+    font: var(--chat-title-font);
+  }
+  .chat-header .icon-button.menu,
+  .chat-header .chat-actions .icon-button {
+    --box: var(--header-back);
+    position: relative;
+    width: var(--box);
+    height: var(--box);
+    margin: calc((var(--hit) - var(--box)) / 2);
+  }
+  .chat-header .chat-actions .icon-button {
+    --box: var(--header-icon);
+  }
+  .chat-header .icon-button.menu::before,
+  .chat-header .chat-actions .icon-button::before {
+    content: '';
+    position: absolute;
+    inset: calc((var(--box) - var(--hit)) / 2);
+  }
+  /* The badge keeps its place by the arrow. */
+  .chat:not(.voice-view) > .chat-header .icon-button.menu > .back-badge {
+    left: calc(18px - (var(--hit) - var(--box)) / 2);
   }
 }

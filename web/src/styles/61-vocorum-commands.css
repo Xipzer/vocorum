@@ -1,0 +1,130 @@
+/* Vocorum's own slash commands: their group in the list and the card a command opens over the
+   message box. Theme colours and size tokens only. */
+/* A group's name is the list's heading where both groups show: the same heading, repeated. */
+.command-glyph {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--accent);
+}
+.vcard {
+  border-bottom: 1px solid var(--line-strong);
+  padding: var(--r-control) var(--control-pad);
+}
+.vcard-head {
+  display: flex;
+  align-items: center;
+  gap: var(--r-control);
+  min-height: var(--control);
+  color: var(--text-muted);
+}
+.vcard-head > svg {
+  flex: none;
+  color: var(--accent);
+}
+.vcard-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--thread-font);
+}
+.vcard-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--r-control);
+  padding-top: var(--r-control);
+}
+.vcard-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--r-control);
+}
+.vcard-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--r-control);
+  min-height: var(--control);
+  padding: 0 var(--control-pad);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  background: var(--bg-2);
+  color: var(--text);
+  font: 500 var(--thread-font) / var(--row-line) var(--font);
+  cursor: pointer;
+}
+.vcard-choice.on {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+.vcard-swatch {
+  width: var(--control-pad);
+  height: var(--control-pad);
+  border-radius: 50%;
+}
+.vcard-line {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--thread-font);
+}
+.vcard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.vcard-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--r-control);
+  min-height: var(--control);
+  font-size: var(--thread-font);
+}
+.vcard-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--r-control);
+  min-height: var(--control);
+  padding: 0 var(--r-inline);
+  border: 0;
+  border-radius: var(--r-inline);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .vcard-row:hover,
+  .vcard-choice:hover {
+    background: var(--fill-hover);
+  }
+}
+.vcard-name {
+  flex: none;
+  color: var(--text-strong);
+}
+.vcard-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vcard-meta {
+  margin-left: auto;
+  color: var(--text-faint);
+}
+.vcard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--r-control);
+}

@@ -144,11 +144,11 @@ test.skipIf(!ready)('phone chat: the scene, measured', async () => {
   const [channel, threaded] = [dump['header'] as Head, dump['thread'] as Head]
   const row = (k: string) => dump[k] as Rows
 
-  // Header: 56pt under the status bar; a 19pt title, the subtitle 3pt under it; the glass
+  // Header: 56pt under the status bar; an 18pt title, the subtitle 3pt under it; the glass
   // centred 32pt in from the right edge and on the header's middle. Ours: arrow and badge.
   for (const h of [channel, threaded]) {
     expect(h.header!.height).toBe(56)
-    expect(h.titleFont).toBe('19px')
+    expect(h.titleFont).toBe('18px')
     expect(h.glass![0]).toBe(phone.width - 32)
     expect(Math.abs(h.glass![1]! - 28)).toBeLessThanOrEqual(0.5)
   }
@@ -196,10 +196,10 @@ test.skipIf(!ready)('desktop: the chat is laid out as before', async () => {
   fs.writeFileSync(path.join(shots, `${prefix ?? 'phone-chat'}-desktop.txt`), parts)
   if (prefix) await page.screenshot({ path: path.join(shots, `${prefix}-desktop.png`) })
   if (process.env['PHONE_SHOTS'] !== 'before') {
-    // As it was: a 48px header, 16/22 text, one 22px reply line with a 16px picture, the old
+    // As it was: a 49px header (Discord's), 16/22 text, one 22px reply line with a 16px picture, the old
     // placeholder, the avatar 2px under the top of the name line and groups 17px apart.
     const r = await rows(page, m.quoted!.id), a = await rows(page, m.answer!.id), h = await header(page)
-    expect([h.header!.height, h.titleFont]).toEqual([48, '16px'])
+    expect([h.header!.height, h.titleFont]).toEqual([49, '16px'])
     expect(a.lineHeight).toBe('22px')
     expect([a.avatar! - a.head!, a.gapAbove]).toEqual([2, 17])
     expect([r.reply!.box.height, r.reply!.avatar.width, r.reply!.lh]).toEqual([22, 16, '18px'])

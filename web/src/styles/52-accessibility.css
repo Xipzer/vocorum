@@ -75,3 +75,37 @@
   scrollbar-color: var(--scrollbar, #2e2e36) transparent;
 }
 
+/* Reduce motion chosen in Accessibility: as the system's setting would, whatever it says. */
+html[data-motion='reduce'] {
+  --fast: 0ms;
+  --move: 0ms;
+  --nav: 0ms;
+  --backdrop-in: 0ms;
+  --backdrop-out: 0ms;
+  --card-in: 0ms;
+  --card-out: 0ms;
+  --settings-in: 0ms;
+  --settings-out: 0ms;
+  --confirm-out: 0ms;
+  --menu-in: 0ms;
+  --tip-in: 0ms;
+  --tip-out: 0ms;
+  --lightbox-backdrop-in: 0ms;
+  --lightbox-in: 0ms;
+  --lightbox-backdrop-out: 0ms;
+  --lightbox-out: 0ms;
+  --fold-turn: 0ms;
+  --highlight-motion: highlight-calm;
+  --image-in: 0ms;
+  --pill-grow: 0ms;
+  --pill-shrink: 0ms;
+  --tick-in: 0ms;
+}
+html[data-motion='reduce'] *,
+html[data-motion='reduce'] *::before,
+html[data-motion='reduce'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

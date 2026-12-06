@@ -249,8 +249,8 @@ test.skipIf(!ready)('the search panel keeps a results column about as wide as Di
     try {
       await thread(p, demo.kimaki.id)
       await p.keyboard.press('Control+f')
-      await p.getByPlaceholder('Search messages').waitFor()
-      expect((await box(p, '.side-panel:has([placeholder="Search messages"])')).width, `search at ${width}`).toBe(expected)
+      await p.getByRole('textbox', { name: 'Search messages' }).waitFor()
+      expect((await box(p, '.side-panel:has([aria-label="Search messages"])')).width, `search at ${width}`).toBe(expected)
     } finally {
       await p.context().close()
     }

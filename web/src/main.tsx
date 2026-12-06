@@ -1,5 +1,6 @@
 import { Profiler, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './motion.ts'
 import './stylesheets.ts'
 import { App } from './App.tsx'
 import './display.ts'

@@ -94,6 +94,8 @@ const PATHS = {
   branch: 'M7 7.5v9M7 16.5c0-5.5 9.5-2.5 9.5-8.5M7 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM7 16.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM16.5 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   moon: 'M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1Z',
   moveFirst: 'M5 4.5h14M12 20V9M7 14l5-5 5 5',
+  // Search filters: three lines with a knob each, as Discord's.
+  filter: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   retry: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v5h-5',
   hangup: 'M3.5 14c4.7-4.3 12.3-4.3 17 0l-1.8 2.8-3.7-1.3v-2.7a11 11 0 0 0-6 0v2.7l-3.7 1.3z',
 } as const

@@ -78,6 +78,8 @@ import './styles/57-select-messages.css'
 import './styles/58-popouts.css'
 import './styles/59-wide.css'
 import './styles/60-compact-messages.css'
+import './styles/61-vocorum-commands.css'
+import './styles/62-search-page.css'
 // 2. Surfaces.
 import './media.css'
 import './composer.css'

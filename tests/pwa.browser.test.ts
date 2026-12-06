@@ -128,6 +128,7 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   // Log out, then sign back in with the passkey.
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Log Out' }).click()
+  await page.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
   await page.getByText('Sign in with passkey').click()
   await page.getByText('Fix footer on short turns').first().waitFor()
   expect((await hub.store.listDevices()).map((d) => d.name)).toEqual(['chromium'])

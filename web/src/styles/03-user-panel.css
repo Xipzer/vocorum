@@ -1,14 +1,14 @@
 /* ===== Dock =====
-   The user panel and the desktop composer float as one pair: the same height
-   (--dock-h, border included), corner, surface and rule, 8px from every edge,
-   and the same inner inset: control boxes sit 9px in (1px border + 4px padding +
-   4px), their 22px glyphs and the avatar 14px in, on both sides of both. Tested. */
+   The user panel and the desktop composer float as a pair: the same corner, surface and rule,
+   8px from every edge, and the same inner inset: control boxes sit 9px in (1px border + 4px
+   padding + 4px), their 22px glyphs and the avatar 14px in, on both sides of both. Heights are
+   Discord's: the panel 56 (--panel-h), the composer 58 (--dock-h); 56 both on a phone. Tested. */
 .user-panel {
   position: absolute;
   left: 8px;
   right: 8px;
   bottom: max(8px, env(safe-area-inset-bottom));
-  height: var(--dock-h);
+  height: var(--panel-h);
   padding: 4px;
   border-radius: var(--r-control);
   background: var(--bg-3);
@@ -21,7 +21,7 @@
 }
 .sidebar .rail,
 .side-main {
-  padding-bottom: calc(var(--dock-h) + 16px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--panel-h) + 16px + env(safe-area-inset-bottom));
 }
 .user-panel-me {
   flex: 1;
@@ -49,11 +49,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  font: 500 16px/20px var(--font);
+  font: var(--panel-name);
   color: var(--text-strong);
 }
 .user-panel-name small {
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--panel-sub, var(--text-muted));
   overflow: hidden;
   text-overflow: ellipsis;
@@ -66,14 +66,14 @@
   flex: none;
   background: var(--bg-4);
   color: var(--text-strong);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   overflow: hidden;
   object-fit: cover;
 }
 .avatar.panel {
   width: 32px;
   height: 32px;
-  font-size: 14px;
+  font-size: var(--fs-small);
 }
 .avatar.inline {
   width: 20px;
@@ -102,7 +102,7 @@
   }
 }
 .menu-pop .menu-label {
-  font: 600 12px/16px var(--font);
+  font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-faint);
   padding: 8px 8px 4px;
 }
@@ -112,7 +112,7 @@
   gap: 10px;
   width: 100%;
   padding: 8px;
-  font: 500 14px/18px var(--font);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text);
   text-align: left;
 }
@@ -146,7 +146,7 @@
   overflow-wrap: anywhere;
 }
 .status-item-text small {
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
 }
 .status-item[aria-checked='true'] {

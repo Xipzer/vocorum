@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--control);
+  height: var(--button-h);
   border-radius: var(--r-control);
   color: var(--text-strong);
   text-decoration: none !important;
@@ -28,7 +28,7 @@
   background: var(--accent);
   color: var(--accent-ink);
   box-shadow: none;
-  font-weight: 600;
+  font-weight: var(--fw-button);
 }
 @media (hover: hover) {
   .button.primary:hover:not(:disabled) {
@@ -44,22 +44,22 @@
 }
 .button.wide {
   width: 100%;
-  height: 44px;
+  height: var(--button-h-lg);
 }
 /* Discord's two button sizes. Small is for buttons inside cards, lists and tables; medium is for
    a setting's own action, a page's main action and a dialog's footer. Phones keep one touch
    size, so both apply from the desktop width up. */
 @media (min-width: 768px) {
   .button.small {
-    height: 32px;
-    padding: 0 12px;
-    font-size: 14px;
+    height: var(--button-h);
+    padding: 0 var(--button-pad);
+    font-size: var(--fs-small);
   }
   .button.medium {
-    height: 40px;
+    height: var(--button-h-md);
     min-width: 100px;
-    padding: 0 16px;
-    font-size: 16px;
+    padding: 0 var(--button-pad-md);
+    font-size: var(--fs-body);
   }
 }
 /* A destructive step that still asks first, or can be undone: neutral fill, red label.
@@ -84,7 +84,7 @@
   background: var(--select-bg, var(--bg-3));
   border-radius: var(--r-field);
   text-align: left;
-  font: 400 16px/22px var(--font);
+  font: var(--fw-regular) var(--fs-body) / 22px var(--font);
   box-shadow: inset 0 0 0 1px var(--select-line, transparent);
   transition: box-shadow var(--fast);
 }
@@ -104,7 +104,7 @@
   gap: 8px;
   width: fit-content;
   min-width: min(280px, 100%);
-  border-radius: 8px;
+  border-radius: var(--r-control);
 }
 .container > .action-row {
   margin: 0;
@@ -166,7 +166,7 @@
   box-shadow: inset 0 0 0 1px var(--line-strong);
   max-width: min(420px, 100%);
   color: var(--text-strong);
-  font-size: 14px;
+  font-size: var(--fs-small);
   min-width: 0;
 }
 .file-card .file-name {
@@ -176,7 +176,7 @@
 }
 .file-card .file-size {
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-meta);
   white-space: nowrap;
 }
 .file-card .file-open {
@@ -234,7 +234,7 @@
 }
 .voice-time,
 .voice-speed {
-  font: 400 14px/16px var(--font);
+  font: var(--fw-regular) var(--fs-small) / 16px var(--font);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -244,7 +244,7 @@
   font: 600 11px/16px var(--font);
   width: 32px;
   height: 16px;
-  border-radius: 4px;
+  border-radius: var(--r-inline);
   background: var(--voice-key);
 }
 .voice-volume {
@@ -257,7 +257,7 @@
 }
 .voice-speed:hover, .voice-volume:hover { color: var(--text-strong); }
 .ephemeral {
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-faint);
   margin-top: 4px;
 }
@@ -279,8 +279,8 @@
   position: relative;
   height: 32px;
   padding: 0 12px;
-  border-radius: 8px;
-  font: 500 14px/18px var(--font);
+  border-radius: var(--r-control);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
 }
 @media (pointer: coarse) {
   .message .action-row .button::after {
@@ -358,11 +358,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-strong);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .clicked-at {
   flex: none;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: var(--fs-meta);
 }
 .clicked-at::before { content: '· '; }

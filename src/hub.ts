@@ -43,6 +43,7 @@ import { VoiceRooms } from './voice.ts'
 import { Schedules } from './schedules.ts'
 import { Vault } from './vault.ts'
 import { DiscordCopySwitch } from './discord-copy.ts'
+import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
@@ -133,6 +134,7 @@ export class Hub {
   readonly schedules: Schedules
   readonly vault: Vault
   readonly discordCopy: DiscordCopySwitch
+  readonly linkPreviews: LinkPreviews
   readonly apps: AppReleases
   readonly routines: Routines
   extensions: HubExtension[]
@@ -289,6 +291,7 @@ export class Hub {
     this.schedules = new Schedules(this)
     this.vault = new Vault(this)
     this.discordCopy = new DiscordCopySwitch(this)
+    this.linkPreviews = new LinkPreviews(this)
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
     this.machineIcons = new MachineIconStore(this)
@@ -423,6 +426,7 @@ export class Hub {
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
     await this.notifications.start()
+    await timed('link previews', () => this.linkPreviews.start())
     this.unobserveForwards = this.twin.observeDispatches((event, data) => {
       if (event === 'MESSAGE_CREATE') void this.noteForward(data as Parameters<Hub['noteForward']>[0]).catch((error) => console.error('[forwards]', error))
     })
@@ -465,6 +469,7 @@ export class Hub {
     this.search.stop()
     this.notifications.stop()
     this.unobserveForwards?.()
+    this.linkPreviews.stop()
     this.updates.stop()
     this.presence.stop()
     this.sessions.stop()
@@ -594,6 +599,8 @@ export class Hub {
     if (this.access.isHubOwner(userId)) return true
     const row = await this.store.getAttachment(attachmentId)
     if (!row) return false
+    // A link preview's image: whoever can read the channel it was made for.
+    if (row.uploadedBy.startsWith(PREVIEW_UPLOAD)) return this.access.can(userId, row.uploadedBy.slice(PREVIEW_UPLOAD.length), 0n)
     const uploader = row.uploadedBy.startsWith('device:') ? await this.store.getDevice(row.uploadedBy.slice('device:'.length)) : null
     if (uploader && this.userOf(uploader) === userId) return true
     for (const message of await this.messagesWithAttachment(attachmentId)) if (await this.access.can(userId, message.channelId, 0n)) return true

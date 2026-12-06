@@ -204,14 +204,14 @@ test.skipIf(!ready)('tablet: the new-messages bar keeps its 58pt of semibold 16'
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('phone: the header\'s search glass is 19px in a 44px target; desktop keeps 20px, and a narrow window on a computer its 22px', async () => {
+test.skipIf(!ready)('phone: the header\'s search glass is 19px in Discord\'s 32px box (a 44px target round it); desktop keeps 20px, and a narrow window on a computer its 22px', async () => {
   const glass = (page: Page) => page.evaluate(() => {
     const b = document.querySelector('.chat-actions .icon-button')!.getBoundingClientRect(), g = document.querySelector('.chat-actions .icon-button > svg')!.getBoundingClientRect()
     return [g.width, g.height, b.width, b.height, g.left + g.width / 2 - (b.left + b.width / 2), g.top + g.height / 2 - (b.top + b.height / 2)]
   })
   for (const viewport of phones) {
     const page = await open(long.id, { viewport })
-    expect(await glass(page)).toEqual([19, 19, 44, 44, 0, 0])
+    expect(await glass(page)).toEqual([19, 19, 32, 32, 0, 0])
     await page.context().close()
   }
   const page = await open(long.id, { viewport: { width: 1584, height: 991 }, touch: false })
@@ -236,7 +236,9 @@ test.skipIf(!ready)('a phone on its side: the rail, the header and a side panel 
   })
   await expect.poll(async () => (await edges())[0]).toBeGreaterThanOrEqual(47)
   expect((await edges())[1]).toBeLessThanOrEqual(844 - 47)
-  await page.locator('.chat-header [aria-label="Members"]').tap()
+  // The header is the phone's on a touch screen (his ruling, as Discord's): Members is in the options.
+  await page.locator('.chat-header .chat-title').tap()
+  await page.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Members' }).tap()
   await page.locator('.side-panel').waitFor()
   const [, right] = await edges()
   expect(right).toBeLessThanOrEqual(844 - 47)
@@ -245,7 +247,7 @@ test.skipIf(!ready)('a phone on its side: the rail, the header and a side panel 
 })
 
 // Side by side, neighbours share the gap between them: 44pt tall, and as wide as the pitch allows.
-test.skipIf(!ready)('a touch screen with the desktop header: every header icon takes a 44pt touch target and looks the same', async () => {
+test.skipIf(!ready)('a touch tablet\'s header (the phone\'s, as Discord\'s iPad): every header icon takes a 44pt touch target and looks the same', async () => {
   const page = await open(long.id, { viewport: { width: 1024, height: 768 } })
   const hits = await page.evaluate(() => {
     const all = [...document.querySelectorAll<HTMLElement>('.chat-header .icon-button')].filter((b) => b.offsetParent)
@@ -259,7 +261,8 @@ test.skipIf(!ready)('a touch screen with the desktop header: every header icon t
       return [b.getAttribute('aria-label'), Math.round(r.width), hit(left + 0.5, cy) && hit(right - 1.5, cy) && hit(cx, cy - 21.5) && hit(cx, cy + 21.5)]
     })
   })
-  expect(hits.length).toBeGreaterThan(3)
+  // Search alone at the right now; the others are in the title's options.
+  expect(hits.length).toBeGreaterThanOrEqual(1)
   expect(hits).toEqual(hits.map(([label]) => [label, 32, true]))
   await page.context().close()
 })

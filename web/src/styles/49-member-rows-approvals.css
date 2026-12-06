@@ -1,10 +1,10 @@
-/* Member rows are buttons: Discord's 40px rows on a 42px pitch, 8px in from the panel's edges. */
+/* Member rows are buttons: Discord's 42px rows with 4px corners, 8px in from the panel's edges. */
 button.member {
   width: 100%;
   min-height: 42px;
   margin: 1px 8px;
   padding: 4px 8px;
-  border-radius: var(--r-control);
+  border-radius: var(--r-inline);
   text-align: left;
   color: inherit;
   cursor: pointer;

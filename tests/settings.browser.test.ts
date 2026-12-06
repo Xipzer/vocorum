@@ -270,8 +270,8 @@ test.skipIf(!ready)("settings: with the hub out of reach its pill waits at the f
   await q.locator('.message').last().waitFor()
   const pill = q.locator('.offline-notice', { hasText: "Can't reach the hub. Retrying." })
   await pill.waitFor({ timeout: 8000 })
-  // In the chat it sits under the header.
-  expect(Math.round((await pill.boundingBox())!.y)).toBe(56)
+  // In the chat it sits 8px under the 49px header.
+  expect(Math.round((await pill.boundingBox())!.y)).toBe(57)
   await openServerSettings(q)
   await dialog(q, 'Server settings').getByRole('button', { name: 'Notification settings', exact: true }).click()
   const title = dialog(q, 'Server settings').locator('.settings-title')
@@ -503,10 +503,9 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phon
   await dialog(p).waitFor({ state: 'detached' })
   await openSettings(p)
   await dialog(p).getByRole('button', { name: 'Devices', exact: true }).click()
-  await dialog(p).getByRole('button', { name: 'Pair another device' }).click()
-  await dialog(p).getByRole('button', { name: 'Get a code' }).click()
-  await dialog(p).getByLabel('Pairing code').waitFor()
-  await expect(dialog(p).getByRole('img', { name: 'Pairing QR code' }).isVisible()).resolves.toBe(true)
+  // This test hub has no private network, so Add a device says no other device can reach it yet.
+  await dialog(p).getByRole('button', { name: 'Add a device' }).click()
+  await dialog(p).getByText(/No other device can reach this hub yet/).waitFor()
   await p.screenshot({ path: path.join(shots, 'settings-devices-pair.png') })
   // A project channel's own settings, from Channels.
   await openServerSettings(p)

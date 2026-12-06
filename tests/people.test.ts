@@ -158,7 +158,7 @@ test('without the permissions, managing is refused', async () => {
   expect(devices.devices).toHaveLength(1)
   const ownerDevices = await owner.json('/client/devices')
   expect(await no(`/client/devices/${ownerDevices.devices[0].id}`, { method: 'DELETE' })).toBe(404)
-  expect((await alex.json('/client/devices/pair', { method: 'POST', json: { name: 'alex phone' } })).code).toMatch(/^[A-Z0-9]{10}$/)
+  expect((await alex.json('/client/devices/pair', { method: 'POST', json: { name: 'alex phone' } })).code).toMatch(/^[A-Z0-9]{6}$/)
 })
 
 test('files in a hidden channel are not served to them, even with a session', async () => {

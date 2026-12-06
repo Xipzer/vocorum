@@ -81,8 +81,10 @@ Only you and the admin bot are in that server, and the agent can only run
 
 ## Devices
 
-In the app, Settings, Devices lists every signed-in device. Rename one, sign it
-out, or pair a new one from there. On the hub:
+In the app, Settings, Devices lists every signed-in device. Rename one or sign it
+out there. **Add a device** shows a QR code and a short code: on the new device, open
+the Vocorum app and scan it or type the code, or scan it with the camera to use a
+browser. It names itself, and the panel says when it is in. The same from the hub:
 
 ```bash
 vocorum pair <name>              # pairing link and code, 30 minutes

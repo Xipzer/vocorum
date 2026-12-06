@@ -7,6 +7,11 @@
   overflow: hidden;
   --backdrop: var(--sheet);
 }
+@media (min-width: 768px) {
+  .sheet.profile-sheet {
+    border-radius: var(--popout-r);
+  }
+}
 .profile-banner {
   height: 105px;
 }

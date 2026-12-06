@@ -40,14 +40,14 @@ import { effective } from './notify.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
-function when(iso: string) {
+export function when(iso: string) {
   const date = new Date(iso)
   const today = new Date().toDateString() === date.toDateString()
   return today ? clock(iso) : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
 // "#project › session" for a result's channel.
-function useWhere() {
+export function useWhere() {
   const state = useStore((d) => d.state)
   return (channel: FoundChannel) => {
     const parent = channel.parent_id ? state?.channels.find((c) => c.id === channel.parent_id) : undefined
@@ -58,7 +58,7 @@ function useWhere() {
 
 // Server snippets mark hits with **…**; shown as highlights, everything else as text.
 // Mentions arrive as ids (<@id>, <#id>) and read as the names the chat shows.
-function Snippet({ text, userName, channelName }: { text: string; userName: (id: string) => string | null; channelName: (id: string) => string | null }) {
+export function Snippet({ text, userName, channelName }: { text: string; userName: (id: string) => string | null; channelName: (id: string) => string | null }) {
   // Markdown syntax around the hits is noise in a one-line result.
   const parts = text
     .replace(/<@!?(\d+)>/g, (_, id: string) => `@${userName(id) ?? 'someone'}`)
@@ -170,7 +170,7 @@ function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<voi
 // How a swipe (App.tsx) shuts a panel it has already moved off screen: straight away, no motion.
 export const panelShut = new WeakMap<Element, () => void>()
 
-function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
+export function Panel({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
   const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, Boolean(action), out) : null)
@@ -258,127 +258,8 @@ function Panel({ title, icon, count, children, onClose, extra, kind, action, anc
   )
 }
 
-const TOKENS = ['from:', 'in:', 'has:', 'mentions:me', 'before:', 'after:']
-
 // A lone picture in the pins popout: whole, within the popout's 420px and a phone's width.
 const PIN_PICTURE = { maxW: 340, maxH: 300 }
-
-export function SearchPanel({ onClose, onJump, initial = '' }: { onClose: () => void; onJump: Jump; initial?: string }) {
-  const [q, setQ] = useState(initial)
-  const [order, setOrder] = useState<'newest' | 'oldest'>('newest')
-  const [results, setResults] = useState<SearchResult[]>([])
-  const [total, setTotal] = useState<number | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const input = useRef<HTMLInputElement>(null)
-  const where = useWhere()
-  const seq = useRef(0)
-  const hubState = useStore((d) => d.state)
-  // Mentions in a result read as they do in the chat: the person's or channel's name.
-  const userName = (raw: string) => {
-    const user = hubState?.users.find((u) => u.id === (hubState.user_aliases?.[raw] ?? raw))
-    return user ? (user.global_name ?? user.username) : null
-  }
-  const channelName = (id: string) => (hubState?.channels.find((c) => c.id === id) ?? hubState?.threads.find((c) => c.id === id))?.name ?? null
-  // A bot's result carries the name the chat shows for it: its machine's.
-  const author = (r: SearchResult) => authorName(hubState?.machine_bots, r.message.author, machineOf(hubState, store.channel(r.channel.id) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)))
-
-  useEffect(() => input.current?.focus(), [])
-  useEffect(() => {
-    const query = q.trim()
-    if (!query) {
-      setResults([])
-      setTotal(null)
-      return
-    }
-    const id = ++seq.current
-    const timer = window.setTimeout(async () => {
-      setBusy(true)
-      try {
-        const page = await api.search(query, 0, order)
-        if (id !== seq.current) return
-        setResults(page.results)
-        setTotal(page.total)
-        setError(null)
-      } catch (e) {
-        if (id === seq.current) setError(e instanceof Error ? e.message : String(e))
-      } finally {
-        if (id === seq.current) setBusy(false)
-      }
-    }, 250)
-    return () => window.clearTimeout(timer)
-  }, [q, order])
-
-  const more = async () => {
-    setBusy(true)
-    const page = await api.search(q.trim(), results.length, order).catch(() => null)
-    setBusy(false)
-    if (page) setResults([...results, ...page.results])
-  }
-
-  return (
-    <Panel title="Search" icon="search" kind="search" onClose={onClose}>
-      <div className="panel-search">
-        <label className="search">
-          <Icon name="search" size={18} />
-          <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search messages" aria-label="Search messages" enterKeyHint="search" />
-          {q && (
-            <button className="icon-button" style={{ width: 24, height: 24 }} onClick={() => setQ('')} aria-label="Clear search">
-              <Icon name="close" size={16} />
-            </button>
-          )}
-        </label>
-        {!q.trim() ? (
-          <div className="tokens">
-            {TOKENS.map((t) => (
-              <button
-                key={t}
-                className="token"
-                onClick={() => {
-                  setQ((v) => `${v ? `${v.trimEnd()} ` : ''}${t}`)
-                  input.current?.focus()
-                }}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="panel-meta">
-            <span className="num">{busy && total === null ? 'Searching…' : `${total ?? 0} ${total === 1 ? 'result' : 'results'}`}</span>
-            <span className="panel-tabs">
-              {(['newest', 'oldest'] as const).map((o) => (
-                <button key={o} className={`tab${order === o ? ' on' : ''}`} onClick={() => setOrder(o)}>
-                  {o === 'newest' ? 'Newest' : 'Oldest'}
-                </button>
-              ))}
-            </span>
-          </div>
-        )}
-      </div>
-      <div className="panel-body">
-        {error && <div className="error panel-pad">{error}</div>}
-        {results.map((r) => (
-          <button key={r.message.id} className="result" onClick={() => onJump(r.channel.id, r.message.id)}>
-            <span className="result-where">{where(r.channel)}</span>
-            <span className="result-head">
-              <Avatar id={r.message.author.id} name={author(r)} size="inline" />
-              <b>{author(r)}</b>
-              <span className="num">{when(r.message.timestamp)}</span>
-            </span>
-            <Snippet text={r.snippet ?? plain(r.message.content, userName, channelName).slice(0, 200)} userName={userName} channelName={channelName} />
-          </button>
-        ))}
-        {total !== null && results.length < total && (
-          <button className="button more" disabled={busy} onClick={() => void more()}>
-            Load more
-          </button>
-        )}
-        {total === 0 && !busy && <Empty icon="search" title="No results">Try fewer words or another filter.</Empty>}
-      </div>
-    </Panel>
-  )
-}
 
 export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump }) {
   const [pins, setPins] = useState<Message[] | null>(null)
@@ -499,7 +380,28 @@ function useMentions(guildId?: string, channelId?: string) {
   return { list, error, unread, canDismiss, dismiss, restore }
 }
 
-function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean }) {
+// A mention's right-click menu, as Discord's: Mark As Read or Mark Unread, Jump, and Dismiss where
+// mentions can be dismissed.
+function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void, dismiss?: () => void): SheetSpec {
+  return {
+    at,
+    title: 'Mention',
+    plain: true,
+    groups: [
+      [
+        unread
+          ? { label: 'Mark As Read', icon: 'check' as const, run: () => store.markSeen(m.channel.id, m.message.id) }
+          : { label: 'Mark Unread', icon: 'eye' as const, run: () => store.markUnread(m.channel.id, m.message.id) },
+        { label: 'Jump', icon: 'arrowDown' as const, run: jump },
+      ],
+      ...(dismiss ? [[{ label: 'Dismiss', icon: 'close' as const, red: true, run: dismiss }]] : []),
+    ],
+  }
+}
+
+// A mention in the inbox: the whole row opens it; on hover (always on touch) Jump and, where he
+// can dismiss mentions, an × that takes it out for good, as the Mentions page's rows.
+function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean; onDismiss?: (gone: Mention[]) => void }) {
   const where = useWhere()
   const users = useStore((d) => d.state?.users)
   const guilds = store.guilds()
@@ -508,18 +410,33 @@ function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boo
     return u ? (u.global_name ?? u.username) : null
   }
   const server = showServer && !isDm(m.channel) ? guilds.find((g) => g.id === store.guildOf(m.channel.id))?.name : null
+  const jump = () => onJump(m.channel.id, m.message.id)
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
   return (
-    <button className={`ov-item mention-row${unread ? ' unread' : ''}`} onClick={() => onJump(m.channel.id, m.message.id)}>
-      <span className="ov-main">
-        <i className={`st ${unread ? 'waiting' : 'idle'}`} />
-        <span className="ov-title">
-          {m.message.author.global_name ?? m.message.author.username}
-          <span className="ov-age title-age num">{when(m.message.timestamp)}</span>
-          <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
+    <div className={`ov-item mention-row${unread ? ' unread' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, unread, { x: e.clientX, y: e.clientY }, jump, onDismiss && (() => onDismiss([m])))))}>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      <button className="mention-open" onClick={jump}>
+        <span className="ov-main">
+          <i className={`st ${unread ? 'waiting' : 'idle'}`} />
+          <span className="ov-title">
+            {m.message.author.global_name ?? m.message.author.username}
+            <span className="ov-age title-age num">{when(m.message.timestamp)}</span>
+            <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
+          </span>
         </span>
+        <span className="ov-line">{summary(m.message, name)}</span>
+      </button>
+      <span className="mention-actions">
+        <button className="button cm-jump" onClick={jump}>
+          Jump
+        </button>
+        {onDismiss && (
+          <button className="icon-button cm-act cm-dismiss" onClick={() => onDismiss([m])} aria-label="Dismiss" title="Dismiss: it leaves Mentions for good">
+            <Icon name="close" size={16} />
+          </button>
+        )}
       </span>
-      <span className="ov-line">{summary(m.message, name)}</span>
-    </button>
+    </div>
   )
 }
 
@@ -548,8 +465,10 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
   // Older than 2 days and asking nothing: out of date, so quieter than one he has read.
   const old = isOld(m)
   const jump = (x: Mention) => onJump(x.channel.id, x.message.id)
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
   return (
-    <div className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`}>
+    <div className={`cm-row${fresh ? ' unread' : ''}${open ? ' open' : ''}${failed ? ' failed' : ''}${old ? ' old' : ''}${onDismiss ? ' can-dismiss' : ''}`} onContextMenu={(e) => (e.preventDefault(), setMenu(mentionMenu(m, fresh, { x: e.clientX, y: e.clientY }, () => jump(m), onDismiss && (() => onDismiss(mentionsOf([fold]))))))}>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
         <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
         <b className="cm-author">{m.message.author.global_name ?? m.message.author.username}</b>
@@ -935,7 +854,7 @@ function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
 export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void }) {
-  const { list, error, unread } = useMentions()
+  const { list, error, unread, canDismiss, dismiss } = useMentions()
   const sessions = useStore((d) => d.sessions)
   const machineName = useMachineName()
   const needs = Object.values(sessions)
@@ -1030,7 +949,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
             Mentions <span className="num">{list!.length}</span>
           </div>
         )}
-        {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer />)}
+        {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>

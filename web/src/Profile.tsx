@@ -23,7 +23,7 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
 
 /** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
  *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
-export type SelfCard = { onCustom: () => void; settings: () => void; signOut?: () => void; accent?: { value: () => string; pick: (value: string) => void } }
+export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string; pick: (value: string) => void } }
 
 export function selfSheet(user: User, self: SelfCard): SheetSpec {
   return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
@@ -163,6 +163,14 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
             })}
           </div>
         </>
+      )}
+      {self.addDevice && (
+        <div className="profile-group">
+          <button className="profile-row" onClick={() => finish(self.addDevice!)}>
+            <Icon name="phone" size={20} />
+            <span className="profile-row-text">Add a device</span>
+          </button>
+        </div>
       )}
       {self.signOut && (
         <div className="profile-group">

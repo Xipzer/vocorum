@@ -594,7 +594,7 @@ const WORKING = '2m 14s'
 const QUEUE = '6m 02s'
 
 // On a desktop the line is above the message box in every thread, as on a phone: who works or
-// sleeps at its left, what waits at its right, and the box under it one bar with the user panel.
+// sleeps at its left, what waits at its right, and the box under it level with the user panel at its foot.
 // The ways to send are in the box (SendChoices.tsx), so a thread that takes them draws its line as
 // one that does not: the same line in the same place, only with something to say. The chat keeps
 // the line's room, so neither the chat nor the box changes height from one state to the next. With
@@ -611,7 +611,7 @@ const ROW: Array<[key: Key, name: string, choice: boolean, says: RegExp | null, 
   ['idle', 'no-choice-idle', false, null, false],
 ]
 const PLACES = ['beside', 'capped', 'centred'] as const
-test.skipIf(!full)('row: on a desktop the line is above the message box in every thread, and the box stays one bar with the user panel', async () => {
+test.skipIf(!full)('row: on a desktop the line is above the message box in every thread, and the box ends level with the user panel', async () => {
   for (const view of ['desktop', 'uhd'] as const) {
     const { context, page } = await open(view)
     const set = (name: 'place', to: string) => page.locator('.footer > .status-line').evaluate((el, [name, to]) => el.setAttribute(`data-${name}`, to!), [name, to])
@@ -654,8 +654,9 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
               wide: document.documentElement.scrollWidth <= innerWidth,
             }
           })
-          // One bar: the box is as tall as the user panel beside it, their tops level.
-          expect(at.footer, name).toEqual(at.panel)
+          // A pair: the box and the user panel beside it end level, at Discord's heights (58, 56).
+          expect([at.footer[0]! + at.footer[1]!, at.footer[1]], name).toEqual([at.panel[0]! + at.panel[1]!, 58])
+          expect(at.panel[1], name).toBe(56)
           expect(at.room, name).toBe(24)
           seen.push({ chat: at.chat, top: at.footer[0]!, height: at.footer[1]! })
           // The line lies over the chat's kept room: above the box, no taller than the room, and ending

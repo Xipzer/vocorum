@@ -413,6 +413,19 @@ html[data-kb] .attach-sheet {
   box-shadow: 0 0 0 3px var(--accent), 0 16px 48px rgb(0 0 0 / 0.5);
 }
 
+/* A touch tablet (an iPad), as Discord's: the drawer from the screen's left edge to its right, under
+   the channel list as well (--attach-reach: where the chat's column starts). */
+@media (min-width: 768px) {
+  .attach-sheet {
+    margin-left: calc(-16px - var(--attach-reach, 0px));
+    width: 100vw;
+    /* Down to the screen's foot: the room the footer keeps under it is crossed by a translate
+       (the drawer's own transform is its drag and slide). */
+    translate: 0 var(--attach-foot, 0px);
+    z-index: 30;
+  }
+}
+
 /* While the sheet is open the + is an X: the same glyph, turned (a 12pt X, as Discord's). */
 @media (max-width: 767px) {
   .composer .attach > svg {

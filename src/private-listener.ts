@@ -212,6 +212,7 @@ summary{cursor:pointer;color:#a3a3ae;font-size:14px}
 .cmd{display:block;margin:8px 0 0;padding:8px;font:13px/18px ui-monospace,SFMono-Regular,Menlo,monospace;color:#e3e3e9;background:#121216;border:1px solid #1d1d23;border-radius:4px;white-space:pre-wrap;word-break:break-all;user-select:all}
 li:has(> .button)::before{top:10px}
 .fine .cmd{margin:8px 0}
+.lead{margin:16px 0 24px;padding-bottom:16px;border-bottom:1px solid #1d1d23}
 @media (max-width:520px){body{padding:24px 16px}.card{border:0;background:none;padding:0}}
 `
 
@@ -232,7 +233,11 @@ function installersSection(code: string, installers: Installer[]) {
   return `<h2>Or install the app</h2><p class="sub">Downloads work while your pairing code is valid. Check the SHA-256 after downloading if you like.</p><ul>${installers.map(row).join('')}</ul>`
 }
 
-export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [] }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[] }) {
+// A Tailscale name resolves on every device of the tailnet by itself: no hosts file, no DNS profile.
+const tailnetName = (name: string) => name.endsWith('.ts.net')
+
+export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent = '', installers = [], appLink = null }: { appUrl: string; fingerprint: string; hostsLine: string; code: string | null; userAgent?: string; installers?: Installer[]; appLink?: string | null }) {
+  const named = tailnetName(hostsLine.split(' ')[1] ?? '')
   const tick = `<img class="ok" src="${xml(appUrl)}/setup/ok.svg" alt="" width="20" height="20">`
   const check = `<p class="check"><span class="dot">${tick}</span>A green tick here means this device now trusts the hub.</p>`
   const openApp = code ? `${appUrl}/#pair=${code}` : appUrl
@@ -243,23 +248,20 @@ export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent 
 <li><a class="button second" href="/vocorum.mobileconfig">Download the profile</a></li>
 <li>Open Settings, tap <b>Profile Downloaded</b>, then <b>Install</b>.</li>
 <li>Settings, General, About, <b>Certificate Trust Settings</b>: turn on <b>Vocorum CA</b>.</li>
-<li>Settings, General, VPN, DNS and Device Management, <b>DNS</b>: choose <b>Vocorum names</b>.</li>
-</ol>${check}`,
+${named ? '' : '<li>Settings, General, VPN, DNS and Device Management, <b>DNS</b>: choose <b>Vocorum names</b>.</li>\n'}</ol>${check}`,
     },
     mac: {
       title: 'Mac',
       body: `<ol>
 <li><a class="button second" href="/vocorum-mac.mobileconfig">Download the profile</a></li>
 <li>Open System Settings, General, <b>Device Management</b>, and install it. If Safari still warns, open Keychain Access, find <b>Vocorum CA</b> and set it to <b>Always Trust</b>.</li>
-<li>In Terminal, map the hub's name:<code class="cmd">echo '${xml(hostsLine)}' | sudo tee -a /etc/hosts</code></li>
-</ol>${check}`,
+${named ? '' : `<li>In Terminal, map the hub's name:<code class="cmd">echo '${xml(hostsLine)}' | sudo tee -a /etc/hosts</code></li>\n`}</ol>${check}`,
     },
     other: {
       title: 'Windows, Linux and Android',
       body: `<ol>
 <li>Install <a href="/vocorum-ca.crt">vocorum-ca.crt</a> as a trusted root certificate.</li>
-<li>Add this line to the hosts file:<code class="cmd">${xml(hostsLine)}</code></li>
-</ol>${check}`,
+${named ? '' : `<li>Add this line to the hosts file:<code class="cmd">${xml(hostsLine)}</code></li>\n`}</ol>${check}`,
     },
   }
   const mine = platformOf(userAgent)
@@ -268,7 +270,7 @@ export function enrolPage({ appUrl, fingerprint: fp, hostsLine, code, userAgent 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Set up Vocorum</title><style>${ENROL_CSS}</style></head><body><main><div class="card">
 <h1>Set up this device</h1>
-<p class="sub">Once per device. Then you sign in with a passkey.</p>
+${appLink ? `<div class="lead"><a class="button" href="${xml(appLink)}">Open in the Vocorum app</a><p class="sub">With the app on this device, that is all: it adds this device in one step. To use a browser instead, follow the steps below.</p></div>` : ''}<p class="sub">Once per device. Then you sign in with a passkey.</p>
 <p class="fine">Before you install anything, check that this hub certificate fingerprint matches the one the hub's owner gave you:<code class="cmd">${xml(fp)}</code>The certificate can only vouch for this hub's own names, never for any other site.</p>
 ${section(mine)}
 <h2>Then</h2>
@@ -325,6 +327,27 @@ export class PrivateListener {
   get httpPort() {
     const address = this.servers[1]?.address()
     return address && typeof address === 'object' ? address.port : this.config.httpPort
+  }
+
+  // The name people see for this hub: a Tailscale machine name without its tailnet, else the first name.
+  get shortName() {
+    const name = this.config.names[0] ?? this.config.address
+    return tailnetName(name) ? name.split('.')[0]! : name
+  }
+
+  // Where a device goes with a pairing code. setup: the setup page, which leads to the app and keeps
+  // the browser steps; it also carries what the app's own scanner needs to check this hub. app: the
+  // app's own link. Both null without the plain setup port.
+  pairingLinks(code: string) {
+    const http = this.httpPort
+    if (http === null) return { setup: null, app: null }
+    const host = this.config.address.includes(':') ? `[${this.config.address}]` : this.config.address
+    const name = this.config.names[0] ?? this.config.address
+    const fp = fingerprint(this.files.caCert).replace(/:/g, '').toLowerCase()
+    return {
+      setup: `http://${host}:${http}/?${new URLSearchParams({ code, h: name, p: String(this.port), fp })}`,
+      app: `vocorum://pair?${new URLSearchParams({ h: name, a: this.config.address, p: String(this.port), hp: String(http), fp, c: code })}`,
+    }
   }
 
   // The names the hub answers DNS for (and devices send to it): only its own,
@@ -545,20 +568,25 @@ export class PrivateListener {
       return res.writeHead(200, { ...headers, 'content-type': 'application/x-x509-ca-cert', 'content-disposition': 'attachment; filename="vocorum-ca.crt"' }).end(caDer)
     }
     // /app/<code>/<file>: an app installer, only while that pairing code is valid.
-    const download = /^\/app\/([A-Z0-9]{10})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,200})$/.exec(pathname)
+    const download = /^\/app\/([A-Z0-9]{6}|[A-Z0-9]{10})\/([A-Za-z0-9][A-Za-z0-9._+-]{0,200})$/.exec(pathname)
     if (download && this.hooks.installers && this.hooks.sendInstaller) {
       const valid = await this.hooks.installers(download[1]!, req.socket.remoteAddress ?? '')
       if (!valid?.some((i) => i.file === download[2])) return res.writeHead(404, headers).end()
       if (this.hooks.sendInstaller(req, res, download[2]!)) return
       return res.writeHead(404, headers).end()
     }
+    // What an app with a typed code needs to find and check this hub. All of it is on the setup page too.
+    if (pathname === '/vocorum-hub.json') {
+      const name = this.config.names[0] ?? this.config.address
+      return res.writeHead(200, { ...headers, 'content-type': 'application/json' }).end(JSON.stringify({ name, short: this.shortName, address: this.config.address, port: this.port, httpPort: this.httpPort, fingerprint: fingerprint(this.files.caCert).replace(/:/g, '').toLowerCase() }))
+    }
     if (pathname === '/') {
-      // ?code= from vocorum pair: the final link opens the app with it filled in.
-      const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')
-      const code = raw && /^[A-Z0-9]{10}$/.test(raw) ? raw : null
+      // ?code= from Add a device or vocorum pair: the final link opens the app with it filled in.
+      const raw = new URL(req.url ?? '/', 'http://x').searchParams.get('code')?.toUpperCase()
+      const code = raw && /^([A-Z0-9]{6}|[A-Z0-9]{10})$/.test(raw) ? raw : null
       const appUrl = this.appOrigins[0] ?? ''
       const installers = code && this.hooks.installers ? ((await this.hooks.installers(code, req.socket.remoteAddress ?? '')) ?? []) : []
-      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers })
+      const body = enrolPage({ appUrl, fingerprint: fingerprint(this.files.caCert), hostsLine: `${this.config.address} ${this.config.names.join(' ')}`, code, userAgent: req.headers['user-agent'] ?? '', installers, appLink: code ? this.pairingLinks(code).app : null })
       return res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${appUrl}` }).end(body)
     }
     res.writeHead(404, headers).end()

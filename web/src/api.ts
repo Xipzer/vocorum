@@ -311,7 +311,8 @@ export const api = {
   hubUpdateMode: (mode: 'notify' | 'auto') => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
   // A hub set up as open on this computer: no code or passkey.
   openSignIn: () => call('/client/auth/local', { method: 'POST', json: {} }),
-  registerOptions: (code: string) => call<{ challengeId: string; options: any }>('/client/auth/register/options', { method: 'POST', json: { code } }),
+  // name: what this device calls itself, used when the code left the name to the device.
+  registerOptions: (code: string, name?: string) => call<{ challengeId: string; options: any }>('/client/auth/register/options', { method: 'POST', json: { code, name } }),
   register: (challengeId: string, response: unknown) => call('/client/auth/register/verify', { method: 'POST', json: { challengeId, response } }),
   loginOptions: () => call<{ challengeId: string; options: any }>('/client/auth/login/options', { method: 'POST', json: {} }),
   login: (challengeId: string, response: unknown) => call('/client/auth/login/verify', { method: 'POST', json: { challengeId, response } }),
@@ -433,7 +434,12 @@ export const api = {
   changeSecret: (name: string, body: Record<string, unknown>) => call<SecretInfo>(`/client/secrets/${name}`, { method: 'PUT', json: body }),
   deny: (id: string) => call(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
-  pairDevice: (name: string) => call<{ code: string; expires_at: number }>('/client/devices/pair', { method: 'POST', json: { name } }),
+  // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
+  pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null }>('/client/devices/pair', { method: 'POST', json: { name } }),
+  // The copy of conversations to Discord (docs/discord-copy.md): one switch for the hub, the owner's.
+  discordCopy: () => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy'),
+  setDiscordCopy: (copy: boolean) => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy', { method: 'PUT', json: { scope: 'hub', copy } }),
+  pairingOutcome: (code: string) => call<{ state: 'ready' | 'used' | 'expired'; device: string | null }>('/client/devices/pair/outcome', { method: 'POST', json: { code } }),
   invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User; code: string | null; expires_at: number | null }>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),
   setMemberRoles: (guildId: string, userId: string, roles: string[]) => call<{ user_id: string; roles: string[] }>(`/client/guilds/${guildId}/members/${userId}/roles`, { method: 'PUT', json: { roles } }),

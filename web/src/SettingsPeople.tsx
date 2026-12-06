@@ -5,7 +5,7 @@
 // be refused and shows the hub's reason when something still is.
 
 import { qrMatrix } from '../../src/qr.ts'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
@@ -690,63 +690,198 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
 
 // --- this person's other devices
 
-export function PairDevice() {
-  const [open, setOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [code, setCode] = useState<{ code: string; expires_at: number } | null>(null)
-  const feedback = useFeedback()
-  const [copied, setCopied] = useState(false)
-  // Opened at an address only this computer has: the QR code and link made here lead another
-  // device nowhere, though the code itself works typed in at the hub's own address.
-  const here = !native && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+// Add a device's advanced view: what a device set up by hand needs (the same facts as the QR code),
+// the whole pairing link to copy, and a name for the new device.
+function AdvancedPairing({ qr, name, setName, copied, onCopy, onRename }: { qr: string; name: string; setName: (name: string) => void; copied: boolean; onCopy: () => void; onRename: () => void }) {
+  const url = new URL(qr)
+  const q = url.searchParams
+  const facts: Array<[string, string]> = [
+    ['Hub address', `${q.get('h') ?? ''} (${url.hostname.replace(/^\[|\]$/g, '')})`],
+    ['Port', q.get('p') ?? ''],
+    ['Setup port', url.port],
+    ['Certificate fingerprint', (q.get('fp') ?? '').toUpperCase().replace(/(..)(?!$)/g, '$1:')],
+  ]
   return (
-    <Group
-      title="Pair another device"
-      note={here ? 'This page is open at an address only this computer can use. A phone or another computer connects at the hub’s private address: a code from here works typed in there, its QR code does not.' : 'A short-lived code that signs another of your devices in as you.'}
-      action={!open && (
-        <button className="button small success" onClick={() => (setOpen(true), setCode(null))}>
-          Pair another device
+    <div className="settings-add-more">
+      {facts.map(([label, value]) => (
+        <Item key={label} label={label} note={<code>{value}</code>} />
+      ))}
+      <Item label="Pairing link" note="Everything above and the code in one link, for Advanced setup on the new device.">
+        <button className="button small" onClick={onCopy}>
+          <Icon name="copy" size={16} />
+          {copied ? 'Copied' : 'Copy'}
         </button>
-      )}
-    >
-      {here && (
-        <Item label={<code>vocorum setup</code>} note="On the hub computer: shows the private address it will use, asks, and prints a link for your first device.">
-          <button
-            className="button small"
-            onClick={() =>
-              void navigator.clipboard?.writeText('vocorum setup').then(() => {
-                setCopied(true)
-                window.setTimeout(() => setCopied(false), 1500)
-              })
-            }
-          >
-            <Icon name="copy" size={16} />
-            {copied ? 'Copied' : 'Copy'}
-          </button>
-        </Item>
-      )}
-      {code && <CodeCard code={code.code} expires={code.expires_at} qr note="Scan the code with the new device's camera, or open Vocorum there and enter the code under New device." />}
-      {open && (
+      </Item>
+      <Item label="Device name" note="Empty: the new device names itself. A new name makes a new code.">
         <form
           className="settings-field-row"
           onSubmit={(e) => {
             e.preventDefault()
-            void feedback.run(async () => {
-              setCode(await api.pairDevice(name.trim() || 'device'))
-              setOpen(false)
-              setName('')
-            })
+            onRename()
           }}
         >
-          <input className="settings-input" value={name} autoFocus maxLength={64} placeholder="Device name, like Laptop" aria-label="New device name" onChange={(e) => setName(e.target.value)} />
-          <button type="button" className="button medium" onClick={() => setOpen(false)}>
-            Cancel
-          </button>
-          <button type="submit" className="button medium success">
-            Get a code
+          <input className="settings-input" value={name} maxLength={64} placeholder="Like Kitchen iPad" aria-label="Device name" onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="button small" disabled={!name.trim()}>
+            Use this name
           </button>
         </form>
+      </Item>
+      <p className="settings-item-note">For someone else's device, invite them instead: Members, Invite.</p>
+    </div>
+  )
+}
+
+// Add a device: a QR code and a short code the new device scans or types. It needs no name (the
+// device names itself) and says when the code was used. In a browser it also hands this device's
+// sign-in to the Vocorum app here.
+// inline: the /add-device card in a conversation. It makes its code at once (with the name given),
+// says while it waits and when the device is in; Cancel or Done closes it.
+export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: { name: string; onClose: () => void } }) {
+  const [code, setCode] = useState<Awaited<ReturnType<typeof api.pairDevice>> | null>(null)
+  const [added, setAdded] = useState<string | null>(null)
+  // Advanced: every detail by hand (a hub the new device cannot find, or a check of its
+  // certificate), and a name for the device chosen here. Kept while the code lives.
+  const [more, setMore] = useState(false)
+  const [name, setName] = useState(inline?.name ?? '')
+  // A code was made at least once: when none is shown now, it expired or was cancelled.
+  const [made, setMade] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  const feedback = useFeedback()
+  const start = (named = '') =>
+    void feedback.run(async () => {
+      setAdded(null)
+      setCode(await api.pairDevice(named))
+      setMade(true)
+      setNow(Date.now())
+    })
+  // The countdown, and word from the hub once the code is used.
+  useEffect(() => {
+    if (!code) return
+    const tick = window.setInterval(() => (Date.now() >= code.expires_at ? setCode(null) : setNow(Date.now())), 1000)
+    const ask = window.setInterval(
+      () =>
+        void api.pairingOutcome(code.code).then((o) => {
+          if (o.state === 'ready') return
+          setCode(null)
+          if (o.state === 'used') {
+            setAdded(o.device ?? 'The new device')
+            onAdded?.()
+          }
+        }, () => {}),
+      2000,
+    )
+    return () => (window.clearInterval(tick), window.clearInterval(ask))
+  }, [code, onAdded])
+  // The card asks for its code as it appears.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (!inline || asked.current) return
+    asked.current = true
+    start(inline.name)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const left = code ? Math.max(0, code.expires_at - now) : 0
+  const shown = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
+  if (inline)
+    return (
+      <div className="add-device-card">
+        <div className="add-device-card-head">
+          <b>Add a device</b>
+          <span role="status">{added ? `${added} was added.` : code && !code.qr ? '' : code ? 'Waiting for the device…' : made ? 'The code expired.' : 'Making a code…'}</span>
+        </div>
+      {code && !code.qr && (
+        <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
       )}
+      {code?.qr && (
+        <div className="settings-add">
+          <QrCode text={code.qr} />
+          <div className="settings-add-text">
+            <p className="settings-add-code">
+              <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
+            </p>
+            <p>
+              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
+              {code.hub && ` Hub: ${code.hub.short}.`}
+            </p>
+            <div className="settings-add-actions">
+              {!native && code.app_link && (
+                <a className="button small success" href={code.app_link}>
+                  Open in app
+                </a>
+              )}
+              <button className="link-button settings-quiet" onClick={() => (inline ? inline.onClose() : setCode(null))}>
+                Cancel
+              </button>
+            </div>
+            {!more && (
+              <button className="link-button settings-item-note" onClick={() => setMore(true)}>
+                Advanced setup
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied} onCopy={() => void navigator.clipboard?.writeText(code.app_link ?? code.qr!).then(() => (setCopied(true), window.setTimeout(() => setCopied(false), 1500)))} onRename={() => start(name.trim())} />}
+        {!code && (added || made) && (
+          <div className="settings-add-actions">
+            {!added && (
+              <button className="button small success" onClick={() => start(name.trim())}>
+                New code
+              </button>
+            )}
+            <button className="button small" onClick={inline.onClose}>
+              Done
+            </button>
+          </div>
+        )}
+        <Feedback text={feedback.text} />
+      </div>
+    )
+  return (
+    <Group
+      title="Add a device"
+      note={code ? undefined : 'Your phone, tablet or another computer. It scans a code or types it, and is signed in as you.'}
+      action={!code && (
+        <button className="button small success" onClick={() => start()}>
+          Add a device
+        </button>
+      )}
+    >
+      {added && <p className="settings-added" role="status">{added} was added.</p>}
+      {code && !code.qr && (
+        <p className="settings-item-note">No other device can reach this hub yet: it is open on its own computer only. It needs a private network between your devices first, such as Tailscale. Ask your AI agent on this computer to add your devices to Vocorum.</p>
+      )}
+      {code?.qr && (
+        <div className="settings-add">
+          <QrCode text={code.qr} />
+          <div className="settings-add-text">
+            <p className="settings-add-code">
+              <code aria-label="Code">{shown}</code> · {Math.floor(left / 60_000)}:{String(Math.floor(left / 1000) % 60).padStart(2, '0')} left
+            </p>
+            <p>
+              On the new device, open the Vocorum app and scan this, or choose Enter code. Without the app, scan it with the camera. It works once.
+              {code.hub && ` Hub: ${code.hub.short}.`}
+            </p>
+            <div className="settings-add-actions">
+              {!native && code.app_link && (
+                <a className="button small success" href={code.app_link}>
+                  Open in app
+                </a>
+              )}
+              <button className="link-button settings-quiet" onClick={() => setCode(null)}>
+                Cancel
+              </button>
+            </div>
+            {!more && (
+              <button className="link-button settings-item-note" onClick={() => setMore(true)}>
+                Advanced setup
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {code?.qr && more && <AdvancedPairing qr={code.qr} name={name} setName={setName} copied={copied} onCopy={() => void navigator.clipboard?.writeText(code.app_link ?? code.qr!).then(() => (setCopied(true), window.setTimeout(() => setCopied(false), 1500)))} onRename={() => start(name.trim())} />}
       <Feedback text={feedback.text} />
     </Group>
   )

@@ -31,7 +31,7 @@ if (typeof window !== 'undefined') {
 }
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
-export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void } = {}
+export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void } = {}
 
 // A sheet's history entry can outlive it: the chat changed under an open menu, and the new
 // page went on top of the entry. Going back or forward steps over what is left.

@@ -6,7 +6,7 @@
 
 import { SecretsPage } from './SettingsSecrets.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
@@ -28,9 +28,11 @@ import { clock, leave, motion, plain, topicText } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
-import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
+import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
+import { askLogOut } from './LogOut.tsx'
+import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -327,7 +329,9 @@ function DevicesPage() {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
+  const [revokingOthers, setRevokingOthers] = useState(false)
   const feedback = useFeedback()
+  const reload = useCallback(() => void api.devices().then((d) => setDevices(d.devices), () => {}), [])
   useEffect(() => {
     void feedback.run(async () => setDevices((await api.devices()).devices))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -339,6 +343,14 @@ function DevicesPage() {
       setRevoking(null)
       setDevices((list) => list?.filter((d) => d.id !== device.id) ?? null)
     }, `${device.name} is signed out.`)
+  // Every other device he paired (an open-access computer signs straight back in, so it stays).
+  const others = devices?.filter((d) => !d.current && !d.open) ?? []
+  const revokeOthers = () =>
+    void feedback.run(async () => {
+      for (const d of others) await api.revokeDevice(d.id)
+      setRevokingOthers(false)
+      setDevices((list) => list?.filter((d) => d.current || d.open) ?? null)
+    }, `${others.length} ${others.length === 1 ? 'device is' : 'devices are'} signed out.`)
   return (
     <Page title="Devices">
       <Group note="Every device paired with this hub. Signing one out ends its session and stops its notifications; it needs a new pairing code to come back.">
@@ -396,9 +408,19 @@ function DevicesPage() {
             </div>
           ))}
         </div>
+        {others.length > 0 &&
+          (revokingOthers ? (
+            <Confirm text={`Sign out ${others.length} other ${others.length === 1 ? 'device' : 'devices'}? Each will need a new pairing code.`} action="Sign out" onCancel={() => setRevokingOthers(false)} onConfirm={revokeOthers} />
+          ) : (
+            <div className="settings-actions devices-others">
+              <button className="button small soft-danger" onClick={() => setRevokingOthers(true)}>
+                Sign out of all other devices
+              </button>
+            </div>
+          ))}
         <Feedback text={feedback.text} />
       </Group>
-      <PairDevice />
+      <AddDevice onAdded={reload} />
     </Page>
   )
 }
@@ -540,7 +562,6 @@ function AppearancePage() {
     saveChatBackground(value)
   }
   const columns = useColumns()
-  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
   const linked = useLinkedList()
   const pick = (value: 'cyan' | 'pink') => {
     setAccent(value)
@@ -589,7 +610,6 @@ function AppearancePage() {
             Reset
           </button>
         </Item>
-        <Item label="Reduced motion" note={reduced ? 'Your system asks for reduced motion, so animations are off.' : 'Follows your system setting, which currently allows animations.'} />
         <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens. Saved on this device.">
           <Radios
             name="linked-list"
@@ -662,6 +682,7 @@ function AccessibilityPage({ state }: { state: HubState }) {
           <Slider label="Text size in chat" value={display.chatFont} stops={CHAT_FONTS} onChange={(chatFont) => set({ chatFont })} />
         </Item>
       </Group>
+      <ReduceMotion />
       <Group title="Visual density" note="Saved on this device.">
         <Item stack label="Chat message display" note="Change the appearance of chat messages. Compact puts the time and name on the line of the text and hides avatars.">
           <Radios
@@ -917,6 +938,20 @@ function MuteControl({ scopeId, muted, label }: { scopeId: string; muted: string
   )
 }
 
+// Reduce motion, as Discord's: on, animations and glides stop whatever the system says; off, the
+// app follows the system's setting (motion.ts).
+function ReduceMotion() {
+  const [on, setOn] = useState(reduceMotionChosen)
+  const system = useMediaQuery('(prefers-reduced-motion: reduce)') && !on
+  return (
+    <Group title="Motion" note="Saved on this device.">
+      <Item label="Reduce motion" note={on ? 'Animations and glides are off.' : system ? 'Off here, but your system asks for reduced motion, so animations are off anyway.' : 'Follows your system setting, which allows animations.'}>
+        <Switch label="Reduce motion" checked={on} onChange={(v) => { setReduceMotion(v); setOn(v) }} />
+      </Item>
+    </Group>
+  )
+}
+
 // Discord's Advanced page: Developer Mode, kept on this device.
 function AdvancedPage() {
   const [on, setOn] = useState(developerMode)
@@ -971,7 +1006,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     { heading: 'User Settings', items: USER_SECTIONS },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
-    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: () => void signOut() }] }]),
+    ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
   ]
   // Channels, roles and permissions only for people who may manage them, like Discord.
   const server: NavGroup = { heading: guild.name, items: SERVER_SECTIONS.filter((i) => (i.id === 'channels' ? can(P.MANAGE_CHANNELS, null, guild.id) : i.id === 'roles' || i.id === 'permissions' ? can(P.MANAGE_ROLES, null, guild.id) : true)) }

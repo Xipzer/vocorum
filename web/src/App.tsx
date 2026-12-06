@@ -16,7 +16,7 @@ import { extensions, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
 import { can, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
-import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, SearchPanel, ServicesPanel, ThreadsPanel, panelShut } from './Panels.tsx'
+import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut } from './Panels.tsx'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
@@ -28,7 +28,7 @@ import { native, shareOrigin } from './native.ts'
 import { setPlace, type PlaceMark } from './TitleBar.tsx'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge } from './HubUpdate.tsx'
-import { loginError } from './login.ts'
+import { deviceName, loginError } from './login.ts'
 import { Tooltips } from './Tooltip.tsx'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
@@ -60,6 +60,8 @@ import { useLinkedList } from './linked-list.ts'
 import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
 import { drawn, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
+import { askLogOut, LogOutHost } from './LogOut.tsx'
+import { SearchPanel } from './SearchPage.tsx'
 
 export function applyAccent(accent: string | null) {
   if (accent === 'pink') document.documentElement.dataset['accent'] = 'pink'
@@ -91,6 +93,8 @@ const PAIR_CODE = (() => {
 function Login({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState(PAIR_CODE ?? '')
   const [pairing, setPairing] = useState(PAIR_CODE !== null)
+  // Advanced: a name for this device instead of the one it gives itself (iPad (Safari)).
+  const [named, setNamed] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ on: 'signin' | 'pair'; text: string } | null>(null)
   const run = async (on: 'signin' | 'pair', fn: () => Promise<void>) => {
@@ -138,7 +142,7 @@ function Login({ onDone }: { onDone: () => void }) {
           onSubmit={(e) => {
             e.preventDefault()
             void run('pair', async () => {
-              const { challengeId, options } = await api.registerOptions(code)
+              const { challengeId, options } = await api.registerOptions(code, named?.trim() || deviceName())
               await api.register(challengeId, await startRegistration({ optionsJSON: options }))
             })
           }}
@@ -148,6 +152,14 @@ function Login({ onDone }: { onDone: () => void }) {
             {pairError && <span role="alert"> · {pairError}</span>}
           </label>
           <input id="pairing-code" className="code-input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} />
+          {named !== null && (
+            <>
+              <label className="login-label" htmlFor="device-name">
+                This device's name
+              </label>
+              <input id="device-name" className="code-input link" value={named} maxLength={64} placeholder={deviceName()} onChange={(e) => setNamed(e.target.value)} autoComplete="off" />
+            </>
+          )}
           <button className={`button wide${pairing ? ' success' : ''}`} disabled={busy || code.trim().length < 6} autoFocus={pairing}>
             {pairing ? 'Create passkey' : 'Pair this device'}
           </button>
@@ -157,9 +169,14 @@ function Login({ onDone }: { onDone: () => void }) {
             This device already has a passkey? Sign in
           </button>
         ) : (
-          <p className="login-help">
-            No code? On the hub machine, run <code>vocorum pair &lt;device&gt;</code>
-          </p>
+          <>
+            <p className="login-help">No code? On a device that is signed in, open Settings, Devices, Add a device.</p>
+            {named === null && (
+              <button className="link-button login-help" onClick={() => setNamed('')}>
+                Advanced setup
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>
@@ -268,6 +285,7 @@ function UserPanel({ state }: { state: HubState }) {
         if (isPhone() && me) return setSelf(selfSheet(me, {
           onCustom: () => setCustomOpen(true),
           settings: () => sessionActions.settings?.(),
+          addDevice: () => sessionActions.settings?.('devices'),
           signOut: signedIn.local ? undefined : () => void signOut(),
           accent: savedTheme() === 'vocorum' ? { value: () => localStorage.getItem('accent') ?? 'cyan', pick } : undefined,
         }))
@@ -303,8 +321,11 @@ function UserPanel({ state }: { state: HubState }) {
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User Settings
           </button>
+          <button className="menu-item" onClick={() => (close(), sessionActions.settings?.('devices'))}>
+            <Icon name="phone" size={20} /> Add a device
+          </button>
           {!signedIn.local && (
-            <button className="menu-item red" onClick={() => void signOut()}>
+            <button className="menu-item red" onClick={() => (close(), askLogOut())}>
               <Icon name="signout" size={20} /> Log Out
             </button>
           )}
@@ -1893,7 +1914,7 @@ function Welcome({ name }: { name: string }) {
         <br />
         {name}
       </h1>
-      <p>Agents post here once a machine is connected. Run the commands on the hub machine.</p>
+      <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
       <FirstSteps />
     </div>
   )
@@ -2113,7 +2134,7 @@ function Main() {
   const activityOn = useActivityColumn()
   // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
   // cover the screen at start).
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
   const scheduledOpen = panel?.kind === 'scheduled' && !panel.channelId
   useEffect(() => {
     if (isPhone()) return
@@ -2208,6 +2229,7 @@ function Main() {
   }
   sessionActions.services = () => setPanel((p) => (p?.kind === 'services' ? null : { kind: 'services' }))
   sessionActions.inbox = () => setPanel((p) => (p?.kind === 'inbox' ? null : { kind: 'inbox' }))
+  sessionActions.search = (channelId) => setPanel({ kind: 'search', ...(channelId && { channelId }) })
   sessionActions.mentions = channelId => setPanel({ kind: 'mentions', channelId })
   // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox, where it waits.
   useEffect(() => {
@@ -2339,11 +2361,17 @@ function Main() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [setCurrent])
+  // Ctrl+F: search this channel (its in: chip); Ctrl+Shift+F: every server; Ctrl+,: Settings.
+  const searchHere = useRef<string | null>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'f') {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      if (e.key.toLowerCase() === 'f') {
         e.preventDefault()
-        setPanel({ kind: 'search' })
+        setPanel(e.shiftKey ? { kind: 'search', everywhere: true } : { kind: 'search', ...(searchHere.current && { channelId: searchHere.current }) })
+      } else if (e.key === ',' && !e.shiftKey) {
+        e.preventDefault()
+        sessionActions.settings?.()
       }
     }
     window.addEventListener('keydown', onKey, { capture: true })
@@ -2477,6 +2505,7 @@ function Main() {
   // Direct messages picked with none open: their own empty page, not some server's channel.
   const dmHome = !overview && !inbox && !page && guildPick === DM_GUILD && !routed
   const channel = overview || inbox || page || dmHome ? undefined : routed || state.channels.find((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === guildPick) || state.channels.find((c) => c.type === 0)
+  searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
   const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]
   const activeGuild = guildIds.includes(guildPick) ? guildPick : channel?.guild_id && guildIds.includes(channel.guild_id) ? channel.guild_id : state.guild.id
@@ -2573,7 +2602,7 @@ function Main() {
           )}
         />
       ) : channel && channel.type === 15 ? (
-        <Forum key={`f${channel.id}`} channel={channel} state={state} onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search' })} />
+        <Forum key={`f${channel.id}`} channel={channel} state={state} onMenu={showChannels} onOpen={open} onSearch={() => setPanel({ kind: 'search', ...(isPhone() && { channelId: channel.id }) })} />
       ) : channel && !(channel.type === 4) ? (
         <Chat
           // Every sibling here has its own key prefix: a panel keyed by the same id as the
@@ -2586,7 +2615,7 @@ function Main() {
           onModal={(m) => setModal(m)}
           jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
-          onSearch={() => setPanel({ kind: 'search' })}
+          onSearch={() => setPanel({ kind: 'search', ...((isPhone() || isDm(channel)) && { channelId: channel.id }) })}
           open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? (panel.kind === 'services' && panel.threadId !== channel.id ? null : panel.kind) : null}
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
@@ -2616,9 +2645,10 @@ function Main() {
           )}
         </section>
       )}
-      {panel?.kind === 'search' && <SearchPanel key="search" initial={panel.q} onClose={() => setPanel(null)} onJump={jump} />}
+      {panel?.kind === 'search' && <SearchPanel key="search" initial={panel.q} scope={{ guildId: panel.everywhere ? null : activeGuild, channelId: panel.channelId ?? null }} onClose={() => setPanel(null)} onJump={jump} onOpen={(id) => (setPanel(null), open(id))} />}
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
+      <LogOutHost />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'services' && (
         <ServicesPanel
@@ -2744,9 +2774,15 @@ export function App() {
             <h1>No servers yet</h1>
             <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
           </div>
-          <button className="button success wide" onClick={() => void check()}>
-            Check again
-          </button>
+          <div className="login-choices">
+            <button className="button success wide" onClick={() => void check()}>
+              Check again
+            </button>
+            <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
+              Add a device
+            </button>
+          </div>
+          <SettingsHost />
           <button className="link-button login-help" onClick={() => void signOut()}>
             Log Out
           </button>

@@ -8,7 +8,7 @@
     width: min(var(--pop-w), calc(100vw - 16px));
     max-height: min(730px, var(--pop-room, 100dvh));
     border: 1px solid var(--popout-line, var(--line-raised));
-    border-radius: var(--r-control);
+    border-radius: var(--popout-r);
     box-shadow: var(--shadow-float);
     overflow: hidden;
   }
@@ -34,6 +34,10 @@
   .inbox-panel.popout .panel-head {
     height: 56px;
   }
+  /* The Threads popout keeps its 48px head (the chat's header is Discord's 49). */
+  .threads-panel.popout .panel-head {
+    height: 48px;
+  }
   .popout .panel-body {
     flex: 0 1 auto;
     min-height: 0;
@@ -52,7 +56,7 @@
   }
   .threads-panel.popout .thread-create {
     margin-left: auto;
-    font: 600 14px/18px var(--font);
+    font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
   }
   .popout .panel-section {
     padding: 0;
@@ -67,11 +71,11 @@
   border-top: 1px solid var(--line-card);
   text-align: center;
   text-wrap: balance;
-  font: 400 14px/18px var(--font);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text-muted);
 }
 .pins-protip b {
   display: block;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--ok);
 }

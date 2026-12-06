@@ -256,7 +256,7 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font: 600 16px/20px var(--font);
+  font: var(--settings-title-font);
   color: var(--text-strong);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -299,7 +299,7 @@
 }
 .settings-heading {
   margin: 0 0 4px;
-  font: 500 20px/24px var(--font);
+  font: var(--settings-heading-font);
   color: var(--text-strong);
 }
 /* Headings inside a card or a panel stay at the row size. */
@@ -387,12 +387,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font: 500 16px/20px var(--font);
+  font: var(--settings-label-font);
   color: var(--text);
 }
 .settings-item-note {
   margin-top: var(--set-note-gap);
-  font: 400 14px/18px var(--font);
+  font: var(--settings-note-font);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
@@ -535,7 +535,7 @@ select.settings-input {
 }
 .settings-layer .button.danger-fill {
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--fw-button);
 }
 @media (hover: hover) {
   .settings-layer .button.danger-fill:hover:not(:disabled) {
@@ -1725,4 +1725,115 @@ select.settings-input {
 }
 .settings-secret-edit > .settings-input {
   flex: none;
+}
+
+/* Add a device: the QR code (its own light card, so it scans in either theme) beside the short
+   code and what to do with it. */
+.settings-add {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--control-pad);
+}
+.settings-add .settings-qr {
+  flex: none;
+  margin: 0;
+}
+.settings-add-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-add-text p {
+  margin: 0;
+  font: 400 var(--body) / var(--body-line) var(--font);
+  color: var(--text);
+}
+.settings-add-code {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-muted);
+}
+.settings-add-code code {
+  font: 600 24px / 32px var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--text-strong);
+  user-select: all;
+}
+.settings-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-added {
+  margin: 0 0 8px;
+  font: 500 var(--body) / var(--body-line) var(--font);
+  color: var(--ok);
+}
+@media (max-width: 767px) {
+  .settings-add-code code {
+    font-size: 28px;
+    line-height: 36px;
+  }
+}
+/* A phone: the QR code on top, its code and time left centred under it; the rest reads from the
+   left like the rest of Settings. */
+@media (max-width: 520px) {
+  .settings-add {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .settings-add .settings-qr {
+    align-self: center;
+  }
+  .settings-add-text {
+    align-items: flex-start;
+  }
+  .settings-add-text .settings-add-code {
+    align-self: center;
+  }
+}
+.settings-add-more {
+  margin-top: var(--control-pad);
+}
+.settings-add-more code {
+  font: 400 var(--body) / var(--body-line) var(--mono);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* /add-device: the same panel as a card in the conversation, seen only by whoever ran it. */
+.add-device-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 560px;
+  margin-top: 4px;
+  padding: var(--control-pad);
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-control);
+  background: var(--bg-2);
+}
+.add-device-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font: 400 var(--body) / var(--body-line) var(--font);
+  color: var(--text-muted);
+}
+.add-device-card-head b {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+/* A quiet way out beside a go button (Cancel in Add a device): text, not a second button. */
+.settings-add-actions {
+  align-items: center;
+}
+.settings-quiet {
+  padding: 0 8px;
+  color: var(--text-muted);
+  font: 500 var(--body) / var(--body-line) var(--font);
 }

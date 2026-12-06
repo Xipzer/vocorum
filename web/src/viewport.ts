@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { keyboardLeads } from './keyboard.ts'
+import { onReduceMotion } from './motion.ts'
 
 export const PHONE = '(max-width: 767px)'
 export const isPhone = () => window.matchMedia(PHONE).matches
@@ -23,10 +24,15 @@ export function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
     const media = window.matchMedia(query)
-    const change = () => setMatches(media.matches)
+    // Asked again each time: the Reduce motion switch answers the reduced-motion query (motion.ts).
+    const change = () => setMatches(window.matchMedia(query).matches)
     change()
     media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
+    const off = onReduceMotion(change)
+    return () => {
+      media.removeEventListener('change', change)
+      off()
+    }
   }, [query])
   return matches
 }

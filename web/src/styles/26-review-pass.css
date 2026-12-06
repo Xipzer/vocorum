@@ -1,7 +1,7 @@
 /* ===== Review pass. Last in the file on purpose:
    these settle conflicts with earlier blocks. ===== */
 @media (min-width: 768px) {
-  /* One 48px header row (border included) across list, chat and side panel; one surface. */
+  /* One 49px header row (border included, Discord's) across list, chat and side panel; one surface. */
   .side-title,
   .chat-header,
   .panel-head {
@@ -102,15 +102,15 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
     border-bottom-left-radius: 0;
   }
 }
-/* Members in the side panel: 40px rows, with or without a note line, 8px insets. */
+/* Members in the side panel: Discord's 42px rows, with or without a note line, 8px insets. */
 .side-panel .member {
   margin: 0 0 2px;
-  min-height: 40px;
+  min-height: 42px;
   height: auto;
   padding: 3px 8px;
 }
 .panel-section {
-  font: 500 14px/18px var(--font);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
 }
 /* Discord's Threads popout heads its lists in semibold body colour; its member list in a dim grey. */
 .threads-panel .panel-section,

@@ -53,7 +53,7 @@
 .modal {
   animation: card-in var(--card-in) var(--pop-ease);
   width: 100%;
-  max-width: 480px;
+  max-width: var(--dialog-w);
   background: var(--float-bg, var(--sheet));
   border-radius: var(--r-float);
   box-shadow: inset 0 0 0 1px var(--float-line, var(--line-card)), var(--shadow-float);
@@ -66,15 +66,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 24px 16px 0 24px;
+  padding: var(--dialog-pad-head);
 }
 .modal-header h2 {
   margin: 0;
-  font: 600 20px/24px var(--font);
+  font: var(--dialog-title-font);
   color: var(--text-strong);
 }
 .modal-body {
-  padding: 16px 24px 0;
+  padding: var(--dialog-pad-body);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -86,11 +86,11 @@
   gap: 8px;
 }
 .field-label {
-  font: 500 16px/20px var(--font);
+  font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   color: var(--text);
 }
 .field-description {
-  font-size: 14px;
+  font-size: var(--fs-small);
   line-height: 18px;
   color: var(--text-muted);
 }
@@ -102,7 +102,7 @@
   border-radius: var(--r-field);
   padding: 9px 12px;
   outline: none;
-  font-size: 16px;
+  font-size: var(--fs-body);
   box-shadow: inset 0 0 0 1px transparent;
   transition: box-shadow var(--fast);
 }
@@ -130,7 +130,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 24px;
+  padding: var(--dialog-pad-foot);
 }
 .grab {
   display: none;
@@ -139,7 +139,7 @@
 /* Create Thread and Forward (MessageDialogs.tsx). */
 .modal-sub {
   margin: 4px 24px 0;
-  font-size: 14px;
+  font-size: var(--fs-small);
   line-height: 18px;
   color: var(--text-muted);
 }
@@ -151,14 +151,14 @@
   border-left: 4px solid var(--line-card);
   border-radius: var(--r-inline);
   background: var(--bg-3);
-  font-size: 14px;
+  font-size: var(--fs-small);
   line-height: 18px;
   color: var(--text-muted);
 }
 .message-quote strong {
   flex: none;
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 .message-quote span {
   overflow: hidden;
@@ -176,7 +176,7 @@
   border-radius: var(--r-field);
   background: var(--bg-3);
   outline: none;
-  font-size: 14px;
+  font-size: var(--fs-small);
   box-shadow: inset 0 0 0 1px transparent;
 }
 .forward-search:focus,
@@ -205,7 +205,7 @@
   border-radius: var(--r-control);
   background: transparent;
   color: var(--text);
-  font: 500 14px/18px var(--font);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   text-align: left;
   cursor: pointer;
 }
@@ -233,7 +233,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
 .forward-check {
   display: grid;

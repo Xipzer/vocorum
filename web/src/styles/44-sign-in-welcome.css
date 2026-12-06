@@ -159,3 +159,15 @@
   font: 13px/18px var(--mono);
 }
 
+/* A choice among the first steps: a switch instead of a link, its note in full. */
+.welcome-choice {
+  cursor: default;
+}
+.welcome-text .welcome-wrap {
+  white-space: normal;
+  overflow: visible;
+}
+.welcome-choice {
+  --set-switch: 40px;
+  --set-knob: 18px;
+}

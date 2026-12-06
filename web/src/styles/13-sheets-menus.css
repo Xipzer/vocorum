@@ -49,7 +49,7 @@
   white-space: nowrap;
 }
 .sheet-sub {
-  font: 400 12px/16px var(--font);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -66,7 +66,7 @@
   gap: 8px;
   width: 100%;
   padding: 0 8px;
-  font: 500 14px/20px var(--font);
+  font: var(--fw-medium) var(--fs-small) / 20px var(--font);
   color: var(--text);
   text-align: left;
 }
@@ -86,7 +86,7 @@
   right: 0;
   bottom: 0;
   max-width: none;
-  border-radius: 26px 26px 0 0;
+  border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   padding: 8px 16px max(24px, env(safe-area-inset-bottom));
   box-shadow: none;
   /* A sheet taller than the screen scrolls under the finger; pulled down from its top it
@@ -129,7 +129,7 @@
   place-items: center;
   width: 48px;
   height: 48px;
-  border-radius: 12px;
+  border-radius: var(--r-float);
   background: var(--bg-1);
   flex: none;
 }
@@ -148,8 +148,9 @@
   font-size: 13px;
   line-height: 18px;
 }
-/* Discord iOS action sheets: 56pt rows, groups 24pt apart, 26px glyphs centred 28pt in and
-   labels 56pt in; a row without a glyph starts its label 12pt in. Rules start under the label. */
+/* Discord iOS action sheets: 56pt rows of 16 medium labels, groups 24pt apart, 26px glyphs
+   centred 28pt in and labels 56pt in; a row without a glyph starts its label 12pt in. Rules start
+   under the label. */
 .sheet-layer.phone .sheet-group {
   background: var(--group);
   border-radius: var(--r-group);
@@ -161,11 +162,11 @@
   margin-bottom: 0;
 }
 .sheet-layer.phone .sheet-item {
-  height: 56px;
+  height: var(--sheet-row-h);
   padding: 0 16px 0 15px;
   gap: 15px;
   border-radius: 0;
-  font: 400 16px/20px var(--font);
+  font: var(--fw-medium) var(--fs-body) / 20px var(--font);
   position: relative;
 }
 .sheet-layer.phone .sheet-item > svg {
@@ -201,7 +202,7 @@
 }
 .sheet-layer.phone .sheet-heading {
   margin: 0 0 8px;
-  font: 400 16px/20px var(--font);
+  font: var(--fw-regular) var(--fs-body) / 20px var(--font);
   color: var(--text-muted);
 }
 .sheet-layer.phone .sheet-item > .settings-switch {
@@ -217,7 +218,7 @@
 .sheet-layer:not(.phone) .choice-sheet { padding: 0; }
 .sheet-layer:not(.phone) .choice-sheet .choice-options .sheet-item { min-height: 38px; padding: 8px; border-radius: 0; font-size: 16px; line-height: 22px; }
 .sheet-layer:not(.phone) .choice-sheet .sheet-item.two-line { height: auto; min-height: 56px; }
-.sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: 400 16px/18px var(--font); }
+.sheet-layer:not(.phone) .choice-sheet .sheet-sub-label { font: var(--fw-regular) var(--fs-body) / 18px var(--font); }
 .sheet-layer:not(.phone) .choice-sheet > :is(.choice-foot, .choice-cancel) { margin: 0 8px 8px; }
 @media (min-width: 768px) {
   /* Discord's select: 40px tall, 16px text, 2px under the line it answers. */
@@ -249,7 +250,7 @@
 .sheet-layer.phone .choice-sheet .sheet-head { padding-bottom: 18px; }
 .sheet-layer.phone .choice-options .sheet-item { height: auto; min-height: 54px; padding: 12px; font-size: 16px; line-height: 20px; }
 .sheet-layer.phone .choice-options .two-line { min-height: 62px; }
-.sheet-layer.phone .choice-options .sheet-sub-label { margin-top: 2px; font: 400 12px/16px var(--font); }
+.sheet-layer.phone .choice-options .sheet-sub-label { margin-top: 2px; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); }
 .sheet-layer.phone .choice-options .sheet-item + .sheet-item::before { left: 12px; }
 /* Discord's select options: the name in bold over a regular description, desktop and phone. */
 .choice-options .sheet-item-text > :first-child { font-weight: 600; }
@@ -337,7 +338,7 @@
 .sheet-layer.phone .sheet-quick {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
+  border-radius: var(--r-control);
   background: var(--fill-menu-hover);
   font-size: 22px;
 }
@@ -372,7 +373,7 @@
   justify-content: center;
   gap: 4px;
   margin: 15px 0 19px;
-  font: 400 15px/20px var(--font);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
   color: var(--text-muted);
 }
 .sheet-layer.phone .sheet-double-tap img.emoji {

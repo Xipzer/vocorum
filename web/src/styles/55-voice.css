@@ -191,7 +191,7 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--dock-h) + 8px);
+  bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--panel-h) + 8px);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -230,7 +230,7 @@
 }
 html[data-voice='on'] .sidebar .rail,
 html[data-voice='on'] .side-main {
-  padding-bottom: calc(var(--dock-h) + 80px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--panel-h) + 80px + env(safe-area-inset-bottom));
 }
 
 /* A bot's activity in voice: "Thinking", "Searching the web", with three soft dots. */

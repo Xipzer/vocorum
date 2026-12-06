@@ -5,6 +5,7 @@
 // where their permissions allow. Human actions go through the twin's
 // simulate* methods as that person, so bots see exactly what Discord would send.
 
+import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -30,6 +31,7 @@ import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
+import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
@@ -330,6 +332,8 @@ export class ClientApi {
     if (method === 'GET' && pathname === '/client/routines') return send(200, await this.hub.routines.list(v.userId))
     const scheduled = await this.hub.schedules.handleClient(req, pathname, v)
     if (scheduled !== undefined) return send(200, scheduled)
+    const previewing = await this.hub.linkPreviews.handleClient(req, pathname, v)
+    if (previewing !== undefined) return send(200, previewing)
     const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
     if (copying !== undefined) return send(200, copying)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
@@ -420,7 +424,7 @@ export class ClientApi {
     if (pathname.startsWith('/client/auth/app/')) {
       const body = await readJson(req)
       if (pathname === '/client/auth/app/register') {
-        auth.checkPairingLock(peer)
+        auth.checkPairingLock(peer, body['code'])
         const pairing = typeof body['code'] === 'string' ? await this.hub.store.findPairing(body['code']) : null
         if (pairing && !(await this.hub.firstPairingAllowed(req, pairing.userId))) {
           // Counted like a wrong code: a refused account cannot test codes without limit.
@@ -446,7 +450,7 @@ export class ClientApi {
     switch (pathname) {
       case '/client/auth/register/options': {
         // From an unknown Tailscale account only a friend's own first code works, and a refused one is not spent.
-        auth.checkPairingLock(peer)
+        auth.checkPairingLock(peer, body['code'])
         const pairing = typeof body['code'] === 'string' ? await this.hub.store.findPairing(body['code']) : null
         if (pairing && !(await this.hub.firstPairingAllowed(req, pairing.userId))) {
           // Counted like a wrong code: a refused account cannot test codes without limit.
@@ -511,7 +515,9 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE],
+      // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
+      link_previews: this.hub.linkPreviews.enabled,
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },

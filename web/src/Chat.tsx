@@ -52,7 +52,7 @@ import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
 import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
-import { isPhone } from './viewport.ts'
+import { isDesktop, isPhone } from './viewport.ts'
 import { focusBox, messageBox, usePane } from './message-box.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 
@@ -1504,7 +1504,8 @@ export function Chat({
       subtitle: [parent ? `#${parent.name}` : null, topic].filter(Boolean).join(' · ') || undefined,
       groups: [
         !selection.picked && (list.some(selectable) || (panel && selectable(panel))) ? [{ label: 'Select messages', icon: 'check' as const, run: () => selection.start() }] : [],
-        (isPhone()
+        // Everywhere the header holds only the title and Search: a phone and a touch tablet.
+        (!isDesktop()
           ? [
               { label: 'Threads', icon: 'threads', run: onThreads },
               { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, channel, at, setToast, setSheet)), more: () => bellSheet(state, channel, at, setToast, setSheet) },
@@ -1974,7 +1975,7 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
+              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => !isDesktop() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -2173,7 +2174,7 @@ export function Chat({
               </p>
               {firstRun && !isThread && (
                 <div className="start-steps">
-                  <p>Agents post here once a machine is connected. Run the commands on the hub computer.</p>
+                  <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
                   <FirstSteps />
                 </div>
               )}
