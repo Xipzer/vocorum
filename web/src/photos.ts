@@ -9,7 +9,7 @@
 // and the shell sends the original from the library straight to the hub when asked.
 
 import type { Attachment } from './api.ts'
-import { appInfo, native } from './native.ts'
+import { appCan, appInfo, native } from './native.ts'
 
 export type PhotoAccess = 'undetermined' | 'granted' | 'limited' | 'denied'
 /** One picture or video in the library. `id` is the library's own and opaque here, and stays the
@@ -31,6 +31,9 @@ export type PhotoLibrary = {
   get(ids: string[]): Promise<Photo[]>
   /** A JPEG an <img> can show, its shorter side `size` px (up to 512), not cropped. */
   thumb(id: string, size: number): string
+  /** A photo at a size to edit (up to 4096 on its long side), as a file the page holds: only in
+   *  an app that lists `photos-edit`. */
+  edit?: (id: string, name: string) => Promise<File>
   /** Sends the original to the hub. `progress`: the part sent so far, 0 to 1. */
   upload(id: string, filename: string, progress?: (part: number) => void): PhotoUpload
   /** iOS's own picker, any number; resolves when it closes with what was chosen (none if
@@ -84,6 +87,13 @@ function library(features?: string[]): PhotoLibrary {
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
     ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
     thumb: thumbUrl,
+    ...(appCan('photos-edit') && {
+      async edit(id: string, name: string) {
+        const r = await fetch(`/app/photos/thumb/${encodeURIComponent(id)}?edit=1&w=4096`)
+        if (!r.ok) throw new Error('This photo could not be opened for editing.')
+        return new File([await r.blob()], name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: Date.now() })
+      },
+    }),
     upload(id, filename, progress) {
       const token = `${Date.now().toString(36)}-${++uploads}-${Math.random().toString(36).slice(2)}`
       let stopped = false

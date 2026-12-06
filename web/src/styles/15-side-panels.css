@@ -227,3 +227,7 @@ mark {
   overflow-x: hidden;
 }
 
+/* The inbox's For you and Unreads: lined up with the title, under it. */
+.panel-meta.inbox-tabs {
+  padding: var(--r-control) var(--control-pad) var(--r-inline);
+}

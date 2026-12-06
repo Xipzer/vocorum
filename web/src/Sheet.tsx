@@ -7,7 +7,7 @@ import { useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
-import { PHONE, useMediaQuery } from './viewport.ts'
+import { DESKTOP, PHONE, useMediaQuery } from './viewport.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
@@ -16,7 +16,7 @@ export type SheetAction = { label: string; icon?: IconName; run: () => void; red
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; /** Phones: the sheet is moved only from these parts (its own list scrolls), and drawn up it grows to the full height (the emoji picker). */ grows?: string }
+export type SheetSpec = { /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; /** Phones: the sheet is moved only from these parts (its own list scrolls), and drawn up it grows to the full height (the emoji picker). */ grows?: string }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -133,7 +133,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
   const after = useRef<(() => void) | null>(null)
-  const isPhone = useMediaQuery(PHONE) && !spec.popover
+  const narrow = useMediaQuery(PHONE)
+  const touchWide = !useMediaQuery(DESKTOP) && !narrow
+  const isPhone = (narrow || (Boolean(spec.tablet) && touchWide)) && !spec.popover
   // Desktop: the second menu of a `more` item, open beside it while this one stays.
   const [fly, setFly] = useState<{ label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean } | null>(null)
   const flyPanel = useRef<HTMLDivElement>(null)
@@ -371,7 +373,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   return (
     <div
       ref={layer}
-      className={`sheet-layer${isPhone ? ' phone' : ''}`}
+      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}`}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
         // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here.

@@ -146,6 +146,8 @@ async function phone(viewport: { width: number; height: number }, app: boolean, 
       const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()!)
       const gone = await route.request().frame().evaluate(() => window.__shell.gone).catch(() => [] as string[])
       if (gone.includes(id)) return route.fulfill({ status: 404, body: '' })
+      // At an editing size (photos-edit): larger, as a JPEG would be; a PNG stands in.
+      if (new URL(route.request().url()).searchParams.get('edit') === '1') return route.fulfill({ contentType: 'image/jpeg', body: png(600, 800, hue(Number(id.slice(1, 4)))) })
       return route.fulfill({ contentType: 'image/png', body: png(96, 128, hue(Number(id.slice(1, 4)))), headers: { 'cache-control': 'max-age=3600' } })
     })
   }
@@ -830,6 +832,41 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid pops up over the p
     // A plain tap still ticks the photo.
     await photos.first().tap()
     await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')
+  } finally { await context.close() }
+}, 90_000)
+
+test.skipIf(!ready)('the iPhone app with photos-edit: a library photo in the row opens in Edit Image, and once edited it goes up from the page as a file', async () => {
+  const viewport = { width: 390, height: 844 }
+  const id = await thread('Edit photo')
+  const context = await phone(viewport, true, ['photos', 'photos-edit'])
+  const page = await open(context, id, 'Edit photo')
+  try {
+    const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
+    await plus(page).tap()
+    await expect.poll(() => photos.count()).toBe(60)
+    await photos.first().tap()
+    const thumb = page.locator('.footer > .upload-row > .upload-thumb').first()
+    await thumb.waitFor()
+    await plus(page).tap()
+    await thumb.locator('.upload-thumb-open').tap()
+    const options = page.locator('.sheet-layer.phone .sheet')
+    await options.getByRole('menuitem', { name: 'Edit Image' }).tap()
+    const editor = page.getByRole('dialog', { name: 'Edit image' })
+    await page.locator('.image-editor canvas').waitFor()
+    // Opened at the editing size, not the 512 thumbnail.
+    const asked = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('edit=1')))
+    expect(asked.length).toBe(1)
+    await editor.getByRole('radio', { name: 'Square' }).tap()
+    await editor.getByRole('button', { name: 'Done' }).tap()
+    await editor.waitFor({ state: 'detached' })
+    // Now a picture in the page: its preview is ours (a blob), and it goes up as a file.
+    await expect.poll(() => thumb.locator('img').getAttribute('src')).toMatch(/^blob:/)
+    expect(await thumb.getAttribute('aria-label')).toMatch(/\.jpg$/)
+    await page.locator('.composer .send').tap()
+    await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
+    await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string; width?: number; height?: number }> }> }).messages[0]?.attachments.length ?? 0).toBe(1)
+    // The app was not asked to send the original.
+    expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
   } finally { await context.close() }
 }, 90_000)
 

@@ -119,6 +119,8 @@ const header = (page: Page) => page.evaluate(() => {
 test.skipIf(!ready)('phone chat: the scene, measured', async () => {
   const page = await open()
   const dump: Record<string, unknown> = { header: await header(page) }
+  // As Discord's iPhone header: "# name ›", the glyph and the chevron shown, in the title's own button.
+  expect(await page.locator('.chat-header .chat-title').evaluate((el) => [...el.querySelectorAll('svg')].map((g) => [g.getAttribute('class'), getComputedStyle(g).display !== 'none']))).toEqual([['title-icon', true], ['title-more', true]])
   for (const k of ['first', 'second', 'answer', 'reply', 'pictures', 'reacted', 'quiet', 'quoted', 'plain']) dump[k] = await rows(page, m[k]!.id)
   await page.locator('.messages').evaluate((el) => { el.scrollTop = el.scrollHeight })
   await shot(page, 'bottom')

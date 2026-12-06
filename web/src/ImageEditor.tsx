@@ -24,15 +24,23 @@ const RATIOS: Ratio[] = [
 ]
 // The app's own colours, by name.
 export const PEN_COLOURS: Array<{ label: string; value: string }> = [
-  { label: 'Cyan', value: '#00d2ff' },
-  { label: 'Pink', value: '#ff2e88' },
-  { label: 'Yellow', value: '#e5a50a' },
-  { label: 'Green', value: '#3fb68b' },
   { label: 'White', value: '#ffffff' },
   { label: 'Black', value: '#0a0a0d' },
+  { label: 'Red', value: '#f23f43' },
+  { label: 'Orange', value: '#ff8a1f' },
+  { label: 'Yellow', value: '#f5c400' },
+  { label: 'Green', value: '#3fb68b' },
+  { label: 'Cyan', value: '#00d2ff' },
+  { label: 'Blue', value: '#3b6cff' },
+  { label: 'Purple', value: '#9b5cff' },
+  { label: 'Pink', value: '#ff2e88' },
 ]
-// The pen's width on screen, kept in the picture's terms so it saves as it looks.
-const PEN_PX = 6
+// The pen's widths on screen, kept in the picture's terms so it saves as it looks.
+const PEN_SIZES: Array<{ label: string; px: number }> = [
+  { label: 'Thin', px: 3 },
+  { label: 'Medium', px: 6 },
+  { label: 'Thick', px: 12 },
+]
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 }
 const MIN = 0.05
 // The largest output side: a picture bigger than this is scaled down to it.
@@ -93,7 +101,17 @@ async function render(img: HTMLImageElement, shape: Shape, file: File): Promise<
   return new File([blob], name, { type, lastModified: Date.now() })
 }
 
-export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (file: File) => void; onClose: () => void }) {
+export function ImageEditor({ file: given, load, onDone, onClose }: { file?: File; load?: () => Promise<File>; onDone: (file: File) => void; onClose: () => void }) {
+  // A photo the app holds is fetched first, at an editing size (photos.ts edit).
+  const [file, setFile] = useState<File | null>(given ?? null)
+  useEffect(() => {
+    if (given || !load) return
+    let live = true
+    load().then((f) => live && setFile(f), () => live && setFailed(true))
+    return () => { live = false }
+    // Once, as it opens: a new `load` each render is the same photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [given])
   const root = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -101,14 +119,18 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
   const [failed, setFailed] = useState(false)
   const [shape, setShape] = useState<Shape>({ turn: 0, crop: FULL, strokes: [] })
   const [history, setHistory] = useState<Shape[]>([])
+  // What Undo took back, for Redo; a new change empties it.
+  const [future, setFuture] = useState<Shape[]>([])
+  const [pen, setPen] = useState(PEN_SIZES[1]!)
   const [mode, setMode] = useState<'crop' | 'draw'>('crop')
   const [ratio, setRatio] = useState<Ratio>(RATIOS[0]!)
-  const [colour, setColour] = useState(PEN_COLOURS[0]!.value)
+  const [colour, setColour] = useState(PEN_COLOURS.find((c) => c.label === 'Cyan')!.value)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [saving, setSaving] = useState(false)
   useModal(root, onClose, { hold: true })
 
   useEffect(() => {
+    if (!file) return
     const url = URL.createObjectURL(file)
     const image = new Image()
     image.onload = () => setImg(image)
@@ -146,12 +168,20 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
 
   const commit = (next: Shape) => {
     setHistory((h) => [...h, shape])
+    setFuture([])
     setShape(next)
   }
   const undo = () => {
     if (!history.length) return
+    setFuture((f) => [shape, ...f])
     setShape(history.at(-1)!)
     setHistory(history.slice(0, -1))
+  }
+  const redo = () => {
+    if (!future.length) return
+    setHistory((h) => [...h, shape])
+    setShape(future[0]!)
+    setFuture(future.slice(1))
   }
   const ratioOf = (r: Ratio) => (r.value === 'original' ? (img ? W / H : 1) : r.value)
   const pickRatio = (r: Ratio) => {
@@ -172,8 +202,9 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
     const r = canvas.current!.getBoundingClientRect()
     return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]
   }
-  const gesture = useRef<{ kind: 'pen' | 'move' | 'corner'; corner?: 'nw' | 'ne' | 'sw' | 'se'; from: [number, number]; start: Shape } | null>(null)
-  const down = (e: React.PointerEvent, kind: 'pen' | 'move' | 'corner', corner?: 'nw' | 'ne' | 'sw' | 'se') => {
+  type Handle = 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
+  const gesture = useRef<{ kind: 'pen' | 'move' | 'corner'; corner?: Handle; from: [number, number]; start: Shape } | null>(null)
+  const down = (e: React.PointerEvent, kind: 'pen' | 'move' | 'corner', corner?: Handle) => {
     e.preventDefault()
     e.stopPropagation()
     // Held to the end even when the finger leaves the element (a pointer that cannot be held is
@@ -181,7 +212,7 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
     try { (e.currentTarget as Element).setPointerCapture(e.pointerId) } catch { /* not an active pointer */ }
     const from = at(e)
     gesture.current = { kind, corner, from, start: shape }
-    if (kind === 'pen') setShape({ ...shape, strokes: [...shape.strokes, { color: colour, width: PEN_PX / Math.max(1, Math.min(size.w, size.h)), points: [from] }] })
+    if (kind === 'pen') setShape({ ...shape, strokes: [...shape.strokes, { color: colour, width: pen.px / Math.max(1, Math.min(size.w, size.h)), points: [from] }] })
   }
   const move = (e: React.PointerEvent) => {
     const g = gesture.current
@@ -190,12 +221,21 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
     if (g.kind === 'pen') return setShape((s) => ({ ...s, strokes: s.strokes.map((k, i) => (i === s.strokes.length - 1 ? { ...k, points: [...k.points, [x, y] as [number, number]] } : k)) }))
     const c = g.start.crop, dx = x - g.from[0], dy = y - g.from[1]
     if (g.kind === 'move') return setShape((s) => ({ ...s, crop: { ...c, x: clamp(c.x + dx, 0, 1 - c.w), y: clamp(c.y + dy, 0, 1 - c.h) } }))
-    // A corner: the opposite one stays; with a fixed shape the height follows the width.
-    const left = g.corner!.includes('w'), top = g.corner!.startsWith('n')
+    // A corner: the opposite one stays; with a fixed shape the height follows the width. An edge
+    // moves only its own side (free shape only; with a fixed one it moves as its nearer corner).
+    const value = ratioOf(ratio)
+    const k = g.corner!
+    if (k.length === 1 && !value) {
+      if (k === 'n') { const y0 = clamp(y, 0, c.y + c.h - MIN); return setShape((s) => ({ ...s, crop: { ...c, y: y0, h: c.y + c.h - y0 } })) }
+      if (k === 's') return setShape((s) => ({ ...s, crop: { ...c, h: clamp(y - c.y, MIN, 1 - c.y) } }))
+      if (k === 'w') { const x0 = clamp(x, 0, c.x + c.w - MIN); return setShape((s) => ({ ...s, crop: { ...c, x: x0, w: c.x + c.w - x0 } })) }
+      return setShape((s) => ({ ...s, crop: { ...c, w: clamp(x - c.x, MIN, 1 - c.x) } }))
+    }
+    const corner = k.length === 2 ? k : k === 'n' ? 'ne' : k === 's' ? 'se' : k === 'w' ? 'sw' : 'se'
+    const left = corner.includes('w'), top = corner.startsWith('n')
     const fx = left ? c.x + c.w : c.x, fy = top ? c.y + c.h : c.y
     let w = clamp(left ? fx - x : x - fx, MIN, left ? fx : 1 - fx)
     let h = clamp(top ? fy - y : y - fy, MIN, top ? fy : 1 - fy)
-    const value = ratioOf(ratio)
     if (value) {
       // In pixels the shape is `value`; keep it, within the picture.
       h = (w * W) / value / H
@@ -210,10 +250,11 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
     gesture.current = null
     if (!g) return
     setHistory((h) => [...h, g.start])
+    setFuture([])
   }
 
   const done = async () => {
-    if (!img || saving) return
+    if (!img || !file || saving) return
     setSaving(true)
     try {
       onDone(await render(img, shape, file))
@@ -234,12 +275,13 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
         </div>
         <div ref={stage} className="image-editor-stage">
           {failed && <p className="image-editor-failed" role="alert">This picture could not be opened here.</p>}
+          {!failed && !img && <p className="image-editor-loading" role="status">Opening the picture…</p>}
           {img && size.w > 0 && (
             <div className={`image-editor-picture ${mode}`} style={{ width: size.w, height: size.h }}>
               <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="The picture" role="img" onPointerDown={(e) => mode === 'draw' && down(e, 'pen')} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
               {mode === 'crop' && (
                 <div className="image-editor-crop" aria-label="Crop" style={{ left: shape.crop.x * size.w, top: shape.crop.y * size.h, width: shape.crop.w * size.w, height: shape.crop.h * size.h }} onPointerDown={(e) => down(e, 'move')} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-                  {(['nw', 'ne', 'sw', 'se'] as const).map((k) => (
+                  {(['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] as const).map((k) => (
                     <span key={k} className={`image-editor-corner ${k}`} data-corner={k} onPointerDown={(e) => down(e, 'corner', k)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
                   ))}
                 </div>
@@ -255,17 +297,25 @@ export function ImageEditor({ file, onDone, onClose }: { file: File; onDone: (fi
               ))}
             </div>
           ) : (
+            <>
             <div className="image-editor-row" role="radiogroup" aria-label="Pen colour">
               {PEN_COLOURS.map((c) => (
                 <button key={c.value} role="radio" aria-checked={colour === c.value} aria-label={c.label} className={`image-editor-colour${colour === c.value ? ' on' : ''}`} style={{ '--pen': c.value } as React.CSSProperties} onClick={() => setColour(c.value)} />
               ))}
             </div>
+            <div className="image-editor-row" role="radiogroup" aria-label="Pen size">
+              {PEN_SIZES.map((p) => (
+                <button key={p.label} role="radio" aria-checked={pen.label === p.label} aria-label={p.label} className={`image-editor-size${pen.label === p.label ? ' on' : ''}`} style={{ '--dot': `${p.px + 4}px`, '--pen': colour } as React.CSSProperties} onClick={() => setPen(p)} />
+              ))}
+            </div>
+            </>
           )}
           <div className="image-editor-row">
             <button className={`image-editor-tool${mode === 'crop' ? ' on' : ''}`} aria-pressed={mode === 'crop'} onClick={() => setMode('crop')}><Icon name="crop" size={22} /><span>Crop</span></button>
             <button className="image-editor-tool" onClick={turn}><Icon name="rotate" size={22} /><span>Rotate</span></button>
             <button className={`image-editor-tool${mode === 'draw' ? ' on' : ''}`} aria-pressed={mode === 'draw'} onClick={() => setMode('draw')}><Icon name="pencil" size={22} /><span>Draw</span></button>
             <button className="image-editor-tool" onClick={undo} disabled={!changed}><Icon name="undo" size={22} /><span>Undo</span></button>
+            <button className="image-editor-tool redo" onClick={redo} disabled={!future.length}><Icon name="undo" size={22} /><span>Redo</span></button>
           </div>
         </div>
       </div>

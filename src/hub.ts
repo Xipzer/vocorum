@@ -41,6 +41,8 @@ import { Requests } from './requests.ts'
 import { DirectMessages } from './dms.ts'
 import { VoiceRooms } from './voice.ts'
 import { Schedules } from './schedules.ts'
+import { Vault } from './vault.ts'
+import { DiscordCopySwitch } from './discord-copy.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
@@ -129,6 +131,8 @@ export class Hub {
   readonly dms: DirectMessages
   readonly voice: VoiceRooms
   readonly schedules: Schedules
+  readonly vault: Vault
+  readonly discordCopy: DiscordCopySwitch
   readonly apps: AppReleases
   readonly routines: Routines
   extensions: HubExtension[]
@@ -283,6 +287,8 @@ export class Hub {
     this.dms = new DirectMessages(this)
     this.voice = new VoiceRooms(this)
     this.schedules = new Schedules(this)
+    this.vault = new Vault(this)
+    this.discordCopy = new DiscordCopySwitch(this)
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
     this.machineIcons = new MachineIconStore(this)
@@ -428,6 +434,8 @@ export class Hub {
     await timed('private listener', () => this.privateListener?.start())
     await timed('workspace sites', () => this.workspace.sites.start())
     await timed('schedules', () => this.schedules.start())
+    await timed('vault', () => this.vault.start())
+    await timed('discord copy', () => this.discordCopy.start())
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
       try {
@@ -706,6 +714,8 @@ export class Hub {
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
+        if (pathname === '/hub/discord-copy' && req.method === 'GET') return sendJson(res, 200, this.discordCopy.current)
+        if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))

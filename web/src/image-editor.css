@@ -97,10 +97,31 @@
 .image-editor-corner.ne { right: -22px; top: -22px; cursor: nesw-resize; }
 .image-editor-corner.sw { left: -22px; bottom: -22px; cursor: nesw-resize; }
 .image-editor-corner.se { right: -22px; bottom: -22px; cursor: nwse-resize; }
-.image-editor-corner.nw::after { left: 20px; top: 20px; border-width: 4px 0 0 4px; }
-.image-editor-corner.ne::after { right: 20px; top: 20px; border-width: 4px 4px 0 0; }
-.image-editor-corner.sw::after { left: 20px; bottom: 20px; border-width: 0 0 4px 4px; }
-.image-editor-corner.se::after { right: 20px; bottom: 20px; border-width: 0 4px 4px 0; }
+.image-editor-corner.nw::after { left: 22px; top: 22px; border-width: 4px 0 0 4px; }
+.image-editor-corner.ne::after { right: 22px; top: 22px; border-width: 4px 4px 0 0; }
+.image-editor-corner.sw::after { left: 22px; bottom: 22px; border-width: 0 0 4px 4px; }
+.image-editor-corner.se::after { right: 22px; bottom: 22px; border-width: 0 4px 4px 0; }
+/* The edges: a short bar in the middle of each side. */
+.image-editor-corner.n { left: calc(50% - 22px); top: -22px; cursor: ns-resize; }
+.image-editor-corner.s { left: calc(50% - 22px); bottom: -22px; cursor: ns-resize; }
+.image-editor-corner.w { top: calc(50% - 22px); left: -22px; cursor: ew-resize; }
+.image-editor-corner.e { top: calc(50% - 22px); right: -22px; cursor: ew-resize; }
+.image-editor-corner.n::after, .image-editor-corner.s::after { left: 11px; width: 22px; height: 0; border-top-width: 4px; }
+.image-editor-corner.n::after { top: 22px; }
+.image-editor-corner.s::after { bottom: 22px; }
+.image-editor-corner.w::after, .image-editor-corner.e::after { top: 11px; width: 0; height: 22px; border-left-width: 4px; }
+.image-editor-corner.w::after { left: 22px; }
+.image-editor-corner.e::after { right: 22px; }
+/* Thirds over the crop while it is moved or sized, as a camera's. */
+.image-editor-crop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, transparent calc(33.33% - 0.5px), rgb(255 255 255 / 0.35) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgb(255 255 255 / 0.35) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.33% - 0.5px), rgb(255 255 255 / 0.35) calc(33.33% - 0.5px) calc(33.33% + 0.5px), transparent calc(33.33% + 0.5px) calc(66.66% - 0.5px), rgb(255 255 255 / 0.35) calc(66.66% - 0.5px) calc(66.66% + 0.5px), transparent calc(66.66% + 0.5px));
+}
 .image-editor-tools {
   flex: none;
   display: grid;
@@ -109,8 +130,8 @@
 }
 .image-editor-row {
   display: flex;
-  justify-content: center;
-  gap: 8px;
+  justify-content: safe center;
+  gap: 2px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -130,7 +151,7 @@
 }
 .image-editor-colour {
   flex: none;
-  width: 44px;
+  width: 34px;
   height: 44px;
   border-radius: 50%;
   display: grid;
@@ -138,14 +159,14 @@
 }
 .image-editor-colour::before {
   content: '';
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: var(--pen);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
 }
-.image-editor-colour.on {
-  box-shadow: inset 0 0 0 2px var(--text-strong);
+.image-editor-colour.on::before {
+  box-shadow: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--text-strong);
 }
 .image-editor-tool {
   flex: none;
@@ -165,4 +186,30 @@
 }
 .image-editor-tool:disabled {
   opacity: var(--disabled-opacity);
+}
+.image-editor-size {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.image-editor-size::before {
+  content: '';
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: var(--pen);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.image-editor-size.on {
+  box-shadow: inset 0 0 0 2px var(--text-strong);
+}
+/* Redo is Undo's arrow, turned the other way. */
+.image-editor-tool.redo > svg {
+  scale: -1 1;
+}
+.image-editor-loading {
+  color: var(--text-muted);
 }

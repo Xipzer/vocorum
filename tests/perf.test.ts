@@ -1,7 +1,7 @@
 // The stall log times the script an event costs and keeps only names, durations and sizes.
 // A test clock stands in for the page's, so machine load cannot change the result.
 import { expect, test } from 'vitest'
-import { eventApplied, eventSettled, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
+import { eventApplied, eventSettled, framesLost, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
 
 let now = 0
 useClock(() => now)
@@ -35,4 +35,12 @@ test('a key, click or chat opening is counted under its name, and kept when it c
   const { totals, slow } = perfLog()
   expect(totals['keydown']).toMatchObject({ n: 2, ms: 112, script: 64, max: 88, slow: 1 })
   expect(slow.at(-1)).toMatchObject({ type: 'keydown', ms: 88, script: 61, batch: 1 })
+})
+
+test('frames lost at 120 Hz: gaps that wander between 7 and 9 ms lose none, a 17 ms gap loses one', () => {
+  const steady = [7, 9, 7.5, 8.8, 7.2, 9.1, 8, 8.4, 7.1, 9]
+  expect(framesLost(steady)).toEqual({ beat: 1000 / 120, dropped: 0 })
+  expect(framesLost([...steady, 11.5]).dropped).toBe(0)
+  expect(framesLost([...steady, 17]).dropped).toBe(1)
+  expect(framesLost([16, 17, 16.5, 17, 34]).dropped).toBe(1)
 })

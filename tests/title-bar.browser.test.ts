@@ -31,6 +31,7 @@ const bridge = `(() => {
         ws.onmessage = (m) => callbacks.get(id)?.({ index: i++, message: JSON.parse(m.data) })
         return null
       }
+      if (cmd === 'window_title' || cmd === 'set_focus') (window.__calls ??= []).push([cmd, performance.now()])
       if (cmd === 'set_focus') { if (window.__ws?.readyState === 1) window.__ws.send(JSON.stringify({ op: 'focus', d: args.focus })); return null }
       if (cmd === 'window_maximized' || cmd === 'take_update_check' || cmd === 'auto_update') return false
       return null
@@ -86,5 +87,34 @@ check('the Windows title strip reads as one surface with the columns under it, a
   expect(look.controls.map(([w, h]) => [w, h])).toEqual([[36, 32], [36, 32], [36, 32]])
   const muted = await p.evaluate((c) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v }, look.muted)
   for (const [, , color] of look.controls) expect(color).toBe(muted)
+  await context.close()
+}, 60_000)
+
+check('the app is told the window title and the chat in front once the page stands still, not in the middle of a move', async () => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width: 1200, height: 800 }, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36' })
+  const k = owner.cookie!.indexOf('=')
+  await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await context.addInitScript(bridge)
+  const p = await context.newPage()
+  p.setDefaultTimeout(10_000)
+  await p.goto(`${owner.origin}/#/c/${channelId}`)
+  await p.locator('.titlebar').waitFor()
+  await p.waitForTimeout(1500)
+  // A 400 ms move runs; the title changes as it starts.
+  const [started, ended] = await p.evaluate(async () => {
+    const w = window as unknown as { __calls: Array<[string, number]> }
+    w.__calls = []
+    const a = document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], 400)
+    const t0 = performance.now()
+    document.title = `Moving ${t0}`
+    await a.finished
+    return [t0, performance.now()]
+  })
+  await p.waitForTimeout(300)
+  const calls = await p.evaluate(() => (window as unknown as { __calls: Array<[string, number]> }).__calls)
+  const title = calls.find(([c]) => c === 'window_title')
+  expect(title, 'the title is sent').toBeTruthy()
+  expect(title![1]).toBeGreaterThanOrEqual(ended - 20)
+  expect(started).toBeLessThan(ended)
   await context.close()
 }, 60_000)

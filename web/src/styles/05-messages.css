@@ -8,8 +8,10 @@
   padding-top: 8px;
   padding-bottom: 8px;
 }
-/* The jumped-to message: the tint is its own layer behind the words, so it can fade away
-   (opacity only) where it used to switch off. Chat.tsx takes the class off after both times. */
+/* The jumped-to message: the tint is its own layer behind the words, so it moves by opacity alone.
+   Measured on Discord's desktop: on at once, two pulses down to about half (each about 120 ms
+   down and 120 ms up), held to 1.5 s, gone by 2 s. Chat.tsx takes the class off at 2 s. With
+   reduced motion: the same hold and fade, without the pulses. */
 .message.highlight {
   isolation: isolate;
 }
@@ -20,12 +22,19 @@
   z-index: -1;
   pointer-events: none;
   background: var(--highlight-bg, rgb(var(--accent-rgb) / 0.12));
-  animation: highlight-out var(--highlight-fade) linear var(--highlight-hold) forwards;
+  animation: var(--highlight-motion) var(--highlight-time) linear forwards;
 }
-@keyframes highlight-out {
-  to {
-    opacity: 0;
-  }
+@keyframes highlight-jump {
+  0%, 6% { opacity: 1; }
+  12% { opacity: 0.55; }
+  17.5% { opacity: 1; }
+  23% { opacity: 0.55; }
+  30%, 76% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes highlight-calm {
+  0%, 76% { opacity: 1; }
+  100% { opacity: 0; }
 }
 /* The message being replied to stays highlighted while the reply bar is up, hovered or not. */
 .message.replying,

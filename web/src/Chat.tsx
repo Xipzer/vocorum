@@ -1750,7 +1750,21 @@ export function Chat({
   // (08-composer.css): none at the end, so the newest message is never dimmed; full once a
   // message's height of it is under the fade.
   // A new footer (another chat, the box back after an archive) takes the value at once.
-  useLayoutEffect(() => { if (scroller.current) underLine(scroller.current) })
+  // Otherwise on the next frame, not in the render's own commit: read on every render of the
+  // chat, the list's height had the page laid out before a panel or sheet that a tap opened could
+  // draw its first frame (on his iPhone 12 to 26 ms of script in a side panel's first gap).
+  const underFrame = useRef(0)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    if (!el.parentElement?.querySelector<HTMLElement>(':scope > .footer > .status-line')?.style.getPropertyValue('--under')) return underLine(el)
+    if (underFrame.current) return
+    underFrame.current = requestAnimationFrame(() => {
+      underFrame.current = 0
+      if (scroller.current) underLine(scroller.current)
+    })
+  })
+  useEffect(() => () => cancelAnimationFrame(underFrame.current), [])
   const underLine = (el: HTMLDivElement) => {
     const line = el.parentElement?.querySelector<HTMLElement>(':scope > .footer > .status-line')
     const value = String(Math.round(Math.min(1, Math.max(0, fromEnd(el) / UNDER_PX)) * 100) / 100)
@@ -1822,7 +1836,7 @@ export function Chat({
     follow.settle(pane, stays ? 'end' : 'free')
     if (!stays) el.scrollIntoView({ block: 'center', behavior: motion() })
     el.classList.add('highlight')
-    window.setTimeout(() => el.classList.remove('highlight'), 1800)
+    window.setTimeout(() => el.classList.remove('highlight'), 2000)
   }
   useEffect(() => {
     if (!jumpTo) return
@@ -1969,6 +1983,8 @@ export function Chat({
                   <Icon name={isThread ? 'threadCrumb' : 'hash'} size={isThread ? 20 : 18} className="title-icon" />
                 )}
                 <span className="title-text"><E>{title}</E></span>
+                {/* A phone's header, as Discord's: "# motion-test ›", a tap opens the options. */}
+                <Icon name="chevron" size={16} className="title-more" />
               </button>
             </div>
           )}

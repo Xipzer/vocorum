@@ -35,6 +35,14 @@ export const settleKeyboard = () => settle()
 /** The app's shell moves the window with the keyboard (it marks the page with data-kb, and its app
  *  info lists the feature); elsewhere the keyboard lies over the page and this file docks it. */
 export const keyboardShell = () => 'kb' in document.documentElement.dataset || appCan('keyboard')
+/** Whether an on-screen keyboard is on the screen (not a hardware keyboard's slim bar): only then
+ *  is Return a new line on a touch screen. With a Smart Keyboard or any hardware keyboard on an
+ *  iPad, iOS shows at most its shortcut bar (well under 120pt), and Enter sends, as on Discord. */
+export const softKeyboardUp = () => {
+  const root = document.documentElement
+  if (keyboardShell()) return root.dataset['kb'] === 'open' && px('--kb-height') >= THRESHOLD
+  return root.dataset['keyboard'] === 'open'
+}
 /** Whether the keyboard is up, as the shell or the dock says. */
 export const keyboardUp = () => (keyboardShell() ? document.documentElement.dataset['kb'] === 'open' : document.documentElement.dataset['keyboard'] === 'open')
 

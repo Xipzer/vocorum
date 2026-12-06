@@ -202,20 +202,27 @@ function startMotion(what: string, ms: number) {
   }
 }
 
+/** The screen's frame from the gaps between painted frames, and the frames lost in them. */
+export function framesLost(gaps: number[]) {
+  const sorted = [...gaps].sort((a, b) => a - b)
+  const middle = sorted[Math.floor(sorted.length / 2)] ?? 1000 / 60
+  const beat = [1000 / 144, 1000 / 120, 1000 / 90, 1000 / 60, 1000 / 48, 1000 / 30].reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a))
+  let dropped = 0
+  for (const gap of gaps) if (gap > beat * 1.5) dropped += Math.round(gap / beat) - 1
+  return { beat, dropped }
+}
+
 function finishMotion() {
   const m = moving
   moving = null
   if (!m || m.frames.length < 3) return
   const gaps = m.frames.slice(1).map((t, i) => t - m.frames[i]!)
-  // The display's frame, from the gaps it kept: 8.3 ms on his 120 Hz phone, 16.7 ms at 60.
-  const sorted = [...gaps].sort((a, b) => a - b)
-  const beat = Math.max(4, sorted[Math.floor(sorted.length / 4)]!)
-  let dropped = 0
+  // The display's frame, from the gaps it kept: 8.3 ms on his 120 Hz phone, 16.7 ms at 60. The
+  // middle gap, put on the nearest real screen rate: at 120 Hz WebKit's gaps wander between 7 and 9
+  // ms, and a frame read as 7 ms counted every 11 ms gap as one lost.
+  const { beat, dropped } = framesLost(gaps)
   let worstAt = 0
-  for (let i = 0; i < gaps.length; i++) {
-    if (gaps[i]! > beat * 1.5) dropped += Math.round(gaps[i]! / beat) - 1
-    if (gaps[i]! > gaps[worstAt]!) worstAt = i
-  }
+  for (let i = 0; i < gaps.length; i++) if (gaps[i]! > gaps[worstAt]!) worstAt = i
   const worst = gaps[worstAt]!
   const [from, to] = [m.frames[worstAt]!, m.frames[worstAt + 1]!]
   const inWorst = m.marks.filter(([t]) => t >= from - 1 && t <= to + 1).map(([, label]) => label).slice(0, 8)

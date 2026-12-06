@@ -627,8 +627,9 @@ test.skipIf(!ready)('phone: slide up onto the lock, recording carries on after r
     await page.getByText('Release to Lock', { exact: true }).waitFor()
     await page.locator('.rec-lock.on').waitFor()
     // The shut lock: the accent square with its ink, centred over Send.
-    const [on, send] = await Promise.all(['.rec-lock.on', '.composer .send'].map((s) => page.locator(s).evaluate((el) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { mid: r.left + r.width / 2, bg: c.backgroundColor, ink: c.color } })))
-    expect(on!.mid).toBe(send!.mid)
+    // (Shut: the accent square that pops in over the pill, the pill fading under it.)
+    const [on, send] = await Promise.all(['.rec-lock.on .rec-shut', '.composer .send'].map((s) => page.locator(s).evaluate((el) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { mid: r.left + r.width / 2, bg: c.backgroundColor, ink: c.color } })))
+    expect(Math.abs(on!.mid - send!.mid)).toBeLessThan(0.5)
     expect(on!.bg).toBe(await page.evaluate(() => { const i = document.createElement('i'); i.style.background = 'var(--accent)'; document.body.append(i); const c = getComputedStyle(i).backgroundColor; i.remove(); return c }))
     await page.screenshot({ path: path.join(shots, 'voice-phone-lock.png') })
     await touch('touchEnd', { x: at.x, y: at.y - 100 })
@@ -645,6 +646,42 @@ test.skipIf(!ready)('phone: slide up onto the lock, recording carries on after r
     expect(await voiceNotes(page).count()).toBe(before + 1)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
     await released(page)
+  } finally { await context.close() }
+}, 120_000)
+
+test.skipIf(!ready)('phone: while held, what the finger moves follows it, as on Discord, and springs back when let go', async () => {
+  const { context, page, at, touch, slide } = await phone()
+  try {
+    await touch('touchStart')
+    await page.locator('.recording-label').waitFor()
+    await pageWait(page, 350)
+    const read = () => page.evaluate(() => {
+      const s = (q: string) => document.querySelector<HTMLElement>(q)
+      const num = (v: string | undefined) => (v ?? '').split(' ').map((x) => Math.round(parseFloat(x) || 0))
+      return { send: num(s('.composer .send')?.style.translate), lock: num(s('.rec-lock')?.style.translate), up: Number(getComputedStyle(s('.rec-up')!).opacity), bin: Number(s('.rec-trash')?.style.scale || 1), label: Number(getComputedStyle(s('.recording-label')!).opacity) }
+    })
+    // Up, short of the lock: Send goes up with the finger, the lock rises to meet it, its arrow fades.
+    await slide({ x: at.x, y: at.y - 36 })
+    let now = await read()
+    expect(now.send).toEqual([0, -36])
+    expect(now.lock[1]).toBeLessThan(-6)
+    expect(now.up).toBeLessThan(0.7)
+    expect(await page.locator('.rec-lock.on').count()).toBe(0)
+    await page.screenshot({ path: path.join(shots, 'voice-phone-follow-up.png') })
+    // Back down and left, halfway to the bin: Send follows, the bin grows, the timer gives way.
+    const bin = (await page.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
+    const half = { x: (at.x + bin.x + bin.width / 2) / 2, y: at.y }
+    await slide(half)
+    now = await read()
+    expect(now.send[0]).toBeLessThan(-40)
+    expect(now.bin).toBeGreaterThan(1.1)
+    expect(now.label).toBeLessThan(0.5)
+    await page.screenshot({ path: path.join(shots, 'voice-phone-follow-left.png') })
+    // Let go there: sent, and everything back where it rests.
+    await touch('touchEnd', half)
+    await page.locator('.recording-label').waitFor({ state: 'detached' })
+    await released(page)
+    expect(await page.evaluate(() => document.querySelector<HTMLElement>('.composer .mic')!.style.translate)).toBe('')
   } finally { await context.close() }
 }, 120_000)
 

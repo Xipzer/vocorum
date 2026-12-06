@@ -4,6 +4,7 @@
 // like Discord on iOS. Two layers share the shell: user and server settings, and one
 // channel's settings (Discord's Edit Channel).
 
+import { SecretsPage } from './SettingsSecrets.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
@@ -918,6 +919,7 @@ const USER_SECTIONS: NavItem[] = [
   { id: 'account', label: 'My Account', icon: 'user', keywords: 'profile display name username avatar picture name colour color device name' },
   { id: 'devices', label: 'Devices', icon: 'phone', keywords: 'sessions sign out rename pair pairing code qr new device' },
   { id: 'privacy', label: 'Privacy', icon: 'eye', keywords: 'show my status online offline show where i am activity presence' },
+  { id: 'secrets', label: 'Secrets', icon: 'key', keywords: 'vault password api key token secret agent environment' },
 ]
 const APP_SECTIONS: NavItem[] = [
   { id: 'appearance', label: 'Appearance', icon: 'palette', keywords: 'theme vocorum og dark accent colour color cyan pink layout column widths reduced motion' },
@@ -968,6 +970,7 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
     : section === 'accessibility' ? <AccessibilityPage state={state} />
     : section === 'updates' ? <UpdatesPage />
     : section === 'privacy' ? <PrivacyPage state={state} />
+    : section === 'secrets' ? <SecretsPage />
     : section === 'advanced' ? <AdvancedPage />
     : section === 'server' ? <ServerPage state={state} />
     : section === 'channels' ? <ChannelsPage state={state} />

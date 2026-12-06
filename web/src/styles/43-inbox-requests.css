@@ -111,3 +111,23 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+/* Inbox rows: the age right after the title, as Discord's Notifications rows. */
+.ov-age.title-age {
+  margin: 0 0 0 var(--r-control);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.cm-row.aged .cm-author {
+  flex: none;
+  padding-right: 0;
+}
+.cm-row.aged .title-age {
+  margin-left: 0;
+  line-height: var(--row-line);
+}
+.ov-item:hover .ov-age.title-age {
+  visibility: visible;
+}
+.link-title .ov-age.title-age {
+  margin-left: 0;
+}

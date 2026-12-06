@@ -284,10 +284,13 @@ export function createDraftFiles(deps: {
      *  spoiler mark, uploaded again. */
     replaceFile(draft: string, key: string, file: File) {
       const u = list(draft).find((x) => x.key === key)
-      if (!u?.file) return
-      if (u.preview) URL.revokeObjectURL(u.preview)
-      const name = file.name === u.file.name ? u.name : file.name
-      patch(draft, key, { file, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined })
+      if (!u || (!u.file && !u.library)) return
+      // A photo the app held: edited, it is a picture in the page now, uploaded by the page. Its
+      // thumbnail was the library's (not a blob of ours to let go).
+      if (u.file && u.preview) URL.revokeObjectURL(u.preview)
+      const name = u.file && file.name !== u.file.name ? file.name : u.name
+      halt(key)
+      patch(draft, key, { file, library: undefined, name, preview: visual(file.type) ? URL.createObjectURL(file) : undefined, attachment: undefined, error: undefined, progress: undefined })
       start(draft, key)
     },
     /** Sending: every library item that has not gone up yet starts now. `settled` waits for each. */

@@ -1707,3 +1707,22 @@ select.settings-input {
   flex: none;
   color: var(--text-quiet);
 }
+
+/* Settings, Secrets */
+.settings-secret .settings-item-text code,
+.settings-secret-value code {
+  font: 13px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+.settings-secret-value {
+  margin-top: 8px;
+}
+.settings-secret-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.settings-secret-edit > .settings-input {
+  flex: none;
+}

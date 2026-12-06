@@ -196,6 +196,7 @@ export type HubRequest = { id: string; kind: string; summary: string; reason: st
 export type ServiceEvent = { unit: string; at: number; kind: string; detail: string | null }
 export type Guild = { id: string; name: string; icon: string | null; owner_id?: string; permissions?: string }
 // open: the row an open hub signs this computer's browsers in as, with no pairing.
+export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
 export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -423,6 +424,13 @@ export const api = {
   requests: () => call<{ requests: HubRequest[] }>('/client/requests'),
   approveOptions: (id: string) => call<{ challengeId: string; options: any }>(`/client/requests/${id}/approve/options`, { method: 'POST', json: {} }),
   approve: (id: string, challengeId: string, response: unknown) => call<{ result: unknown }>(`/client/requests/${id}/approve`, { method: 'POST', json: { challengeId, response } }),
+  // The secrets vault (docs/secrets-vault.md).
+  secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),
+  addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),
+  removeSecret: (name: string) => call<{ removed: string }>(`/client/secrets/${name}`, { method: 'DELETE' }),
+  confirmSecret: (name: string, action: 'reveal' | 'change') => call<{ challengeId: string; options: any }>(`/client/secrets/${name}/confirm`, { method: 'POST', json: { action } }),
+  revealSecret: (name: string, body: Record<string, unknown>) => call<{ name: string; value: string }>(`/client/secrets/${name}/reveal`, { method: 'POST', json: body }),
+  changeSecret: (name: string, body: Record<string, unknown>) => call<SecretInfo>(`/client/secrets/${name}`, { method: 'PUT', json: body }),
   deny: (id: string) => call(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   pairDevice: (name: string) => call<{ code: string; expires_at: number }>('/client/devices/pair', { method: 'POST', json: { name } }),

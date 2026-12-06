@@ -36,6 +36,7 @@ import { cadence } from './schedule-words.ts'
 import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
 import { failureLine, waitsToRetry } from './retrying.ts'
+import { effective } from './notify.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -513,9 +514,9 @@ function MentionRow({ m, unread, onJump, showServer }: { m: Mention; unread: boo
         <i className={`st ${unread ? 'waiting' : 'idle'}`} />
         <span className="ov-title">
           {m.message.author.global_name ?? m.message.author.username}
+          <span className="ov-age title-age num">{when(m.message.timestamp)}</span>
           <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
         </span>
-        <span className="ov-age num">{when(m.message.timestamp)}</span>
       </span>
       <span className="ov-line">{summary(m.message, name)}</span>
     </button>
@@ -850,6 +851,87 @@ export function Inbox({ onMenu, onJump, onSearch }: { onMenu: () => void; onJump
   )
 }
 
+// Discord's Unreads: every chat with messages he has not read, newest first, each with its
+// newest unread lines and a tick that reads it. Muted chats stay out, as in the channel list.
+const UNREAD_CHATS = 25
+const UNREAD_LINES = 3
+function useUnreadChats() {
+  const state = useStore((d) => d.state)
+  const seen = useStore((d) => d.seen)
+  const lasts = useLasts()
+  if (!state) return []
+  return [...state.channels, ...state.threads]
+    .filter((c) => lasts[c.id] && snowflakeGt(lasts[c.id], seen[c.id]) && !effective(state, c).mutedUntil)
+    .sort((a, b) => (snowflakeGt(lasts[a.id], lasts[b.id]) ? -1 : 1))
+}
+
+function UnreadChat({ channel, onJump }: { channel: Channel; onJump: Jump }) {
+  const where = useWhere()
+  const seen = useStore((d) => d.seen[channel.id])
+  const last = useLast(channel.id)
+  const users = useStore((d) => d.state?.users)
+  const name = (id: string) => {
+    const u = users?.find((x) => x.id === id)
+    return u ? (u.global_name ?? u.username) : null
+  }
+  const [lines, setLines] = useState<{ messages: Message[]; more: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    const fetched = seen ? api.messagesAfter(channel.id, seen) : api.messages(channel.id)
+    fetched.then(
+      (page) => {
+        if (!live) return
+        const fresh = page.messages.filter((m) => !seen || snowflakeGt(m.id, seen)).sort((a, b) => (snowflakeGt(a.id, b.id) ? -1 : 1))
+        setLines({ messages: fresh.slice(0, UNREAD_LINES), more: Math.max(0, fresh.length - UNREAD_LINES) + (page.hasMore && seen ? 1 : 0) })
+      },
+      () => live && setLines({ messages: [], more: 0 }),
+    )
+    return () => void (live = false)
+  }, [channel.id, seen, last])
+  const server = isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name
+  const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
+  return (
+    <section className="cm-group unread-chat" aria-label={where(found)}>
+      <header className="cm-group-head">
+        <span className="cm-where">
+          <span className="cm-place">{isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : where(found)}</span>
+          {server && <span className="cm-server">{server}</span>}
+        </span>
+        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id)} aria-label="Mark read" title="Mark read">
+          <Icon name="check" size={18} />
+        </button>
+      </header>
+      {lines?.messages.map((m) => (
+        <div key={m.id} className="cm-row unread aged">
+          <button className="cm-main" onClick={() => onJump(channel.id, m.id)}>
+            <i className="cm-dot on" />
+            <b className="cm-author">{m.author.global_name ?? m.author.username}</b>
+            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
+            <span className="cm-text">{firstLine(m.content, name) || summary(m, name)}</span>
+          </button>
+        </div>
+      ))}
+      {lines && lines.more > 0 && (
+        <button className="link-button unread-more" onClick={() => onJump(channel.id, lines.messages.at(-1)?.id ?? channel.id)}>
+          {lines.more === 1 && !lines.messages.length ? 'Open' : 'More unread messages'}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
+  if (!chats.length) return <Empty icon="check" title="No unread messages">Chats with messages you have not read show here.</Empty>
+  return (
+    <>
+      {chats.slice(0, UNREAD_CHATS).map((c) => (
+        <UnreadChat key={c.id} channel={c} onJump={onJump} />
+      ))}
+      {chats.length > UNREAD_CHATS && <p className="panel-note">{`${chats.length - UNREAD_CHATS} more chats with unread messages`}</p>}
+    </>
+  )
+}
+
 // The inbox (bell in the user panel): everything that wants you, across every server:
 // sessions waiting on you or failed, then mentions.
 export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void }) {
@@ -871,6 +953,10 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   const upcoming = reminders.filter((r) => !isDue(r))
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
   const bookmarks = useStore((d) => d.bookmarks) ?? []
+  // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
+  const [tab, setTab] = useState<'you' | 'unreads'>('you')
+  const chats = useUnreadChats()
+  const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((list ?? []).filter(unread).map((m) => m.channel.id))]
   return (
     <Panel
       title="Inbox"
@@ -880,13 +966,28 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
       onClose={onClose}
       anchor=".inbox-button"
       extra={
-        unreadCount > 0 ? (
-          <button className="button" onClick={() => store.markAllSeen([...new Set(list!.filter(unread).map((m) => m.channel.id))])}>
+        readAll.length > 0 ? (
+          <button className="button" onClick={() => store.markAllSeen(readAll)}>
             Mark all read
           </button>
         ) : undefined
       }
     >
+      <div className="panel-meta inbox-tabs">
+        <span className="panel-tabs" role="tablist">
+          {(['you', 'unreads'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
+              {t === 'you' ? 'For you' : 'Unreads'}
+              {t === 'unreads' && chats.length > 0 && <span className="num"> {chats.length}</span>}
+            </button>
+          ))}
+        </span>
+      </div>
+      {tab === 'unreads' ? (
+        <div className="panel-body">
+          <Unreads chats={chats} onJump={onJump} />
+        </div>
+      ) : (
       <div className="panel-body">
         {error && <div className="error panel-pad">{error}</div>}
         {reminders.length > 0 && (
@@ -915,6 +1016,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
             <span className="link-title">
               <i className={`st ${s.state}`} />
               <b>{plain(s.title)}</b>
+              <span className="ov-age title-age num">{since(s.since)}</span>
             </span>
             <span className="result-where">
               {[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}
@@ -939,6 +1041,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
         ))}
         {reminders.length === 0 && requests.length === 0 && needs.length === 0 && more === 0 && list?.length === 0 && bookmarks.length === 0 && <Empty icon="bell" title="You're all caught up">Mentions and sessions waiting on you, from every server, show here.</Empty>}
       </div>
+      )}
     </Panel>
   )
 }

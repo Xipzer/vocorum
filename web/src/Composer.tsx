@@ -34,7 +34,7 @@ import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contr
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardUp, settleKeyboard } from './keyboard.ts'
+import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardUp, settleKeyboard, softKeyboardUp } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { levelByte, waveformOf } from './waveform.ts'
 
@@ -881,7 +881,7 @@ export function Composer({
   const [posting, setPosting] = useState(false)
   const phone = useMediaQuery(PHONE)
   const desktop = useDesktop()
-  const thumbs = useLeaving(phone ? uploads : NO_UPLOADS)
+  const thumbs = useLeaving(!desktop ? uploads : NO_UPLOADS)
   // Phones: the line above the box (who works or sleeps, the send choice) goes between the files'
   // row and the box, as his order has it: the footer says where the row (and any failed files'
   // reasons) ends, for the line to lie there (composer.css).
@@ -1243,6 +1243,7 @@ export function Composer({
   const fileSheet = (u: Upload): SheetSpec => {
     const kind = fileKind(u)
     return {
+      tablet: true,
       title: u.name,
       subtitle: u.error ? `Upload failed: ${u.error}` : undefined,
       preview: <FilePreview upload={u} />,
@@ -1252,7 +1253,8 @@ export function Composer({
           { label: kind === 'image' ? 'Image Description' : kind === 'video' ? 'Video Description' : 'File Description', icon: 'image', chevron: true, run: () => setEditing(u.key) },
           { label: 'Mark as spoiler', icon: 'eyeOff', check: true, checked: u.spoiler, run: () => changeUpload(u, { spoiler: !u.spoiler }) },
           // A picture in the page (a photo the app holds is not read into it).
-          ...(editable(u.file) ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: () => setEditingImage(u.key) }] : []),
+          // A photo the app holds: opened at an editing size from the library, where the app can.
+          ...(editable(u.file) || (u.library?.kind === 'image' && library?.edit) ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: () => setEditingImage(u.key) }] : []),
         ],
       ],
       wide: { label: 'Remove file', icon: 'trash', red: true, run: () => removeUpload(u) },
@@ -1501,15 +1503,50 @@ export function Composer({
   const going = uploads.filter((u) => u.library)
   const posted = posting && going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
 
+  // While a finger holds a recording, what it moves follows it, as on Discord's iPhone app: Send
+  // under the finger goes with it (up to the lock, left to the bin), the lock rises to meet it
+  // and its arrow fades, the bin grows as the finger nears it and the timer gives way. Written on
+  // those parts directly at each move (a translate, a scale or an opacity each), never through a
+  // render; let go, they spring back on their own transitions (composer.css).
+  const pressAt = useRef<{ x: number; y: number } | null>(null)
+  const lockPart = useRef<HTMLSpanElement>(null)
+  const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const from = pressAt.current
+    if (!from || recorder.read().phase !== 'holding') return
+    const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
+    const bin = trash.current?.getBoundingClientRect()
+    const reach = bin ? Math.max(1, from.x - (bin.left + bin.width / 2)) : 200
+    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
+    e.currentTarget.style.translate = `${Math.max(dx, -reach)}px ${Math.max(dy, -72)}px`
+    if (lockPart.current) {
+      lockPart.current.style.translate = `0 ${Math.round(-24 * up)}px`
+      lockPart.current.style.setProperty('--rec-up', String(1 - up))
+    }
+    if (trash.current) trash.current.style.scale = String(1 + 0.35 * near)
+    const label = trash.current?.parentElement?.querySelector<HTMLElement>('.recording-label')
+    if (label) label.style.opacity = String(Math.max(0, 1 - 1.4 * near))
+  }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault()
+    pressAt.current = { x: e.clientX, y: e.clientY }
     if (mayRecord()) recorder.press(e)
   }
+  // Let go (or locked, sent, dropped): the parts go back where they rest.
+  const holding = rec.phase === 'holding'
+  useLayoutEffect(() => {
+    if (holding) return
+    pressAt.current = null
+    for (const el of document.querySelectorAll<HTMLElement>('.composer .mic, .composer .rec-trash, .composer .recording-label, .composer .rec-lock')) {
+      el.style.translate = ''
+      el.style.scale = ''
+      el.style.opacity = ''
+    }
+  }, [holding])
   // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
   const held = {
-    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => recorder.move(e),
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => recorder.lift(e),
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => recorder.drop(e),
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) },
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.lift(e) },
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.drop(e) },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     // A held key presses the button again and again: once is enough.
     onKeyDown: (e: React.KeyboardEvent) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() },
@@ -1525,7 +1562,8 @@ export function Composer({
 
   return (
     <>
-      {phone && thumbs.length > 0 && (
+      {/* A phone, and a touch tablet as Discord's iPad: thumbnails above the box, a tap opens the file's sheet. */}
+      {!desktop && thumbs.length > 0 && (
         // A sideways drag here is the row's own, never the way back to the list.
         <ul ref={rowEnd} className="upload-row" aria-label="Attachments" data-swipe="off">
           {thumbs.map(({ u, leaving }) => (
@@ -1534,7 +1572,7 @@ export function Composer({
         </ul>
       )}
       {/* Why each failed file failed, in the hub's words: a finger has no hover to read it from. */}
-      {phone && uploads.some((u) => u.error) && (
+      {!desktop && uploads.some((u) => u.error) && (
         <ul ref={reasonsEnd} className="upload-reasons" role="alert" aria-label="Uploads that failed">
           {uploads.filter((u) => u.error).map((u) => (
             <li key={u.key}>
@@ -1629,7 +1667,7 @@ export function Composer({
             onClose={() => setEmojiAt(null)}
           />
         )}
-        {!phone && uploads.length > 0 && (
+        {desktop && uploads.length > 0 && (
           <ul className="upload-tiles" aria-label="Attachments">
             {uploads.map((u) => (
               <UploadTile
@@ -1664,9 +1702,11 @@ export function Composer({
         })()}
         {(() => {
           const u = uploads.find((x) => x.key === editingImage)
-          return u?.file && (
+          const load = !u?.file && u?.library && library?.edit ? () => library.edit!(u.library!.id, u.name) : undefined
+          return u && (u.file || load) && (
             <ImageEditor
               file={u.file}
+              load={load}
               onClose={() => setEditingImage(null)}
               onDone={(file) => {
                 draftFiles.replaceFile(draftKey, u.key, file)
@@ -1791,7 +1831,9 @@ export function Composer({
                     window.dispatchEvent(new CustomEvent('vocorum:edit-last', { detail: channelId }))
                     return
                   }
-                  const touch = window.matchMedia('(pointer: coarse)').matches
+                  // A touch screen's on-screen Return is a new line; a hardware keyboard's Enter (an
+                  // iPad's Smart Keyboard) sends, as on Discord and a desktop.
+                  const touch = window.matchMedia('(pointer: coarse)').matches && softKeyboardUp()
                   // Ctrl+Shift+Enter (Cmd on a Mac) in a thread that takes it: this one goes to a fork.
                   // Shift+Enter alone stays a new line.
                   const fork = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey
@@ -1856,13 +1898,17 @@ export function Composer({
             {rec.phase === 'holding' && (
               <>
                 <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Discard' : 'Release to Send'}</span>
-                <span className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>
-                  <Padlock open={rec.zone !== 'lock'} />
-                  {rec.zone !== 'lock' && (
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <span ref={lockPart} className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>
+                  {/* The open pill and the shut square are both there; the zone crossfades them. */}
+                  <span className="rec-pill">
+                    <Padlock open />
+                    <svg className="rec-up" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                       <path d="m7.5 14 4.5-4.5 4.5 4.5" />
                     </svg>
-                  )}
+                  </span>
+                  <span className="rec-shut">
+                    <Padlock open={false} />
+                  </span>
                 </span>
               </>
             )}

@@ -32,7 +32,9 @@ const put = (thread: string, id: string, body: unknown) =>
 const ca = () => fs.readFileSync(path.join(t.paths.ca, 'ca.crt'))
 function get(url: string, headers: Record<string, string> = {}) {
   return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
-    https.get(url, { ca: ca(), headers }, (res) => {
+    // A fresh connection each time: a kept-alive one the hub has just closed reads as a reset
+    // when the machine is busy (seen in full runs, 1 in 6 under load; none with this in 64).
+    https.get(url, { ca: ca(), headers, agent: false }, (res) => {
       let body = ''
       res.on('data', (chunk) => (body += chunk)).on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body }))
     }).on('error', reject)
@@ -97,7 +99,13 @@ beforeAll(async () => {
   parent = (await guild.channels.create({ name: 'sample-project', type: ChannelType.GuildText, parent: category.id })) as TextChannel
   site = http.createServer((req, res) => {
     seen.push(req.headers)
-    res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] }).end(`<h1>dev app ${req.url}</h1>`)
+    // Answers once the whole body is in, as an upload handler does, and says how much came.
+    let received = 0
+    req.on('data', (chunk: Buffer) => (received += chunk.length))
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['__Host-hub_session=planted; Secure; Path=/', 'app=1; Path=/'] })
+      res.end(req.method === 'POST' ? `received ${received}` : `<h1>dev app ${req.url}</h1>`)
+    })
   })
   const sockets = new WebSocketServer({ server: site })
   sockets.on('connection', (ws) => ws.on('message', (data) => ws.send(`echo ${data}`)))
@@ -271,12 +279,15 @@ test('through the relay: the hub asks the bot to connect, and pages and sockets 
     expect(seen.at(-1)!.cookie).toBe('app=2')
     expect(page.headers['set-cookie']).toEqual(['app=1; Path=/'])
     // A body sent up reaches the site whole (a form, an upload).
-    const posted = await new Promise<number>((resolve, reject) => {
-      const out = https.request(url, { method: 'POST', ca: ca(), headers: { 'content-type': 'application/octet-stream' } }, (res) => (res.resume(), resolve(res.statusCode!)))
+    const posted = await new Promise<[number, string]>((resolve, reject) => {
+      const out = https.request(url, { method: 'POST', ca: ca(), agent: false, headers: { 'content-type': 'application/octet-stream' } }, (res) => {
+        let text = ''
+        res.on('data', (chunk: Buffer) => (text += chunk)).on('end', () => resolve([res.statusCode!, text]))
+      })
       out.on('error', reject)
       out.end(Buffer.alloc(3 * 1024 * 1024, 1))
     })
-    expect(posted).toBe(200)
+    expect(posted).toEqual([200, `received ${3 * 1024 * 1024}`])
     const ws = new WebSocket(`wss://${new URL(url).host}/hmr`, { ca: ca() })
     await once(ws, 'open')
     ws.send('over the relay')

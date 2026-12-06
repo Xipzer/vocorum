@@ -285,7 +285,7 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
   } finally { await page.context().close() }
 }, 60_000)
 
-test.skipIf(!ready)('a wide touch screen has no hover: the failed tile writes its reason out', async () => {
+test.skipIf(!ready)('a wide touch screen (an iPad) is as Discord\'s there: a failed file is marked in the row above the box, its reason written under the row', async () => {
   const id = await thread('Slate')
   const context = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
@@ -295,20 +295,15 @@ test.skipIf(!ready)('a wide touch screen has no hover: the failed tile writes it
     await page.getByPlaceholder(/^Message "?Slate/).waitFor()
     await page.route('**/client/uploads', (route) => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'This file is over the hub\'s size limit.' }) }))
     await pick(page, [png('lost.png')])
-    const failed = page.locator('.composer-box .upload-tile.failed .upload-error')
+    const failed = page.locator('.upload-row > .upload-thumb.failed')
     await failed.waitFor()
     await page.unroute('**/client/uploads')
-    const reason = failed.locator('.upload-reason')
-    expect(await reason.isVisible()).toBe(true)
-    expect(await reason.innerText()).toBe("This file is over the hub's size limit.")
-    // All of it inside the tile's preview, above Retry.
-    const inside = await failed.evaluate((el) => {
-      const [outer, text, retry] = [el.closest('.upload-preview')!.getBoundingClientRect(), el.querySelector('.upload-reason')!.getBoundingClientRect(), el.querySelector('button')!.getBoundingClientRect()]
-      return text.left >= outer.left && text.right <= outer.right && text.top >= outer.top && text.bottom <= retry.top && retry.bottom <= outer.bottom
-    })
-    expect(inside).toBe(true)
+    const reasons = page.locator('.footer > .upload-reasons')
+    await reasons.waitFor()
+    expect(await reasons.innerText()).toContain("This file is over the hub's size limit.")
+    expect(await page.locator('.upload-tiles').count()).toBe(0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-touch-wide-failed.png'), animations: 'disabled' })
-    await failed.getByRole('button', { name: 'Retry' }).tap()
-    await expect.poll(() => page.locator('.composer-box .upload-tile:not(.busy):not(.failed)').count()).toBe(1)
+    await failed.locator('.upload-thumb-open').tap()
+    await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy):not(.failed)').count()).toBe(1)
   } finally { await context.close() }
 }, 60_000)

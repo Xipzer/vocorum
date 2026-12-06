@@ -623,16 +623,24 @@ export class Mirror {
       // ?known=1: only a channel or thread the hub already has (a rename passed on from Discord must
       // not bring an empty thread into being). One it does not have is answered 404, nothing written.
       if (new URL(req.url ?? '/', 'http://x').searchParams.get('known') === '1' && !(await this.prisma.channel.findUnique({ where: { id: params['id']! }, select: { id: true } }))) throw new HttpError(404, 'The hub does not have that channel')
-      return this.channel(machine, { ...(await readJson<DiscordChannel>(req)), id: params['id']! })
+      const channel = { ...(await readJson<DiscordChannel>(req)), id: params['id']! }
+      await this.copied(channel.id, channel.parent_id)
+      return this.channel(machine, channel)
     }
     if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'DELETE') return this.deleteChannel(machine, params['id']!)
     if ((params = match('/hub/mirror/channels/:id/latest', pathname)) && method === 'GET') return this.latest(machine, params['id']!)
     if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'PUT') {
       const { message, files } = await this.readMessage(req)
+      await this.copied(message.channel_id)
       return this.message(machine, { ...message, id: params['id']! }, { files })
     }
     if ((params = match('/hub/mirror/messages/:id', pathname)) && method === 'DELETE') return this.deleteMessage(machine, params['id']!)
     throw new HttpError(404, 'Not found')
+  }
+
+  // A channel or thread whose Discord copy its owner turned off takes nothing from Discord either.
+  private async copied(channelId: string, parentId?: string | null) {
+    if (await this.hub.discordCopy.refuses(channelId, parentId)) throw new HttpError(409, 'The Discord copy is off for this channel')
   }
 
   // JSON, or multipart with payload_json and files[n] in the order of attachments.

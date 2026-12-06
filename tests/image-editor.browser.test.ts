@@ -48,11 +48,11 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(async () => { if (ready) { await browser.close(); await t.cleanup() } })
 
-async function open(viewport: { width: number; height: number }, name: string) {
+async function open(viewport: { width: number; height: number }, name: string, touch = viewport.width < 768) {
   const starter = (await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: `about ${name}` } })).id
   const id = (await owner.json(`/client/channels/${general}/messages/${starter}/threads`, { method: 'POST', json: { name } })).id as string
   const phone = viewport.width < 768
-  const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const context = await browser.newContext({ viewport, deviceScaleFactor: phone ? 3 : 1, isMobile: touch, hasTouch: touch, colorScheme: 'dark', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
@@ -143,9 +143,21 @@ test.skipIf(!ready)('a phone: Edit Image in the file\'s sheet turns, crops to a 
     await editor(page).getByRole('button', { name: 'Undo' }).tap()
     expect(await editor(page).getByRole('button', { name: 'Done' }).isDisabled()).toBe(true)
     await stroke(page, '.image-editor canvas', [0.1, 0.5], [0.9, 0.5])
+    // Undo, then Redo, brings the line back; the thick pen is there to pick.
+    await editor(page).getByRole('button', { name: 'Undo' }).tap()
+    await editor(page).getByRole('button', { name: 'Redo' }).tap()
+    expect(await editor(page).getByRole('button', { name: 'Redo' }).isDisabled()).toBe(true)
+    expect(await editor(page).getByRole('radiogroup', { name: 'Pen size' }).getByRole('radio').count()).toBe(3)
     if (shots) await page.screenshot({ path: path.join(shots, 'image-editor-phone.png') })
     await done()
     expect((await picture(page, '.upload-thumb img', [[0.5, 0.5], [0.5, 0.1]])).at).toEqual(['pink', 'red'])
+    // A free crop by the top edge alone: the bottom half, full width.
+    await reopen()
+    const edge = (await page.locator('.image-editor-crop').boundingBox())!
+    await stroke(page, '.image-editor-corner.n', [0.5, 0.5], [edge.x + edge.width / 2, edge.y + edge.height / 2], true)
+    await done()
+    const lower = await picture(page, '.upload-thumb img', [[0.5, 0.5]])
+    expect(Math.abs(lower.size[0]! - 200) <= 8 && Math.abs(lower.size[1]! - 100) <= 8).toBe(true)
     // Cancel leaves it as it was.
     await reopen()
     await editor(page).getByRole('button', { name: 'Rotate' }).tap()
@@ -160,6 +172,27 @@ test.skipIf(!ready)('a phone: Edit Image in the file\'s sheet turns, crops to a 
     await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string }> }> }).messages[0]!.attachments.map((a) => a.filename)).toEqual(['halves.png'])
   } finally { await page.context().close() }
 }, 120_000)
+
+test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail above the box, and a tap opens the file\'s sheet, centred, with the same rows', async () => {
+  const { page } = await open({ width: 1180, height: 820 }, 'Tablet', true)
+  try {
+    const thumb = page.locator('.upload-row > .upload-thumb').first()
+    await expect.poll(() => page.locator('.upload-thumb:not(.busy)').count()).toBe(1)
+    expect(await page.locator('.upload-tiles').count()).toBe(0)
+    await thumb.locator('.upload-thumb-open').tap()
+    const sheet = page.locator('.sheet-layer.phone.tablet .sheet')
+    await sheet.waitFor()
+    expect(await sheet.locator('.sheet-title').innerText()).toBe('halves.png')
+    expect(await sheet.getByRole('menuitem').or(sheet.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
+    const box = (await sheet.boundingBox())!
+    expect(Math.abs(box.x + box.width / 2 - 590)).toBeLessThanOrEqual(1)
+    expect(box.width).toBeLessThan(500)
+    expect(Math.round(box.y + box.height)).toBe(820)
+    if (shots) await page.screenshot({ path: path.join(shots, 'file-sheet-tablet.png') })
+    await sheet.getByRole('menuitem', { name: 'Edit Image' }).tap()
+    await editor(page).waitFor()
+  } finally { await page.context().close() }
+}, 90_000)
 
 test.skipIf(!ready)('a desktop: Edit image from Modify attachment, the same editor in a dialog', async () => {
   const { page } = await open({ width: 1440, height: 900 }, 'Desk')

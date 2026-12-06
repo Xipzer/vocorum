@@ -35,12 +35,19 @@
 .chat-header .phone-only-button {
   display: none;
 }
+.chat-title .title-more {
+  display: none;
+}
 @media (max-width: 767px) {
   .chat-header .phone-only-button {
     display: inline-grid;
   }
-  .chat-title .title-icon {
-    display: none;
+  /* As Discord's iPhone header: the glyph before the name and a › after it. */
+  .chat-title .title-more {
+    display: block;
+    flex: none;
+    margin-left: -2px;
+    color: var(--text-muted);
   }
 }
 /* The desktop search: field-shaped, the same filled surface as every field. */
@@ -56,7 +63,8 @@
   background: var(--bg-3);
   color: var(--search-text, var(--text-faint));
   font: 400 13px/16px var(--font);
-  transition: width var(--move) var(--ease-out), background var(--fast);
+  /* Discord's field keeps its width when focused (measured 6 Dec); only its fill changes. */
+  transition: background var(--fast);
 }
 .search-field:hover {
   background: var(--bg-4);

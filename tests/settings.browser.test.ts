@@ -109,6 +109,30 @@ test.skipIf(!ready)('settings: server notification default, Esc closes', async (
   expect(await page.evaluate(() => document.getElementById('root')?.hasAttribute('inert'))).toBe(false)
 })
 
+test.skipIf(!ready)('settings: a secret is added by name, shown only after the passkey, and removed', async () => {
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Secrets', exact: true }).click()
+  await dialog(page).getByRole('heading', { name: 'Secrets' }).waitFor()
+  await dialog(page).getByText('No secrets yet.').waitFor()
+  await dialog(page).getByLabel('Name').fill('github token')
+  await dialog(page).getByLabel('Value', { exact: true }).fill('ghp_settingsTestValue42')
+  await dialog(page).getByRole('button', { name: 'Add', exact: true }).click()
+  const row = dialog(page).locator('.settings-secret', { hasText: 'GITHUB_TOKEN' })
+  await row.waitFor()
+  await expect(row.textContent()).resolves.toContain('Never used')
+  // The value is not on the page until the passkey says so (the virtual authenticator here).
+  await expect(dialog(page).textContent()).resolves.not.toContain('ghp_settingsTestValue42')
+  await row.getByRole('button', { name: 'Show' }).click()
+  await row.getByText('ghp_settingsTestValue42').waitFor()
+  await row.getByRole('button', { name: 'Hide' }).click()
+  await expect.poll(() => row.textContent()).not.toContain('ghp_settingsTestValue42')
+  await row.getByRole('button', { name: 'Remove' }).click()
+  await dialog(page).getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+  await dialog(page).getByText('No secrets yet.').waitFor()
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+})
+
 test.skipIf(!ready)('settings: the OG theme gives the chat Discord’s colour, survives a reload, and Vocorum comes back', async () => {
   await page.locator('.sidebar .channel', { hasText: 'kimaki' }).first().click()
   await page.locator('section.chat .chat-header').waitFor()
@@ -259,7 +283,7 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
     }
     return out
   })
-  expect(grouped['User Settings']).toEqual(['My Account', 'Devices', 'Privacy'])
+  expect(grouped['User Settings']).toEqual(['My Account', 'Devices', 'Privacy', 'Secrets'])
   expect(grouped['App Settings']!.slice(0, 4)).toEqual(['Appearance', 'Accessibility', 'Notifications', 'Advanced'])
   await search.fill('reduced motion')
   await expect.poll(sections).toEqual(['Appearance'])
@@ -442,7 +466,7 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phon
   const p = await desktop.newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   await openSettings(p)
-  const sections = ['My Account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
+  const sections = ['My Account', 'Devices', 'Notifications', 'Appearance', 'Privacy', 'Secrets', 'Overview', 'Channels', 'Notification settings', 'Privacy settings', 'Roles', 'Members', 'Permissions']
   for (const [i, name] of sections.entries()) {
     if (name === 'Overview') await openServerSettings(p)
     await dialog(p).getByRole('button', { name, exact: true }).click()

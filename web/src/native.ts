@@ -67,14 +67,38 @@ export function connectNativeEvents(onEvent: (t: string, d: any) => void, onOpen
   }
 }
 
+// What the app is told on every navigation (which chat is in front, the window's title) waits for
+// the page to stand still: on his iPhone the answers to these calls landed inside the move's worst
+// frame (the rail's pip, a chat pushed over another). Checked every 100 ms, never more than a second
+// late; only the last word of each kind is sent.
+const waiting = new Map<string, () => void>()
+let watching = 0
+const moving = () => document.getAnimations().some((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+export function whenStill(kind: string, send: () => void) {
+  if (typeof document === 'undefined') return send()
+  waiting.set(kind, send)
+  if (watching) return
+  const since = performance.now()
+  const look = () => {
+    if (moving() && performance.now() - since < 1000) return void (watching = window.setTimeout(look, 100))
+    watching = 0
+    const all = [...waiting.values()]
+    waiting.clear()
+    for (const f of all) f()
+  }
+  watching = window.setTimeout(look, 0)
+}
+
 export function sendNativeFocus(focus: { channel_id: string | null; visible: boolean }) {
-  void invoke('set_focus', { focus }).catch(() => {})
+  whenStill('focus', () => void invoke('set_focus', { focus }).catch(() => {}))
 }
 
 export const setNativeAlerts = (on: boolean) => invoke<string>('set_alerts', { on })
 export const pairApp = (link: string) => invoke('pair', { link })
 export const signInApp = () => invoke('sign_in')
 export const approveInApp = (id: string) => invoke('approve_request', { id })
+// Seeing or changing a vault secret, confirmed with the app's approval key (Face ID, Touch ID, Windows Hello).
+export const confirmSecretInApp = (name: string, action: 'reveal' | 'change', body: Record<string, unknown>) => invoke('confirm_secret', { name, action, body })
 
 // The hub's voice socket, held by the app (voice.rs): the page's origin is the app's own, so a
 // WebSocket from the page cannot reach the hub or carry its token. This object behaves as the

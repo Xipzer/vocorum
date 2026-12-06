@@ -5,6 +5,7 @@
 // where their permissions allow. Human actions go through the twin's
 // simulate* methods as that person, so bots see exactly what Discord would send.
 
+import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import type http from 'node:http'
@@ -237,7 +238,16 @@ export class ClientApi {
     if ((params = match('/client/users/:id/welcome', pathname)) && method === 'POST') return send(200, await this.hub.community.welcome(v, params['id']!))
     if ((params = match('/client/channels/:id/messages', pathname))) {
       if (method === 'GET') return send(200, await this.messages(v, params['id']!, new URL(req.url ?? '/', 'http://x').searchParams))
-      if (method === 'POST') return send(200, await this.postMessage(v, params['id']!, await readJson(req, TEXT_LIMIT)))
+      if (method === 'POST') {
+        const body = await readJson(req, TEXT_LIMIT)
+        try {
+          checkForSecrets(body)
+        } catch (error) {
+          if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
+          throw error
+        }
+        return send(200, await this.postMessage(v, params['id']!, body))
+      }
     }
     if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
     if (method === 'POST' && (params = match('/client/channels/:id/messages/bulk-delete', pathname))) {
@@ -251,7 +261,16 @@ export class ClientApi {
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id/messages/:mid', pathname))) {
-      if (method === 'PATCH') return send(200, await this.editMessage(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
+      if (method === 'PATCH') {
+        const body = await readJson(req, TEXT_LIMIT)
+        try {
+          checkForSecrets(body)
+        } catch (error) {
+          if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
+          throw error
+        }
+        return send(200, await this.editMessage(v, params['id']!, params['mid']!, body))
+      }
       if (method === 'DELETE') return send(204, await this.deleteMessage(v, params['id']!, params['mid']!))
     }
     // Who reacted with an emoji, as Discord's GET .../reactions/{emoji}: users by ID, after= and limit= (1-100, default 25).
@@ -311,6 +330,10 @@ export class ClientApi {
     if (method === 'GET' && pathname === '/client/routines') return send(200, await this.hub.routines.list(v.userId))
     const scheduled = await this.hub.schedules.handleClient(req, pathname, v)
     if (scheduled !== undefined) return send(200, scheduled)
+    const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
+    if (copying !== undefined) return send(200, copying)
+    const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
+    if (vaulted !== undefined) return send(200, vaulted)
     const requested = await this.hub.requests.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (requested !== undefined) return send(200, requested)
     let updating: unknown

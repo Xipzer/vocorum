@@ -101,6 +101,14 @@
   max-height: 92dvh;
   overflow-y: auto;
 }
+/* On a touch tablet (an iPad), as Discord's there: the same sheet, centred, as wide as Discord's
+   (measured on his iPad: 36% of the screen's width in landscape). */
+.sheet-layer.phone.tablet .sheet {
+  left: 50%;
+  right: auto;
+  width: min(100%, max(36vw, 420px));
+  margin-left: calc(-0.5 * min(100%, max(36vw, 420px)));
+}
 .sheet-layer.phone :is(.grab, .sheet-head) {
   touch-action: none;
 }

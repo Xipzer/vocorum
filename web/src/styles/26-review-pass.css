@@ -41,6 +41,10 @@
   .sheet .sheet-head {
     display: none;
   }
+  /* A touch tablet's bottom sheet (a file's options) keeps its title, as a phone's. */
+  .sheet-layer.phone.tablet .sheet .sheet-head:not([hidden]) {
+    display: flex;
+  }
   /* Output-only bar floats where the composer would. */
   .output-bar {
     margin: 0 8px 8px;

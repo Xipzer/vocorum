@@ -5,7 +5,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Icon, type IconName } from './icons.tsx'
-import { invoke, native } from './native.ts'
+import { invoke, native, whenStill } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
 
 // An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told apart by
@@ -39,7 +39,7 @@ if (native) {
   const sync = () => {
     if (document.title === last) return
     last = document.title
-    void invoke('window_title', { title: last }).catch(() => {})
+    whenStill('title', () => void invoke('window_title', { title: last }).catch(() => {}))
   }
   const watch = () => {
     sync()

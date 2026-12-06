@@ -110,7 +110,7 @@ test.skipIf(!ready)("a category's chevron turns over 100 ms when it folds, and t
   await still.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('the jumped-to message keeps its tint, then fades it out on a layer of its own', async () => {
+test.skipIf(!ready)('the jumped-to message pulses its tint twice, holds it and fades it out, as Discord\'s, on a layer of its own', async () => {
   const asked = await demo.website.send('zz-motion which colour for the cover?')
   for (let i = 0; i < 30; i++) await demo.website.send(`zz-motion filler ${i}`)
   const answer = await asked.reply('zz-motion blue')
@@ -120,20 +120,20 @@ test.skipIf(!ready)('the jumped-to message keeps its tint, then fades it out on 
   await p.locator(`${row}.highlight`).waitFor()
   // The tint is the layer behind the words: the row itself has no fill to switch off.
   expect(await p.locator(row).evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)'])).toEqual(['rgba(0, 0, 0, 0)', true])
-  expect(await moving(p, row, '::before')).toEqual([{ props: ['opacity'], ms: 1000, delay: 800 }])
-  const opacity = () => p.locator(row).evaluate((el) => Number(getComputedStyle(el, '::before').opacity))
-  expect(await opacity()).toBe(1)
-  await expect.poll(opacity, { timeout: 3000, interval: 50 }).toBeLessThan(0.9)
-  expect(await opacity()).toBeGreaterThan(0)
+  expect(await moving(p, row, '::before')).toEqual([{ props: ['opacity'], ms: 2000, delay: 0 }])
+  // Discord's: two pulses to about half, held at full to 1.5 s, gone by 2 s.
+  const at = (t: number) => p.locator(row).evaluate((el, ms) => { const a = el.getAnimations({ subtree: true })[0]!; a.pause(); a.currentTime = ms; const o = Number(getComputedStyle(el, '::before').opacity); return Math.round(o * 100) / 100 }, t)
+  expect([await at(0), await at(240), await at(350), await at(460), await at(600), await at(1500), await at(2000)]).toEqual([1, 0.55, 1, 0.55, 1, 1, 0])
   await p.locator(`${row}:not(.highlight)`).waitFor()
   await p.context().close()
 
-  // Reduced motion: the tint holds, then goes at once.
+  // Reduced motion: the same hold and fade, without the pulses.
   const still = await open(`#/c/${demo.website.id}`, true)
   await still.locator(`#m-${answer.id} .reply-preview`).click()
   await still.locator(`${row}.highlight`).waitFor()
-  const held = await moving(still, row, '::before')
-  expect(held.map((m) => [m.props, m.ms < 1, m.delay])).toEqual([[['opacity'], true, 1800]])
+  expect(await moving(still, row, '::before')).toEqual([{ props: ['opacity'], ms: 2000, delay: 0 }])
+  const calm = (t: number) => still.locator(row).evaluate((el, ms) => { const a = el.getAnimations({ subtree: true })[0]!; a.pause(); a.currentTime = ms; return Math.round(Number(getComputedStyle(el, '::before').opacity) * 100) / 100 }, t)
+  expect([await calm(0), await calm(240), await calm(460), await calm(1500), await calm(2000)]).toEqual([1, 1, 1, 1, 0])
   await still.context().close()
 }, 60_000)
 

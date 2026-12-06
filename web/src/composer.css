@@ -697,6 +697,13 @@
   z-index: 5;
   width: 36px;
   height: 68px;
+  pointer-events: none;
+  transition: translate 300ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* The open pill: a 36x68pt pill, padlock open over an up chevron that fades as the finger rises. */
+.rec-pill {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -705,30 +712,56 @@
   border-radius: 10px;
   background: var(--bg-3);
   color: var(--text-strong);
-  pointer-events: none;
+  transition: opacity 160ms ease, scale 220ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.rec-lock.on {
-  right: -6px;
-  bottom: calc(100% + 73px);
+@property --rec-up { syntax: '<number>'; inherits: true; initial-value: 1; }
+.rec-up {
+  opacity: var(--rec-up);
+}
+/* Over it, past the lock: a 56pt accent square, padlock shut, centred over Send and 48pt higher;
+   it pops in (scale and opacity) as the pill gives way. */
+.rec-shut {
+  position: absolute;
+  left: calc(50% - 28px);
+  top: -36px;
   width: 56px;
   height: 56px;
-  justify-content: center;
-  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
   background: var(--accent);
   color: #fff;
+  opacity: 0;
+  scale: 0.6;
+  transition: opacity 160ms ease, scale 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
 }
-.rec-lock.on > svg {
+.rec-shut > svg {
   width: 32px;
   height: 32px;
+}
+.rec-lock.on .rec-shut {
+  opacity: 1;
+  scale: 1;
+}
+.rec-lock.on .rec-pill {
+  opacity: 0;
+  scale: 0.85;
 }
 /* Phones: over Send, inside the box's own 7pt inset. */
 @media (max-width: 767px) {
   .rec-lock {
     right: 11px;
   }
-  .rec-lock.on {
-    right: 1px;
-  }
+}
+/* What follows the finger springs back on its own when let go; while held it is the finger's. */
+.composer .mic.send,
+.composer .rec-trash,
+.composer .recording-label {
+  transition: translate 300ms cubic-bezier(0.32, 0.72, 0, 1), scale 300ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease;
+}
+.composer:has(.rec-lock) :is(.mic.send, .rec-trash, .recording-label),
+.composer:has(.rec-lock) .rec-lock {
+  transition-duration: 0ms;
 }
 @media (min-width: 768px) {
   .rec-tip {

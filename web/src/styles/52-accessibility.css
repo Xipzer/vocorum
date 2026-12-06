@@ -62,6 +62,11 @@
     transition-duration: 0ms !important;
     scroll-behavior: auto !important;
   }
+  /* The jumped-to message's tint still holds and fades (opacity only, no pulse): cut to nothing,
+     it would be gone before it is seen. */
+  .message.highlight::before {
+    animation-duration: var(--highlight-time) !important;
+  }
 }
 /* Scrollbars as in Discord: thin, dark, no arrow buttons (Windows draws classic grey
    bars with arrows otherwise). Lists that hide theirs keep scrollbar-width: none. */

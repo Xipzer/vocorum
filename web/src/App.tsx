@@ -1809,12 +1809,14 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
     .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
     .sort((a, b) => (snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1))
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
+  // A phone's page is "Messages", as Discord's; a desktop's list keeps its name.
+  const phone = useMediaQuery(PHONE)
   return (
     <>
       <div className="side-head">
         <div className="side-title static">
           <span className="side-title-pill">
-            <span>Direct messages</span>
+            <span>{phone ? 'Messages' : 'Direct messages'}</span>
           </span>
         </div>
         <label className="search">
