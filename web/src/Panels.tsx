@@ -20,6 +20,7 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, DM_GUILD, dmName, isDm, machineOf, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
+import { LIFECYCLE_NOTE, LIFECYCLE_TEXT } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
 import { nameColor, peopleIn, rolesOf } from './scope.ts'
 import { can, P } from './perms.ts'
@@ -34,6 +35,7 @@ import { isPhone, useMediaQuery } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
 import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
+import { failureLine, waitsToRetry } from './retrying.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -563,7 +565,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
             <Icon name="check" size={18} />
           </button>
         )}
-        <button className={`button cm-jump${asking ? ' primary' : ''}`} onClick={() => jump(m)}>
+        <button className="button cm-jump" onClick={() => jump(m)}>
           Jump
         </button>
         {onDismiss && (
@@ -998,7 +1000,7 @@ function ReminderRow({ reminder: r, due, onJump, onOpen, fullText = false }: { r
           <button className="button" onClick={(e) => setSheet(remindSheet(below(e.currentTarget), { reminder: r }, setError))}>
             Later
           </button>
-          <button className="button primary" onClick={done}>
+          <button className="button" onClick={done}>
             Done
           </button>
         </span>
@@ -1226,7 +1228,7 @@ const sentAt = (id?: string | null) => (id ? Number((BigInt(id) >> 22n) + 142007
 // agent's request ledger, once it publishes one, adds what each side asked of the other.
 function linkStatus(link: SessionLink, session: SessionSummary | undefined, mine: SessionSummary | undefined, other: Channel | undefined, own: Channel | undefined, name: string, lasts: Record<string, string>) {
   if (session?.state === 'waiting') return { group: 'you' as const, tone: 'waiting', text: `Waiting on you for ${since(session.since)}${session.ask?.text ? `: ${bare(session.ask.text)}` : ''}`, jump: session.ask ? { channelId: link.id, messageId: session.ask.messageId, label: 'Open to answer' } : undefined }
-  if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `Failed ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
+  if (session?.state === 'failed') return { group: 'you' as const, tone: 'failed', text: `${waitsToRetry(session) ? 'Waiting to retry since' : 'Failed'} ${before(session.since)}${session.error ? `: ${bare(session.error)}` : ''}`, jump: undefined }
   const wait = link.waits?.[0]
   if (wait) return { group: 'each' as const, tone: 'each', text: wait.side === 'here' ? `This session has waited on ${name} for ${since(wait.since)}: ${wait.text}` : `${name} has waited on this session for ${since(wait.since)}: ${wait.text}`, ledger: true }
   if (session?.state === 'busy') {
@@ -1573,7 +1575,7 @@ function ServiceDetail({ unit, service, all, onBack, onClose, onOpen }: { unit: 
                 </button>
               )}
               {live ? (
-                <button className="button danger" disabled={busy} onClick={(e) => act('stop', at(e))}>
+                <button className="button" disabled={busy} onClick={(e) => act('stop', at(e))}>
                   Stop
                 </button>
               ) : (
@@ -1712,15 +1714,18 @@ function ThreadCard({ thread, session, unread, starter, from, names, onOpen }: {
   const state = session?.state
   const edge = EDGES.find((e) => e === state) ?? (unread ? 'unread' : undefined)
   const raw = state === 'waiting' ? session?.ask?.text : state === 'failed' ? session?.error : state === 'busy' ? session?.lastStep : undefined
-  const line = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
+  const bareLine = names(raw || first?.content || '').replace(/^(question|error):\s*/i, '')
+  const line = state === 'failed' ? (failureLine(session, bareLine) ?? '') : bareLine
   const run = state === 'busy' ? elapsedRun(session) : null
   const at = Number((BigInt(newest ?? thread.id) >> 22n) + 1420070400000n)
-  const mark = [edge && edge !== 'unread' && MARKS[EDGES.indexOf(edge)], unread && 'Unread messages'].filter(Boolean).join(', ')
+  const mark = [edge && edge !== 'unread' && (waitsToRetry(session) ? 'Waiting to retry' : MARKS[EDGES.indexOf(edge)]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return (
     <div ref={root} className="result thread-row panel-thread" data-thread={thread.id} data-edge={edge} data-unread={unread || undefined}>
       <button className="link-title thread-open" aria-description={mark || undefined} onClick={() => onOpen(thread.id)}>
         <b>{plain(thread.name ?? '')}</b>
+        {thread.lifecycle && <span className={`life ${thread.lifecycle}`} title={LIFECYCLE_NOTE[thread.lifecycle]}>{LIFECYCLE_TEXT[thread.lifecycle]}</span>}
       </button>
+      {thread.role_line && <span className="ov-line thread-role">{thread.role_line}</span>}
       {line && <span className="ov-line">{line}</span>}
       {session?.state === 'waiting' && <ThreadAnswer key={session.ask?.messageId} session={session} onOpen={onOpen} />}
       <span className="result-where">

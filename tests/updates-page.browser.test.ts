@@ -228,7 +228,7 @@ test.skipIf(!ready)('in the app on a very wide window Your hub and This app stay
       const c = box(content)
       return { cols: getComputedStyle(content).columnCount, width: Math.round(c.width), off: Math.round(c.left - body.left - (body.right - c.right)), sameLeft: Math.round(hub!.left) === Math.round(app!.left), below: app!.top >= hub!.bottom }
     })
-    expect(at, `${size.width}`).toEqual({ cols: '1', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
+    expect(at, `${size.width}`).toEqual({ cols: 'auto', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
   }
   await page.context().close()
 }, 60_000)

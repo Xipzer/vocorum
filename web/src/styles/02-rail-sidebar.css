@@ -369,6 +369,39 @@ button img,
   border-bottom: 2px solid var(--spine);
   border-bottom-left-radius: 6px;
 }
+/* Thread names that last: the role line under the name, as the note under a name in Discord's DM
+   list. The row grows by the line; the branch still meets the name. */
+.channel.has-role {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  height: auto;
+  min-height: calc(var(--row) + 14px);
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.channel.has-role .channel-name {
+  flex-basis: 0;
+}
+.channel-role {
+  flex: none;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 12px/16px var(--font);
+  color: var(--text-quiet);
+}
+.channel.active .channel-role {
+  color: var(--text-muted);
+}
+.tree .channel.has-role::before {
+  height: 15px;
+}
+.channel-routine {
+  flex: none;
+  display: inline-flex;
+  color: var(--text-quiet);
+}
 .tree .channel.older {
   color: var(--text-quiet);
   font: 400 13px/18px var(--font);
@@ -410,4 +443,33 @@ button img,
 }
 .rail-presence.call {
   background: var(--accent);
+}
+
+/* Discord's "+" at the right end of a category's header: beside the header, not in it, so the
+   header stays the fold button it is. */
+.category:has(> .category-add) {
+  position: relative;
+}
+.category > .category-add {
+  position: absolute;
+  top: -4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  color: var(--text-quiet);
+}
+.category:has(> .category-add) > .category-name {
+  padding-right: 32px;
+}
+@media (hover: hover) {
+  .category > .category-add:hover {
+    color: var(--text-strong);
+  }
+}
+@media (pointer: coarse) {
+  .category > .category-add::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
 }

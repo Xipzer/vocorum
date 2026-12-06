@@ -1,13 +1,11 @@
 /* An icon button in a warning state keeps the same 32px rounded container, tinted, like
    Discord's muted mic: the colour is on the container, not just the glyph. */
-.icon-button.bad,
-.services-button.bad {
+.icon-button.bad {
   background: rgb(255 77 94 / 0.14);
   color: var(--danger-text);
 }
 @media (hover: hover) {
-  .icon-button.bad:hover:not(:disabled),
-  .services-button.bad:hover:not(:disabled) {
+  .icon-button.bad:hover:not(:disabled) {
     background: rgb(255 77 94 / 0.22);
     color: var(--danger-text);
   }
@@ -44,10 +42,12 @@
    the bell's top-right corner, centred where the glyph's corner is and cut out of the bell by a
    ring of the panel's own colour, as Discord and most apps draw it. The count never changes the
    button's size or moves anything beside it, and clicks through it reach the bell. */
-.user-panel > .inbox-button {
+.user-panel > .inbox-button,
+.user-panel > .services-button {
   position: relative;
 }
-.inbox-button .num {
+.inbox-button .num,
+.services-button .num {
   position: absolute;
   left: calc(50% + 9px);
   top: calc(50% - 19px);
@@ -66,9 +66,16 @@
   text-align: center;
 }
 /* The capped "99+" is set a size down and closer, so the bell still shows beside it. */
-.inbox-button .num.capped {
+.inbox-button .num.capped,
+.services-button .num.capped {
   padding: 0 2px;
   font-size: 11px;
+}
+/* Services: the same badge, and a green one for what is healthy on the glyph's bottom-right corner. */
+.services-button .num.ok {
+  top: calc(50% + 3px);
+  background: var(--ok);
+  color: var(--ok-ink);
 }
 html[data-side-collapsed='true'] .user-panel > .inbox-button {
   display: none;

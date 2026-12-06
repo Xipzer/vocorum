@@ -114,8 +114,8 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-for (const [width, thread] of [[1440, 'network'], [3840, 'network'], [1440, 'container']] as const) {
-  test.skipIf(!ready)(`at ${width}px headers and numbers stay on one line and number columns sit on the right (${thread === 'container' ? 'sent as a container' : 'markdown'})`, async () => {
+for (const [width, thread] of [[1440, 'network'], [3840, 'network']] as const) {
+  test.skipIf(!ready)(`at ${width}px headers and numbers stay on one line and number columns sit on the right (${thread})`, async () => {
     const p = await open(width, 900, thread)
     try {
       const all = await cells(p)
@@ -134,15 +134,42 @@ for (const [width, thread] of [[1440, 'network'], [3840, 'network'], [1440, 'con
       expect(labels.map((c) => c.text)).toEqual(['Last 5 h', 'Yesterday afternoon', 'Old 24 h baseline'])
       for (const c of labels) expect(c.weight).toBeGreaterThanOrEqual(500)
       const wrap = await p.locator('.md-table-wrap').first().evaluate((el) => ({ more: el.dataset['more'] ?? null, scroll: el.scrollWidth - el.clientWidth, boxed: Boolean(el.closest('.container')), card: getComputedStyle(el.parentElement!).borderTopWidth }))
-      // A table sent as a container keeps its card; a markdown table never had one and has none.
-      expect(wrap.card).toBe(thread === 'container' ? '1px' : '0px')
-      // A table sent as a container is drawn like the markdown one: no card box around it.
+      // A markdown table has no card box around it.
+      expect(wrap.card).toBe('0px')
       expect({ ...wrap, card: undefined }).toEqual({ more: null, scroll: 0, boxed: false, card: undefined })
     } finally {
       await p.context().close()
     }
   })
 }
+
+// The same table as Kimaki sends it, a group of "**Label** value" lines per record, is never turned on
+// its side: four records of five fields are a handful, each read on its own, so they stay Discord's
+// cards, a group each, with Discord's bold labels and the value straight after.
+test.skipIf(!ready)('a table sent as a container stays as Discord\'s cards: a record a group, bold labels, nothing sideways', async () => {
+  const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' })
+  const i = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  try {
+    const p = await ctx.newPage()
+    await visit(p, `${origin}/#/c/${threads['container']}`)
+    const message = p.locator('.message', { has: p.locator('.kv') }).last()
+    await message.waitFor()
+    expect(await message.locator('.md-table').count()).toBe(0)
+    const cards = await message.locator('.kv').evaluateAll((all) => all.map((kv) => [...kv.querySelectorAll('.kv-row')].map((row) => {
+      const dt = row.querySelector('dt')!, dd = row.querySelector('dd')!
+      const a = dt.getBoundingClientRect(), b = dd.getBoundingClientRect()
+      return { label: dt.textContent, weight: Number(getComputedStyle(dt).fontWeight), sameLine: Math.abs(a.top - b.top) < 2, after: b.left >= a.right }
+    })))
+    expect(cards).toHaveLength(4)
+    for (const card of cards) {
+      expect(card.map((r) => r.label)).toEqual(['Measure', 'Last 5 h', 'Yesterday afternoon', 'Old 24 h baseline'])
+      for (const r of card) expect([r.weight, r.sameLine, r.after]).toEqual([700, true, true])
+    }
+  } finally {
+    await ctx.close()
+  }
+})
 
 test.skipIf(!ready)('a table wider than its message scrolls sideways, and the hidden side fades out', async () => {
   const p = await open(1024, 768, 'wide')

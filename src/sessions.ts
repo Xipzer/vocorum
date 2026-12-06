@@ -11,6 +11,7 @@ import type { Hub } from './hub.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
+export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
 export type SessionSummary = {
   id: string
@@ -26,6 +27,9 @@ export type SessionSummary = {
   ask?: { text: string; messageId: string; choices?: Choice[]; openOnly?: boolean }
   lastStep?: string
   error?: string
+  // A failed run that will be tried again by itself (its Resume control's cause is `wait`): still
+  // failed, but the app says "waiting to retry".
+  retrying?: true
   // From the machine's bot (agent-queues.ts): a send here may ask to queue or fork; and, while
   // its list is vouched for, how many wait and until when the agent sleeps.
   sendChoice?: true
@@ -112,6 +116,15 @@ function canResume(components: any[]): boolean {
   return found
 }
 
+// A Resume control whose cause is `wait` (run-resume:<attempt>:wait): the run will be tried again by itself.
+function waitsToRetry(components: any[]): boolean {
+  let found = false
+  walk(components, (c) => {
+    if (interactive(c) && !c.disabled && typeof c.custom_id === 'string' && c.custom_id.split(':')[2] === 'wait') found = true
+  })
+  return found
+}
+
 function containerText(components: any[]): string {
   const parts: string[] = []
   walk(components, (c) => {
@@ -171,7 +184,7 @@ function choicesOf(m: LiteMessage): Choice[] | undefined {
 }
 
 // The rules, newest information first. `messages` is oldest first.
-export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
+export function deriveState(messages: LiteMessage[], ownerId: string, { typingUntil = 0, now = Date.now() }: { typingUntil?: number; now?: number } = {}): Pick<SessionSummary, 'retrying' | 'state' | 'since' | 'ask' | 'lastStep' | 'error'> {
   // A message he sent to fork is answered in another thread, and a queued one waits its turn: neither
   // starts a turn here until its bot says it was delivered (a fork never does).
   const human = (m: LiteMessage) => m.authorId === ownerId && (m.type === 0 || m.type === 19) && (!m.delivery || (m.delivery === 'queue' && m.outcome === 'delivered'))
@@ -201,7 +214,7 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
   }
   if (asking) return { state: 'idle', since: asking.timestamp }
   if (last && fresh(last.timestamp, ASK_TTL) && (isErrorCallout(last.components) || canResume(last.components) || /^(\*\*)?(error\b|.*ended with an error)/i.test(plainText(last.content)))) {
-    return { state: 'failed', since: last.timestamp, error: clip(plainText(text(last)), 160) }
+    return { state: 'failed', since: last.timestamp, error: clip(plainText(text(last)), 160), ...(waitsToRetry(last.components) && { retrying: true as const }) }
   }
   const step = [...turn].reverse().find(isToolOnly)
   const lastStep = step ? plainText(step.content.split('\n').filter((l) => l.trim()).at(-1)!.replace(/^-#\s*(┣|◼︎|◼|■)?\s*/, '')) : undefined

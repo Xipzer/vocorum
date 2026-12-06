@@ -1,6 +1,7 @@
 // One external store for hub state, message caches and typing, fed by the
 // REST API and the event socket.
 
+import { keepClicked } from './chosen.ts'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { BOARD_UPDATED } from './board-document.ts'
@@ -635,7 +636,8 @@ class Store {
   // replaces it when it comes back (the reply to the send or its live event, whichever is first).
   // A voice note (`voice`: its recording here, its length and waveform) shows the same way.
   // `nonce`: a typed message on its way through the outbox (outbox.ts), which the hub's copy is matched by.
-  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string) {
+  // `attachments`: a message's files, already at the hub, shown in its row while it waits.
+  sendLocal(channelId: string, content: string, replyTo?: Message, ping = true, flags?: number, delivery?: Delivery, voice?: Message['local_voice'], nonce?: string, attachments: Message['attachments'] = []) {
     const page = this.data.messages[channelId], state = this.data.state
     // The owner's name and picture come from their own last message here, else the user list.
     const me = state && (page?.list.findLast((m) => m.author.id === state.me.id && !m.local)?.author ?? state.users.find((u) => u.id === state.me.id))
@@ -643,13 +645,13 @@ class Store {
     const now = (BigInt(Date.now()) - 1420070400000n) << 22n
     const tail = BigInt(page.list.at(-1)?.id ?? '0') + 1n
     const id = String(now > tail ? now : tail)
-    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments: [], embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }), ...(nonce && { nonce }) }, delivery)
+    const m: Message = withDelivery({ id, channel_id: channelId, author: me, content, timestamp: new Date().toISOString(), edited_timestamp: null, type: replyTo ? 19 : 0, attachments, embeds: [], mentions: replyTo && ping && replyTo.author.id !== me.id ? [replyTo.author] : [], ...((flags || voice) && { flags: (flags ?? 0) | (voice ? IS_VOICE : 0) }), ...(replyTo && { message_reference: { message_id: replyTo.id, channel_id: channelId } }), local: true, ...(voice && { local_voice: voice }), ...(nonce && { nonce }) }, delivery)
     this.setMessages(channelId, { ...page, list: [...page.list, m], sent: id })
     return id
   }
 
   // The outbox's side (outbox.ts): what still waits to go, and the word that the hub has one.
-  waitingIn?: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery }>
+  waitingIn?: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments'] }>
   arrived?: (nonce: string, m: Message) => void
 
   /** The hub took the message the outbox sent with this nonce: its copy takes the sending row's place. */
@@ -672,7 +674,7 @@ class Store {
       const page = this.data.messages[channelId]
       if (!page || page.list.some((r) => r.nonce === o.nonce)) continue
       const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
-      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, undefined, o.nonce)
+      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, undefined, o.nonce, o.attachments)
     }
   }
 
@@ -1067,7 +1069,7 @@ class Store {
       case 'MESSAGE_UPDATE':
         {
           // Full replacement: Discord omits empty fields (components: []).
-          const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary } : m))
+          const replace = (list: Message[]) => list.map((m) => (m.id === d.id ? { ...(d as Message), reactions_summary: m.reactions_summary, ...keepClicked(m, d as Message) } : m))
           // The bot has made the thread a fork asked for, once: it opens if he waited for it in
           // the thread he sent from (queue.ts), else the app says so, with Open.
           const forkThread = forkThreadOf(d as Message)

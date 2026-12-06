@@ -1,6 +1,6 @@
 // A buttons message the owner answered, in headless Chromium. Kimaki edits it after a click to one
-// line, `-# clicked "<label>"`, and drops the buttons; as on Discord that grey line, with (edited),
-// is what shows in their place. Pressed, a button shows three dots and the others are disabled;
+// line, `-# clicked "<label>"`, and drops the buttons; in their place one line: a tick in the pressed
+// button's colour, "Chose", the label, and when. Pressed, a button shows three dots and the others are disabled;
 // not answered in time, a red line says so.
 //
 // CHOSEN_DIST   another build's web/dist, drawn with the same data for pairs (checks skipped)
@@ -68,18 +68,20 @@ async function open(width: number, height: number): Promise<Page> {
   return p
 }
 
-// A success button's fill against the theme's --success-button, in the Vocorum theme and in OG.
-const greens = (b: Locator) => b.evaluate((el) => ['vocorum', 'og'].map((theme) => {
+// A button's fill against a theme colour (a success button's --success-button, a danger button's
+// --danger-fill), in the Vocorum theme and in OG.
+const fills = (b: Locator, token: string, property: 'backgroundColor' | 'color' = 'backgroundColor') => b.evaluate((el, [token, property]) => ['vocorum', 'og'].map((theme) => {
   const root = document.documentElement
   if (theme === 'og') root.dataset['theme'] = 'og'
   const probe = document.createElement('div')
-  probe.style.background = 'var(--success-button)'
+  probe.style.background = `var(${token})`
   document.body.append(probe)
-  const pair = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor]
+  const pair = [getComputedStyle(el)[property], getComputedStyle(probe).backgroundColor]
   probe.remove()
   delete root.dataset['theme']
   return pair
-}))
+}), [token, property] as const)
+const greens = (b: Locator) => fills(b, '--success-button')
 
 const shoot = async (p: Page, scene: string, width: number) => {
   fs.mkdirSync(shots, { recursive: true })
@@ -89,7 +91,7 @@ const shoot = async (p: Page, scene: string, width: number) => {
 }
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
-  check(`an answered buttons message shows the bot's one grey line in place of its buttons, as Discord does, at ${width}px`, async () => {
+  check(`an answered buttons message shows one line in place of its buttons: a tick in the pressed button's colour, Chose, the label and when, at ${width}px`, async () => {
     ask = await channel.send({ content: ASK, components: ROW } as never)
     const p = await open(width, height)
     const line = p.locator(`#m-${ask.id}`)
@@ -97,11 +99,14 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await shoot(p, 'asked', width)
     // The bot's edit after the click: one line, no buttons.
     await ask.edit({ content: CLICKED, components: [] })
-    const clicked = line.locator('.clicked-line')
+    const clicked = line.locator('.clicked-marker')
     await clicked.waitFor()
     await shoot(p, 'answered', width)
-    expect(await clicked.innerText()).toBe('clicked "Approve and publish" (edited)')
+    // Xipz's pick (look B): a tick in the pressed button's colour, "Chose", the label bright, and when; no box.
+    expect(await clicked.innerText()).toMatch(/^Chose\s+Approve and publish\s+\d{1,2}:\d{2}/)
     expect(await clicked.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(24)
+    expect(await clicked.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow])).toEqual(['rgba(0, 0, 0, 0)', 'none'])
+    for (const [tick, accent] of await fills(clicked.locator('svg'), '--accent', 'color')) expect(tick).toBe(accent)
     expect(await line.locator('.action-row').count()).toBe(0)
     expect(await line.innerText()).not.toContain(ASK)
     await p.context().close()
@@ -149,3 +154,32 @@ for (const [width, height] of [[1440, 900], [440, 956]] as const) {
     await p.context().close()
   }, 60_000)
 }
+
+check('a green button and a red one keep the theme\'s green and red, never the accent: at rest, pressed, beside a press and after the bot\'s edit, in both themes', async () => {
+  const pick = await channel.send({ content: 'Deploy the hotfix?', components: [{ type: 1, components: [button('pick:ok', 'Approve', 3), button('pick:no', 'Reject', 4)] }] } as never)
+  const p = await open(390, 844)
+  const line = p.locator(`#m-${pick.id}`)
+  const ok = line.getByRole('button', { name: 'Approve' }), no = line.getByRole('button', { name: 'Reject' })
+  await ok.waitFor()
+  const accent = await p.evaluate(() => { const d = document.createElement('div'); d.style.background = 'var(--accent)'; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c })
+  const colours = async () => {
+    for (const [fill, green] of await fills(ok, '--success-button')) { expect(fill).toBe(green); expect(fill).not.toBe(accent) }
+    for (const [fill, red] of await fills(no, '--danger-fill')) { expect(fill).toBe(red); expect(fill).not.toBe(accent) }
+  }
+  await colours()
+  // Pressed: the green one waits with dots, the red one is disabled beside it; both keep their colour.
+  await ok.click()
+  await line.locator('.button-dots').waitFor()
+  expect(await no.isDisabled()).toBe(true)
+  await colours()
+  // The bot's edit: the same buttons, disabled, as bots do once answered.
+  await pick.edit({ content: 'Deploy the hotfix?', components: [{ type: 1, components: [{ ...button('pick:ok', 'Approve', 3), disabled: true }, { ...button('pick:no', 'Reject', 4), disabled: true }] }] } as never)
+  await expect.poll(() => ok.isDisabled()).toBe(true)
+  await colours()
+  // Kimaki's answer: the line in their place, its tick the green of the button pressed, in both themes.
+  await pick.edit({ content: '-# clicked "Approve"', components: [] })
+  const marker = line.locator('.clicked-marker')
+  await marker.waitFor()
+  for (const [tick, green] of await fills(marker.locator('svg'), '--success-button', 'color')) expect(tick).toBe(green)
+  await p.context().close()
+}, 60_000)

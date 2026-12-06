@@ -123,6 +123,25 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
+// The button colour rule: a button's fill against the token it should wear, in the Vocorum theme and in OG.
+// Neutral (grey) is the plain button's fill. Buttons ease their fill, so each theme is polled.
+const NEUTRAL = 'var(--button-fill, var(--fill-control-hover))'
+async function expectFill(button: import('playwright-core').Locator, value: string) {
+  await button.page().mouse.move(1, 1)
+  for (const theme of ['vocorum', 'og']) {
+    await button.page().evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await expect.poll(() => button.evaluate((el, value) => {
+      const probe = document.createElement('div')
+      probe.style.background = value
+      el.parentElement!.append(probe)
+      const pair = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor]
+      probe.remove()
+      return pair[0] === pair[1] ? 'same' : pair.join(' vs ')
+    }, value), { message: `${theme}: ${value}` }).toBe('same')
+  }
+  await button.page().evaluate(() => delete document.documentElement.dataset['theme'])
+}
+
 // Check painted pixels, not a particular CSS implementation. A strip stopping
 // short, a solid rectangle with square ends, and a border curling into the
 // horizontal edges all looked plausible in computed styles.
@@ -284,6 +303,45 @@ test.skipIf(!ready)('pins: a pinned picture, with or without words, shows the pi
   await p.close()
 }, 60_000)
 
+test.skipIf(!ready)("the image viewer on a computer says who posted the picture and when, and offers Forward and Open in browser beside Download, as Discord's", async () => {
+  const p = await page.context().newPage()
+  await p.setViewportSize({ width: 1584, height: 991 })
+  const posted = await demo.website.send({ content: 'zz-viewer the chart from the run', files: [{ name: 'chart.png', attachment: png(1200, 800, [36, 60, 110]) }] })
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
+  await p.locator(`#m-${posted.id} .media-open`).click()
+  const viewer = p.locator('.lightbox')
+  await viewer.waitFor()
+  // Top left: the poster as the chat names them, with the time; the file's name and size stay.
+  const by = viewer.locator('.lightbox-by')
+  expect(await by.locator('.lightbox-author').innerText()).toBe(await p.locator(`#m-${posted.id}`).evaluate((el) => { let at: Element | null = el; while (at && !at.querySelector('.message-head .author')) at = at.previousElementSibling; return at!.querySelector('.message-head .author')!.textContent }))
+  expect(Math.abs(Date.parse((await by.locator('time').getAttribute('datetime'))!) - posted.createdTimestamp)).toBeLessThan(1000)
+  expect(await by.locator('time').innerText()).toMatch(/^Today at \d{2}:\d{2}$/)
+  expect(await viewer.locator('.lightbox-name').innerText()).toBe('chart.png')
+  // The tools, in Discord's order, each named: Download keeps its word.
+  expect(await viewer.locator('.lightbox-bar').locator('button, a').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? e.textContent?.trim()))).toEqual(['Zoom in', 'Forward', 'Download', 'Open in browser', 'Close'])
+  expect(await viewer.getByRole('link', { name: 'Download' }).innerText()).toContain('Download')
+  // Open in browser is a link to the file itself, in a new tab.
+  const link = viewer.getByRole('link', { name: 'Open in browser' })
+  expect([await link.getAttribute('target'), await link.getAttribute('rel')]).toEqual(['_blank', 'noreferrer noopener'])
+  expect(new URL((await link.getAttribute('href'))!, origin).pathname).toContain('/attachments/')
+  // Forward closes the viewer and opens the message's Forward dialog.
+  if (process.env['SHOTS']) await p.screenshot({ path: `${process.env['SHOTS']}/viewer.png` })
+  await viewer.getByRole('button', { name: 'Forward' }).click()
+  await p.getByRole('dialog', { name: 'Forward To' }).waitFor()
+  await viewer.waitFor({ state: 'detached' })
+  await p.keyboard.press('Escape')
+  // A pinned picture has no row to speak for it: the viewer is as it was there.
+  await posted.pin()
+  await p.getByRole('button', { name: 'Pinned messages' }).click()
+  await p.locator('.pins-panel .pin .media-open').first().click()
+  await viewer.waitFor()
+  expect(await viewer.locator('.lightbox-by').count()).toBe(0)
+  expect(await viewer.getByRole('button', { name: 'Forward' }).count()).toBe(0)
+  await p.keyboard.press('Escape')
+  await posted.unpin()
+  await p.close()
+}, 60_000)
+
 test.skipIf(!ready)('mentions: a ping shows a badge, the inbox lists it, a click jumps and clears it', async () => {
   await visit(page, `${origin}/#/overview`)
   const { ownerUserId } = hub.options.config
@@ -426,6 +484,8 @@ test.skipIf(!ready)('services: the user panel flags a failure, the panel groups 
   await panel.locator('.history li', { hasText: 'Restart requested' }).waitFor()
   await panel.locator('.history li', { hasText: 'Restarted' }).waitFor()
   await page.screenshot({ path: path.join(shots, 'service-detail.png') })
+  // Stop is reversible and asks first: a neutral button beside Restart, not a red one.
+  await expectFill(panel.getByRole('button', { name: 'Stop' }), NEUTRAL)
   await panel.getByRole('button', { name: 'Stop' }).click()
   await page.locator('.sheet').getByRole('menuitem', { name: 'Stop' }).click()
   await panel.getByRole('button', { name: 'Start' }).waitFor()
@@ -522,7 +582,7 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
       const b = (await page.locator(last).last().boundingBox())!
       return [Math.round(a.x - o.x), Math.round(o.x + o.width - b.x - b.width)]
     }
-    expect(await inset('.user-panel', '.user-panel .avatar', '.user-panel > .services-button > *')).toEqual([14, 14])
+    expect(await inset('.user-panel', '.user-panel .avatar', '.user-panel > .services-button > svg')).toEqual([14, 14])
     expect(await inset('.footer', '.composer .attach svg', '.composer .mic svg')).toEqual([17, 17])
   }
   await drag(96)
@@ -2371,6 +2431,8 @@ test.skipIf(!ready)('reminders: Remind me on a message; when it fires the Inbox 
   await checkCardEdge(due, 'edge-reminder.png')
   expect(await due.locator('time').innerText()).toMatch(/\d\d:\d\d/)
   expect(await due.innerText()).not.toMatch(/\bDue\b/)
+  // Later and Done are equal choices, on every due row: both neutral.
+  for (const name of ['Later', 'Done']) await expectFill(due.getByRole('button', { name }), NEUTRAL)
   await due.getByRole('button', { name: 'Done' }).click()
   await due.waitFor({ state: 'detached' })
   await p.close()

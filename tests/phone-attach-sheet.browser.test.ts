@@ -416,6 +416,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await page.evaluate(() => window.__shell.release())
       await expect.poll(() => thumbs.count()).toBe(0)
       expect(await page.locator('.composer .send.posting').count()).toBe(0)
+      // The box clears at once (the outbox has it); the hub has it a moment later.
+      await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ content: string }> }).messages[0]!.content).toBe('two from today')
       const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ content: string; attachments: Array<{ filename: string; description?: string; content_type?: string }> }> }
       expect([messages[0]!.content, messages[0]!.attachments.map((x) => [x.filename, x.description])]).toEqual(['two from today', [['IMG_4150.jpg', undefined], ['harbour.jpg', 'the harbour at dusk']]])
       expect(await shellState(page, (s) => s.uploads.map((u) => [u.id, u.filename, u.state]))).toEqual([['P000-L0-001', 'IMG_4150.jpg', 'done'], ['P001-L0-001', 'harbour.jpg', 'done']])
@@ -476,8 +478,9 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     await page.locator('.composer .send').tap()
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
     expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
-    const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string }> }> }
-    expect(messages[0]!.attachments.map((x) => x.filename)).toEqual(['IMG_4150.jpg'])
+    // The box clears at once (the outbox has it); the hub has it a moment later.
+    const sent = async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string }> }> }).messages[0]!.attachments.map((x) => x.filename)
+    await expect.poll(sent).toEqual(['IMG_4150.jpg'])
   } finally { await context.close() }
 }, 120_000)
 
@@ -754,8 +757,8 @@ test.skipIf(!ready)('the iPhone app: Photos opens iOS\'s own picker; 173 picked 
     await page.locator('.composer .send').tap()
     await expect.poll(() => thumbs.count(), { timeout: 60_000 }).toBe(0)
     expect(await shellState(page, (s) => [s.uploads.filter((u) => u.state === 'done').length, s.most])).toEqual([kept, 2])
-    const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: unknown[] }> }
-    expect(messages[0]!.attachments.length).toBe(kept)
+    // The box clears at once (the outbox has it); the hub has it a moment later.
+    await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: unknown[] }> }).messages[0]!.attachments.length).toBe(kept)
   } finally { await context.close() }
 }, 120_000)
 

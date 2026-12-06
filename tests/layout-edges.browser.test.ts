@@ -186,7 +186,7 @@ test.skipIf(!ready)('just past 1100px the split view docks only while the chat k
   }
 }, 120_000)
 
-test.skipIf(!ready)('from 2400px server settings stay one centred group, and the user dialog grows with the window without a jump', async () => {
+test.skipIf(!ready)('from 2400px server settings stay one centred group around one reading column, and the user dialog grows with the window without a jump', async () => {
   const settled = (p: Page) => p.locator('.settings-layer').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}))
   // A group is a column: never wider than a reading measure, however wide the screen.
   const widest = (p: Page) => p.locator('.settings-content > :not(.settings-title)').evaluateAll((els) => Math.max(...els.map((el) => Math.round(el.getBoundingClientRect().width))))
@@ -229,7 +229,10 @@ test.skipIf(!ready)('from 2400px server settings stay one centred group, and the
         const close = await box(p, '.settings-tools')
         // As much room left of the nav as right of the close button (its 24px margin included).
         expect(Math.abs(nav.left - (width - close.right - 24)), `${page} at ${width}`).toBeLessThanOrEqual(1)
-        expect(nav.left, `${page} at ${width}`).toBeLessThan(width * 0.2)
+        // One column of the reading width between the nav and the close button, never columns side by side.
+        const content = await box(p, '.settings-content')
+        expect(Math.round(content.width), `${page} at ${width}`).toBe(776)
+        expect(await p.locator('.settings-content').evaluate((el) => getComputedStyle(el).columnCount)).toBe('auto')
         expect(await widest(p), `${page} at ${width}`).toBeLessThanOrEqual(700)
         at.push(nav.left)
       }

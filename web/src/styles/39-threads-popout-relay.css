@@ -110,3 +110,24 @@
   transform: rotate(90deg);
 }
 
+
+/* A thread's lifecycle, beside its name on a card: live, routine or done. */
+.life {
+  flex: none;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: var(--r-inline);
+  background: var(--bg-3);
+  color: var(--text-muted);
+  font: 600 11px/16px var(--font);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  vertical-align: 2px;
+}
+.life.live {
+  background: rgb(var(--accent-rgb) / 0.16);
+  color: var(--accent);
+}
+.thread-role {
+  color: var(--text-muted);
+}

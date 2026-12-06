@@ -301,7 +301,7 @@ export function AttachSheet({
               {access === 'denied' ? (
                 <button className="button" onClick={() => void library.settings().catch(() => {})}>Settings</button>
               ) : (
-                <button className="button" onClick={() => void library.request().then(allowed, () => {})}>Allow access</button>
+                <button className="button success" onClick={() => void library.request().then(allowed, () => {})}>Allow access</button>
               )}
             </div>
           ) : (

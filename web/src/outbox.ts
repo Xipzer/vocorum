@@ -13,7 +13,11 @@
 //
 // A send the hub refuses (not one it never heard) comes off the list: its row goes, and its words
 // go back into the chat's message box with the hub's reason, as a refused send always did.
-import { ApiError, api, type Message } from './api.ts'
+//
+// A message with files goes the same way once its files are up: they are the hub's already, so
+// the message names them by id, shows them in its row while it waits, and a resend with the same
+// nonce never posts them twice.
+import { ApiError, api, type Attachment, type Message } from './api.ts'
 import { deliveryFields, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft } from './draft.ts'
 import { snowflakeGt, store } from './store.ts'
@@ -26,6 +30,9 @@ export type Outgoing = {
   flags?: number
   reply?: { id: string; ping: boolean }
   delivery?: Delivery
+  /** Its files, already at the hub, with what he wrote about each. */
+  attachments?: Attachment[]
+  descriptions?: Record<string, string>
   /** The newest message the chat held when he wrote it. */
   after?: string
   /** A send of it went out and its answer never came: the hub may have it. */
@@ -81,7 +88,7 @@ export function send(o: Omit<Outgoing, 'nonce' | 'author' | 'after'>, replyTo?: 
   const after = page?.list.findLast((m) => !m.local)?.id ?? (store.data.state?.channels.some((c) => c.id === o.channelId) ? store.lasts[o.channelId] : undefined)
   const entry: Outgoing = { ...o, nonce: nonceNow(), author: me, ...(after && { after }) }
   write([...read(), entry])
-  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce)
+  store.sendLocal(o.channelId, o.content, replyTo, o.reply?.ping ?? true, o.flags, o.delivery, undefined, entry.nonce, o.attachments)
   const answer = new Promise<Message>((sent, refused) => answers.set(entry.nonce, { sent, refused }))
   void drain()
   return answer
@@ -156,6 +163,8 @@ const post = (o: Outgoing) => api.send(o.channelId, {
   content: o.content,
   nonce: o.nonce,
   enforce_nonce: true,
+  ...(o.attachments?.length && { attachmentIds: o.attachments.map((a) => a.id) }),
+  ...(o.descriptions && Object.keys(o.descriptions).length && { descriptions: o.descriptions }),
   ...(o.flags && { flags: o.flags }),
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o.delivery),
@@ -189,10 +198,13 @@ function done(o: Outgoing, posted: Message) {
 
 const keepsNonces = () => Boolean(store.data.state?.features?.includes('message-nonce'))
 
+/** Sent before, and deleted since: not a refusal, nothing goes back into the box. */
+export class Gone extends Error {}
+
 function gone(o: Outgoing) {
   update(o.nonce, () => null)
   store.dropNonce(o.channelId, o.nonce)
-  answers.get(o.nonce)?.refused(new Error('This message was sent and has been deleted since'))
+  answers.get(o.nonce)?.refused(new Gone('This message was sent and has been deleted since'))
   answers.delete(o.nonce)
 }
 
@@ -213,15 +225,26 @@ function refuse(o: Outgoing, error: Error) {
   answers.delete(o.nonce)
 }
 
+// Others that wait for the hub (files going up) hear when it can be reached again.
+const backs = new Set<() => void>()
+export function onBack(listener: () => void) {
+  backs.add(listener)
+  return () => void backs.delete(listener)
+}
+const back = () => {
+  void drain()
+  for (const l of backs) l()
+}
+
 if (typeof window !== 'undefined') {
   store.waitingIn = waitingIn
   store.arrived = arrived
   // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
-  window.addEventListener('online', () => void drain())
+  window.addEventListener('online', back)
   let online = store.data.online, me = store.data.state?.me.id
   store.subscribe(() => {
     const now = store.data.online, who = store.data.state?.me.id
-    if ((now && !online) || (who && who !== me)) void drain()
+    if ((now && !online) || (who && who !== me)) back()
     online = now
     me = who
   })

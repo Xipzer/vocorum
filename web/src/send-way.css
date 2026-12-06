@@ -23,25 +23,88 @@
 .strip-hint { flex: none; color: var(--text-faint); }
 .strip-moon { flex: none; color: var(--text-muted); }
 
-/* "4 waiting": opens the queue. A text control the line's height, with the icon button's states. */
+/* "4 waiting": opens the queue. Text only, as the sidebar's category names: hover and open brighten
+   the words, with no fill that could reach over the box. Its chevron points right while the list is
+   put away and turns up as it opens, on the container's own clock. */
 .strip-count {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   height: 22px;
-  padding: 0 4px 0 8px;
-  border-radius: 6px;
+  padding: 0 0 0 8px;
   font: 500 12px/16px var(--font);
-  color: var(--text);
-  transition: background-color var(--t-fast), color var(--t-fast);
+  color: var(--text-muted);
+  transition: color var(--t-fast);
 }
-.strip-count > svg { rotate: 180deg; color: var(--text-muted); }
+.strip-count > svg { rotate: -90deg; color: currentColor; transition: rotate var(--wait-t) var(--wait-ease); }
+.strip-count[aria-expanded='true'] > svg { rotate: -180deg; }
 .strip-asof { color: var(--text-faint); font-weight: 400; }
 @media (hover: hover) {
-  .strip-count:hover { background: var(--fill-control-hover); color: var(--text-strong); }
+  .strip-count:hover { color: var(--text-strong); }
 }
-.strip-count:active, .strip-count[aria-expanded='true'] { background: var(--fill-control-press); color: var(--text-strong); }
+.strip-count:active, .strip-count[aria-expanded='true'] { color: var(--text-strong); }
+
+/* The open list: one container that grows out of the count, up and to the left, and wraps the
+   count at its bottom right. Its rule and its ground travel with the growing edge: the panel is
+   the rule's colour, cut to the growing shape, and its body is the ground, cut to the same shape
+   a pixel inside it; the lift around it holds the shadow, which follows that shape too. Clip,
+   opacity and transform only (no layout moves), so a press while it moves turns it back from
+   wherever it is. It shows itself in the first moments of growing and goes in the last of
+   shrinking, so at the count there is never a box around the words. */
+.send-strip { --wait-t: 280ms; --wait-ease: cubic-bezier(0.22, 1, 0.36, 1); --wait-fade: 90ms; position: relative; }
+.wait-lift {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 12px 28px rgb(0 0 0 / 0.55));
+}
+.wait-panel {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  padding: 1px;
+  background: var(--line-raised);
+  border-radius: 10px;
+  white-space: normal;
+  pointer-events: auto;
+  clip-path: var(--from, inset(100% 0 0 100%));
+  opacity: 0;
+  transition: clip-path var(--wait-t) var(--wait-ease), opacity var(--wait-fade) linear calc(var(--wait-t) - var(--wait-fade));
+}
+.wait-panel[data-open] {
+  clip-path: inset(0 round 10px);
+  opacity: 1;
+  transition-delay: 0s, 0s;
+}
+.wait-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: calc(var(--label-h, 30px) + 3px);
+  background: var(--sheet);
+  border-radius: 9px;
+  clip-path: var(--from-in, inset(100% 0 0 100%));
+  transition: clip-path var(--wait-t) var(--wait-ease);
+}
+.wait-panel[data-phone] > .wait-body { padding-top: 12px; }
+.wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); }
+/* The rows come in a beat after the edge, rising a little; they go first on the way back. */
+.wait-body > .queue-list {
+  width: 100%;
+  max-width: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity calc(var(--wait-t) * 0.5) linear, transform var(--wait-t) var(--wait-ease);
+}
+.wait-panel[data-open] .queue-list {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--wait-t) * 0.25);
+}
 .strip-count:focus-visible, .queue-main:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* A narrow chat (a board docked beside it): the sleep's reason goes first. */
@@ -165,33 +228,36 @@
 
 /* Phone: the sheet's own width, two lines a row, the actions always there at 44pt. */
 .sheet-layer.phone .sheet.queue-sheet { padding: 8px 0 max(16px, env(safe-area-inset-bottom)); overflow: hidden; display: flex; flex-direction: column; }
-.sheet-layer.phone .queue-list { max-width: none; min-height: 0; }
-.sheet-layer.phone .queue-head { padding: 0 20px 12px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-list { max-width: none; min-height: 0; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-head { padding: 0 20px 12px; }
 /* A phone: Merge now is 36px drawn with a 44pt touch area; the switch row has the list's margins. */
-.sheet-layer.phone .queue-head:has(.queue-merge) { padding: 0 16px 10px 20px; }
-.sheet-layer.phone .queue-merge { position: relative; height: 36px; font-size: 15px; }
-.sheet-layer.phone .queue-merge::after { content: ''; position: absolute; inset: -4px 0; }
-.sheet-layer.phone .queue-merge-note { margin: 0 20px 8px; font-size: 13px; line-height: 18px; }
-.sheet-layer.phone .queue-auto { margin: 4px 12px 8px; padding: 12px 8px 4px; }
-.sheet-layer.phone .queue-auto-label { font-size: 16px; line-height: 20px; }
-.sheet-layer.phone .queue-auto-sub { font-size: 13px; line-height: 18px; }
-.sheet-layer.phone .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }
-.sheet-layer.phone .queue-total { font-size: 15px; }
-.sheet-layer.phone .queue-stale { margin: 0 16px 8px; padding: 8px 12px; border-radius: var(--r-control); font-size: 13px; line-height: 18px; }
-.sheet-layer.phone .queue-rows { padding: 0 12px; max-height: 60dvh; touch-action: pan-y; }
-.sheet-layer.phone .queue-row { min-height: 56px; padding: 0 0 0 8px; align-items: center; }
-.sheet-layer.phone .queue-row[data-undelivered] { padding-left: 16px; }
-.sheet-layer.phone .queue-pos { padding-top: 0; align-self: flex-start; margin-top: 10px; }
-.sheet-layer.phone .queue-line { flex-wrap: wrap; row-gap: 0; font-size: 15px; line-height: 20px; }
-.sheet-layer.phone .queue-who { max-width: 60%; }
-.sheet-layer.phone .queue-ago { margin-left: auto; font-size: 13px; }
-.sheet-layer.phone .queue-text { order: 5; flex: 0 0 100%; color: var(--text-muted); }
-.sheet-layer.phone .queue-why, .sheet-layer.phone .queue-note { font-size: 13px; line-height: 18px; }
-.sheet-layer.phone .queue-actions { padding-top: 0; gap: 0; }
-.sheet-layer.phone .queue-actions .icon-button { width: 44px; height: 44px; border-radius: var(--r-control); }
-.sheet-layer.phone .queue-actions .icon-button > svg { width: 22px; height: 22px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-head:has(.queue-merge) { padding: 0 16px 10px 20px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge { position: relative; height: 36px; font-size: 15px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge::after { content: ''; position: absolute; inset: -4px 0; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-merge-note { margin: 0 20px 8px; font-size: 13px; line-height: 18px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto { margin: 4px 12px 8px; padding: 12px 8px 4px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto-label { font-size: 16px; line-height: 20px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-auto-sub { font-size: 13px; line-height: 18px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-title { font: 600 17px/22px var(--font); color: var(--text-strong); }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-total { font-size: 15px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-stale { margin: 0 16px 8px; padding: 8px 12px; border-radius: var(--r-control); font-size: 13px; line-height: 18px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-rows { padding: 0 12px; max-height: 60dvh; touch-action: pan-y; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-row { min-height: 56px; padding: 0 0 0 8px; align-items: center; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-row[data-undelivered] { padding-left: 16px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-pos { padding-top: 0; align-self: flex-start; margin-top: 10px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-line { flex-wrap: wrap; row-gap: 0; font-size: 15px; line-height: 20px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-who { max-width: 60%; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-ago { margin-left: auto; font-size: 13px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-text { order: 5; flex: 0 0 100%; color: var(--text-muted); }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-why, :is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-note { font-size: 13px; line-height: 18px; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions { padding-top: 0; gap: 0; }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions .icon-button { width: 44px; height: 44px; border-radius: var(--r-control); }
+:is(.sheet-layer.phone, .wait-panel[data-phone]) .queue-actions .icon-button > svg { width: 22px; height: 22px; }
 
 @media (prefers-reduced-motion: reduce) {
   .queue-note.shimmer, .queue-merge-note.shimmer { animation: none; color: var(--text-muted); background: none; }
   .strip-count { transition: none; }
+  /* The list is there or not there: no growing, no turning. */
+  .strip-count > svg, .wait-panel, .wait-body, .wait-body > .queue-list { transition: none; }
+  .wait-body > .queue-list { transform: none; }
 }

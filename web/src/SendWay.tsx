@@ -7,7 +7,7 @@
 // Offered only where the hub offers it and the thread's bot takes it (busy-contract.ts):
 // elsewhere there is nothing of this and the message box is as it always was.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { HubState, Message, SessionSummary } from './api.ts'
 import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
@@ -15,7 +15,8 @@ import { Icon, type IconName } from './icons.tsx'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
-import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
+import { sessionActions } from './Sheet.tsx'
+import { useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
 import { clock, plain } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
@@ -76,6 +77,9 @@ function useSecond(on: boolean) {
   }, [on])
 }
 
+// Room around the count inside the open container.
+const PAD = 4
+
 const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent runner restarted.' } as const
 
 // The line above the message box, where the working dots are: the caller's own text at its left
@@ -89,27 +93,78 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   const queue = useThreadQueue(channelId, threadTakesDelivery(hub, session))
   useSecond(Boolean(strip?.sleep))
   const root = useRef<HTMLDivElement>(null)
-  const [list, setList] = useState<SheetSpec | null>(null)
   const isPhone = useMediaQuery(PHONE)
   const count = queue?.total ?? strip?.queued ?? 0
-  // As wide as the box up to 560px. On a phone it is a sheet; on a desktop it opens above the line,
-  // its right edge on the box's, under which the count sits.
-  const boxRect = () => (root.current?.closest('.footer') ?? root.current)!.getBoundingClientRect()
-  const anchor = () => {
-    const box = boxRect()
-    const line = root.current!.getBoundingClientRect()
-    const width = Math.min(560, box.width)
-    return { rect: new DOMRect(box.right - width, line.top, width, box.bottom - line.top), above: 'end' as const }
+  // The list opens as one container grown out of the count, upward, with the count inside it
+  // (send-way.css, .wait-panel). `open` is where it is going, `shown` whether it is drawn: it stays
+  // drawn while it closes, and a press while it moves turns it back from where it is.
+  const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(false)
+  const panel = useRef<HTMLDivElement>(null)
+  const countButton = useRef<HTMLButtonElement>(null)
+  const want = useRef(false)
+  want.current = open
+  // Where the panel lies (its right edge on the box's, its bottom just under the count) and the
+  // count's place in it, which is where it grows from and goes back to.
+  const place = () => {
+    const el = panel.current, line = root.current, label = countButton.current
+    if (!el || !line || !label) return
+    const footer = line.closest<HTMLElement>('.footer')
+    const box = ((isPhone ? footer?.querySelector<HTMLElement>('.composer-box') : footer) ?? line).getBoundingClientRect()
+    const s = line.getBoundingClientRect(), l = label.getBoundingClientRect()
+    // Never over the box: its bottom stops a pixel above it; its right edge is the box's, or a
+    // little past the count's chevron if that is further.
+    const bottom = Math.min(l.bottom + PAD, box.top - 1)
+    const width = isPhone ? box.width : Math.min(560, box.width)
+    // Wherever the count sits on the line (ROW_PLACE), the container holds it: moved left, no
+    // further than the box's own left edge, when the count is not at the line's right end.
+    let right = Math.max(box.right, l.right + PAD)
+    if (l.left - PAD < right - width) right = Math.max(box.left, l.left - PAD) + width
+    el.style.width = `${width}px`
+    el.style.right = `${s.right - right}px`
+    el.style.bottom = `${s.bottom - bottom}px`
+    el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
+    const p = el.getBoundingClientRect()
+    const from = `${l.top - PAD - p.top}px ${p.right - l.right - PAD}px ${p.bottom - bottom}px ${l.left - PAD - p.left}px`
+    el.style.setProperty('--from', `inset(${from} round 6px)`)
+    // The body lies a pixel inside the panel, so the same cut of its own box is that pixel inside the panel's.
+    el.style.setProperty('--from-in', `inset(${from} round 5px)`)
   }
-  const spec = (): SheetSpec => ({
-    title: 'Waiting for the agent',
-    groups: [],
-    at: anchor(),
-    cardClass: 'queue-sheet',
-    // The menu's own 1px rule on each side is part of that width.
-    card: (finish) => <QueueList channelId={channelId} width={isPhone ? undefined : Math.min(560, boxRect().width) - 2} onJump={onJump && ((id) => finish(() => onJump(id)))} />,
-  })
-  if (!strip || (!strip.sleep && count === 0 && !list)) return <>{otherwise}</>
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!shown || !el) return
+    place()
+    // Drawn at the count first, then let go to where it is going: the transition runs from there.
+    void el.getBoundingClientRect()
+    el.toggleAttribute('data-open', want.current)
+    if (want.current) el.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+  useEffect(() => {
+    const el = panel.current
+    if (!el || !shown) return
+    place()
+    el.toggleAttribute('data-open', open)
+    if (open) return
+    if (el.contains(document.activeElement)) countButton.current?.focus({ preventScroll: true })
+    // Gone once it is back at the count; with no motion, at once.
+    const still = !parseFloat(getComputedStyle(el).transitionDuration)
+    if (still) return void setShown(false)
+    const done = (e: TransitionEvent) => { if (e.target === el && e.propertyName === 'clip-path' && !want.current) setShown(false) }
+    el.addEventListener('transitionend', done)
+    return () => el.removeEventListener('transitionend', done)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, shown])
+  const toggle = () => { if (open) setOpen(false); else { setOpen(true); setShown(true) } }
+  useLayer(open, () => setOpen(false))
+  // A press anywhere else puts it away, as a menu.
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => { if (e.target instanceof Node && !panel.current?.contains(e.target) && !countButton.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', away, true)
+    return () => document.removeEventListener('pointerdown', away, true)
+  }, [open])
+  if (!strip || (!strip.sleep && count === 0 && !shown)) return <>{otherwise}</>
   const hint = strip.sleep ? 'Your next message wakes it' : undefined
   return (
     <>
@@ -125,15 +180,23 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
         <span className="strip-gap" />
         {hint && <span className="strip-hint">{hint}</span>}
         {count > 0 && (
-          <button type="button" className="strip-count num" aria-label={`${count} waiting`} aria-haspopup="dialog" aria-expanded={Boolean(list)} onClick={() => setList(spec())}>
+          <button ref={countButton} type="button" className="strip-count num" aria-label={`${count} waiting`} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
             <span>{count}<span className="strip-count-word"> waiting</span></span>
             {queue && !queue.vouched && <span className="strip-asof"> · as of {clock(new Date(queue.reportedAt).toISOString())}</span>}
             <Icon name="down" size={14} />
           </button>
         )}
         {!strip.busy && strip.sleep && <span className="visually-hidden">{name} is asleep</span>}
+        {shown && (
+          <div className="wait-lift">
+            <div ref={panel} id={`wait-${channelId}`} className="wait-panel" data-phone={isPhone || undefined} role="dialog" aria-label="Waiting for the agent">
+              <div className="wait-body">
+                <QueueList channelId={channelId} onJump={onJump && ((id) => { setOpen(false); onJump(id) })} />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
-      {list && <Sheet spec={list} onClose={() => setList(null)} />}
     </>
   )
 }

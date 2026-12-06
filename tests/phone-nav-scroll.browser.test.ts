@@ -133,9 +133,12 @@ test.skipIf(!ready)('a swipe right on the chat is the scroller\'s own: the list 
   expect(Math.abs(mid.list - Math.round(-0.3 * mid.left))).toBeLessThanOrEqual(1)
   expect(Math.abs(mid.dim - Math.round(45 * mid.left / W) / 100)).toBeLessThanOrEqual(0.02)
   expect(mid.slides).toBe(0)
+  // On past half-way before letting go, so where it rests is decided by where it is, not by how
+  // fast a loaded machine let the finger move (the scroller trails a slow finger).
+  await f.to([60 + W * 0.8, Y], { steps: 8, ms: 160 })
   await f.up()
-  await page.locator('.sidebar.open').waitFor()
   await still(page)
+  await page.locator('.sidebar.open').waitFor()
   expect(await state(page)).toMatchObject({ left: 0, listed: true, list: 0, chat: W, dim: 0, slides: 0 })
   await page.context().close()
 })

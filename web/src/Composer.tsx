@@ -22,7 +22,7 @@ import { motion } from './text.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
-import { api, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
+import { api, type Attachment, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
@@ -53,9 +53,18 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
   // A library item's picture is the library's thumbnail, a still for a video too.
   const kind = upload.library ? 'image' : fileKind(upload)
   return (
-    <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
+    <li className={`upload-tile${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
       <div className="upload-preview">
-        {upload.error ? (
+        {upload.waiting ? (
+          // Not failed: the hub could not be reached, and it goes up by itself when it can.
+          <div className="upload-waiting" role="status">
+            <Icon name="clock" size={24} />
+            <span>Waiting for connection</span>
+            <button className="button" onClick={onRetry}>
+              Retry
+            </button>
+          </div>
+        ) : upload.error ? (
           <div className="upload-error" role="alert">
             <Icon name="warn" size={24} />
             {/* The tile is small: the short word here, the reason on hover and for screen readers. */}
@@ -154,14 +163,14 @@ function useLeaving(uploads: Upload[]) {
 // One that failed to upload is marked, and a tap tries again; why it failed is written under the row.
 function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: Upload; leaving?: boolean; onOpen: () => void; onRetry: () => void; onRemove: () => void }) {
   const busy = uploading(upload)
-  const up = useJustUp(busy, Boolean(upload.error))
+  const up = useJustUp(busy, Boolean(upload.error || upload.waiting))
   const kind = fileKind(upload)
   const seen = upload.preview && (kind === 'image' || kind === 'video')
   // A library item's picture is the library's thumbnail, a still for a video too.
   const still = upload.preview && (kind === 'image' || upload.library)
   return (
-    <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
-      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : `${upload.name}: attachment options`} aria-haspopup={upload.error ? undefined : 'menu'} onClick={upload.error ? onRetry : onOpen} onContextMenu={(e) => { e.preventDefault(); onOpen() }}>
+    <li data-key={upload.key} inert={leaving || undefined} aria-hidden={leaving || undefined} className={`upload-thumb${leaving ? ' leaving' : ''}${seen ? '' : ' file'}${upload.spoiler ? ' spoilered' : ''}${upload.error ? ' failed' : ''}${upload.waiting ? ' waiting' : ''}${busy ? ' busy' : ''}`} aria-label={uploadName(upload)}>
+      <button className="upload-thumb-open" aria-label={upload.error ? `Retry uploading ${upload.name}` : upload.waiting ? `${upload.name} is waiting for connection. Retry now` : `${upload.name}: attachment options`} aria-haspopup={upload.error || upload.waiting ? undefined : 'menu'} onClick={upload.error || upload.waiting ? onRetry : onOpen} onContextMenu={(e) => { e.preventDefault(); onOpen() }}>
         {still ? (
           <img src={upload.preview} alt={upload.description || upload.name} draggable={false} />
         ) : upload.preview && kind === 'video' ? (
@@ -176,6 +185,11 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
           <span className="upload-thumb-mark">
             <Icon name="warn" size={20} />
             <span className="upload-thumb-retry">Retry</span>
+          </span>
+        ) : upload.waiting ? (
+          <span className="upload-thumb-mark">
+            <Icon name="clock" size={20} />
+            <span className="upload-thumb-retry">Waiting</span>
           </span>
         ) : upload.spoiler ? (
           <span className="upload-thumb-mark" aria-label="Spoiler">
@@ -697,11 +711,16 @@ const draftFiles = createDraftFiles({
   // A file on its way up would be lost by a restart for an update or a move to a new build.
   hold: () => hold('upload'),
   onLost: (_draft, name) => store.notice(`${name} could not be restored to your draft.`),
+  // No connection, or the hub restarting: the file waits and goes again, as a typed message does.
+  unreached: outbox.unreached,
   library: async () => {
     const library = await photoLibrary()
     return library && { thumb: (id) => library.thumb(id, THUMB), still: async (ids) => (await library.get(ids)).map((p) => p.id), upload: library.upload }
   },
 })
+
+// The hub can be reached again: files that waited for it go up now.
+if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
 
 export function Composer({
   channelId,
@@ -1308,6 +1327,8 @@ export function Composer({
       plain: true,
       groups: [[
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
+        // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
+        ...(text.trim() ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
         ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
         ...(!recording && !retained ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
@@ -1421,16 +1442,17 @@ export function Composer({
     sending.current = true
     const content = text
     try {
-      // Photos ticked in the library go up now, and the message goes when they are all there.
-      if (files.some((u) => u.library && !u.attachment)) setPosting(true)
+      // Photos ticked in the library go up now, and the message goes when they are all there; so
+      // does a file waiting for the connection to come back.
+      if (files.some((u) => (u.library && !u.attachment) || u.waiting)) setPosting(true)
       draftFiles.begin(draftKey)
       // Wait for uploads still in flight (a rename or spoiler toggle just before sending).
-      const ids: string[] = []
+      const attachments: Attachment[] = []
       const descriptions: Record<string, string> = {}
       for (const u of files) {
         const attachment = await draftFiles.settled(u.key)
         if (!attachment) return
-        ids.push(attachment.id)
+        attachments.push({ ...attachment, ...(u.description.trim() && { description: u.description.trim() }), ...(u.spoiler && { spoiler: true }) })
         if (u.description.trim()) descriptions[attachment.id] = u.description.trim()
       }
       const expanded = await expandEmoji(body, guildId)
@@ -1441,7 +1463,9 @@ export function Composer({
       }
       // Text alone shows at once, the box clears, and it goes through the outbox: kept on this
       // device until the hub has it, sent when it can be reached (outbox.ts). A refusal puts its
-      // words back in the box (below). Files wait for the hub as before.
+      // words back in the box (below). A message with files waits for the hub's answer as before,
+      // keeping the box and its files until then; its files are the hub's by now (one that could
+      // not reach the hub was waited for above, and went up by itself when it could).
       if (!files.length) {
         if (!store.data.state) return onError("Can't reach the hub. Check the connection and try again.")
         const sent = outbox.send({ channelId, content: expanded, ...(flags && { flags }), ...(replyTo && { reply: { id: replyTo.id, ping: replyPing } }), ...(delivery && { delivery }) }, replyTo ?? undefined)
@@ -1451,7 +1475,7 @@ export function Composer({
         return
       }
       try {
-        const posted = await api.send(channelId, { content: expanded, attachmentIds: ids, ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
+        const posted = await api.send(channelId, { content: expanded, attachmentIds: attachments.map((a) => a.id), ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
         if (delivery === 'fork') followFork(channelId, posted.id)
         store.confirmSent(posted)
         clear()
@@ -1523,7 +1547,7 @@ export function Composer({
                 {/* A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way. */}
                 <button className="button" onClick={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
                 {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
-                <button className="button" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
+                <button className="button soft-danger" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
               </>
             )}
           </div>

@@ -70,6 +70,7 @@ export type Message = {
   board_carrier?: true // carries the thread's Workspace Board: shown there, not in the chat
   // The agent asked him to look at something it published in the Workspace: the chat draws a card for it.
   workspace?: { item: string; v: number; kind: 'html' | 'doc'; title: string }
+  clicked_style?: number // the style of the button a click answer was for, as this client saw it (chosen.ts)
 }
 // A channel as the hub sends it: with the id of its newest message, which the store keeps apart
 // from the channel (store.lasts, useLast, useLasts), since it moves with every message anywhere.
@@ -96,6 +97,12 @@ export type Channel = {
   machine?: string
   // Why this channel takes no messages (a DM with a machine: agents work in project channels).
   note?: string | null
+  // Threads (hub feature "thread-names"): the first title, every title it has had, a line saying
+  // what it is for, and where it is in its life.
+  original_title?: string | null
+  title_history?: Array<{ name: string; at: string }>
+  role_line?: string | null
+  lifecycle?: 'live' | 'routine' | 'done' | null
 }
 export type ForumTag = { id: string; name: string; moderated: boolean; emoji_id: string | null; emoji_name: string | null }
 export type Overwrite = { id: string; type: 0 | 1; allow: string; deny: string }
@@ -205,6 +212,8 @@ export type SessionSummary = {
   ask?: { text: string; messageId: string; choices?: Array<{ customId: string; label: string; style: number }>; openOnly?: boolean }
   lastStep?: string
   error?: string
+  /** A failed run its machine will try again by itself (feature session-retrying). */
+  retrying?: true
 }
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
 // text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
@@ -326,7 +335,7 @@ export const api = {
   reactors: (channelId: string, messageId: string, emoji: string, after?: string, limit = 100) =>
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
-  patchThread: (channelId: string, body: { name?: string; archived?: boolean }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
+  patchThread: (channelId: string, body: { name?: string; archived?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
   /** `progress`: told the part sent so far, 0 to 1, as it goes. */
   upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void) => {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web

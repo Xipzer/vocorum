@@ -1315,3 +1315,20 @@
 
 /* An image's own menu (image-menu.tsx) opens over the viewer too. */
 .media-menu > .sheet-layer { z-index: 210; }
+
+/* A computer: who posted the picture and when, at the viewer's top left, as Discord's; the
+   file's name follows. */
+.lightbox-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-right: 16px;
+  font: 400 12px/16px var(--font);
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.lightbox-author {
+  font: 600 16px/20px var(--font);
+  color: var(--text-strong);
+}

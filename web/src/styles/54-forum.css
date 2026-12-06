@@ -236,3 +236,10 @@ button.forum-tag:disabled {
   gap: 8px;
 }
 
+
+/* A thread with a role line: the line follows the title as a channel's topic does and takes the
+   free width, so the title keeps to its own and the line is cut last of all at the icons. */
+@media (min-width: 768px) {
+  .chat-header .chat-titles:has(.sub-role) .crumbs:has(.crumb-parent) { flex: 0 1 auto; }
+  .chat-header .chat-titles:has(.sub-role) .crumbs:has(.crumb-parent) .chat-title { flex: 0 1 auto; }
+}

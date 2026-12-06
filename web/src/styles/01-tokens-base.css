@@ -80,6 +80,8 @@
   --busy-rgb: 255 46 136;
   --link: #ff7ab8;
   --ok: #3fb68b;
+  /* Words on an --ok fill (a count badge): dark, for contrast in every theme. */
+  --ok-ink: #0a0a0d;
   --success-button: #028546;
   --success-ring: #298f55;
   /* Discord's filled buttons carry a 1px inner ring: the fill plus 8% white. */

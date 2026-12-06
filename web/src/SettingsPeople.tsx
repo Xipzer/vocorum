@@ -176,7 +176,7 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
                     <div className="settings-label">{nameOf(user(m.user_id))}</div>
                   </div>
                   {editable && (
-                    <button className="button small" onClick={() => setHolder(m, false)}>
+                    <button className="button small soft-danger" onClick={() => setHolder(m, false)}>
                       Remove
                     </button>
                   )}
@@ -427,7 +427,7 @@ function MemberRow({ state, ctx, member }: { state: HubState; ctx: GuildCtx; mem
           <div className="settings-item-note">{user?.pending ? `${user.username} · Not joined yet` : user?.username}</div>
         </div>
         {canWelcome && !welcome && (
-          <button className="button small primary" onClick={sendWelcome}>
+          <button className="button small" onClick={sendWelcome}>
             Welcome
           </button>
         )}

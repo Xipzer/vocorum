@@ -265,7 +265,7 @@ test.skipIf(!ready)('on desktop User Settings grows in over 270 ms and out over 
   }
 })
 
-test.skipIf(!ready)('at 3840 a User Settings page with fewer blocks than columns is centred, not left with empty columns', async () => {
+test.skipIf(!ready)('at 3840 every User Settings page is one centred column of the reading width', async () => {
   const p = await open(`#/c/${demo.kimaki.id}`)
   await p.setViewportSize({ width: 3840, height: 2160 })
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -281,9 +281,7 @@ test.skipIf(!ready)('at 3840 a User Settings page with fewer blocks than columns
       return { cols: getComputedStyle(c).columnCount, width: Math.round(r.width), off: Math.round(r.left - body.left - (body.right - r.right)) }
     })
   }
-  expect(await page('Updates')).toEqual({ cols: '1', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
-  expect(await page('Devices')).toEqual({ cols: '2', width: 1368, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
-  expect((await page('Notifications')).cols).toBe('3')
+  for (const name of ['Updates', 'Devices', 'Notifications']) expect(await page(name), name).toEqual({ cols: 'auto', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16) })
   await p.context().close()
 })
 
@@ -384,5 +382,38 @@ test.skipIf(!ready)('in the @ list the everyone and here rows line up with the p
   if (process.env['SHOTS']) await p.screenshot({ path: `${process.env['SHOTS']}/at-list.png`, clip: { x: 336, y: 640, width: 700, height: 351 } })
   await p.locator('.slash-item', { has: p.locator('.slash-name', { hasText: /^everyone$/ }) }).click()
   expect(await p.locator('.composer textarea').first().inputValue()).toBe('@everyone ')
+  await p.context().close()
+})
+
+test.skipIf(!ready)("a category's + opens Create Channel in that category, as on Discord, for people who can manage its channels", async () => {
+  const p = await open(`#/c/${demo.kimaki.id}`)
+  const category = p.locator('.sidebar .category', { has: p.locator('.category-name', { hasText: 'workstation' }) })
+  const name = category.locator('.category-name')
+  const add = category.getByRole('button', { name: 'Create Channel' })
+  // At the header's right edge and on its line (the fold arrow's): the header is the row it was.
+  const [arrow, plus, list] = [(await name.locator('svg').boundingBox())!, (await add.locator('svg').boundingBox())!, (await p.locator('.sidebar .channel-list').first().boundingBox())!]
+  expect(Math.abs(plus.y + plus.height / 2 - (arrow.y + arrow.height / 2))).toBeLessThanOrEqual(1)
+  // Discord's: the glyph ends 16px in from the list's right edge.
+  expect(Math.round(list.x + list.width - (plus.x + plus.width))).toBe(16)
+  // A click opens the dialog and leaves the category as it was: not folded.
+  await add.click()
+  const dialog = p.getByRole('dialog', { name: 'Create Channel' })
+  await dialog.waitFor()
+  expect(await dialog.locator('.modal-sub').innerText()).toBe('in workstation')
+  expect(await name.getAttribute('aria-expanded')).toBe('true')
+  await dialog.getByRole('textbox', { name: 'Channel Name' }).fill('Release Notes')
+  await p.keyboard.press('Enter')
+  await dialog.waitFor({ state: 'detached' })
+  // The new channel is in that category, and open.
+  await p.getByPlaceholder('Message #release-notes').waitFor()
+  await category.locator('.channel', { hasText: 'release-notes' }).waitFor()
+  const state = (await p.evaluate(() => fetch('/client/state').then((r) => r.json()))) as { channels: Array<{ id: string; name: string; type: number; parent_id?: string | null }> }
+  const made = state.channels.find((c) => c.name === 'release-notes')!
+  expect(made.parent_id).toBe(state.channels.find((c) => c.type === 4 && c.name?.toLowerCase().includes('workstation'))!.id)
+  // The server menu's Create channel still makes one outside every category, with no "in" line.
+  await p.locator('.side-title').click()
+  await p.getByRole('menuitem', { name: 'Create channel' }).click()
+  expect(await dialog.locator('.modal-sub').count()).toBe(0)
+  await p.keyboard.press('Escape')
   await p.context().close()
 })

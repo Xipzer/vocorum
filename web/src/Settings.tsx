@@ -22,6 +22,7 @@ import { sessionActions } from './Sheet.tsx'
 import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { clock, leave, motion, plain, topicText } from './text.ts'
+import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, PairDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
@@ -287,7 +288,7 @@ function AccountPage({ state }: { state: HubState }) {
         <Item label="Avatar" note="PNG, JPEG, GIF or WebP, up to 4 MB.">
           <div className="settings-actions">
             {me?.avatar && (
-              <button className="button medium" onClick={() => void avatar.run(() => api.setAvatar(null).then(applyUser), 'Avatar removed.')}>
+              <button className="button medium soft-danger" onClick={() => void avatar.run(() => api.setAvatar(null).then(applyUser), 'Avatar removed.')}>
                 Remove
               </button>
             )}
@@ -992,6 +993,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
         ['Project', session?.project],
         ['Machine', session?.machine],
         ['State', session?.state],
+        ['Lifecycle', channel.lifecycle ? `${LIFECYCLE_TEXT[channel.lifecycle]}: ${LIFECYCLE_NOTE[channel.lifecycle].toLowerCase()}` : undefined],
       ]
     : category
       ? []
@@ -1003,10 +1005,32 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           ['Sessions', String(state.threads.filter((t) => t.parent_id === channel.id).length)],
         ]
   const shown = facts.filter((f): f is [string, string] => Boolean(f[1]))
+  // Thread names that last: the first title, and (when there was more than that one) every name
+  // before this one, oldest first.
+  const named = Boolean(state.features?.includes('thread-names'))
+  const was = thread ? wasTitle(channel) : null
+  const earlier = thread ? (channel.title_history ?? []).slice(0, -1) : []
   return (
     <Page title="Overview">
       <Group note={editable ? undefined : `You need ${thread ? 'Manage threads' : 'Manage channels'} to change these.`}>
         <TextSetting label={thread ? 'Thread name' : category ? 'Category name' : 'Channel name'} note={thread || category ? undefined : 'Lower case with dashes: “My Project” becomes my-project.'} value={channel.name ?? ''} max={100} disabled={!editable} onSave={(v) => api.patchChannel(channel.id, { name: v }).then(apply)} />
+        {/* The first title under the name, unless the list of earlier names below already says it. */}
+        {thread && was && earlier.length <= 1 && <div className="settings-was">was: {was}</div>}
+        {thread && named && (
+          <TextSetting label="Role" note="One line saying what this thread is for. It shows under the name in the channel list." value={channel.role_line ?? ''} max={200} allowEmpty disabled={!editable && channel.owner_id !== state.me.id} placeholder="What this thread is for" onSave={(v) => api.patchThread(channel.id, { role_line: v.trim() || null }).then(apply)} />
+        )}
+        {thread && earlier.length > 1 && (
+          <Item label="Earlier names" stack>
+            <ol className="settings-names">
+              {earlier.map((t) => (
+                <li key={t.at + t.name}>
+                  <span>{plain(t.name)}</span>
+                  <time className="num" dateTime={t.at} title={new Date(t.at).toLocaleString()}>{new Date(t.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</time>
+                </li>
+              ))}
+            </ol>
+          </Item>
+        )}
         {!thread && !category && (
           <TextSetting label="Topic" note="Shown in the channel header. For a project channel, its folder goes here." value={channel.topic ?? ''} max={1024} multiline allowEmpty disabled={!editable} placeholder="What this channel is for" onSave={(v) => api.patchChannel(channel.id, { topic: v || null }).then(apply)} />
         )}

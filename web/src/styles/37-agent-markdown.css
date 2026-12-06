@@ -1,21 +1,25 @@
-/* "**Label** value" lines: a two-column grid, labels quiet, values aligned. */
+/* "**Label** value" lines, one under the other. */
 .kv dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 16px;
-  row-gap: 2px;
   margin: 0;
 }
+/* As Discord draws them: the label bold in the strong text, the value straight after it on its line. */
 .kv-row {
-  display: contents;
+  display: block;
+}
+.kv dt,
+.kv dd {
+  display: inline;
+  margin: 0;
 }
 .kv dt {
-  color: var(--text-muted);
-  font-weight: 500;
+  color: var(--text-strong);
+  font-weight: 700;
+}
+.kv dt::after {
+  content: ' ';
 }
 .kv dd {
-  margin: 0;
-  color: var(--text-strong);
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 .kv-title {

@@ -10,6 +10,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { snowflakeGt, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { native } from './native.ts'
 import { plain } from './text.ts'
+import { failureLine } from './retrying.ts'
 
 type Item = { id: string; kind: 'channel' | 'thread' | 'server' | 'person'; label: string; hint: string; sub?: string; side?: string; why?: string; state?: SessionSummary['state']; needs?: boolean; icon: IconName; unread: boolean; mentions: number; open: () => void; rank: number }
 
@@ -78,7 +79,7 @@ export function QuickSwitcher({ current, onOpen, onGuild, onClose }: { current: 
         const session = thread ? sessions[c.id] : undefined
         // What needs the owner leads the list, and says why.
         const needs = session?.state === 'waiting' || session?.state === 'failed'
-        const reason = session?.state === 'waiting' ? session.ask?.text : session?.state === 'failed' ? session.error : undefined
+        const reason = session?.state === 'waiting' ? session.ask?.text : session?.state === 'failed' ? failureLine(session, session.error) : undefined
         // As Discord: the parent beside the name in small type, the server at the right edge.
         const sub = [parent?.name ?? '', archived ? 'archived' : ''].filter(Boolean).join(' · ')
         const why = needs && reason && !q ? plain(reason, () => null, () => null).replace(/^\**(question|error)\**:\**\s*/i, '').replace(/\s+/g, ' ') : undefined

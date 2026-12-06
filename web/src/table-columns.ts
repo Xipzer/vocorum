@@ -51,3 +51,28 @@ export function columnKinds(head: string[], rows: string[][]): ColumnKind[] {
     return 'text'
   })
 }
+
+// Which way a table of records reads best. Kimaki sends a table as one group per record, a
+// "**Field** value" line per field, which is how Discord shows it: a card per record, one under
+// the other. That suits a handful of things each read on its own (three machines); a list to run
+// the eye down (ten years of figures, a list of pairs) wants the grid, a record per row.
+//   - Two fields: a list of pairs, always the grid.
+//   - Up to FEW records: cards.
+//   - More: the grid, unless it is too wide for the chat and still short enough to read as cards.
+// A record is never turned into a column.
+export const FEW_RECORDS = 4
+export const WIDE_GRID = 110
+export const CARDS_AT_MOST = 8
+
+// About how many characters across the grid would be: each column as wide as its header or its
+// longest cell, a sentence counted as the 40 it wraps at, with the gaps between columns.
+export function gridWidth(fields: string[], records: string[][]): number {
+  return fields.reduce((sum, field, j) => sum + Math.max(cellText(field).length, ...records.map((r) => Math.min(cellText(r[j] ?? '').length, 40))) + 3, 0)
+}
+
+export function tableShape(fields: string[], records: string[][]): 'grid' | 'cards' {
+  if (records.length < 2) return 'cards'
+  if (fields.length <= 2) return 'grid'
+  if (records.length <= FEW_RECORDS) return 'cards'
+  return records.length <= CARDS_AT_MOST && gridWidth(fields, records) > WIDE_GRID ? 'cards' : 'grid'
+}

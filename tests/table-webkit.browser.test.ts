@@ -67,7 +67,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-for (const thread of ['markdown', 'container']) {
+for (const thread of ['markdown']) {
   test.skipIf(!ready)(`WebKit draws the table (${thread}) as Chromium does: unboxed, numbers right on one line, labels leading; cards on a phone`, async () => {
     for (const width of [1440, 390]) {
       const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
@@ -110,6 +110,30 @@ for (const thread of ['markdown', 'container']) {
     }
   }, 60_000)
 }
+
+// Sent as a container (a group per record, as Kimaki does), it stays Discord's cards in WebKit too:
+// no table, and the labels bold with their values on the same line.
+test.skipIf(!ready)('WebKit draws the table sent as a container as Discord\'s cards, as Chromium does', async () => {
+  for (const width of [1440, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
+    try {
+      const p = await ctx.newPage()
+      p.setDefaultTimeout(15_000)
+      await visit(p, `http://localhost:${hub.port}/#/c/${threads['container']}`)
+      const message = p.locator('.message', { has: p.locator('.kv') }).last()
+      await message.waitFor()
+      expect(await message.locator('.md-table').count()).toBe(0)
+      const rows = await message.locator('.kv-row').evaluateAll((all) => all.map((row) => {
+        const dt = row.querySelector('dt')!, dd = row.querySelector('dd')!
+        return [Number(getComputedStyle(dt).fontWeight), Math.abs(dt.getBoundingClientRect().top - dd.getBoundingClientRect().top) < 2]
+      }))
+      expect(rows).toHaveLength(16)
+      for (const r of rows) expect(r).toEqual([700, true])
+    } finally {
+      await ctx.close()
+    }
+  }
+}, 60_000)
 
 test.skipIf(!ready)('WebKit on a phone: a short header over a number column stays on one line, the column as wide as it', async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' })

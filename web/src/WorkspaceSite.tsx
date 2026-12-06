@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from './icons.tsx'
 import { typeIntoBox } from './message-box.ts'
-import { appCan, native } from './native.ts'
+import { appCan, appReady, native, siteFrame } from './native.ts'
 import { isPhone } from './viewport.ts'
 import type { WorkspaceItem } from './workspace-items.ts'
 
@@ -37,7 +37,25 @@ const frameable = (url: URL | null) => Boolean(url && /^https?:$/.test(url.proto
 /** The tools in the header, the bar and the body for a live site. `onCompose`: words went into the message box. */
 export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: () => void }) {
   const site = item.site!
-  const start = URL.parse(site.url)
+  // Where the frame loads it from: the hub's address in a browser; in the app, its proxy on this
+  // device (the app's web view does not trust the hub's CA), asked of the app for this site.
+  const [via, setVia] = useState<string | null>(native ? null : site.url)
+  const [frames, setFrames] = useState(() => !native || appCan('workspace-sites'))
+  useEffect(() => {
+    if (!native) return setVia(site.url)
+    let live = true
+    void appReady.then(() => {
+      if (!live) return
+      // An app from before it could frame sites offers the browser instead.
+      if (!appCan('workspace-sites')) return setFrames(false)
+      setFrames(true)
+      siteFrame(site.url).then((url) => live && setVia(url), () => live && setFrames(false))
+    })
+    return () => {
+      live = false
+    }
+  }, [site.url])
+  const start = via ? URL.parse(via) : null
   const [path, setPath] = useState(site.path || '/')
   const [typed, setTyped] = useState(site.path || '/')
   const [loads, setLoads] = useState(0)
@@ -81,9 +99,8 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
     watch.observe(el)
     return () => watch.disconnect()
   }, [site.status])
-  // An app from before it could frame sites offers the browser instead.
-  const frames = !native || appCan('workspace-sites')
-  // The first load carries the hub's signed link (it lets this device in); later paths are on its origin.
+  // The first load is the address as given (in the app it carries the proxy's key for this site);
+  // later paths are on its origin.
   const src = start && (path === (site.path || '/') ? start.href : new URL(path, start.origin).href)
   const go = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
@@ -156,6 +173,11 @@ export function useSite({ item, onCompose }: { item: WorkspaceItem; onCompose: (
         <a className="button medium primary wsp-download" href={site.url} target="_blank" rel="noopener noreferrer">
           Open in the browser
         </a>
+      </div>
+    ) : !via ? (
+      // The app is opening its way to the site.
+      <div className="wsp-empty">
+        <p className="ws-meta">Opening the site…</p>
       </div>
     ) : !frameable(start) ? (
       <div className="wsp-empty">

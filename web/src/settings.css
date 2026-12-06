@@ -1,5 +1,5 @@
-/* Settings: Discord's layout (nav column right-aligned in a flexible left area,
-   content capped at 740px, close and Esc at the top right) in our tokens. */
+/* Settings: Discord's layout (nav column right-aligned in a flexible left area, content one
+   column of the reading width, 776px, close and Esc at the top right) in our tokens. */
 
 .settings-layer {
   position: fixed;
@@ -149,8 +149,10 @@
 }
 
 /* Right: one section, then the close tools. */
+/* The column and the 60px of the close tools: as wide as the nav's area grows, so the nav, the
+   column and the close button stay one centred group at every width. */
 .settings-main {
-  flex: 1 1 800px;
+  flex: 1 1 836px;
   display: flex;
   align-items: flex-start;
   overflow-y: auto;
@@ -159,7 +161,7 @@
 .settings-content {
   flex: 1 1 auto;
   min-width: 0;
-  max-width: 740px;
+  max-width: 776px;
   padding: 60px 40px 80px;
 }
 .settings-tools {
@@ -1503,67 +1505,12 @@ select.settings-input {
 }
 
 /* 2400px and up. The user dialog grows with the window: from the 1400x912 it has up to 2399px
-   (no jump at the breakpoint) to 2400x1320 at 3200px. A page's groups flow into columns of a
-   reading width, as many as the page area has room for (two from 1336px of page, three from
-   1992px); a user page with fewer blocks than that takes only the columns it fills, centred. Server and channel settings
-   keep the nav, three columns and the close button together as one centred group: the page
-   takes the width its columns use and the rest is shared between both sides, instead of the
-   nav riding in the middle of the screen. */
+   (no jump at the breakpoint) to 2400x1320 at 3200px. Every page stays one centred column of
+   the reading width, as Discord caps and centres its settings. */
 @media (min-width: 2400px) {
   .settings-layer.dialog {
     width: min(2400px, 1400px + (100vw - 2400px) * 1.25, 100vw - 80px);
     height: min(1320px, 912px + (100vw - 2400px) * 0.51, 100vh - 80px);
-  }
-  .settings-layer.dialog .settings-body,
-  .settings-layer:not(.dialog, .phone) .settings-main {
-    container: settings-page / inline-size;
-  }
-  /* Three columns (2040px) and the 60px of the close button beside them. */
-  .settings-layer:not(.dialog, .phone) .settings-main {
-    flex-basis: 2100px;
-  }
-  @container settings-page (min-width: 1336px) {
-    .settings-layer:not(.phone) .settings-content,
-    .settings-layer.dialog .settings-content {
-      max-width: 1368px;
-      column-width: 600px;
-      column-count: 2;
-      column-gap: 56px;
-    }
-  }
-  @container settings-page (min-width: 1992px) {
-    .settings-layer:not(.phone) .settings-content,
-    .settings-layer.dialog .settings-content {
-      max-width: 2040px;
-      column-count: 3;
-    }
-    /* A user page of two blocks (after its hidden title) takes two columns, centred. */
-    .settings-layer.dialog .settings-content:not(:has(> :nth-child(4))) {
-      max-width: 1368px;
-      column-count: 2;
-    }
-  }
-  /* A user page of one block takes one centred column of the reading width, as Discord caps
-     and centres its settings, instead of leaving the columns beside it empty. */
-  @container settings-page (min-width: 1336px) {
-    .settings-layer.dialog .settings-content:not(:has(> :nth-child(3))) {
-      max-width: 776px;
-      column-count: 1;
-    }
-  }
-  /* A page whose groups stay stacked (Updates: the hub, then this app) is one centred column of
-     the reading width however many groups it has. */
-  @container settings-page (min-width: 1336px) {
-    .settings-layer:not(.phone) .settings-content:has(> .settings-stack) {
-      max-width: 776px;
-      column-count: 1;
-    }
-  }
-  .settings-content > * {
-    break-inside: avoid;
-  }
-  .settings-content > .settings-title {
-    column-span: all;
   }
 }
 
@@ -1732,4 +1679,31 @@ select.settings-input {
     position: absolute;
     inset: -4px 0;
   }
+}
+
+/* Thread names that last: the first title under the name, and the names in between. */
+.settings-was {
+  margin-top: calc(var(--set-note-gap) - var(--set-row-pad));
+  padding-bottom: var(--set-row-pad);
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.settings-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.settings-names li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font: 400 14px/20px var(--font);
+  color: var(--text-muted);
+}
+.settings-names time {
+  flex: none;
+  color: var(--text-quiet);
 }

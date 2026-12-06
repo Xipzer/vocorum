@@ -156,8 +156,8 @@ test.skipIf(!ready)('a phone: Edit Image in the file\'s sheet turns, crops to a 
     // Sent: the edited picture under its own name.
     await page.locator('.composer .send').tap()
     await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
-    const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string; width?: number; height?: number }> }> }
-    expect(messages[0]!.attachments.map((a) => a.filename)).toEqual(['halves.png'])
+    // The box clears at once (the outbox has it); the hub has it a moment later.
+    await expect.poll(async () => ((await owner.json(`/client/channels/${id}/messages?limit=1`)) as { messages: Array<{ attachments: Array<{ filename: string }> }> }).messages[0]!.attachments.map((a) => a.filename)).toEqual(['halves.png'])
   } finally { await page.context().close() }
 }, 120_000)
 

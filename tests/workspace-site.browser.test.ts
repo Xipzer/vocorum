@@ -183,7 +183,7 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await p.route('**/client/workspace', (r) => r.fulfill({ json: { items: launched } }))
   await open(p, [site('importer', 'Importer', 'running', 5173, `${SITE}/`), site('docs', 'Docs site', 'stopped', 4321, `${SITE}/`)], 'importer')
   await f.go(p, '#/overview')
-  await p.getByRole('button', { name: 'Services', exact: true }).click()
+  await p.locator('.services-button').click()
   const panel = p.locator('.side-panel')
   await panel.locator('.panel-section', { hasText: 'Sites' }).waitFor()
   expect(await panel.locator('.panel-section', { hasText: 'Sites' }).innerText()).toBe('Sites\n2')
@@ -193,5 +193,35 @@ test.skipIf(!behaviour && !stills)('Services lists every site an agent launched,
   await rows.first().click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe(`#/c/${work.id}?w=importer@1`)
   await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('in the app a site is framed through the app\'s own proxy; an app from before that offers the browser', async () => {
+  // A stand-in for the app: it says what it can do, and site_frame gives its proxy's address for the
+  // site (here the same stand-in site, at a path that carries the proxy's key).
+  const inApp = async (features: string[]) => {
+    const p = await f.page('desktop')
+    await p.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { metadata: {}, transformCallback: (f) => { window.onAppEvent = f; return 1 }, invoke: async (cmd, args) => { window.calls.push([cmd, args]); if (cmd === 'events_subscribe') setTimeout(() => window.onAppEvent && window.onAppEvent({ index: 0, message: { t: 'HELLO', d: {} } }), 0); if (cmd === 'site_frame') return '${SITE}/?proxy-key=k1'; return cmd === 'window_maximized' ? false : null } }`)
+    await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.70', platform: 'linux', paired: true, signedOut: false, origin: f.origin, device: 'Laptop', pendingLink: null, update: null, features } }))
+    const asked = await open(p, [site('importer', 'Importer', 'running', 5173, 'https://100.64.0.1:47500/')], 'importer')
+    return { p, asked }
+  }
+  // It can: the app is asked for its way to this site, and the frame loads that, never the hub's address.
+  let { p, asked } = await inApp(['workspace', 'workspace-sites'])
+  await inSite(p).getByRole('heading', { name: 'Importer' }).waitFor()
+  expect(await p.locator('.wss-frame').getAttribute('src')).toBe(`${SITE}/?proxy-key=k1`)
+  expect(asked).toEqual(['/?proxy-key=k1'])
+  expect(await p.evaluate(() => (window as unknown as { calls: Array<[string, unknown]> }).calls.filter(([cmd]) => cmd === 'site_frame'))).toEqual([['site_frame', { url: 'https://100.64.0.1:47500/' }]])
+  // A path he types goes to the proxy too; Open in the browser stays the hub's own link.
+  await pop(p).getByRole('textbox', { name: 'Path' }).fill('/runs')
+  await pop(p).getByRole('textbox', { name: 'Path' }).press('Enter')
+  await expect.poll(() => inSite(p).locator('#where').innerText()).toBe('/runs')
+  expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).getAttribute('href')).toBe('https://100.64.0.1:47500/')
+  await p.context().close()
+  // It cannot: nothing is framed, and the browser is offered.
+  ;({ p } = await inApp(['workspace']))
+  await pop(p).getByText('This version of the app cannot show live sites.').waitFor()
+  expect(await p.locator('.wss-frame').count()).toBe(0)
+  expect(await pop(p).getByRole('link', { name: 'Open in the browser' }).first().getAttribute('href')).toBe('https://100.64.0.1:47500/')
   await p.context().close()
 }, 90_000)

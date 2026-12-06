@@ -53,8 +53,10 @@ export const isSpoiler = (a: Attachment) => a.filename.startsWith('SPOILER_') ||
 
 /** `alt`: the description the sender gave the picture (Discord's alt text). */
 export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean }
+/** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
+export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void }
 
-export function Lightbox({ items, start, onClose: closed }: { items: Viewable[]; start: number; onClose: () => void }) {
+export function Lightbox({ items, start, onClose: closed, posted }: { items: Viewable[]; start: number; onClose: () => void; posted?: Posted }) {
   const [index, setIndex] = useState(start)
   const layer = useRef<HTMLDivElement>(null)
   const onClose = () => leave(layer.current, closed, 130, true)
@@ -197,6 +199,13 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
   return <>{createPortal(
     <div ref={layer} className="lightbox" role="dialog" aria-modal="true" aria-label={item.name} onClick={onClose}>
       <div className="lightbox-bar" onClick={stop}>
+        {posted && (
+          <span className="lightbox-by desk-only">
+            {posted.avatar}
+            <span className="lightbox-author">{posted.name}</span>
+            <time className="num" dateTime={new Date(posted.at).toISOString()}>{stamp(posted.at)}</time>
+          </span>
+        )}
         <span className="lightbox-name">{item.name}</span>
         <span className="lightbox-meta num">
           {items.length > 1 && `${index + 1} of ${items.length}`}
@@ -204,9 +213,19 @@ export function Lightbox({ items, start, onClose: closed }: { items: Viewable[];
           {item.size != null && bytes(item.size)}
         </span>
         {!item.video && <button className="viewer-action" onClick={() => magnify()}>{zoom ? 'Fit' : 'Zoom in'}</button>}
+        {posted?.forward && (
+          <button className="viewer-action desk-only" onClick={() => { const forward = posted.forward!; closed(); forward() }} aria-label="Forward" title="Forward">
+            <Icon name="forward" size={22} /> Forward
+          </button>
+        )}
         <a className="viewer-action" href={item.url} download={item.name} aria-label="Download" title="Download">
           <Icon name="download" size={22} /> Download
         </a>
+        {posted && (
+          <a className="viewer-action desk-only" href={item.url} target="_blank" rel="noreferrer noopener" aria-label="Open in browser" title="Open in browser">
+            <Icon name="external" size={22} /> Open in browser
+          </a>
+        )}
         <button ref={close} className="icon-button" onClick={onClose} aria-label="Close" title="Close (Esc)">
           <Icon name="close" size={24} />
         </button>
@@ -542,7 +561,7 @@ function MissingFile({ a }: { a: Attachment }) {
   )
 }
 
-export function Attachments({ attachments: all, flags, voice: Voice, ctx, single }: { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number } }) {
+export function Attachments({ attachments: all, flags, voice: Voice, ctx, single, posted }: { attachments: Attachment[]; flags?: number; voice?: (a: Attachment) => ReactNode; ctx?: MarkdownContext; /** The box a lone picture fits, where the chat's is too large (a popout). */ single?: { maxW: number; maxH: number }; /** In a chat row: who posted these and when, for the viewer. */ posted?: Posted }) {
   const [view, setView] = useState<{ items: Viewable[]; index: number } | null>(null)
   if (!all.length) return null
   const gone = all.filter((a) => a.missing || !a.url)
@@ -579,7 +598,7 @@ export function Attachments({ attachments: all, flags, voice: Voice, ctx, single
       {gone.map((a) => (
         <MissingFile key={a.id} a={a} />
       ))}
-      {view && <Lightbox items={view.items} start={view.index} onClose={() => setView(null)} />}
+      {view && <Lightbox items={view.items} start={view.index} onClose={() => setView(null)} posted={posted} />}
     </div>
   )
 }

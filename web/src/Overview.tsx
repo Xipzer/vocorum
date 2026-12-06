@@ -13,6 +13,7 @@ import { useStable } from './stable.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
 import { drawn } from './perf.ts'
 import { plain } from './text.ts'
+import { failureLine } from './retrying.ts'
 
 function age(iso: string | number, now: number) {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))
@@ -40,7 +41,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss }: { sess
   const machineName = useMachineName()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? session.error : session.state === 'busy' ? (session.lastStep ? `Last step: ${session.lastStep}` : 'Working') : undefined
+  const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : session.state === 'busy' ? (session.lastStep ? `Last step: ${session.lastStep}` : 'Working') : undefined
   const line = raw && names(raw)
   const runAge = elapsedRun(session)
   const choose = async (customId: string, label: string) => {
@@ -156,7 +157,7 @@ function Grid({ width, groups, list, now, onOpen, names, onDismiss, hold }: { ho
                   {shown.length === 0 && <div className="ov-empty">No sessions lately.</div>}
                   {shown.map((s) => {
                     const run = elapsedRun(s)
-                    const line = s.state === 'busy' ? s.lastStep : s.state === 'waiting' ? s.ask?.text : s.state === 'failed' ? s.error : undefined
+                    const line = s.state === 'busy' ? s.lastStep : s.state === 'waiting' ? s.ask?.text : s.state === 'failed' ? failureLine(s, s.error) : undefined
                     return (
                       <button key={s.id} className={`ovg-row ${s.state}`} onClick={() => onOpen(s.id)}>
                         <i className={`st ${s.state}`} />

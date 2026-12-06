@@ -28,6 +28,7 @@ import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
+import { RETRYING_FEATURE } from './sessions.ts'
 import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
 
 const INTERACTION_WAIT_MS = 3000
@@ -487,7 +488,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE],
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },

@@ -464,7 +464,14 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   await expect.poll(async () => Math.round((await box(page, '.app > .chat'))!.x)).toBe(190)
   expect(Math.round((await box(page, '.sidebar'))!.x)).toBe(Math.round((190 / 390 - 1) * 0.3 * 390))
   await page.screenshot({ path: path.join(shots, 'swipe-list-mid.png') })
+  // Let go: the slide sets off with the page as it was; the list is said gone only once the
+  // slide is over (said at once, the page was drawn again first and the slide's first frame
+  // came most of the way there).
+  await slides(page)
   await f.lift()
+  const off = slideOf(await slides(page), 'chat')
+  expect(off.points.length).toBeGreaterThan(3)
+  expect(await page.locator('.sidebar.open').count()).toBe(1)
   await page.waitForFunction(() => !document.querySelector('.sidebar.open'))
   await expect.poll(async () => (await box(page, '.app > .chat'))!.x).toBe(0)
   await page.waitForTimeout(500)

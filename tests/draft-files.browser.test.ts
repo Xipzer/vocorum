@@ -119,6 +119,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     await box.press('Enter')
     await expect.poll(() => tiles.count()).toBe(0)
     expect(await draft(p)).toEqual({ text: '', files: [] })
+    // The box clears at once (the outbox has it); the hub has it a moment later.
+    await expect.poll(async () => ((await owner.json(`/client/channels/${a}/messages?limit=5`)) as { messages: Array<{ content: string }> }).messages.some((m) => m.content === 'the dialog from earlier')).toBe(true)
     const { messages: sent } = (await owner.json(`/client/channels/${a}/messages?limit=5`)) as { messages: Array<{ content: string; attachments: Array<{ filename: string; description?: string }> }> }
     const mine = sent.find((m) => m.content === 'the dialog from earlier')!
     expect(mine.attachments.map((x) => [x.filename, x.description])).toEqual([['screenshot.png', 'the error dialog'], ['SPOILER_notes.txt', undefined]])
@@ -186,5 +188,38 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     expect(await drag(p, '.app > .chat .messages', 'dragover', '', false)).toBe(false)
     expect(await notice.count()).toBe(0)
     expect((await tiles()).length).toBe(3)
+  } finally { await browser.close(); await t.cleanup() }
+}, 60_000)
+
+test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the + menu offers "Upload your message as a file" once there are words in the box, as on Discord: the draft becomes message.txt in the box', async () => {
+  const t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  const owner = await pairedDevice(t.hub), browser = await chromium.launch({ executablePath: chrome })
+  try {
+    const general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general')
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+    const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${general.id}`)
+    const box = p.getByPlaceholder('Message #general')
+    await box.waitFor()
+    const items = async () => { await p.locator('.composer .attach').click(); const all = await p.getByRole('menu').getByRole('menuitem').allInnerTexts(); return all }
+    // An empty box: the menu as it was.
+    expect(await items()).not.toContain('Upload your message as a file')
+    await p.keyboard.press('Escape')
+    // With words: second, under Upload a file, as Discord's.
+    const words = 'A long answer that reads better as a file.\nSecond line.'
+    await box.fill(words)
+    expect((await items()).slice(0, 2)).toEqual(['Upload a file', 'Upload your message as a file'])
+    await p.getByRole('menuitem', { name: 'Upload your message as a file' }).click()
+    // The words leave the box and stand in it as message.txt, ready to send or remove.
+    const tiles = p.locator('.composer-box .upload-tile')
+    await expect.poll(() => tiles.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))).toEqual(['message.txt'])
+    expect(await box.inputValue()).toBe('')
+    await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(1)
+    await box.press('Enter')
+    await expect.poll(() => tiles.count()).toBe(0)
+    // What was sent is a file holding exactly the words.
+    const sent = ((await owner.json(`/client/channels/${general.id}/messages`)).messages as Array<{ content: string; attachments: Array<{ filename: string; url: string; content_type?: string }> }>).at(-1)!
+    expect([sent.content, sent.attachments.map((a) => a.filename)]).toEqual(['', ['message.txt']])
+    expect(await p.evaluate((url) => fetch(url).then((r) => r.text()), sent.attachments[0]!.url)).toBe(words)
   } finally { await browser.close(); await t.cleanup() }
 }, 60_000)

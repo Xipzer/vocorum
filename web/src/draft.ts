@@ -38,8 +38,9 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
 /** A file in the message box: a `file` in the page, or a `library` item the app holds. The server
  *  keeps the name a file was uploaded under, so a rename or a spoiler toggle uploads the kept File
  *  again under the new name; a library item is uploaded at Send, under the name it has by then.
- *  `progress`: the part of a library item sent so far, 0 to 1. */
-export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number }
+ *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
+ *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it. */
+export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean }
 /** What a reload finds of it. No bytes: too big to keep, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
@@ -56,9 +57,9 @@ export const uploadName = (u: Pick<DraftFile, 'name' | 'spoiler'>) => (u.spoiler
 /** image, video, or what its type says. */
 export const fileKind = (u: DraftFile) => u.library?.kind ?? u.file?.type.split('/')[0] ?? ''
 /** A library item that has not started: it goes up when the message is sent. */
-export const awaitsSend = (u: DraftFile) => Boolean(u.library) && !u.attachment && !u.error && u.progress === undefined
+export const awaitsSend = (u: DraftFile) => Boolean(u.library) && !u.attachment && !u.error && !u.waiting && u.progress === undefined
 /** On its way to the hub. */
-export const uploading = (u: DraftFile) => !u.attachment && !u.error && !awaitsSend(u)
+export const uploading = (u: DraftFile) => !u.attachment && !u.error && !u.waiting && !awaitsSend(u)
 const visual = (type: string) => /^(image|video)\//.test(type)
 const NONE: DraftFile[] = []
 
@@ -73,6 +74,8 @@ export function createDraftFiles(deps: {
   onLost?: (draft: string, name: string) => void
   /** The phone's photo library; null where there is none. */
   library?: () => Promise<DraftLibrary | null>
+  /** An upload that never reached the hub (no connection, a restart): it waits and goes again. */
+  unreached?: (e: unknown) => boolean
 }) {
   const drafts = new Map<string, DraftFile[]>()
   // The latest upload per file, settled or not, for a send to wait on.
@@ -82,6 +85,17 @@ export function createDraftFiles(deps: {
   const restored = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const writes = new Map<string, Promise<void>>()
+  // A file waiting for the hub: the send that waits on it is handed its next upload, and a timer
+  // tries again in case the connection's return goes unnoticed (a hub restart behind a live link).
+  const later = new Map<string, (next: Promise<Attachment | null>) => void>()
+  const timers = new Map<string, { timer: ReturnType<typeof setTimeout>; tries: number }>()
+  const AGAIN_MS = [3_000, 10_000, 30_000]
+  const settle = (key: string) => {
+    later.get(key)?.(Promise.resolve(null))
+    later.delete(key)
+    clearTimeout(timers.get(key)?.timer)
+    timers.delete(key)
+  }
 
   const list = (draft: string) => drafts.get(draft) ?? NONE
   const kept = (files: DraftFile[]) => {
@@ -148,24 +162,42 @@ export function createDraftFiles(deps: {
     const u = list(draft).find((x) => x.key === key)
     if (!u) return
     halt(key)
-    patch(draft, key, { attachment: undefined, error: undefined, progress: u.library ? 0 : undefined })
+    clearTimeout(timers.get(key)?.timer)
+    patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent)).then(
       (attachment) => {
+        release?.()
         if (jobs.get(key) !== job) return null
+        timers.delete(key)
         patch(draft, key, { attachment, progress: undefined })
         return attachment
       },
-      (e: unknown) => {
-        if (jobs.get(key) === job) patch(draft, key, { error: (e instanceof Error && e.message) || 'Upload failed', progress: undefined })
+      (e: unknown): Attachment | null | Promise<Attachment | null> => {
+        // Let go of the hold now: a file waiting for the hub must not keep the app from restarting.
+        release?.()
+        if (jobs.get(key) !== job) return null
+        if (deps.unreached?.(e)) {
+          // Not failed: it waits, and goes again when the hub can be reached. A send waiting on
+          // this upload waits on the next one.
+          patch(draft, key, { waiting: true, progress: undefined })
+          const tries = timers.get(key)?.tries ?? 0
+          timers.set(key, { tries: tries + 1, timer: setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, AGAIN_MS[Math.min(tries, AGAIN_MS.length - 1)]) })
+          return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
+        }
+        timers.delete(key)
+        patch(draft, key, { error: (e instanceof Error && e.message) || 'Upload failed', progress: undefined })
         return null
       },
     ).finally(() => {
-      release?.()
       if (jobs.get(key) === job) stops.delete(key)
     })
     jobs.set(key, job)
+    // A send waiting on this file's last upload now waits on this one.
+    const waiting = later.get(key)
+    later.delete(key)
+    waiting?.(job)
   }
 
   const revive = async (draft: string, k: KeptFile): Promise<DraftFile | null> => {
@@ -276,6 +308,17 @@ export function createDraftFiles(deps: {
       if (renamed || u.error) start(draft, key)
     },
     retry: (draft: string, key: string) => start(draft, key),
+    /** The hub can be reached again: every file waiting for it goes now. */
+    resume() {
+      for (const [draft, files] of drafts) for (const u of files) if (u.waiting) start(draft, u.key)
+    },
+    /** A send the hub refused: its files go back into the box they were sent from, already up. */
+    putBack(draft: string, files: DraftFile[]) {
+      const here = new Set(list(draft).map((u) => u.key))
+      const back = files.filter((u) => !here.has(u.key)).map((u) => ({ ...u, waiting: undefined, progress: undefined, ...(u.file && visual(u.file.type) && { preview: URL.createObjectURL(u.file) }) }))
+      for (const u of back) if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
+      if (back.length) set(draft, [...back, ...list(draft)])
+    },
     /** The upload a send waits for: the hub's file, or null if it failed or was superseded. */
     settled(key: string) {
       return jobs.get(key) ?? Promise.resolve(null)
@@ -283,6 +326,7 @@ export function createDraftFiles(deps: {
     /** Removed from the box, or sent. */
     remove(draft: string, keys: readonly string[]) {
       const files = list(draft)
+      for (const k of keys) settle(k)
       forget(files.filter((u) => keys.includes(u.key)))
       set(draft, files.filter((u) => !keys.includes(u.key)))
     },

@@ -186,7 +186,7 @@ test.skipIf(!ready)('a phone: the image viewer keeps its bar below the status ba
   await page.locator(`#m-${sent.id} img`).first().tap()
   const viewer = page.locator('.lightbox')
   await viewer.waitFor()
-  const boxes = await viewer.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.lightbox-bar :is(button, a), .lightbox-nav')].map((b) => { const r = b.getBoundingClientRect(); return { name: b.getAttribute('aria-label') ?? b.innerText.trim(), top: r.top, bottom: r.bottom, w: r.width, h: r.height } }))
+  const boxes = await viewer.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.lightbox-bar :is(button, a), .lightbox-nav')].filter((b) => b.getClientRects().length > 0).map((b) => { const r = b.getBoundingClientRect(); return { name: b.getAttribute('aria-label') ?? b.innerText.trim(), top: r.top, bottom: r.bottom, w: r.width, h: r.height } }))
   expect(boxes.length).toBeGreaterThanOrEqual(5)
   for (const b of boxes) {
     expect(b.top, b.name).toBeGreaterThanOrEqual(59)

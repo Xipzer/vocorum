@@ -516,9 +516,9 @@ function queueItems(): QueueItem[] {
 }
 
 type View = 'desktop' | 'wide' | 'uhd' | 'phone'
-async function open(view: View, width?: number, features = true): Promise<{ context: BrowserContext; page: Page }> {
+async function open(view: View, width?: number, features = true, { motion = false, video }: { motion?: boolean; video?: string } = {}): Promise<{ context: BrowserContext; page: Page }> {
   const size = view === 'phone' ? { width: width ?? 390, height: 844 } : view === 'wide' ? { width: 2560, height: 1300 } : view === 'uhd' ? { width: 3840, height: 2160 } : { width: 1440, height: 900 }
-  const context = await browser.newContext({ viewport: size, deviceScaleFactor: view === 'phone' ? 2 : 1, ...(view === 'phone' && { hasTouch: true, isMobile: true }), serviceWorkers: 'block', reducedMotion: 'reduce', timezoneId: 'UTC', locale: 'en-GB', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: view === 'phone' ? 2 : 1, ...(view === 'phone' && { hasTouch: true, isMobile: true }), serviceWorkers: 'block', reducedMotion: motion ? 'no-preference' : 'reduce', ...(video && { recordVideo: { dir: video, size } }), timezoneId: 'UTC', locale: 'en-GB', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
   const split = device.cookie!.indexOf('=')
   await context.addCookies([{ name: device.cookie!.slice(0, split), value: device.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   await fields.install(context, { flag: features })
@@ -692,9 +692,11 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
           await openList()
           await still(page, `row-queue-list-${view}`)
           if (after) {
-            const [card, line, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(strip(page)), await box(page.locator('.footer'))]
-            expect(Math.abs(card.bottom - (line.y - 8))).toBeLessThanOrEqual(1)
-            expect(Math.abs(card.right - footer.right)).toBeLessThanOrEqual(1)
+            // One container grown out of the count: it wraps the count, its right edge on the box's, never over the box.
+            const [card, label, footer] = [await box(page.locator('.wait-panel')), await box(strip(page).locator('.strip-count')), await box(page.locator('.footer'))]
+            expect(card.x <= label.x && card.right >= label.right && card.y <= label.y && card.bottom >= label.bottom - 1).toBe(true)
+            expect(card.right).toBeGreaterThanOrEqual(footer.right - 1)
+            expect(card.bottom).toBeLessThanOrEqual(footer.y)
             expect(Math.abs(card.width - Math.min(560, footer.width))).toBeLessThanOrEqual(1)
           }
           await closeList()
@@ -724,9 +726,9 @@ test.skipIf(!full)('row: on a desktop the line is above the message box in every
             await openList()
             await still(page, `row-queue-list-${to}-${view}`)
             // The list keeps inside the box's sides wherever the choice is.
-            const [card, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(page.locator('.footer'))]
+            const [card, label, footer] = [await box(page.locator('.wait-panel')), await box(strip(page).locator('.strip-count')), await box(page.locator('.footer'))]
             expect(card.x).toBeGreaterThanOrEqual(footer.x - 1)
-            expect(card.right).toBeLessThanOrEqual(footer.right + 1)
+            expect(card.x <= label.x && card.right >= label.right).toBe(true)
             await closeList()
           }
           await set('place', 'lane')
@@ -986,16 +988,17 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect(await list.locator('.queue-item').nth(2).locator('.queue-divider').count()).toBe(1)
       expect(await row('Post the before').locator('.queue-why').innerText()).toBe('Not delivered: the machine was offline')
       expect(await row('Post the before').evaluate((el) => getComputedStyle(el, '::before').backgroundColor)).toBe('rgb(255, 77, 94)')
-      const [listBox, footer] = [await box(page.locator('.sheet.queue-sheet')), await box(page.locator(phone ? '.composer-box' : '.footer'))]
+      const [listBox, footer, label] = [await box(page.locator('.wait-panel')), await box(page.locator(phone ? '.composer-box' : '.footer')), await box(strip(page).locator('.strip-count'))]
+      // One container out of the count, wrapping it, its right edge on the box's, never over the box.
+      expect(listBox.x <= label.x && listBox.right >= label.right && listBox.y <= label.y).toBe(true)
+      expect(listBox.bottom).toBeLessThanOrEqual(footer.y)
+      expect(listBox.right).toBeGreaterThanOrEqual(footer.right - 1)
       if (phone) {
-        expect([listBox.x, listBox.width, listBox.bottom]).toEqual([0, 390, 844])
+        expect(listBox.width).toBe(footer.width)
         // Always there, at a finger's size.
         for (const b of await row('When the migration').locator('.queue-actions button').all()) expect(await box(b)).toMatchObject({ width: 44, height: 44 })
       } else {
-        // Above the line over the message box, right edges together, as wide as the box up to 560px.
         expect(listBox.width).toBe(Math.min(560, footer.width))
-        expect(Math.abs(listBox.right - footer.right)).toBeLessThanOrEqual(1)
-        expect(Math.abs(listBox.bottom - ((await box(strip(page))).y - 8))).toBeLessThanOrEqual(1)
         expect(await row('Rebase onto').locator('.queue-actions').evaluate((el) => getComputedStyle(el).opacity)).toBe('0')
       }
       await page.mouse.move(0, 0)
@@ -1084,7 +1087,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect(await list.locator('.queue-more').innerText()).toBe('and 13 more')
       expect(rows.shown).toBeLessThanOrEqual(Math.ceil(rows.window * 0.6))
       expect(rows.all).toBeGreaterThan(rows.shown)
-      expect((await box(page.locator('.sheet.queue-sheet'))).y).toBeGreaterThanOrEqual(0)
+      expect((await box(page.locator('.wait-panel'))).y).toBeGreaterThanOrEqual(0)
       await page.mouse.move(0, 0)
       await still(page, `v2-fifty-${view}`)
       await page.keyboard.press('Escape')
@@ -1208,6 +1211,109 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
     }
   }
 }, 120_000)
+// "N waiting": text only (hover brightens the words, no fill, never over the box), a chevron that
+// points right and turns up, and one container that grows out of the count upward and wraps it.
+// With motion on: the open and close run on the container's own clock, and pressing it ten times
+// fast ends where it should with no jump on the way. WAIT_VIDEO keeps a webm of the presses.
+test.skipIf(!full)('waiting: the count is text, its chevron turns, the list grows out of it and back, ten fast presses flow', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const phone = view === 'phone'
+    const video = process.env['WAIT_VIDEO'] ? path.join(process.env['WAIT_VIDEO'], `${stage}-${view}`) : undefined
+    const { context, page } = await open(view, undefined, true, { motion: true, video })
+    const label = () => strip(page).locator('.strip-count')
+    const press = () => (phone ? label().tap() : label().click())
+    try {
+      await fields.report(ids.queue, queueItems())
+      await go(page, 'queue')
+      await label().waitFor()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(300)
+      await still(page, `wait-closed-${view}`)
+      if (!phone) {
+        await label().hover()
+        await page.waitForTimeout(300)
+        await still(page, `wait-hover-${view}`)
+      }
+      if (after) {
+        const look = await label().evaluate((el) => { const s = getComputedStyle(el), svg = getComputedStyle(el.querySelector('svg')!); return { fill: s.backgroundColor, color: s.color, turn: svg.rotate } })
+        expect(look.fill).toBe('rgba(0, 0, 0, 0)')
+        expect(look.turn).toBe('-90deg')
+        // The count never reaches over the box.
+        expect((await box(label())).bottom).toBeLessThanOrEqual((await box(page.locator(phone ? '.composer-box' : '.footer'))).y)
+      }
+      await press()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(600)
+      await still(page, `wait-open-${view}`)
+      if (!after) {
+        await page.keyboard.press('Escape')
+        continue
+      }
+      const panel = page.locator('.wait-panel')
+      const shape = () => panel.evaluate((el) => ({ clip: getComputedStyle(el).clipPath, opacity: getComputedStyle(el).opacity }))
+      expect(await shape()).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
+      // Its rule is the panel itself, a pixel around its ground: both are cut to the growing shape,
+      // so the rule and the corners travel with the edge instead of waiting at the full size.
+      const ground = page.locator('.wait-panel > .wait-body')
+      expect(await ground.evaluate((el) => getComputedStyle(el).clipPath)).toBe('inset(0px round 9px)')
+      const [rim, inner] = [await box(panel), await box(ground)]
+      expect([inner.x - rim.x, inner.y - rim.y, rim.right - inner.right, rim.bottom - inner.bottom].map(Math.round)).toEqual([1, 1, 1, 1])
+      const cuts = await panel.evaluate((el) => [el.style.getPropertyValue('--from'), el.style.getPropertyValue('--from-in')].map((c) => c.replace(/ round .*/, '')))
+      expect(cuts[0]).toBe(cuts[1])
+      expect(await label().evaluate((el) => getComputedStyle(el.querySelector('svg')!).rotate)).toBe('-180deg')
+      expect(await label().getAttribute('aria-expanded')).toBe('true')
+      // The container wraps the count.
+      const [card, count] = [await box(panel), await box(label())]
+      expect(card.x <= count.x && card.right >= count.right && card.y <= count.y && card.bottom >= count.bottom - 1).toBe(true)
+      // Escape puts it away, back into the count.
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      expect(await label().getAttribute('aria-expanded')).toBe('false')
+
+      // Ten fast presses. Each turn starts the container's new motion from where it was at the press
+      // (read from the transition the browser makes, against the edge at the pointer going down),
+      // never from either end, and the tenth leaves it closed and gone.
+      await page.evaluate(() => {
+        const w = window as unknown as { flips: Array<[number | null, number]> }
+        const edge = (clip: string, el: Element) => parseFloat(/inset\(([\d.-]+)px/.exec(clip)?.[1] ?? '0') / el.getBoundingClientRect().height
+        let down: number | null = null
+        w.flips = []
+        document.addEventListener('pointerdown', () => { const el = document.querySelector('.wait-panel'); down = el ? edge(getComputedStyle(el).clipPath, el) : null }, true)
+        new MutationObserver((list) => {
+          for (const m of list) {
+            const el = m.target as HTMLElement
+            const run = el.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'clip-path') as CSSTransition | undefined
+            const from = run ? String((run.effect as KeyframeEffect).getKeyframes()[0]!['clipPath']) : getComputedStyle(el).clipPath
+            w.flips.push([down, edge(from, el)])
+          }
+        }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-open'] })
+      })
+      for (let i = 0; i < 10; i++) { await press(); await page.waitForTimeout(45) }
+      await panel.waitFor({ state: 'detached' })
+      const flips = await page.evaluate(() => (window as unknown as { flips: Array<[number | null, number]> }).flips)
+      expect(flips.length).toBeGreaterThanOrEqual(10)
+      for (const [down, from] of flips) if (down !== null) expect(Math.abs(from - down)).toBeLessThan(0.3)
+      expect(await label().getAttribute('aria-expanded')).toBe('false')
+      // Pressed an odd number of times it stays open, its rows there as before.
+      for (let i = 0; i < 9; i++) { await press(); await page.waitForTimeout(45) }
+      await expect.poll(() => shape(), { timeout: 3000 }).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
+      expect(await page.locator('.wait-panel .queue-row').count()).toBe(4)
+      // A press elsewhere puts it away.
+      await page.mouse.click(phone ? 200 : 700, 300)
+      await panel.waitFor({ state: 'detached' })
+      // With motion reduced it is there or not there, at once: nothing grows or turns.
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await press()
+      expect(await shape()).toEqual({ clip: 'inset(0px round 10px)', opacity: '1' })
+      expect(await panel.evaluate((el) => el.getAnimations({ subtree: true }).length + (el.closest('.send-strip')!.querySelector('.strip-count svg')!.getAnimations().length))).toBe(0)
+      expect(await panel.evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration))).toBe(0)
+      await press()
+      await panel.waitFor({ state: 'detached' })
+    } finally {
+      await context.close()
+    }
+  }
+}, 240_000)
 
 test.skipIf(!full)('tags: where each queued and fork message stands, after its time', async () => {
   // The phone first: the desktop walk goes on to change what the tags say.

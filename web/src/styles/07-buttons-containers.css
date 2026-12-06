@@ -336,8 +336,33 @@
   font: 800 11px/1 var(--font);
   font-style: normal;
 }
-/* A buttons message answered: the bot's one grey line in their place, "(edited)" on it. */
-.clicked-line .edited-tail {
-  display: inline;
-  margin: 0;
+/* A buttons message answered: in place of its buttons, one line a level up from Discord's grey
+   "clicked" line: a tick in the pressed button's colour, "Chose", the label bright, and when. */
+.clicked-marker {
+  --tone: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 20px;
+  margin: 2px 0 4px;
+  color: var(--text-muted);
+  font: 400 13px/18px var(--font);
 }
+.clicked-marker.primary { --tone: var(--accent); }
+.clicked-marker.success { --tone: var(--success-button); }
+.clicked-marker.danger { --tone: var(--danger-fill); }
+.clicked-marker > svg { flex: none; color: var(--tone); }
+.clicked-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-strong);
+  font-weight: 500;
+}
+.clicked-at {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.clicked-at::before { content: '· '; }

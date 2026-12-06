@@ -174,13 +174,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await pick(page, [png('big.png')])
       await expect.poll(() => page.locator('.upload-thumb.failed').count()).toBe(1)
       await page.unroute('**/client/uploads')
-      await page.route('**/client/uploads', (route) => route.abort())
+      // Refused, not unreached: a file that cannot reach the hub waits instead (outbox-files).
+      await page.route('**/client/uploads', (route) => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'This file is over the hub\'s size limit.' }) }))
       await pick(page, [png('lost.png')])
       await expect.poll(() => page.locator('.upload-thumb.failed').count()).toBe(2)
       await page.unroute('**/client/uploads')
       const reasons = page.locator('.footer > .upload-reasons')
       expect(await reasons.getAttribute('role')).toBe('alert')
-      expect(await reasons.locator('li').allInnerTexts()).toEqual(['big.png: The hub has no room left for this file.', "lost.png: Can't reach the hub. Check the connection and try again."])
+      expect(await reasons.locator('li').allInnerTexts()).toEqual(['big.png: The hub has no room left for this file.', "lost.png: This file is over the hub's size limit."])
       const [rowNow, why, boxNow] = [await rect(page, '.upload-row'), await rect(page, '.upload-reasons'), await rect(page, '.composer-box')]
       expect(why.y).toBeGreaterThanOrEqual(rowNow.bottom - 11)
       expect(why.bottom).toBeLessThanOrEqual(boxNow.y)
@@ -193,7 +194,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await still(page, `attach-${at}-failed`)
       // Remove, on the tile: the file goes and so does its line.
       await page.getByRole('button', { name: 'Remove big.png' }).tap()
-      await expect.poll(() => reasons.locator('li').allInnerTexts()).toEqual(["lost.png: Can't reach the hub. Check the connection and try again."])
+      await expect.poll(() => reasons.locator('li').allInnerTexts()).toEqual(["lost.png: This file is over the hub's size limit."])
       // Retry, on the tile: it uploads, and nothing is left to say.
       await page.getByRole('button', { name: 'Retry uploading lost.png' }).tap()
       await expect.poll(() => page.locator('.upload-row > .upload-thumb:not(.busy):not(.failed)').count()).toBe(2)
@@ -203,8 +204,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await page.locator('.composer .send').tap()
       await expect.poll(() => thumbs.count()).toBe(0)
       expect(await page.locator('.composer .mic').count()).toBe(1)
-      const { messages } = (await owner.json(`/client/channels/${id}/messages?limit=5`)) as { messages: Array<{ attachments: Array<{ filename: string; description?: string }> }> }
-      expect(messages.find((m) => m.attachments.length)!.attachments.map((x) => [x.filename, x.description])).toEqual([['renamed.png', 'the hub icon'], ['lost.png', undefined]])
+      // The box clears at once (the outbox has it); the hub has it a moment later.
+      const sentFiles = async () => ((await owner.json(`/client/channels/${id}/messages?limit=5`)) as { messages: Array<{ attachments: Array<{ filename: string; description?: string }> }> }).messages.find((m) => m.attachments.length)?.attachments.map((x) => [x.filename, x.description])
+      await expect.poll(sentFiles).toEqual([['renamed.png', 'the hub icon'], ['lost.png', undefined]])
       // Text alone brings Send too.
       await page.locator('.composer textarea').fill('and a line')
       expect(await page.locator('.composer .send').count()).toBe(1)
@@ -291,14 +293,14 @@ test.skipIf(!ready)('a wide touch screen has no hover: the failed tile writes it
   try {
     await visit(page, `${owner.origin}/#/c/${id}`)
     await page.getByPlaceholder(/^Message "?Slate/).waitFor()
-    await page.route('**/client/uploads', (route) => route.abort())
+    await page.route('**/client/uploads', (route) => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'This file is over the hub\'s size limit.' }) }))
     await pick(page, [png('lost.png')])
     const failed = page.locator('.composer-box .upload-tile.failed .upload-error')
     await failed.waitFor()
     await page.unroute('**/client/uploads')
     const reason = failed.locator('.upload-reason')
     expect(await reason.isVisible()).toBe(true)
-    expect(await reason.innerText()).toBe("Can't reach the hub. Check the connection and try again.")
+    expect(await reason.innerText()).toBe("This file is over the hub's size limit.")
     // All of it inside the tile's preview, above Retry.
     const inside = await failed.evaluate((el) => {
       const [outer, text, retry] = [el.closest('.upload-preview')!.getBoundingClientRect(), el.querySelector('.upload-reason')!.getBoundingClientRect(), el.querySelector('button')!.getBoundingClientRect()]

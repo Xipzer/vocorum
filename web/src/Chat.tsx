@@ -5,6 +5,7 @@ import { isMac } from './columns.ts'
 import { memo, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
+import { wasTitle } from './thread-names.ts'
 import { profileSheet } from './Profile.tsx'
 import { nameColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
@@ -656,6 +657,16 @@ const MessageItem = memo(function MessageItem({
   // Discord's highlight on a message that mentions the reader: their name, a role of theirs or
   // everyone, as the hub counts it. Not an agent's footer, which names them only to notify.
   const mentioned = !privateReply && !message.local && mentionsUser(message, me, myRoles) && !FOOTER.test(message.content)
+  // For the image viewer: who posted this and when, as the row names them, and the message's own Forward.
+  const posted = useMemo(
+    () => (privateReply || message.local ? undefined : {
+      name: authorName(bots, message.author, message.author.bot ? botName : null),
+      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, message.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />,
+      at: message.timestamp,
+      forward: () => setDialog('forward'),
+    }),
+    [privateReply, message.local, message.author, message.timestamp, bots, botName, users, icons],
+  )
   // Kimaki's errors start with a cross: they read red, and an actionable one gets a red band.
   // A waiting line whose controls are gone says when the retry was set for.
   const settled = message.author.bot && !resume ? waitLine(message.content.split('\n')[0] ?? '') : null
@@ -922,7 +933,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         ) : (
           message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
-            <div className="subtext clicked-line">clicked "{clicked}"{message.edited_timestamp && <span className="edited-tail" title={`Edited ${stamp(message.edited_timestamp)}`}> (edited)</span>}</div>
+            <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
         {editing === null && !receipt && message.edited_timestamp && clicked === null && (!message.author.bot || used) && (
@@ -934,7 +945,7 @@ const MessageItem = memo(function MessageItem({
         <Embeds embeds={embeds} ctx={ctx} />
         {recording && <VoiceMessage key={recording.url} url={recording.url} duration={recording.duration_secs ?? message.voice_note?.duration_secs} waveform={recording.waveform} />}
         {!recording && message.local_voice && <VoiceMessage key={message.local_voice.url} url={message.local_voice.url} duration={message.local_voice.duration_secs} waveform={message.local_voice.waveform} />}
-        <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} />
+        <Attachments attachments={spoken ? attachments.filter(a => a.id !== message.voice_note?.attachment_id && !/^(audio\/|application\/ogg)/i.test(a.content_type ?? '') && !/\.(ogg|opus|mp3|m4a|wav|webm)$/i.test(a.filename)) : attachments} ctx={ctx} posted={posted} />
         {message.sticker_items?.length ? <Stickers items={message.sticker_items} /> : null}
         {message.poll && <PollCard poll={message.poll} />}
         {linked.length > 0 && (
@@ -1272,6 +1283,21 @@ function usePanel(channelId: string, output: boolean) {
   const pin = pins.find((m) => m.author.bot)
   // Prefer the loaded copy: it carries live edits.
   return [pin ? (list?.find((m) => m.id === pin.id) ?? pin) : null, (ids: readonly string[]) => setPins((prev) => prev.filter((m) => !ids.includes(m.id)))] as const
+}
+
+// In place of a message's buttons once one was pressed and the bot answered (Discord shows a grey
+// "clicked" line): a tick in the pressed button's colour, "Chose", the label, and when.
+const CLICKED_TONE: Record<number, string> = { 1: 'primary', 3: 'success', 4: 'danger' }
+function ClickedMarker({ label, style, at }: { label: string; style?: number; at: string | null }) {
+  const tone = (style !== undefined && CLICKED_TONE[style]) || 'neutral'
+  return (
+    <div className={`clicked-marker ${tone}`}>
+      <Icon name="check" size={14} />
+      <span>Chose</span>
+      <span className="clicked-label">{label}</span>
+      {at && <time className="clicked-at" dateTime={at} title={stamp(at)}>{clock(at)}</time>}
+    </div>
+  )
 }
 
 // Look-alike posts folded behind the newest: "83 more like this".
@@ -1928,7 +1954,7 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`}>
+              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => isPhone() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -1941,10 +1967,12 @@ export function Chat({
             </div>
           )}
           <WorkingTitle channelId={channel.id}>
-            {((topic && !isThread) || (isThread && parent)) && (
+            {((topic && !isThread) || (isThread && (parent || channel.role_line))) && (
               <span className="chat-sub">
                 {isThread && parent && <span className="sub-parent">#{parent.name}</span>}
                 {topic && !isThread && <span className="sub-topic">{topic}</span>}
+                {/* A thread's role line stands where a channel's topic does. */}
+                {isThread && channel.role_line && <span className="sub-topic sub-role">{channel.role_line}</span>}
               </span>
             )}
           </WorkingTitle>

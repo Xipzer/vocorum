@@ -38,6 +38,7 @@ import { clearAsked, markAsked } from './board-asks.ts'
 import { profileSheet } from './Profile.tsx'
 import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
+import { wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
@@ -58,6 +59,7 @@ import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './t
 import { useLinkedList } from './linked-list.ts'
 import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
 import { drawn, rendered } from './perf.ts'
+import { waitsToRetry } from './retrying.ts'
 
 export function applyAccent(accent: string | null) {
   if (accent === 'pink') document.documentElement.dataset['accent'] = 'pink'
@@ -376,15 +378,21 @@ function InboxButton() {
   )
 }
 
-// Services on the hub machine: a count of what runs, red when something failed.
+// Services on the hub machine: the bell's control. A red count on its top-right corner for what
+// needs attention (failed or restarting), a green one on its bottom-right for what is healthy
+// (running, or a timer waiting for its time); each hidden at 0.
 function ServicesButton() {
   const services = useStore((d) => d.services)
   if (!services?.length) return null
   const failed = services.filter((s) => s.status === 'failed' || s.status === 'restarting').length
+  const healthy = services.filter((s) => s.status === 'running' || s.status === 'waiting').length
+  const label = ['Services', [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')].filter(Boolean).join(': ')
+  const count = (n: number) => (n > 99 ? '99+' : n)
   return (
-    <button className={`icon-button services-button${failed ? ' bad' : ''}`} onClick={() => sessionActions.services?.()} aria-label={failed ? `Services: ${failed} failed` : 'Services'} title="Services">
+    <button className="icon-button services-button" onClick={() => sessionActions.services?.()} aria-label={label} title="Services">
       <Icon name="server" />
-      {failed > 0 && <span className="num">{failed}</span>}
+      {failed > 0 && <span className={failed > 99 ? 'num capped' : 'num'}>{count(failed)}</span>}
+      {healthy > 0 && <span className={healthy > 99 ? 'num ok capped' : 'num ok'}>{count(healthy)}</span>}
     </button>
   )
 }
@@ -408,7 +416,7 @@ const navMs = () => {
   const token = getComputedStyle(document.documentElement).getPropertyValue('--nav').trim()
   return (parseFloat(token) || 0) * (token.endsWith('ms') ? 1 : 1000)
 }
-let navRun: { to: number; from: number; anims: Animation[]; end?: () => void } | null = null
+let navRun: { to: number; from: number; anims: Animation[]; end?: () => void; held?: boolean } | null = null
 // Where a running slide is now; it stops there and hands its place back.
 function navStop(): number | null {
   const run = navRun
@@ -422,8 +430,16 @@ function navStop(): number | null {
 }
 // `end` runs when the slide finishes or is cut short by another one. `pair` moves another two
 // the same way: a chat over the one before it (chat-stack.ts).
-function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }) {
-  if (navRun?.to === to && !end) return
+// `then`: what the slide shows is only said once it is over (the end of a swipe). Said at the
+// start, the page drew the list or the chat again while the slide was setting off, the slide's
+// first frame came after that and was most of the way there: on the iPhone a let-go moved
+// 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
+// (the next slide asked for to the same place lets it go, or a second passes).
+function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void) {
+  if (navRun?.to === to && !end) {
+    if (navRun.held) navStop()
+    return
+  }
   from = navStop() ?? from
   const root = document.documentElement
   const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
@@ -431,13 +447,22 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   const style = getComputedStyle(root)
   // The end of a swipe has less of the way to go and takes less time, never under half.
   const ms = navMs() * Math.max(0.5, Math.abs(to - from))
-  if (!list || !page || !(ms > 0) || from === to) return void end?.()
+  if (!list || !page || !(ms > 0) || from === to) {
+    end?.()
+    return void then?.()
+  }
   const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
   const [a, b] = [navFrame(from), navFrame(to)]
-  const run = { from, to, end, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  const run: NonNullable<typeof navRun> = { from, to, end, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
   navRun = run
   root.dataset['stack'] = ''
-  void Promise.all(run.anims.map((x) => x.finished)).then(() => navRun === run && navStop(), () => {})
+  void Promise.all(run.anims.map((x) => x.finished)).then(() => {
+    if (navRun !== run) return
+    if (!then) return void navStop()
+    run.held = true
+    then()
+    window.setTimeout(() => navRun === run && navStop(), 1000)
+  }, () => {})
 }
 
 // Phones, on the list: swipe left to bring the conversation behind it back in from the right,
@@ -500,8 +525,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
         delete root.dataset['stack']
       }
       if (motion() === 'auto') return void (done && onClose())
-      navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear)
-      if (done) onClose()
+      navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear, undefined, done ? onClose : undefined)
     }
     document.addEventListener('touchstart', down, { passive: true })
     document.addEventListener('touchmove', move, { passive: false })
@@ -697,8 +721,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
           clear()
           prior.remove()
         }, { top, under: prior })
-        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear)
-        if (done) onOpen()
+        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear, undefined, done ? onOpen : undefined)
       }
     }
     document.addEventListener('touchstart', down, { passive: true })
@@ -734,9 +757,9 @@ function WorkingAge({ session }: { session: SessionSummary }) {
 }
 
 // One mark at the edge. Activity picks its colour; unread picks the title weight.
-function threadMark(state: SessionSummary['state'] | undefined, unread: boolean) {
+function threadMark(state: SessionSummary['state'] | undefined, unread: boolean, retrying = false) {
   const activity = state === 'busy' || state === 'waiting' || state === 'failed' ? state : undefined
-  const description = [activity && STATE_LABEL[activity], unread && 'Unread messages'].filter(Boolean).join(', ')
+  const description = [activity && (retrying ? 'waiting to retry' : STATE_LABEL[activity]), unread && 'Unread messages'].filter(Boolean).join(', ')
   return { 'data-thread-row': '', 'data-thread-activity': activity, 'aria-description': description || undefined }
 }
 
@@ -746,14 +769,18 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   // Its own session: one changes with every message of its agent, and only this row shows it.
   const session = useSession(thread.id)
   const state = session?.state
-  const mark = threadMark(state, unread)
+  const retrying = waitsToRetry(session)
+  const mark = threadMark(state, unread, retrying)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
+  // Thread names that last: the first title on hover, the role under the name, a routine's mark.
+  const was = wasTitle(thread)
+  const role = thread.role_line?.trim() || null
   const press = usePress((at) => {
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet, (text) => store.notice(text)) : []
     onSheet({
       at,
       title,
-      subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? STATE_LABEL[state] : null].filter(Boolean).join(' · '),
+      subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
       badge: <i className={`st ${state ?? 'idle'}`} />,
       groups: [
         [{ label: 'Mark as read', icon: 'eye', run: () => store.markSeen(thread.id) }],
@@ -773,11 +800,13 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
     })
   })
   return (
-    <button data-nav={thread.id} {...mark} title={[title, mark['aria-description']].filter(Boolean).join('\n')} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}`} onClick={() => onOpen(thread.id)} {...press}>
+    <button data-nav={thread.id} {...mark} title={[title, role, was && `was: ${was}`, mark['aria-description']].filter(Boolean).join('\n')} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}${role ? ' has-role' : ''}`} onClick={() => onOpen(thread.id)} {...press}>
       {state === 'busy' && <MarkHalo/>}
       <span className="channel-name"><E>{title}</E></span>
+      {thread.lifecycle === 'routine' && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
       {state === 'busy' && session?.runStartedAt != null && <WorkingAge session={session} />}
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
+      {role && <span className="channel-role">{role}</span>}
     </button>
   )
 })
@@ -1382,7 +1411,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   const held = useStore((d) => d.held)
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   // Discord's Create Channel dialog, from the server menu.
-  const [creating, setCreating] = useState<{ guildId: string; category: boolean } | null>(null)
+  const [creating, setCreating] = useState<{ guildId: string; category: boolean; parent?: Channel } | null>(null)
   const [query, setQuery] = useState('')
   const [mask, changeMask] = useThreadFilter(state.me.id,guild)
   const filtering = mask !== ALL_MARKS
@@ -1702,6 +1731,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                   {category.name}
                 </PressButton>
               )}
+              {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. */}
+              {category && !drag && can(P.MANAGE_CHANNELS, category) && (
+                <button className="icon-button category-add" onClick={() => setCreating({ guildId: guild, category: false, parent: category })} aria-label="Create Channel" title="Create Channel">
+                  <Icon name="plus" size={16} />
+                </button>
+              )}
               {rows}
             </div>
           )
@@ -1717,7 +1752,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       {/* On the body: the sidebar is a containing block (contain: layout), so a backdrop left
           inside it would cover the list only and a click in the chat would not close the menu. */}
       {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
-      {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} onClose={() => setCreating(null)} />}
+      {creating && <CreateChannelDialog guildId={creating.guildId} category={creating.category} parent={creating.parent} onClose={() => setCreating(null)} />}
     </nav>
   )
 }
@@ -1962,7 +1997,12 @@ function Main() {
   const back = () => {
     let to = chatStack.pop()
     while (to && to === current) to = chatStack.pop()
-    if (!to) return setDrawer(true)
+    // Back to the list: the slide sets off at once with the page as it is, and the list is said
+    // open once it is over (navSlide's then), so its first frame is not held up by the redraw.
+    if (!to) {
+      if (isPhone() && motion() !== 'auto' && !navScrolls() && !navRun && document.querySelector('.app > .chat')) return navSlide(0, 1, undefined, undefined, () => setDrawer(true))
+      return setDrawer(true)
+    }
     const chat = document.querySelector<HTMLElement>('.app > .chat')
     const over = chat && motion() !== 'auto' ? ghost(chat) : undefined
     if (over) show(over, 40)

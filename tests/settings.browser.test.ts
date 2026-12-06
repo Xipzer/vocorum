@@ -402,6 +402,21 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   await code.waitFor()
   expect((await code.textContent())?.trim().length).toBeGreaterThanOrEqual(6)
   await dialog(page).locator('.settings-member', { hasText: 'sam' }).waitFor()
+  // Welcome is one row's action among many: the neutral fill, not the accent, in both themes.
+  const welcome = dialog(page).locator('.settings-member', { hasText: 'sam' }).getByRole('button', { name: 'Welcome' })
+  await page.mouse.move(1, 1)
+  for (const theme of ['vocorum', 'og']) {
+    await page.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await expect.poll(() => welcome.evaluate((el) => {
+      const probe = document.createElement('div')
+      probe.style.background = 'var(--button-fill, var(--fill-control-hover))'
+      el.parentElement!.append(probe)
+      const pair = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor]
+      probe.remove()
+      return pair[0] === pair[1] ? 'same' : pair.join(' vs ')
+    }), { message: theme }).toBe('same')
+  }
+  await page.evaluate(() => delete document.documentElement.dataset['theme'])
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
 })

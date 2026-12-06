@@ -26,6 +26,10 @@ describe('deriveState', () => {
     // Disabled after the press: nothing to resume, nothing asked.
     const spent = bot('✗ ECONNREFUSED', { components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Resume', custom_id: 'run-resume:1:network', disabled: true }] }] }, 2)
     expect(deriveState([owner('do it', 10), spent], OWNER, { now: NOW }).state).not.toBe('waiting')
+    // A run that will be tried again by itself is failed and says so; any other cause does not.
+    const waiting = bot('Rate limited: trying again at 21:40', { components: resume('run-resume:1:wait') }, 2)
+    expect(deriveState([owner('do it', 10), waiting], OWNER, { now: NOW })).toMatchObject({ state: 'failed', retrying: true })
+    expect(deriveState([owner('do it', 10), failure], OWNER, { now: NOW })).not.toHaveProperty('retrying')
   })
 
   test('a message sent to fork never makes this thread busy; a queued one only once its bot delivered it', () => {

@@ -6,6 +6,7 @@ import { createContext, useContext, useMemo, useRef, useState, type CSSPropertie
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
+import { tableShape } from './table-columns.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { emojify } from './emoji.tsx'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
@@ -160,9 +161,8 @@ function accentBar(accent: number | null | undefined): string | null {
 }
 
 // Groups of "**Label** value" lines split by separators, with the same labels in each
-// group, read better side by side: one table instead of a tall stack (Discord shows the
-// stack). Titled groups become rows; untitled groups become columns headed by their
-// first value.
+// group, are a table (Kimaki's, which Discord shows as the stack). Titled groups become rows;
+// untitled groups are records, drawn as a grid or left as cards by tableShape.
 function comparison(children: Component[]): { head: string[]; rows: Array<[string, string[]]> } | null {
   const groups: Array<NonNullable<ReturnType<typeof keyValueBlock>>> = []
   for (const [i, c] of children.entries()) {
@@ -179,8 +179,12 @@ function comparison(children: Component[]): { head: string[]; rows: Array<[strin
   if (groups.some((g) => g.rows.length !== labels.length || g.rows.some(([label], j) => label !== labels[j]))) return null
   const titled = groups.every((g) => g.title)
   if (titled) return { head: ['', ...labels], rows: groups.map((g) => [g.title!, g.rows.map(([, v]) => v)]) }
-  if (groups.some((g) => g.title) || labels.length < 2 || groups.length > 4) return null
-  return { head: [labels[0]!, ...groups.map((g) => g.rows[0]![1])], rows: labels.slice(1).map((label, j) => [label, groups.map((g) => g.rows[j + 1]![1])]) }
+  if (groups.some((g) => g.title) || labels.length < 2) return null
+  // Untitled groups are records: a row each in the grid, or left as the cards they came as
+  // (tableShape). Never a column each.
+  const records = groups.map((g) => g.rows.map(([, value]) => value))
+  if (tableShape(labels, records) === 'cards') return null
+  return { head: labels, rows: records.map((r) => [r[0]!, r.slice(1)]) }
 }
 
 // Whether an address is this attachment: its URL, its name as attachment://, or its id in the path.

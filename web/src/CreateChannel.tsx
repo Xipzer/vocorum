@@ -18,7 +18,7 @@ const TYPES = [
 ] as const
 type TypeId = (typeof TYPES)[number]['id']
 
-export function CreateChannelDialog({ guildId, category = false, onClose }: { guildId: string; category?: boolean; onClose: () => void }) {
+export function CreateChannelDialog({ guildId, category = false, parent, onClose }: { guildId: string; category?: boolean; /** The category the new channel goes in: its "+" opened this. */ parent?: { id: string; name?: string }; onClose: () => void }) {
   const [name, setName] = useState('')
   const [type, setType] = useState<TypeId>('0')
   const [secret, setSecret] = useState(false)
@@ -36,7 +36,7 @@ export function CreateChannelDialog({ guildId, category = false, onClose }: { gu
     const me = store.data.state?.me.id ?? ''
     // Private: @everyone can't view it, you can; roles and members are added in its Permissions.
     const permission_overwrites = secret ? [{ id: guildId, type: 0 as const, allow: '0', deny: String(P.VIEW_CHANNEL) }, { id: me, type: 1 as const, allow: String(P.VIEW_CHANNEL), deny: '0' }] : undefined
-    api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), permission_overwrites }).then(
+    api.createChannel(guildId, { name: name.trim(), type: category ? 4 : (Number(type) as 0 | 2 | 5 | 15), ...(parent && !category && { parent_id: parent.id }), permission_overwrites }).then(
       (channel) => {
         store.apply('CHANNEL_CREATE', channel)
         if (!open.current) return
@@ -52,6 +52,7 @@ export function CreateChannelDialog({ guildId, category = false, onClose }: { gu
   return (
     <Dialog
       title={`Create ${what}`}
+      sub={parent && !category ? `in ${parent.name ?? ''}` : undefined}
       className="create-channel"
       onClose={onClose}
       onSubmit={create}

@@ -30,3 +30,40 @@ test('cell text drops markdown marks', () => {
   expect(cellText('_about_ 12')).toBe('about 12')
   expect(cellText('snake_case_name')).toBe('snake_case_name')
 })
+
+// Which way a table of records reads: Discord's cards (a card per record) or the grid (a row per record).
+import { gridWidth, tableShape } from '../web/src/table-columns.ts'
+
+const records = (n: number, fields: string[], cell = (i: number, j: number) => `${i}${j}`) => Array.from({ length: n }, (_, i) => fields.map((_, j) => cell(i, j)))
+
+test('a handful of records with several fields stay as cards; a list to run the eye down is the grid', () => {
+  // Three machines, three fields.
+  const machines = ['Machine', 'Threads found', 'Titles the hub added']
+  expect(tableShape(machines, [['Workstation', '63', '53'], ['Laptop', '2', '2'], ['Server', '5', '5']])).toBe('cards')
+  expect(tableShape(machines, records(4, machines))).toBe('cards')
+  expect(tableShape(machines, records(5, machines))).toBe('grid')
+  // Ten years of figures: the grid, however many fields.
+  const years = ['Year', 'CAGR', 'Vol', 'Sharpe', 'MaxDD', 'WinRate']
+  expect(tableShape(years, records(10, years, (i, j) => (j ? '+1.06%' : String(2017 + i))))).toBe('grid')
+})
+
+test('two fields are a list of pairs: always the grid, from two records up; one record is a card', () => {
+  const pairs = ['Per 100g', 'Value']
+  expect(tableShape(pairs, [['Calories', '123'], ['Protein', '11.8g (high)']])).toBe('grid')
+  expect(tableShape(pairs, records(12, pairs))).toBe('grid')
+  expect(tableShape(pairs, [['Calories', '123']])).toBe('cards')
+  expect(tableShape(['Machine', 'Threads', 'Titles'], [['Workstation', '63', '53']])).toBe('cards')
+})
+
+test('five to eight records whose grid would be too wide for the chat stay as cards; more than eight are the grid', () => {
+  const fields = ['Setup', 'What you get', 'Verdict', 'Next step']
+  const long = (i: number, j: number) => (j ? 'A sentence long enough to wrap in its column, about sixty characters' : `Setup number ${i}`)
+  expect(gridWidth(fields, records(6, fields, long))).toBeGreaterThan(110)
+  expect(tableShape(fields, records(6, fields, long))).toBe('cards')
+  expect(tableShape(fields, records(8, fields, long))).toBe('cards')
+  expect(tableShape(fields, records(9, fields, long))).toBe('grid')
+  // The same six records with short cells fit: the grid.
+  expect(tableShape(fields, records(6, fields))).toBe('grid')
+  // Marks do not count towards the width: "**4.2%**" is four characters.
+  expect(gridWidth(['A', 'B'], [['**4.2%**', '`x`']])).toBe(4 + 3 + 1 + 3)
+})
