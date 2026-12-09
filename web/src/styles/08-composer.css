@@ -289,6 +289,7 @@
   }
   /* Only the rail showing: the panel shrinks to your avatar. */
   html[data-side-collapsed='true'] .user-panel-name,
+  html[data-side-collapsed='true'] .user-panel > .scheduled-button,
   html[data-side-collapsed='true'] .user-panel > .services-button {
     display: none;
   }

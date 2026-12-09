@@ -1,6 +1,6 @@
-// Overview, Mentions and Scheduled cover every server, so they sit on the rail between the
-// line under Direct messages and a second line above the servers, not at the top of one
-// server's channel list. Mentions lists every server's, each marked with its server, with a
+// Overview and Mentions cover every server, so they sit on the rail between the line under
+// Direct messages and a second line above the servers, not at the top of one server's channel
+// list. Scheduled, which asks nothing of him, is a button in the user panel beside Services. Mentions lists every server's, each marked with its server, with a
 // chooser to narrow it to one.
 // FOLD_SHOTS=before|after takes the stills for the pair (fold-kit.ts).
 
@@ -51,21 +51,21 @@ const entry = (p: Page, name: string) => rail(p).locator(`.rail-global[aria-labe
 // What the rail shows, top to bottom: each icon's name, and the line as "|".
 const order = (p: Page) => rail(p).evaluate((el) => [...el.children].map((c) => (c.classList.contains('rail-line') ? '|' : (c.getAttribute('aria-label') ?? '').split(',')[0])))
 
-test.skipIf(!behaviour)('the rail: Direct messages, a line, Overview, Mentions, Scheduled, a line, then the servers', async () => {
+test.skipIf(!behaviour)('the rail: Direct messages, a line, Overview, Mentions, a line, then the servers; Scheduled in the user panel', async () => {
   const p = await open()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await entry(p, 'Scheduled').locator('.rail-badge').waitFor()
+  await p.locator('.user-panel > .scheduled-button').locator('.count-badge').waitFor()
   // Two lines: main's under Direct messages, and the new one between the global entries and the servers.
   const names = await order(p)
-  expect(names.slice(0, 6)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', 'Scheduled', '|'])
-  expect(names.slice(6)).toEqual([f.hub.options.config.guildName, 'Friends'])
+  expect(names.slice(0, 5)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', '|'])
+  expect(names.slice(5)).toEqual([f.hub.options.config.guildName, 'Friends'])
   // The counts stay on the icons: three need him (the demo's own question and two more), a
   // mention in each server, two routines (grey).
   await expect.poll(() => entry(p, 'Overview').locator('.rail-badge').textContent()).toBe('3')
   await expect.poll(() => entry(p, 'Mentions').locator('.rail-badge').textContent()).toBe('2')
   expect(await entry(p, 'Overview').getAttribute('aria-label')).toBe('Overview, 3 need you')
-  expect(await entry(p, 'Scheduled').locator('.rail-badge').textContent()).toBe('2')
-  expect(await entry(p, 'Scheduled').locator('.rail-badge').getAttribute('class')).toContain('quiet')
+  expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').textContent()).toBe('2')
+  expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').getAttribute('class')).toContain('quiet')
   // Gone from the channel list, which now starts with the server's own rows.
   for (const name of ['Overview', 'Mentions', 'Scheduled']) expect(await p.locator('.channel-list .channel-name', { hasText: new RegExp(`^${name}$`) }).count()).toBe(0)
   const gap = await p.locator('.channel-list').evaluate((list) => (list.querySelector('.category, .channel') as HTMLElement).getBoundingClientRect().top - list.getBoundingClientRect().top)
@@ -85,10 +85,9 @@ test.skipIf(!behaviour)('rail entries: their routes, the selected pill, the shor
   await entry(p, 'Mentions').click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/inbox')
   await expect.poll(active).toMatch(/^Mentions/)
-  // Scheduled is a panel: picked while it is open.
-  await entry(p, 'Scheduled').click()
+  // Scheduled is a panel, opened from the user panel; the rail keeps its pick.
+  await p.locator('.user-panel > .scheduled-button').click()
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
-  await expect.poll(active).toMatch(/^Scheduled/)
   await p.keyboard.press('Escape')
   await expect.poll(active).toMatch(/^Mentions/)
   // A link straight to a route picks its icon.
@@ -129,8 +128,8 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   const p = await open('phone')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header .icon-button.menu').click()
-  await entry(p, 'Scheduled').locator('.rail-badge').waitFor()
-  expect((await order(p)).slice(0, 6)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', 'Scheduled', '|'])
+  await p.locator('.user-panel > .scheduled-button').waitFor()
+  expect((await order(p)).slice(0, 5)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', '|'])
   await entry(p, 'Mentions').click()
   await p.locator('.chat-title', { hasText: 'Mentions' }).waitFor()
   await expect.poll(() => p.locator('.sidebar.open').count()).toBe(0)
@@ -140,7 +139,7 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
 // The pair: the same moments on main and on this branch.
 async function scheduled(p: Page) {
   const row = p.locator('.channel.overview-row', { hasText: 'Scheduled' })
-  await (await row.count() ? row : entry(p, 'Scheduled')).click()
+  await (await row.count() ? row : p.locator('.user-panel > .scheduled-button')).click()
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
 }
 

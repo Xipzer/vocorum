@@ -577,7 +577,7 @@
   }
 }
 
-/* Send: Discord's rounded square in the theme's accent (blurple in OG), a filled arrow on
+/* Send: Discord's rounded square in the theme's accent (blurple in Dark), a filled arrow on
    it. Phones: 36pt in the 44pt slot, as on iPhone; desktop keeps the 32px control. */
 .composer {
   position: relative;

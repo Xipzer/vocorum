@@ -92,12 +92,12 @@ const openServerSettings = async (p: Page) => {
   await p.locator('.sheet-item', { hasText: 'Server settings' }).click()
   await dialog(p, 'Server settings').waitFor()
 }
-// A button's fill against the token it should wear, in the Vocorum theme and in OG (buttons ease
+// A button's fill against the token it should wear, in the Vocorum theme and in Dark (buttons ease
 // their fill, so each theme is polled).
 async function expectFill(p: Page, button: Locator, value: string) {
   await p.mouse.move(1, 1)
-  for (const theme of ['vocorum', 'og']) {
-    await p.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await p.evaluate((th) => { if (th === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await expect.poll(() => button.evaluate((el, value) => {
       const probe = document.createElement('div')
       probe.style.background = value
@@ -151,7 +151,7 @@ test.skipIf(!ready)('settings: a secret is added by name, shown only after the p
   await dialog(page).waitFor({ state: 'detached' })
 })
 
-test.skipIf(!ready)('settings: the OG theme gives the chat Discord’s colour, survives a reload, and Vocorum comes back', async () => {
+test.skipIf(!ready)('settings: the Dark theme gives the chat Discord’s colour, survives a reload, and Vocorum comes back', async () => {
   await page.locator('.sidebar .channel', { hasText: 'kimaki' }).first().click()
   await page.locator('section.chat .chat-header').waitFor()
   const chat = () => page.locator('section.chat:has(.chat-header)').first().evaluate((e) => getComputedStyle(e).backgroundColor)
@@ -161,23 +161,23 @@ test.skipIf(!ready)('settings: the OG theme gives the chat Discord’s colour, s
   await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
   const themes = dialog(page).getByRole('radiogroup', { name: 'Theme' })
   await expect.poll(() => themes.getByRole('radio', { name: 'Vocorum' }).isChecked()).toBe(true)
-  await themes.getByText('OG', { exact: true }).click()
-  await expect.poll(() => themes.getByRole('radio', { name: 'OG' }).isChecked()).toBe(true)
-  // The accent choice belongs to the Vocorum theme.
-  await expect(dialog(page).getByRole('radiogroup', { name: 'Accent colour' }).count()).resolves.toBe(0)
+  await themes.getByText('Dark', { exact: true }).click()
+  await expect.poll(() => themes.getByRole('radio', { name: 'Dark' }).isChecked()).toBe(true)
+  // The accent is its own choice in every theme; with none made, Dark's is Discord's.
+  expect(await dialog(page).getByRole('radiogroup', { name: 'Accent colour' }).getByRole('radio', { name: 'Blurple' }).getAttribute('aria-checked')).toBe('true')
   await page.keyboard.press('Escape')
   await dialog(page).waitFor({ state: 'detached' })
   await expect.poll(chat).toBe('rgb(26, 26, 30)')
 
   await page.reload()
   await page.locator('section.chat .chat-header').waitFor()
-  expect(await page.evaluate(() => document.documentElement.dataset['theme'])).toBe('og')
+  expect(await page.evaluate(() => document.documentElement.dataset['theme'])).toBe('dark')
   await expect.poll(chat).toBe('rgb(26, 26, 30)')
-  // Applied before any app script runs: with the bundle blocked, the page is already OG.
+  // Applied before any app script runs: with the bundle blocked, the page is already Dark.
   const bare = await context.newPage()
   await bare.route('**/assets/*.js', (r) => r.abort())
   await bare.goto(origin)
-  expect(await bare.evaluate(() => [document.documentElement.dataset['theme'], getComputedStyle(document.getElementById('root')!).backgroundColor])).toEqual(['og', 'rgb(18, 18, 20)'])
+  expect(await bare.evaluate(() => [document.documentElement.dataset['theme'], getComputedStyle(document.getElementById('root')!).backgroundColor])).toEqual(['dark', 'rgb(18, 18, 20)'])
   await bare.close()
 
   await openSettings(page)
@@ -340,8 +340,8 @@ test.skipIf(!ready)('settings search lights the matched words in the nav and in 
   expect(await paint('.settings-layer .settings-content')).not.toBe('rgba(0, 0, 0, 0)')
   expect(await paint('.sidebar')).toBe('rgba(0, 0, 0, 0)')
   fs.mkdirSync(shots, { recursive: true })
-  for (const theme of ['vocorum', 'og']) {
-    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await page.waitForTimeout(150)
     await page.screenshot({ path: path.join(shots, `settings-search-lit-${theme}.png`) })
   }
@@ -363,18 +363,41 @@ test.skipIf(!ready)('settings nav: the open page’s sections are nested under i
   const names = await user.locator('.settings-content .settings-heading').allInnerTexts()
   await expect.poll(() => sub.locator('.settings-subnav-item').allInnerTexts()).toEqual(names)
   expect(names.length).toBeGreaterThan(1)
-  expect(await sub.evaluate((el) => el.previousElementSibling?.getAttribute('aria-current'))).toBe('page')
+  expect(await sub.evaluate((el) => el.parentElement!.previousElementSibling?.getAttribute('aria-current'))).toBe('page')
   const current = () => sub.locator('[aria-current="location"]').innerText()
   expect(await current()).toBe(names[0])
-  // Measured on Discord: rows 28 high at a 36 pitch, the beam 2 by 20 beside the current row, under the page's icon.
+  // Measured on Discord (settings-nav.md): rows of one 20 line at a 36 pitch, 8 above the first and
+  // below the last; the text at the page label's x, regular weight; one track 2 wide and
+  // 36 x N - 16 tall under the page's icon; the beam 2 by 20 beside the current row.
+  // Picked here, the list opens (height, then a fade): measured once it has.
+  await sub.evaluate((el) => Promise.all(el.parentElement!.getAnimations({ subtree: true }).map((a) => a.finished)))
   const geometry = () => sub.evaluate((el) => {
+    const parent = el.parentElement!.previousElementSibling!
     const beam = el.querySelector('.settings-beam')!.getBoundingClientRect()
+    const track = getComputedStyle(el, '::before')
     const rows = [...el.querySelectorAll('.settings-subnav-item')].map((r) => r.getBoundingClientRect())
+    const text = el.querySelector('.settings-subnav-item span')!.getBoundingClientRect()
     const now = el.querySelector('[aria-current="location"]')!.getBoundingClientRect()
-    const icon = el.previousElementSibling!.querySelector('svg')!.getBoundingClientRect()
-    return { beam: [Math.round(beam.width), Math.round(beam.height)], row: Math.round(rows[0]!.height), pitch: Math.round(rows[1]!.top - rows[0]!.top), centred: Math.abs(beam.top + beam.height / 2 - (now.top + now.height / 2)) < 1, underIcon: Math.abs(beam.left + beam.width / 2 - (icon.left + icon.width / 2)) < 1 }
+    const icon = parent.querySelector('svg')!.getBoundingClientRect()
+    const label = parent.querySelector('span')!.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return {
+      beam: [Math.round(beam.width), Math.round(beam.height)], row: Math.round(rows[0]!.height), pitch: Math.round(rows[1]!.top - rows[0]!.top),
+      pad: [Math.round(rows[0]!.top - box.top), Math.round(box.bottom - rows.at(-1)!.bottom)],
+      track: [parseFloat(track.width), Math.round(box.height - parseFloat(track.top) - parseFloat(track.bottom)) === 36 * rows.length - 16],
+      textX: Math.round(text.left - label.left), weight: getComputedStyle(el.querySelector('.settings-subnav-item')!).fontWeight,
+      centred: Math.abs(beam.top + beam.height / 2 - (now.top + now.height / 2)) < 1, underIcon: Math.abs(beam.left + beam.width / 2 - (icon.left + icon.width / 2)) < 1,
+    }
   })
-  expect(await geometry()).toEqual({ beam: [2, 20], row: 28, pitch: 36, centred: true, underIcon: true })
+  expect(await geometry()).toEqual({ beam: [2, 20], row: 20, pitch: 36, pad: [8, 8], track: [2, true], textX: 0, weight: '400', centred: true, underIcon: true })
+  // Colours: the theme's faint text at rest, its strong text when current; no fill on either.
+  await page.mouse.move(0, 0)
+  const colours = await sub.evaluate((el) => {
+    const [a, b] = [el.querySelector('.settings-subnav-item:not([aria-current])')!, el.querySelector('[aria-current="location"]')!].map((x) => getComputedStyle(x))
+    const token = (n: string) => { const i = document.createElement('i'); i.style.color = `var(${n})`; el.append(i); const c = getComputedStyle(i).color; i.remove(); return c }
+    return [a!.color === token('--text-faint'), b!.color === token('--text-strong'), a!.backgroundColor, b!.backgroundColor]
+  })
+  expect(colours).toEqual([true, true, 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'])
   // A click takes the beam there and scrolls the page to that section.
   const last = names.length - 1
   await sub.locator('.settings-subnav-item').nth(last).click()
@@ -387,9 +410,113 @@ test.skipIf(!ready)('settings nav: the open page’s sections are nested under i
   await expect.poll(current).toBe(names[0])
   // Another page: its own sections, the beam at its first.
   await user.locator('.settings-nav-item', { hasText: /^Accessibility$/ }).click()
-  await expect.poll(() => user.locator('.settings-subnav').count().then((n) => (n ? user.locator('.settings-subnav').evaluate((el) => el.previousElementSibling?.textContent) : 'Accessibility'))).toBe('Accessibility')
+  await expect.poll(() => user.locator('.settings-subnav').count().then((n) => (n ? user.locator('.settings-subnav').evaluate((el) => el.parentElement!.previousElementSibling?.textContent) : 'Accessibility'))).toBe('Accessibility')
+  // Picked here, its sections open (height, then a fade); the page settings opened on did not.
+  if (await user.locator('.settings-subnav').count()) expect(await user.locator('.settings-subnav-wrap').evaluate((w) => w.classList.contains('opening'))).toBe(true)
   await page.keyboard.press('Escape')
   await user.waitFor({ state: 'detached' })
+})
+
+test.skipIf(!ready)('settings: the accent is a row of round swatches (six presets, then Custom), its own choice in every theme, kept across a reload and applied before the app', async () => {
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  const group = dialog(page).getByRole('radiogroup', { name: 'Accent colour' })
+  const ring = () => group.getByRole('radio', { checked: true }).getAttribute('aria-label')
+  const tokens = () => page.evaluate(() => {
+    const s = document.documentElement.style
+    return [document.documentElement.dataset['accent'] ?? null, s.getPropertyValue('--accent'), s.getPropertyValue('--accent-rgb'), s.getPropertyValue('--accent-ink'), localStorage.getItem('accentColour')]
+  })
+  // One row of round swatches of one size; nothing chosen: the ring is on the Vocorum theme's own cyan.
+  expect(await group.getByRole('radio').evaluateAll((all) => all.map((r) => r.getAttribute('aria-label')))).toEqual(['Blurple', 'Cyan', 'Pink', 'Green', 'Violet', 'White', 'Custom'])
+  expect(await group.getByRole('radio').evaluateAll((all) => { const r = all.map((x) => x.getBoundingClientRect()); return [new Set(r.map((x) => Math.round(x.top))).size, new Set(r.map((x) => `${Math.round(x.width)}x${Math.round(x.height)}`)).size, getComputedStyle(all[0]!).borderRadius] })).toEqual([1, 1, '50%'])
+  expect(await ring()).toBe('Cyan')
+  expect(await tokens()).toEqual([null, '', '', '', null])
+  expect(await dialog(page).getByRole('textbox', { name: 'Accent colour: hex' }).count()).toBe(0)
+  // Blurple, with white ink.
+  await group.getByRole('radio', { name: 'Blurple' }).click()
+  expect(await tokens()).toEqual(['blurple', '#5865f2', '88 101 242', '#ffffff', 'blurple'])
+  // It is a choice of its own: it stays under the other theme, and ours can be picked there.
+  const themes = dialog(page).getByRole('radiogroup', { name: 'Theme' })
+  await themes.getByText('Dark', { exact: true }).click()
+  expect(await ring()).toBe('Blurple')
+  await group.getByRole('radio', { name: 'Pink' }).click()
+  expect(await tokens()).toEqual(['pink', '#ff2e88', '255 46 136', '#0a0a0d', 'pink'])
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--busy-rgb').trim())).toBe('0 210 255')
+  await themes.getByText('Vocorum', { exact: true }).click()
+  expect(await ring()).toBe('Pink')
+  // Green (the go buttons' own), white ink.
+  await group.getByRole('radio', { name: 'Green' }).click()
+  expect(await tokens()).toEqual(['green', '#028546', '2 133 70', '#ffffff', 'green'])
+  // Custom, last: the hex field shows only now; a colour typed as hex.
+  await group.getByRole('radio', { name: 'Custom' }).click()
+  const hex = dialog(page).getByRole('textbox', { name: 'Accent colour: hex' })
+  await hex.fill('7cfc00')
+  expect(await tokens()).toEqual(['custom', '#7cfc00', '124 252 0', '#0a0a0d', '#7cfc00'])
+  expect(await ring()).toBe('Custom')
+  if (process.env['HUB_SCREENSHOTS']) {
+    // Shot through the picker itself, so its tiles and ticks are the theme on screen.
+    for (const theme of ['Vocorum', 'Dark']) {
+      await themes.getByText(theme, { exact: true }).click()
+      await dialog(page).getByRole('heading', { name: 'Accent colour' }).scrollIntoViewIfNeeded()
+      await page.waitForTimeout(150)
+      await page.screenshot({ path: path.join(shots, `accent-custom-${theme.toLowerCase()}.png`) })
+    }
+    await themes.getByText('Vocorum', { exact: true }).click()
+  }
+  // Kept, and applied before any app script runs.
+  const bare = await context.newPage()
+  await bare.route('**/assets/*.js', (r) => r.abort())
+  await bare.goto(origin)
+  expect(await bare.evaluate(() => [document.documentElement.dataset['accent'], document.documentElement.style.getPropertyValue('--accent'), document.documentElement.style.getPropertyValue('--accent-rgb'), document.documentElement.style.getPropertyValue('--accent-ink')])).toEqual(['custom', '#7cfc00', '124 252 0', '#0a0a0d'])
+  await bare.close()
+  // A preset closes Custom; "Use the theme's colour" goes back to following the theme, with nothing stored.
+  await group.getByRole('radio', { name: 'Violet' }).click()
+  expect(await hex.count()).toBe(0)
+  if (process.env['HUB_SCREENSHOTS']) {
+    for (const theme of ['Vocorum', 'Dark']) {
+      await themes.getByText(theme, { exact: true }).click()
+      await page.waitForTimeout(150)
+      await page.screenshot({ path: path.join(shots, `accent-presets-${theme.toLowerCase()}.png`) })
+    }
+    // A swatch's name shows as the app's tooltip, as Discord's colour swatches do.
+    await group.getByRole('radio', { name: 'Green' }).hover()
+    await page.locator('.tip', { hasText: 'Green' }).waitFor()
+    await page.screenshot({ path: path.join(shots, 'accent-tooltip-dark.png') })
+    await themes.getByText('Vocorum', { exact: true }).click()
+  }
+  // Each swatch is named: its accessible name and, on hover, the app's tooltip.
+  await group.getByRole('radio', { name: 'White' }).hover()
+  await page.locator('.tip', { hasText: 'White' }).waitFor()
+  await dialog(page).getByRole('button', { name: 'Use the theme’s colour' }).click()
+  expect(await tokens()).toEqual([null, '', '', '', null])
+  expect(await ring()).toBe('Cyan')
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+})
+
+test.skipIf(!ready)('settings: an accent picked before it became its own choice (the old key) still means Vocorum only: such a device stays blurple under the other theme', async () => {
+  const rgb = () => page.evaluate(() => [document.documentElement.dataset['accent'] ?? null, document.documentElement.style.getPropertyValue('--accent'), getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim()])
+  for (const old of ['cyan', 'pink']) {
+    await page.evaluate((v) => { localStorage.setItem('accent', v); localStorage.setItem('theme', 'dark') }, old)
+    await page.reload()
+    await page.locator('.sidebar').waitFor()
+    // Nothing set over the theme: its own blurple.
+    expect((await rgb()).slice(1)).toEqual(['', '88 101 242'])
+    await page.evaluate(() => localStorage.removeItem('theme'))
+    await page.reload()
+    await page.locator('.sidebar').waitFor()
+    expect(await rgb()).toEqual(old === 'pink' ? ['pink', '', '255 46 136'] : [null, '', '0 210 255'])
+  }
+  // With the old pink, the picker's ring is on Pink under Vocorum; a pick there spends the old key.
+  await openSettings(page)
+  await dialog(page).getByRole('button', { name: 'Appearance', exact: true }).click()
+  const group = dialog(page).getByRole('radiogroup', { name: 'Accent colour' })
+  expect(await group.getByRole('radio', { checked: true }).getAttribute('aria-label')).toBe('Pink')
+  await group.getByRole('radio', { name: 'Cyan' }).click()
+  expect(await page.evaluate(() => [localStorage.getItem('accent'), localStorage.getItem('accentColour')])).toEqual([null, 'cyan'])
+  await dialog(page).getByRole('button', { name: 'Use the theme’s colour' }).click()
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
 })
 
 test.skipIf(!ready)('settings: Esc in the search field clears a query first, then closes', async () => {
@@ -493,6 +620,57 @@ const state = async (p: Page) => {
   return response.json()
 }
 
+test.skipIf(!ready)('roles: a role row’s right-click menu has Edit, Duplicate, Delete (which asks first) and Copy ID; @everyone has Edit and Copy ID', async () => {
+  await openServerSettings(page)
+  await dialog(page).getByRole('button', { name: 'Roles', exact: true }).click()
+  await dialog(page).getByRole('button', { name: 'Create role' }).click()
+  await dialog(page).getByRole('heading', { name: 'new role' }).waitFor()
+  await dialog(page).locator('.settings-back').click()
+  const roles = dialog(page).getByRole('region', { name: 'Roles' })
+  const rows = (name: string) => roles.locator('.settings-channel', { hasText: name })
+  await rows('new role').first().waitFor()
+  const items = () => page.locator('.sheet-item, [role="menuitem"]').allInnerTexts().then((t) => t.map((x) => x.trim()))
+  await rows('new role').first().click({ button: 'right' })
+  await expect.poll(items).toEqual(['Edit', 'Duplicate', 'Delete', 'Copy ID'])
+  if (process.env['HUB_SCREENSHOTS']) for (const theme of ['vocorum', 'og']) {
+    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.waitForTimeout(150)
+    await page.screenshot({ path: path.join(shots, `role-menu-${theme}.png`) })
+  }
+  await page.evaluate(() => delete document.documentElement.dataset['theme'])
+  // Duplicate: a second role with the same name, colour and permissions.
+  await page.locator('.sheet-item, [role="menuitem"]', { hasText: 'Duplicate' }).click()
+  await expect.poll(() => rows('new role').count()).toBe(2)
+  // Delete asks first: Cancel keeps it, Delete role removes that one.
+  await rows('new role').first().click({ button: 'right' })
+  await page.locator('.sheet-item, [role="menuitem"]', { hasText: 'Delete' }).click()
+  const ask = roles.getByRole('alertdialog', { name: 'Delete role' })
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  expect(await rows('new role').count()).toBe(2)
+  await rows('new role').first().click({ button: 'right' })
+  await page.locator('.sheet-item, [role="menuitem"]', { hasText: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Delete role' }).click()
+  await expect.poll(() => rows('new role').count()).toBe(1)
+  // Edit opens the role; @everyone can only be edited or have its id copied.
+  await rows('new role').first().click({ button: 'right' })
+  await page.locator('.sheet-item, [role="menuitem"]', { hasText: 'Edit' }).click()
+  await dialog(page).getByRole('heading', { name: 'new role' }).waitFor()
+  await dialog(page).locator('.settings-back').click()
+  await rows('@everyone').click({ button: 'right' })
+  await expect.poll(items).toEqual(['Edit', 'Copy ID'])
+  // A menu in settings: Back closes the menu alone (layers.ts useBackEntry), settings stays.
+  await page.goBack()
+  await expect.poll(items).toEqual([])
+  expect(await dialog(page).isVisible()).toBe(true)
+  // Tidy: the role made here goes.
+  await rows('new role').first().click({ button: 'right' })
+  await page.locator('.sheet-item, [role="menuitem"]', { hasText: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Delete role' }).click()
+  await expect.poll(() => rows('new role').count()).toBe(0)
+  await page.keyboard.press('Escape')
+  await dialog(page).waitFor({ state: 'detached' })
+})
+
 test.skipIf(!ready)('people: a role with a permission, a private channel, an invite with a code', async () => {
   await openServerSettings(page)
   const guildId = t.config.guildId
@@ -539,8 +717,8 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   // Welcome is one row's action among many: the neutral fill, not the accent, in both themes.
   const welcome = dialog(page).locator('.settings-member', { hasText: 'sam' }).getByRole('button', { name: 'Welcome' })
   await page.mouse.move(1, 1)
-  for (const theme of ['vocorum', 'og']) {
-    await page.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await page.evaluate((th) => { if (th === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await expect.poll(() => welcome.evaluate((el) => {
       const probe = document.createElement('div')
       probe.style.background = 'var(--button-fill, var(--fill-control-hover))'

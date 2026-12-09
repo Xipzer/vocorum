@@ -39,6 +39,10 @@ const DISCORD = {
     settingsHeading: { size: 24 }, // cap us-02 (577,155)-(860,185), us-13
     settingsLabel: { size: 16, weight: 500 }, // cap us-02, us-13 row labels
     settingsNote: { size: 14, weight: 400 }, // cap us-02 (577,244)-(1270,262)
+    settingsNavRow: { width: 220, height: 36, size: 16, line: 20, weight: 500, radius: 8 }, // settings-nav.md 2, cap B/2 (18,139)-(237,174)
+    settingsNavHead: { size: 14, line: 18, weight: 500 }, // settings-nav.md 3, cap B/2 "Billing"
+    settingsSubRow: { height: 20, size: 16, line: 20, weight: 400 }, // settings-nav.md 4, cap B/2 pitch 36
+    settingsSearch: { height: 40, radius: 8 }, // settings-nav.md 1: cap B/2 (18,87)-(237,126)
     modalTitle: { size: 20, weight: 600 }, // cap 2026-11-25/d-01 (583,242)-(725,268)
     dmRow: { height: 42, size: 16, weight: 400 }, // cap i-02 (89,432)-(374,473); name i-01 (140,310)-(180,332)
     threadCard: { height: 56, radius: 4 }, // cap 02-text-channel (455,326)-(952,381)
@@ -55,6 +59,7 @@ const DISCORD = {
     sheetRow: { height: 56, size: 16, weight: 500 }, // 1943/006, "Edit Message" 16 medium
     caption: { size: 14, line: 18 }, // 1943/006, "Double tap a message to…"
     messageRight: 16, // 2130/002, text ends x 424 of 440
+    emoji: { row: 41, glyph: 33, perRow: 10 }, // 2130/007, emoji picker: rows of 41, a 33pt emoji, ten across
   },
 }
 
@@ -154,8 +159,8 @@ test.skipIf(!ready)("a computer: buttons, dialogs, the tooltip, menus, the autoc
     expect(long.text).toBe('Notification settings for this channel and every thread in it')
     expect(long.w).toBeLessThanOrEqual(190)
     expect(long.h).toBeGreaterThan(40)
-    if (process.env['TIP_SHOTS']) for (const theme of ['vocorum', 'og']) {
-      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    if (process.env['TIP_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+      await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await p.waitForTimeout(200)
       const b = (await p.locator('.tip').boundingBox())!
       await p.screenshot({ path: `${process.env['TIP_SHOTS']}/tooltip-${theme}.png`, clip: { x: b.x - 40, y: b.y - 10, width: b.width + 80, height: b.height + 60 } })
@@ -280,6 +285,16 @@ test.skipIf(!ready)("a computer: buttons, dialogs, the tooltip, menus, the autoc
     const note = await measure(p, '.settings-layer.dialog .settings-item-note')
     atMost(off, 'settings description size (cap us-02)', note.size, d.settingsNote.size)
     atMost(off, 'settings description weight (cap us-02)', note.weight, d.settingsNote.weight)
+    // The nav: its rows, a group's heading, the open page's sections and the search (settings-nav.md).
+    const navRow = await measure(p, '.settings-layer.dialog .settings-nav-item')
+    for (const k of ['width', 'height', 'size', 'line', 'weight', 'radius'] as const) atMost(off, `settings nav row ${k} (settings-nav.md 2)`, navRow[k], d.settingsNavRow[k])
+    const navHead = await measure(p, '.settings-layer.dialog .settings-nav-head')
+    for (const k of ['size', 'line', 'weight'] as const) atMost(off, `settings nav heading ${k} (settings-nav.md 3)`, navHead[k], d.settingsNavHead[k])
+    await p.locator('.settings-layer.dialog .settings-nav-item', { hasText: /^Appearance$/ }).click()
+    const subRow = await measure(p, '.settings-layer.dialog .settings-subnav-item')
+    for (const k of ['height', 'size', 'line', 'weight'] as const) atMost(off, `settings section row ${k} (settings-nav.md 4)`, subRow[k], d.settingsSubRow[k])
+    const search = await measure(p, '.settings-layer.dialog .settings-search')
+    for (const k of ['height', 'radius'] as const) atMost(off, `settings search ${k} (settings-nav.md 1)`, search[k], d.settingsSearch[k])
     await p.keyboard.press('Escape')
     await p.locator('.settings-layer').waitFor({ state: 'detached' })
 
@@ -338,6 +353,15 @@ test.skipIf(!ready)("a phone: the chat header, a message's end and the message s
     const caption = await measure(p, '.sheet-layer.phone .sheet-double-tap')
     atMost(off, 'sheet caption size (1943/006)', caption.size, d.caption.size)
     atMost(off, 'sheet caption line (1943/006)', caption.line, d.caption.line)
+    // The emoji picker, from the box's emoji button.
+    await p.keyboard.press('Escape')
+    await p.locator('.sheet-layer.phone').waitFor({ state: 'detached' })
+    await p.getByRole('button', { name: 'Emoji', exact: true }).tap()
+    await p.locator('.emoji-drawer .emoji-cell').nth(10).waitFor()
+    const grid = await p.locator('.emoji-drawer .emoji-cell').evaluateAll((all) => { const r = all.slice(0, 11).map((e) => e.getBoundingClientRect()); const img = all[0]!.querySelector('img'); return { row: r[10]!.y - r[0]!.y, perRow: r.filter((x) => x.y === r[0]!.y).length, glyph: img ? img.getBoundingClientRect().width : parseFloat(getComputedStyle(all[0]!).fontSize) } })
+    atMost(off, 'emoji row (2130/007)', grid.row, d.emoji.row)
+    atMost(off, 'emoji glyph (2130/007)', grid.glyph, d.emoji.glyph)
+    if (grid.perRow !== d.emoji.perRow) off.push(`emoji per row ${grid.perRow}, Discord's ${d.emoji.perRow} (2130/007)`)
     expect(off).toEqual([])
   } finally {
     await p.context().close()

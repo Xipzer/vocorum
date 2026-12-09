@@ -9,6 +9,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
+import type { DeviceUi } from './store.ts'
 import { traceInteraction } from './interaction-trace.ts'
 
 const LOG_LARGE = process.env['VOCORUM_DEBUG'] === '1'
@@ -132,7 +133,12 @@ export class ClientEvents {
     const a = app as Record<string, unknown>
     const version = field(a['version'], 32)
     if (!version) return
-    const next = { version, build: field(a['build'], 32), platform: field(a['platform'], 32) }
+    // ui: {commit, source: built-in | bundle, seq?}; anything else is left as not said.
+    const u = a['ui'] && typeof a['ui'] === 'object' ? (a['ui'] as Record<string, unknown>) : null
+    const commit = typeof u?.['commit'] === 'string' && /^[0-9a-f]{7,64}$/.test(u['commit']) ? u['commit'] : null
+    const source = u?.['source'] === 'built-in' || u?.['source'] === 'bundle' ? u['source'] : null
+    const ui: DeviceUi | undefined = commit && source ? { commit, source, seq: Number.isSafeInteger(u!['seq']) ? (u!['seq'] as number) : null } : undefined
+    const next = { version, build: field(a['build'], 32), platform: field(a['platform'], 32), ...(ui && { ui }) }
     const key = JSON.stringify(next)
     if (this.apps.get(connection.deviceId) === key) return
     this.apps.set(connection.deviceId, key)
@@ -346,9 +352,12 @@ export class ClientEvents {
           this.hub.presence.changed()
         })
         // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
-        // or without a build, `0.2.55; windows`.
+        // or without a build, `0.2.55; windows`; and the UI it draws, `...; ui 1a2b3c4d5e6f built-in`
+        // or `...; ui 1a2b3c4d5e6f bundle 7`.
         const [version, ...rest] = String(req.headers['x-vocorum-app'] ?? '').split(';').map((part) => part.trim())
-        if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^build\s/i.test(part)) })
+        const [, commit, source, seq] = rest.map((part) => /^ui\s+(\S+)\s+(built-in|bundle)(?:\s+(\d{1,9}))?$/i.exec(part)).find(Boolean) ?? []
+        const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
+        if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui)\s/i.test(part)), ui })
         ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId } }))
       })
     } catch (error) {

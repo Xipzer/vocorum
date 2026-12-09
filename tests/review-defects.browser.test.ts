@@ -334,8 +334,8 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
     await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
 
-    const device_only = ['accent', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf']
-    const left = await p.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), accent: localStorage.getItem('accent'), font: localStorage.getItem('chatFont'), speaker: localStorage.getItem('voice:output'), databases: (await indexedDB.databases()).map((d) => d.name) }))
+    const device_only = ['accent', 'accentColour', 'chatFont', 'groupSpace', 'messageDisplay', 'theme', 'column:rail', 'column:side', 'voice:output', 'voice:input', 'perf']
+    const left = await p.evaluate(async () => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), accent: localStorage.getItem('accentColour'), font: localStorage.getItem('chatFont'), speaker: localStorage.getItem('voice:output'), databases: (await indexedDB.databases()).map((d) => d.name) }))
     expect(left.local.filter((key) => !device_only.includes(key))).toEqual([])
     expect(left.session.filter((key) => key !== 'fresh:tried')).toEqual([])
     expect(left.databases).not.toContain('vocorum-voice-drafts')

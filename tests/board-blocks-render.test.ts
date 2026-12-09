@@ -82,7 +82,7 @@ test('the live step clock, the summary forms and actions: enabled with an id on 
   const ready = render('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'Ship it' }] })
   expect(ready).toMatch(/<button class="button"[^>]*>Ship<\/button>/); expect(ready).not.toContain('disabled')
   const older = renderToStaticMarkup(createElement(BoardBlock, { block: block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] }), ctx: { ...ctx, choose: undefined } }))
-  expect(older).toContain('disabled'); expect(older).toContain('Choices go on the latest one')
+  expect(older).toContain('disabled'); expect(older).toContain('Answers go from the newest version')
   const said = renderToStaticMarkup(createElement(BoardBlock, { block: block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] }), ctx: { ...ctx, md: { userName: () => 'Sam', channelName: () => null } as never, choices: { ask: { option: 'ship', user_id: '1', at: '2026-11-28T10:00:00Z' } } } }))
   expect(said).toContain('Sam chose <b>Ship</b>'); expect(said).not.toContain('<button')
   const ask = block('actions', { id: 'ask', options: [{ id: 'ship', label: 'Ship', send: 'x' }] })

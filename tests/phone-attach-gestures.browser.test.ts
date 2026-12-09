@@ -124,7 +124,7 @@ test.skipIf(!ready)('Back puts the sheet away and stays in the chat; closed any 
       await sheet(page).waitFor()
       await away()
       await sheet(page).waitFor({ state: 'detached' })
-      await expect.poll(() => page.evaluate(() => (history.state as { sheet?: string } | null)?.sheet ?? null)).toBe(null)
+      await expect.poll(() => page.evaluate(() => (history.state as { layers?: string[] } | null)?.layers?.at(-1) ?? null)).toBe(null)
     }
     expect(page.url()).toBe(here)
     expect(await page.evaluate(() => history.length)).toBeLessThanOrEqual(steps + 1)

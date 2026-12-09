@@ -123,13 +123,13 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-// The button colour rule: a button's fill against the token it should wear, in the Vocorum theme and in OG.
+// The button colour rule: a button's fill against the token it should wear, in the Vocorum theme and in Dark.
 // Neutral (grey) is the plain button's fill. Buttons ease their fill, so each theme is polled.
 const NEUTRAL = 'var(--button-fill, var(--fill-control-hover))'
 async function expectFill(button: import('playwright-core').Locator, value: string) {
   await button.page().mouse.move(1, 1)
-  for (const theme of ['vocorum', 'og']) {
-    await button.page().evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await button.page().evaluate((th) => { if (th === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await expect.poll(() => button.evaluate((el, value) => {
       const probe = document.createElement('div')
       probe.style.background = value
@@ -1674,7 +1674,7 @@ test.skipIf(!ready)('select: opened again while its last sheet still slides away
       await dialog.getByRole('button', { name: 'Cancel' }).click()
       await screen.locator('.sheet-layer').waitFor({ state: 'detached' })
       expect(await trigger.getAttribute('aria-expanded')).toBe('false')
-      expect(await screen.evaluate(() => history.state?.sheet)).toBeUndefined()
+      expect(await screen.evaluate(() => history.state?.layers?.length ?? 0)).toBe(0)
     } finally { await context.close() }
   }
 }, 60_000)
@@ -2014,8 +2014,8 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
   // Approve is the theme's success (green) button, beside a neutral Deny, in both themes.
   await p2.setViewportSize({ width: 1440, height: 900 })
   const card = p2.locator('.request-card', { hasText: 'Robin reviews' })
-  for (const theme of ['vocorum', 'og']) {
-    await p2.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await p2.evaluate((th) => { if (th === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await p2.mouse.move(1, 1)
     await p2.waitForTimeout(200)
     await card.screenshot({ path: path.join(shots, `request-approve-${theme}.png`), animations: 'disabled' })
@@ -2148,8 +2148,8 @@ test.skipIf(!ready)('thread cards: the meta line starts under the name, in the c
   expect(await textLeft(card.locator('.thread-card-meta'))).toBe(await textLeft(card.locator('.thread-card-name')))
   // Discord's desktop words: "N Messages ›" (or "1 Message ›").
   expect((await card.locator('.thread-card-count').innerText()).trim()).toMatch(/^\d+ Messages?$/)
-  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'og']) {
-    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+    await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await page.waitForTimeout(200)
     await card.screenshot({ path: `${process.env['CARD_SHOTS']}/thread-card-desktop-${theme}.png` })
   }
@@ -2194,8 +2194,8 @@ test.skipIf(!ready)('thread card on a phone: a long name gives way, the message 
   const count = card.locator('.thread-card-count')
   expect((await count.innerText()).trim()).toMatch(/^\d+$/)
   expect(await count.getAttribute('aria-label')).toMatch(/^\d+ Messages?$/)
-  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'og']) {
-    await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  if (process.env['CARD_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+    await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await p.waitForTimeout(200)
     await card.screenshot({ path: `${process.env['CARD_SHOTS']}/thread-card-phone-${theme}.png` })
   }
@@ -2254,9 +2254,9 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   expect(await page.locator('.channel-start p').first().innerText()).toMatch(/^This is the start of the #general channel\./)
   await page.locator('.channel-start').getByRole('button', { name: 'Edit Channel' }).click()
   await page.locator('.settings-layer').waitFor()
-  if (process.env['START_SHOTS']) for (const theme of ['vocorum', 'og']) {
+  if (process.env['START_SHOTS']) for (const theme of ['vocorum', 'dark']) {
     await page.keyboard.press('Escape')
-    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await page.waitForTimeout(200)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.locator('.channel-start').screenshot({ path: `${process.env['START_SHOTS']}/channel-start-${theme}.png` })
@@ -2570,7 +2570,7 @@ test.skipIf(!ready)('Kimaki routines show in Scheduled, read-only, under their m
     { id: 'k1', prompt: 'Run the weekly test suite and summarise failures', schedule: '0 9 * * 1 (UTC)', channel_id: demo.kimaki.id, thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' },
   ] }] } }))
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
-  await p.locator('.rail-global[aria-label^="Scheduled"]').click()
+  await p.locator('.user-panel > .scheduled-button').click()
   await p.locator('.panel-section', { hasText: 'Routines on Workstation' }).waitFor()
   const row = p.locator('.reminder-row.routine', { hasText: 'weekly test suite' })
   await row.waitFor()
@@ -2903,4 +2903,20 @@ test.skipIf(!ready)('a menu opened from the channel list closes on a click in th
   await page.mouse.click(width - 320, height / 2)
   await sheet.waitFor({ state: 'detached' })
   await page.locator('.chat-title', { hasText: 'kimaki' }).waitFor()
+}, 60_000)
+
+test.skipIf(!ready)("the reply bar names an agent as its message does, by the machine's name", async () => {
+  await demo.thread.send('Checked the reply bar name')
+  await visit(page, `${origin}/#/c/${demo.thread.id}`)
+  const msg = page.locator('.message', { hasText: 'Checked the reply bar name' }).first()
+  await msg.waitFor()
+  const shown = (await msg.locator('.author').first().textContent())!.trim()
+  expect(shown).not.toBe(demo.bot.user!.username)
+  await msg.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Reply' }).or(page.locator('.sheet-item', { hasText: 'Reply' })).first().click()
+  const bar = page.locator('.composer-box .footer-line', { hasText: 'Replying to' })
+  await bar.waitFor()
+  expect((await bar.locator('strong').textContent())!.trim()).toBe(shown)
+  await page.keyboard.press('Escape')
+  await bar.waitFor({ state: 'detached' })
 }, 60_000)

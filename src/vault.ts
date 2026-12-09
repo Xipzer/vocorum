@@ -44,7 +44,6 @@ export function checkForSecrets(body: Record<string, unknown>) {
 
 // An environment variable's name, as agents write it.
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/
-const STEP_UP_MS = 5 * 60_000
 
 export type SecretInfo = {
   name: string
@@ -54,11 +53,8 @@ export type SecretInfo = {
   last_used: { at: number; machine: string; thread: string } | null
 }
 
-type Confirming = { purpose: string; deviceId: string; at: number; challenge?: string }
-
 export class Vault {
   private key: Buffer | null = null
-  private challenges = new Map<string, Confirming>()
 
   constructor(private readonly hub: Hub) {}
 
@@ -172,36 +168,6 @@ export class Vault {
     return { uses: rows.map((r) => ({ machine: String(r['machine']), thread: String(r['thread']), at: Number(r['at']) })) }
   }
 
-  // --- a fresh passkey, for seeing or changing one secret
-
-  private async confirmOptions(v: Viewer, purpose: string, origin: string | null) {
-    if (v.device.kind === 'app') {
-      const challenge = crypto.randomBytes(32).toString('base64url')
-      const challengeId = crypto.randomBytes(16).toString('base64url')
-      this.challenges.set(challengeId, { purpose, deviceId: v.device.id, at: Date.now(), challenge })
-      return { challengeId, challenge, purpose }
-    }
-    if (!origin) throw new HttpError(400, 'Confirm from the app or a browser')
-    const options = await this.hub.auth.loginOptions(origin)
-    this.challenges.set(options.challengeId, { purpose, deviceId: v.device.id, at: Date.now() })
-    return options
-  }
-
-  private async confirmed(v: Viewer, purpose: string, body: Record<string, unknown>, origin: string | null) {
-    const id = typeof body['challengeId'] === 'string' ? body['challengeId'] : ''
-    const confirming = this.challenges.get(id)
-    this.challenges.delete(id)
-    for (const [key, c] of this.challenges) if (Date.now() - c.at > STEP_UP_MS) this.challenges.delete(key)
-    if (!confirming || confirming.purpose !== purpose || confirming.deviceId !== v.device.id || Date.now() - confirming.at > STEP_UP_MS) throw new HttpError(400, 'Confirm with your passkey again')
-    if (v.device.kind === 'app') {
-      if (!confirming.challenge) throw new HttpError(400, 'Confirm on this device again')
-      return this.hub.auth.verifyAppApproval(v.device.id, confirming.challenge, purpose, body)
-    }
-    if (!origin) throw new HttpError(400, 'Confirm from the app or a browser')
-    const { device } = await this.hub.auth.login(origin, body, { stepUp: true })
-    if (device.id !== v.device.id) throw new HttpError(403, 'Use the passkey of this device')
-  }
-
   async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer, origin: string | null): Promise<unknown | undefined> {
     if (!pathname.startsWith('/client/secrets')) return undefined
     const method = req.method ?? 'GET'
@@ -212,17 +178,17 @@ export class Vault {
       const body = await readJson(req)
       const action = body['action'] === 'change' ? 'change' : 'reveal'
       await this.row(v.userId, params['name']!)
-      return this.confirmOptions(v, `vault-${action}:${params['name']}`, origin)
+      return this.hub.stepUp.options(v, `vault-${action}:${params['name']}`, origin)
     }
     if ((params = match('/client/secrets/:name/reveal', pathname)) && method === 'POST') {
       const name = params['name']!
-      await this.confirmed(v, `vault-reveal:${name}`, await readJson(req), origin)
+      await this.hub.stepUp.confirmed(v, `vault-reveal:${name}`, await readJson(req), origin)
       return { name, value: this.open(v.userId, name, await this.row(v.userId, name)) }
     }
     if ((params = match('/client/secrets/:name', pathname)) && method === 'PUT') {
       const name = params['name']!
       const body = await readJson(req)
-      await this.confirmed(v, `vault-change:${name}`, body, origin)
+      await this.hub.stepUp.confirmed(v, `vault-change:${name}`, body, origin)
       const row = await this.row(v.userId, name)
       const machines = body['machines'] === undefined ? (JSON.parse(String(row['machines'])) as string[]) : await this.machinesOf(v, body['machines'])
       const value = typeof body['value'] === 'string' && body['value'] ? body['value'] : null

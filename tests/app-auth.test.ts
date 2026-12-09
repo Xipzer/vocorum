@@ -143,7 +143,15 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   // Minimised: the mention arrives as NOTIFY, with the push payload. The app says what it is with its focus.
   ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios' } } }))
   await waitFor(async () => Boolean((await listed()).app))
-  expect((await listed()).app).toEqual({ version: '0.2.55', build: '412', platform: 'ios', at: expect.any(Number) })
+  expect((await listed()).app).toEqual({ version: '0.2.55', build: '412', platform: 'ios', ui: null, at: expect.any(Number) })
+  // It names the UI it draws: built into it, or a signed bundle; a malformed one is not said.
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios', ui: { commit: 'bedde27d36', source: 'built-in' } } } }))
+  await waitFor(async () => Boolean((await listed()).app.ui))
+  expect((await listed()).app.ui).toEqual({ commit: 'bedde27d36', source: 'built-in', seq: null })
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios', ui: { commit: 'not hex', source: 'bundle' } } } }))
+  ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios', ui: { commit: '36c84a8c', source: 'bundle', seq: 7 } } } }))
+  await waitFor(async () => (await listed()).app.ui.seq === 7)
+  expect((await listed()).app.ui).toEqual({ commit: '36c84a8c', source: 'bundle', seq: 7 })
   // A newer app on the same device replaces it; what is not a version is ignored.
   ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.56' } } }))
   await waitFor(async () => (await listed()).app.version === '0.2.56')
@@ -154,7 +162,16 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
     const again = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN, 'x-vocorum-app': header } })
     await new Promise((resolve) => again.once('open', resolve))
     await waitFor(async () => (await listed()).app.version === app.version)
-    expect((await listed()).app).toMatchObject(app)
+    // The header does not name the UI: the one the app named last stays.
+    expect((await listed()).app).toMatchObject({ ...app, ui: { commit: '36c84a8c', source: 'bundle', seq: 7 } })
+    again.close()
+  }
+  // It names its UI in the header too: built in, or a bundle with its sequence number.
+  for (const [header, ui] of [['0.2.68; windows; ui 1a2b3c4d5e6f built-in', { commit: '1a2b3c4d5e6f', source: 'built-in', seq: null }], ['0.2.68; windows; ui 1a2b3c4d5e6f bundle 7', { commit: '1a2b3c4d5e6f', source: 'bundle', seq: 7 }]] as const) {
+    const again = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN, 'x-vocorum-app': header } })
+    await new Promise((resolve) => again.once('open', resolve))
+    await waitFor(async () => JSON.stringify((await listed()).app.ui) === JSON.stringify(ui))
+    expect((await listed()).app).toMatchObject({ version: '0.2.68', platform: 'windows', ui })
     again.close()
   }
   await waitFor(() => t.hub.presence.visibleDevices(t.config.ownerUserId).size === 0)

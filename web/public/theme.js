@@ -1,11 +1,36 @@
 // Applies this device's theme and accent before the first paint, so a reload never flashes the default look.
 try {
   var root = document.documentElement
-  if (localStorage.getItem('theme') === 'og') {
-    root.dataset.theme = 'og'
-    document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121214')
-  }
-  if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
+  // Any theme by its id (themes.ts); a build without that theme's sheet shows Vocorum and corrects itself.
+  // Dark was once stored as "og".
+  var theme = localStorage.getItem('theme')
+  if (theme === 'og') localStorage.setItem('theme', (theme = 'dark'))
+  if (localStorage.getItem('themeAuto') === 'on' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) theme = 'light'
+  if (theme && /^[a-z0-9-]+$/.test(theme) && theme !== 'vocorum') root.dataset.theme = theme
+  if (theme === 'dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121214')
+  var gradient = localStorage.getItem('themeGradient')
+  if (gradient && /^[a-z0-9-]+$/.test(gradient)) root.dataset.themeGradient = gradient
+  // The accent, as accent.ts applies it: his choice for every theme (a preset or a hex of his own)
+  // over any theme, else the older Vocorum-only pink by its sheet rule.
+  var presets = { blurple: '#5865f2', cyan: '#00d2ff', pink: '#ff2e88', green: '#028546', violet: '#8b5cf6', white: '#f2f3f5' }
+  var accent = localStorage.getItem('accentColour')
+  var hex = accent && (presets[accent] || (/^#[0-9a-f]{6}$/.test(accent) ? accent : null))
+  if (hex) {
+    var rgb = [1, 3, 5].map(function (i) { return parseInt(hex.slice(i, i + 2), 16) })
+    var lin = rgb.map(function (c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4) })
+    var l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    var ink = (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0a0a0d' : '#ffffff'
+    root.dataset.accent = presets[accent] ? accent : 'custom'
+    root.style.setProperty('--accent', hex)
+    root.style.setProperty('--vocorum-accent', hex)
+    root.style.setProperty('--accent-rgb', rgb.join(' '))
+    root.style.setProperty('--accent-ink', ink)
+    root.style.setProperty('--on-accent', ink)
+    if (accent === 'pink') {
+      root.style.setProperty('--busy', 'var(--cyan)')
+      root.style.setProperty('--busy-rgb', '0 210 255')
+    }
+  } else if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
   var chatGradient = localStorage.getItem('chatGradient')
   if (chatGradient === 'on' || chatGradient === 'off') root.dataset.gradient = chatGradient

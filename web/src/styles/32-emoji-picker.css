@@ -194,11 +194,11 @@
 /* A phone: Discord's iPhone picker is a bottom sheet (sizes estimated; no capture of it yet): the
    handle, the search, the grid, and the categories across its foot as 44pt stops; 62% of the
    screen, drawn up (or searching) to full height under the status bar.
-   The sheet is always its full height, laid out once, and at 62% stands --emoji-down lower, its
-   foot below the screen: drawn up it is slid, and the grid is not laid out again at each frame
-   as it was when its height changed. The categories are moved back up by as much, so they stay
-   at the foot of the screen, under a finger too (--sheet-dy, how far a finger has moved the
-   sheet: Sheet.tsx). */
+   The two heights are the sheet's own (spec.half, Sheet.tsx and styles/13-sheets-menus.css): it
+   is always its full height, laid out once, and at its half stands --half-down lower, so the grid
+   is not laid out again at each frame as it was when its height changed. The categories are moved
+   back up by as much, so they stay at the foot of the screen, under a finger too (--sheet-dy, how
+   far a finger has moved the sheet). */
 /* --sheet-dy changes at every move of a finger: it is not inherited, so the emoji are not styled
    again each time; the categories take it by name. */
 @property --sheet-dy { syntax: '<length>'; inherits: false; initial-value: 0px; }
@@ -206,14 +206,12 @@
   --sheet-dy: inherit;
 }
 .sheet-layer.phone .sheet.emoji-picker {
-  --emoji-full: calc(100dvh - env(safe-area-inset-top) - 8px);
-  --emoji-down: calc(var(--emoji-full) - 62dvh);
   left: 0 !important;
   right: 0;
   top: auto !important;
   bottom: 0;
   width: auto;
-  height: var(--emoji-full);
+  height: calc(100dvh - env(safe-area-inset-top) - 8px);
   max-height: none;
   padding: 8px 16px 0;
   gap: 8px;
@@ -221,21 +219,6 @@
   border-radius: 26px 26px 0 0;
   overflow: hidden;
   touch-action: auto;
-  translate: 0 var(--emoji-down);
-  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), translate 280ms cubic-bezier(0.32, 0.72, 0, 1);
-  /* It comes up, and goes, over the height it shows, not its whole height. */
-  animation-name: emoji-sheet-in;
-}
-@keyframes emoji-sheet-in {
-  from {
-    transform: translateY(62dvh);
-  }
-}
-.sheet-layer.phone .sheet.emoji-picker.grown {
-  --emoji-down: 0px;
-}
-.sheet-layer.phone[data-leaving] .sheet.emoji-picker:not(.grown) {
-  transform: translateY(62dvh) !important;
 }
 .sheet-layer.phone .emoji-picker .grab {
   flex: none;
@@ -244,16 +227,17 @@
 .sheet-layer.phone .emoji-picker .search {
   touch-action: none;
 }
-/* What of the grid is below the screen at 62% is room at its end, so its last rows still scroll
+/* What of the grid is below the screen at its half is room at its end, so its last rows still scroll
    into view. Drawn up, that room goes once the sheet has come to rest: one layout, not one a frame. */
 .sheet-layer.phone .emoji-picker .emoji-scroll {
   flex: 1;
   min-height: 0;
   overscroll-behavior: contain;
-  padding-bottom: var(--emoji-down);
-}
-.sheet-layer.phone .emoji-picker.grown .emoji-scroll {
   transition: padding-bottom 0s 280ms;
+}
+.sheet-layer.phone .emoji-picker.half .emoji-scroll {
+  padding-bottom: var(--half-down, 0px);
+  transition: none;
 }
 .sheet-layer.phone .emoji-picker .emoji-rail {
   display: flex;
@@ -271,8 +255,10 @@
   /* Over the grid's end where the sheet stands lower: the sheet's own ground. */
   background: var(--float-bg, var(--bg-4));
   z-index: 1;
-  translate: 0 calc(-1 * clamp(0px, var(--emoji-down) + var(--sheet-dy, 0px), var(--emoji-down)));
   transition: translate 280ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.sheet-layer.phone .emoji-picker.half .emoji-rail {
+  translate: 0 calc(-1 * clamp(0px, var(--half-down, 0px) + var(--sheet-dy, 0px), var(--half-down, 0px)));
 }
 .sheet-layer.phone .emoji-picker.held .emoji-rail {
   transition: none;
@@ -303,7 +289,7 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet-layer.phone .sheet.emoji-picker,
   .sheet-layer.phone .emoji-picker .emoji-rail,
-  .sheet-layer.phone .emoji-picker.grown .emoji-scroll {
+  .sheet-layer.phone .emoji-picker .emoji-scroll {
     transition: none;
   }
   .sheet-layer.phone .sheet.emoji-picker {
@@ -311,32 +297,32 @@
   }
 }
 
-/* A phone's grid, as Discord's iPhone picker (measured on 440pt: ten across at a 43.5pt pitch,
-   rows of 41, the emoji 33pt): in the reactions sheet and in the box's drawer alike. */
+/* A phone's grid, as Discord's iPhone picker (ten across; its row, emoji and bleed are size tokens,
+   styles/01-tokens-base.css): in the reactions sheet and in the box's drawer alike. */
 @media (max-width: 767px) {
   .sheet-layer.phone .emoji-picker .emoji-scroll,
   .attach-sheet.content .emoji-drawer .emoji-scroll {
-    margin-inline: -14px;
+    margin-inline: calc(-1 * var(--emoji-grid-bleed));
   }
   .sheet-layer.phone .emoji-picker .emoji-grid,
   .attach-sheet.content .emoji-drawer .emoji-grid {
     grid-template-columns: repeat(10, minmax(0, 1fr));
-    grid-auto-rows: 41px;
+    grid-auto-rows: var(--emoji-cell-row);
   }
   .sheet-layer.phone .emoji-picker .emoji-cell,
   .attach-sheet.content .emoji-drawer .emoji-cell {
-    height: 41px;
-    font-size: 33px;
+    height: var(--emoji-cell-row);
+    font-size: var(--emoji-glyph);
   }
   .sheet-layer.phone .emoji-picker .emoji-cell img.emoji,
   .attach-sheet.content .emoji-drawer .emoji-cell img.emoji {
-    width: 33px;
-    height: 33px;
+    width: var(--emoji-glyph);
+    height: var(--emoji-glyph);
   }
   /* The headings keep the sheet's inset over the wider grid. */
   .sheet-layer.phone .emoji-picker .emoji-scroll h4,
   .attach-sheet.content .emoji-drawer .emoji-scroll h4 {
-    padding-inline: 14px;
+    padding-inline: var(--emoji-grid-bleed);
   }
   /* The categories (and the delete key) share the rail's width, whatever their count. */
   .attach-sheet.content .emoji-drawer .emoji-rail .emoji-rail-item,

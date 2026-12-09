@@ -44,10 +44,12 @@
    ring of the panel's own colour, as Discord and most apps draw it. The count never changes the
    button's size or moves anything beside it, and clicks through it reach the bell. */
 .user-panel > .inbox-button,
+.user-panel > .scheduled-button,
 .user-panel > .services-button {
   position: relative;
 }
 .inbox-button .num,
+.scheduled-button .num,
 .services-button .num {
   position: absolute;
   left: calc(50% + 9px);
@@ -57,26 +59,10 @@
   translate: min(-8px, calc(var(--hit) / 2 - 3px - 100%)) 0;
   box-shadow: 0 0 0 2px var(--panel-fill);
   pointer-events: none;
-  white-space: nowrap;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  color: #fff;
-  font: 700 12px/16px var(--font);
-  text-align: center;
 }
-/* The capped "99+" is set a size down and closer, so the bell still shows beside it. */
-.inbox-button .num.capped,
-.services-button .num.capped {
-  padding: 0 2px;
-  font-size: 11px;
-}
-/* Services: the same badge, and a green one for what is healthy on the glyph's bottom-right corner. */
-.services-button .num.ok {
+/* Services: the same badge, and the quiet one for what is healthy on the glyph's bottom-right corner. */
+.services-button .num.healthy {
   top: calc(50% + 3px);
-  background: var(--ok);
-  color: var(--ok-ink);
 }
 html[data-side-collapsed='true'] .user-panel > .inbox-button {
   display: none;

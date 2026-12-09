@@ -473,6 +473,24 @@ svg.flip {
   background: var(--bg-1);
   color-scheme: dark;
 }
+/* An earlier version of a page: one line over it saying its buttons cannot answer, and the way
+   to the newest. */
+.wsp-older {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-2);
+  color: var(--text-muted);
+  font-size: var(--fs-small);
+}
+.wsp-older > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 /* A live site: the bar under the header (path, Reload, width), then the site. Drawn at a set
    width it is scaled down to the room there is, from its top left, and never up. */
 .wss-bar {

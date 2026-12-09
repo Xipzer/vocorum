@@ -295,7 +295,10 @@ export class Updates {
   summary() {
     const saved = load(this.paths)
     const run = saved.run?.status === 'running' && !running(saved.run) ? { ...saved.run, status: 'failed' as const, error: 'The update stopped without finishing.' } : (saved.run ?? null)
-    return { mode: this.mode, checked: saved.checked ?? null, run }
+    // reach: where an update's new screens show. Browsers and phone pages load them from the hub
+    // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
+    const apps: 'bundles' | 'next-app-update' = this.hub.uiBundles.latest() ? 'bundles' : 'next-app-update'
+    return { mode: this.mode, checked: saved.checked ?? null, run, reach: { pages: true, apps } }
   }
 
   async check(): Promise<Checked> {

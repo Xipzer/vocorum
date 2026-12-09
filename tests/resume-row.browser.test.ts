@@ -5,7 +5,7 @@
 // RESUME_DIST   another build's web/dist, drawn with the same data for pairs (checks skipped)
 // RESUME_SHOTS  a folder for stills: <stage>-<scene>-<width>.png
 // RESUME_STAGE  the stage name in the stills (default: branch)
-// RESUME_THEME  "og" to draw the stills in the OG theme
+// RESUME_THEME  "dark" to draw the stills in the Dark theme
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -20,7 +20,7 @@ const other = process.env['RESUME_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['RESUME_SHOTS']
 const stage = process.env['RESUME_STAGE'] ?? 'branch'
-const og = process.env['RESUME_THEME'] === 'og'
+const og = process.env['RESUME_THEME'] === 'dark'
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
 const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
@@ -120,7 +120,7 @@ async function view(width: number, height: number, scene: string): Promise<Page>
     const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport: { width, height }, reducedMotion: 'reduce' })
     p = await context.newPage()
     p.setDefaultTimeout(8000)
-    if (og) await p.addInitScript(() => localStorage.setItem('theme', 'og'))
+    if (og) await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
     const cdp = await context.newCDPSession(p)
     await cdp.send('WebAuthn.enable')
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })

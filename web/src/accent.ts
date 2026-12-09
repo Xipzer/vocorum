@@ -1,0 +1,73 @@
+// The accent colour, apart from the theme and saved on this device: a preset or any colour he
+// picks. Nothing chosen: the theme's own (cyan under Vocorum, blurple under Discord's themes). A
+// choice sets the accent tokens on <html>, over any theme's sheet; /theme.js does the same before
+// the first paint.
+//
+// Two keys. `accentColour` is this choice, for every theme. `accent` is the older one (cyan or
+// pink, picked when the accent was the Vocorum theme's alone): it still means what it meant, pink
+// under Vocorum only (the base sheet's data-accent=pink rule, which Discord's themes overrule), so
+// a device that once picked a Vocorum accent does not turn cyan or pink under Dark.
+
+/** The presets, in the picker's order. */
+export const ACCENT_PRESETS = { blurple: '#5865f2', cyan: '#00d2ff', pink: '#ff2e88', green: '#028546', violet: '#8b5cf6', white: '#f2f3f5' } as const
+export type AccentPreset = keyof typeof ACCENT_PRESETS
+export const ACCENT_NAMES: Record<AccentPreset, string> = { blurple: 'Blurple', cyan: 'Cyan', pink: 'Pink', green: 'Green', violet: 'Violet', white: 'White' }
+
+const KEY = 'accentColour'
+const OLD = 'accent'
+const HEX = /^#[0-9a-f]{6}$/
+const TOKENS = ['--accent', '--vocorum-accent', '--accent-rgb', '--accent-ink', '--on-accent', '--busy', '--busy-rgb']
+
+/** His choice for every theme: a preset's name, a hex, or null where nothing was chosen. */
+export function savedAccent(): string | null {
+  const v = localStorage.getItem(KEY)
+  return v && (v in ACCENT_PRESETS || HEX.test(v)) ? v : null
+}
+/** The older Vocorum-only accent: pink, or null (cyan was that theme's own). */
+export const oldAccent = (): 'pink' | null => (localStorage.getItem(OLD) === 'pink' ? 'pink' : null)
+/** The preset the theme shows when nothing is chosen. */
+export const themeAccent = (): AccentPreset => (document.documentElement.dataset['theme'] ? 'blurple' : (oldAccent() ?? 'cyan'))
+export const accentHex = (value: string) => ACCENT_PRESETS[value as AccentPreset] ?? value
+
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+/** The ink that reads better on the colour: near-black or white, by contrast. */
+export function accentInk(hex: string) {
+  const [r, g, b] = channels(hex).map((c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4)) as [number, number, number]
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return (l + 0.05) / 0.053 > 1.05 / (l + 0.05) ? '#0a0a0d' : '#ffffff'
+}
+
+function apply() {
+  const root = document.documentElement
+  const value = savedAccent()
+  for (const t of TOKENS) root.style.removeProperty(t)
+  if (!value) {
+    // The older choice, as it always applied: a sheet rule, which only the Vocorum theme leaves standing.
+    if (oldAccent()) root.dataset['accent'] = 'pink'
+    else delete root.dataset['accent']
+    return
+  }
+  const hex = accentHex(value)
+  const ink = accentInk(hex)
+  root.dataset['accent'] = value in ACCENT_PRESETS ? value : 'custom'
+  root.style.setProperty('--accent', hex)
+  root.style.setProperty('--vocorum-accent', hex)
+  root.style.setProperty('--accent-rgb', channels(hex).join(' '))
+  root.style.setProperty('--accent-ink', ink)
+  root.style.setProperty('--on-accent', ink)
+  // Working is pink; with a pink accent it takes the cyan, so the two never read as one.
+  if (value === 'pink') {
+    root.style.setProperty('--busy', 'var(--cyan)')
+    root.style.setProperty('--busy-rgb', '0 210 255')
+  }
+}
+
+/** A pick, for every theme; null goes back to the theme's own. Either way the older key is spent. */
+export function saveAccent(value: string | null) {
+  if (value) localStorage.setItem(KEY, value)
+  else localStorage.removeItem(KEY)
+  localStorage.removeItem(OLD)
+  apply()
+}
+
+if (typeof document !== 'undefined') apply()

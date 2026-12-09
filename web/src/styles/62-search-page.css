@@ -171,3 +171,29 @@
   justify-content: space-between;
   gap: var(--r-control);
 }
+/* On a computer the field sits in the header in place of the header's own, at its measured width
+   even where the chat (narrowed by the panel) had shrunk that to an icon, and the panel under it
+   holds only the results. */
+.header-search {
+  display: flex;
+}
+.header-search > .search-page-field {
+  flex: none;
+  width: var(--header-search-w, auto);
+  height: var(--header-icon, auto);
+  margin-left: var(--r-control);
+  padding: 0 var(--r-control);
+  gap: var(--r-inline);
+  background: var(--search-bg, var(--bg-1));
+  border-color: var(--accent);
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+}
+.header-search > .search-page-field input {
+  font: inherit;
+}
+.header-search:has(> .search-page-field) > .search-field {
+  display: none;
+}
+.search-panel:not(:has(.search-page-field)) > .panel-head {
+  display: none;
+}

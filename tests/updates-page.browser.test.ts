@@ -58,7 +58,7 @@ const PHONE = { viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, has
 
 // The Updates page with the hub saying `update`; `app` plays the desktop app's side.
 // `update` is what GET answers (a function: asked on each request); `install` what POST answers.
-async function open(update: object | (() => object), { app, phone, install }: { app?: { version: string; ready: string | null; build?: string; platform?: string }; phone?: boolean; install?: { status: number; json: object } } = {}) {
+async function open(update: object | (() => object), { app, phone, install, devices }: { devices?: object[]; app?: { version: string; ready: string | null; build?: string; platform?: string }; phone?: boolean; install?: { status: number; json: object } } = {}) {
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', serviceWorkers: 'block', ...(phone ? PHONE : { viewport: { width: 1480, height: 992 } }) })
   const page = await context.newPage()
   page.setDefaultTimeout(10_000)
@@ -71,6 +71,7 @@ async function open(update: object | (() => object), { app, phone, install }: { 
     } }`)
     await page.route('**/app/info', (r) => r.fulfill({ json: { version: app.version, build: app.build, platform: app.platform ?? 'linux', paired: true, signedOut: false, origin, device: 'Laptop', pendingLink: null, update: app.ready } }))
   }
+  if (devices) await page.route('**/client/devices', (r) => r.fulfill({ json: { devices } }))
   await page.route('**/client/hub/update', (r) =>
     r.request().method() === 'POST' && install ? r.fulfill(install) : r.fulfill({ json: { mode: 'notify', checked: null, run: null, ...(typeof update === 'function' ? update() : update) } }))
   // Every events socket the page opens, so a test can drop one.
@@ -248,3 +249,37 @@ test.skipIf(!ready)("Settings ends with the app's version and build, inside the 
   expect(await page.locator('.settings-version').count()).toBe(0)
   await page.context().close()
 }, 60_000)
+
+test.skipIf(!ready)('Update now says what it reaches, and each app shows the screens it draws beside the hub’s', async () => {
+  const note = (page: Page) => group(page, 'Your hub').locator('> .settings-note, .settings-note').first().innerText()
+  const device = (name: string, ui: object | null, version = '0.2.68') => ({ id: name, name, created_at: NOW, last_seen_at: NOW, current: false, online: true, push: true, kind: 'app', app: { version, build: null, platform: 'windows', ui, at: NOW } })
+  const devices = [
+    device('Desktop', { commit: CURRENT.commit.slice(0, 12), source: 'built-in', seq: null }),
+    device('iPhone', { commit: 'abcdef123456', source: 'built-in', seq: null }),
+    device('Old laptop', null, '0.2.66'),
+    { id: 'browser', name: 'This browser', created_at: NOW, last_seen_at: NOW, current: true, online: true, push: false, kind: 'web' },
+  ]
+  let page = await open({ checked: checked(), reach: { pages: true, apps: 'next-app-update' } }, { devices })
+  await expect.poll(() => note(page)).toBe('This updates the hub and browser pages now. The desktop and phone apps get these changes with their next update.')
+  const screens = group(page, 'Screens in your apps')
+  await expect.poll(() => screens.locator('.settings-note').first().innerText()).toBe('The hub’s screens are version 9999999.')
+  expect(await screens.locator('.settings-item-text').allInnerTexts()).toEqual([
+    'Desktop\nScreens version 9999999, the same as the hub.',
+    'iPhone\nScreens version abcdef1, not the hub’s. It gets the hub’s with its next update.',
+    'Old laptop\nVersion 0.2.66. It doesn’t say which screens it has (apps from 0.2.68 do).',
+  ])
+  await page.context().close()
+
+  // A hub that serves signed UI bundles: the apps take the new screens when they next open.
+  page = await open({ checked: checked(), reach: { pages: true, apps: 'bundles' } }, { devices })
+  await expect.poll(() => note(page)).toBe('This updates the hub and browser pages now. The apps take the changes too, the next time they open.')
+  await expect.poll(() => group(page, 'Screens in your apps').locator('.settings-item-text').nth(1).innerText()).toBe('iPhone\nScreens version abcdef1, not the hub’s. It takes the hub’s the next time it opens.')
+  await page.context().close()
+
+  // Up to date, and no apps: neither is shown.
+  page = await open({ checked: checked([]) }, { devices: devices.slice(3) })
+  await expect.poll(() => status(page).innerText()).toContain('Up to date')
+  expect(await group(page, 'Your hub').locator('.settings-note').count()).toBe(0)
+  expect(await group(page, 'Screens in your apps').count()).toBe(0)
+  await page.context().close()
+})

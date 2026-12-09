@@ -402,6 +402,31 @@
   border-radius: 0 3px 3px 0;
   background: rgb(var(--accent-rgb) / .09); color: var(--accent);
 }
+/* Each part opens the bot's own picker for it (ModelBadge): the chip keeps its look, and a part
+   takes the control states of an icon button as an overlay on its own colour. */
+button.model-name, button.model-effort {
+  position: relative;
+  text-align: start;
+  transition: background-color var(--t-fast);
+}
+button.model-name { border-radius: 3px 0 0 3px; }
+button.model-name:only-child { border-radius: 3px; }
+@media (hover: hover) {
+  button:is(.model-name, .model-effort):hover { background-image: linear-gradient(var(--fill-control-hover) 0 0); }
+}
+button:is(.model-name, .model-effort):active,
+button:is(.model-name, .model-effort)[aria-busy='true'] { background-image: linear-gradient(var(--fill-control-press) 0 0); }
+button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A finger gets 44pt for each part, centred on it; the effort part, drawn later, wins where they meet. */
+@media (pointer: coarse) {
+  button:is(.model-name, .model-effort)::after {
+    content: '';
+    position: absolute;
+    top: 50%; left: 50%;
+    width: max(100%, 44px); height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
 .model-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; }
 .model-receipt > :last-child { color: var(--text-muted); font: 400 12px/18px var(--font); }
 /* The concluded /model picker: one sentence, the model and effort named once. */

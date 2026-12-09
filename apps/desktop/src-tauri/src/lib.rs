@@ -12,6 +12,7 @@ mod sites;
 #[cfg(desktop)]
 mod updates;
 mod uploads;
+mod sockets;
 mod voice;
 mod workspace;
 
@@ -55,11 +56,35 @@ pub struct State {
   bundles: bundles::Bundles,
   uploads: uploads::Uploads,
   voice: voice::Voice,
+  sockets: sockets::Sockets,
   // The hub's workspace port, when it is not the hub's own (workspace.rs); the page passes it on.
   workspace: Mutex<Option<u16>>,
+  // When the hub's connections were last renewed (refresh), so a burst of signals renews once.
+  refreshed: Mutex<Option<std::time::Instant>>,
 }
 
 impl State {
+  /// Drops every kept connection to the hub and reconnects the event stream: after a network change
+  /// (iOS path monitor, the page's online and return-to-front signals) or a launch request that did
+  /// not answer in time. A request already on its way finishes on the old connections.
+  pub async fn refresh(&self, app: &AppHandle) -> Result<(), String> {
+    {
+      let mut last = self.refreshed.lock().map_err(|e| e.to_string())?;
+      if last.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
+        return Ok(());
+      }
+      *last = Some(std::time::Instant::now());
+    }
+    let Some(old) = self.hub() else { return Ok(()) };
+    if old.config.signed_out {
+      return Ok(());
+    }
+    let hub = Arc::new(old.fresh().await?);
+    *self.hub.write().map_err(|e| e.to_string())? = Some(hub.clone());
+    self.events.start(app.clone(), hub).await;
+    Ok(())
+  }
+
   pub fn hub(&self) -> Option<Arc<Hub>> {
     self.hub.read().ok().and_then(|h| h.clone())
   }
@@ -407,7 +432,7 @@ async fn pair_named(app: &AppHandle, state: &State, link: hub::PairLink, short: 
   };
   let config = hub::pair(&state.dir, &link, device).await?;
   if let Some(old) = state.hub() {
-    forget_keys(state, &old.config);
+    let_go(state, &old).await;
   }
   if let Ok(mut pending) = state.pending_link.lock() {
     *pending = None;
@@ -468,13 +493,30 @@ async fn sign_in(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), S
 
 #[tauri::command]
 async fn forget_hub(state: tauri::State<'_, State>) -> Result<(), String> {
+  leave(&state).await
+}
+
+/// This device leaves its hub (Log Out, Forget this hub): the hub revokes it, the keys and the saved
+/// hub go, and the app is unpaired; the first screen pairs it again with a code. A device that has
+/// logged out has nothing left that could sign it back in.
+pub(crate) async fn leave(state: &State) -> Result<(), String> {
   if let Some(hub) = state.hub() {
-    forget_keys(&state, &hub.config);
+    let_go(state, &hub).await;
   }
   HubConfig::remove(&state.dir);
   state.events.stop().await;
   *state.hub.write().map_err(|e| e.to_string())? = None;
   Ok(())
+}
+
+// The one way the app lets go of a pairing (paired again, Log Out, Forget this hub): the hub revokes
+// the old device first, while its key still exists, then the keys go. Log Out once kept the key for
+// a one-click sign-in, and pairing again then left the old device listed and active beside the new.
+async fn let_go(state: &State, hub: &Hub) {
+  if let Err(error) = hub.retire().await {
+    eprintln!("[vocorum] the hub kept the old device {}: {}", hub.config.device_id, error.message());
+  }
+  forget_keys(state, &hub.config);
 }
 
 fn forget_keys(state: &State, config: &HubConfig) {
@@ -510,6 +552,51 @@ async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<V
 
 /// A secret in the hub's vault, seen (action "reveal") or changed ("change", body { value, machines }),
 /// confirmed with this device's approval key (Face ID, Touch ID, Windows Hello). The hub's answer back.
+/// The page saw the network change or the app come back to the front: fresh connections to the hub.
+#[tauri::command]
+async fn hub_fresh(app: AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
+  state.refresh(&app).await
+}
+
+/// Any step-up the hub asks for, answered with this device's approval key: `route` is the hub's
+/// confirm route (secrets, a machine's terminal), `action` what is confirmed, `body` the follow-up's
+/// own fields. Feature "step-up"; confirm_secret stays for older pages.
+#[tauri::command]
+async fn confirm_step_up(state: tauri::State<'_, State>, route: String, action: String, body: Option<Value>) -> Result<Value, String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  hub.step_up(&route, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
+}
+
+/// A hub socket for the page (feature "hub-socket", sockets.rs): its id; frames come on `channel`.
+#[tauri::command]
+async fn hub_socket_open(state: tauri::State<'_, State>, path: String, query: String, channel: Channel<tauri::ipc::InvokeResponseBody>) -> Result<u64, String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  state.sockets.open(hub, path, query, channel).await
+}
+
+/// One frame to a hub socket: raw bytes (the socket's id in the header "socket-id") or {id, text}.
+#[tauri::command]
+async fn hub_socket_send(state: tauri::State<'_, State>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+  use tokio_tungstenite::tungstenite::Message;
+  let (id, message) = match request.body() {
+    tauri::ipc::InvokeBody::Raw(bytes) => {
+      let id = request.headers().get("socket-id").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).ok_or("no socket-id")?;
+      (id, Message::Binary(bytes.clone().into()))
+    }
+    tauri::ipc::InvokeBody::Json(value) => (
+      value.get("id").and_then(Value::as_u64).ok_or("no id")?,
+      Message::Text(value.get("text").and_then(Value::as_str).ok_or("no text")?.to_string().into()),
+    ),
+  };
+  state.sockets.send(id, message).await
+}
+
+#[tauri::command]
+async fn hub_socket_close(state: tauri::State<'_, State>, id: u64) -> Result<(), String> {
+  state.sockets.close(id).await;
+  Ok(())
+}
+
 #[tauri::command]
 async fn confirm_secret(state: tauri::State<'_, State>, name: String, action: String, body: Option<Value>) -> Result<Value, String> {
   let hub = state.hub().ok_or("Not signed in")?;
@@ -885,7 +972,7 @@ pub fn run() {
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
     .register_asynchronous_uri_scheme_protocol(workspace::SCHEME, |ctx, request, responder| workspace::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, pair_by_code, pair_advanced, photos::scan_qr, sign_in, approve_request, confirm_secret, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, pair_by_code, pair_advanced, photos::scan_qr, sign_in, approve_request, confirm_secret, confirm_step_up, hub_socket_open, hub_socket_send, hub_socket_close, hub_fresh, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -898,7 +985,9 @@ pub fn run() {
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
         uploads: Default::default(),
         voice: Default::default(),
+        sockets: Default::default(),
         workspace: Default::default(),
+        refreshed: Mutex::new(None),
         #[cfg(desktop)]
         update: Mutex::new(None),
         #[cfg(desktop)]
@@ -909,8 +998,16 @@ pub fn run() {
       // A saved hub that cannot be used (damaged record) must not stop the app from
       // opening: it starts unpaired and shows the pairing screen. The record stays on disk.
       if let Some(config) = HubConfig::load(&dir) {
+        let signed_out = config.signed_out;
         if let Err(error) = tauri::async_runtime::block_on(async { app.state::<State>().install(&handle, config).await }) {
           eprintln!("[vocorum] the saved hub could not be loaded: {error}");
+        }
+        // Logged out by an app from before Log Out revoked the device: it leaves now, in the background.
+        if signed_out {
+          let leaving = handle.clone();
+          tauri::async_runtime::spawn(async move {
+            let _ = leave(&leaving.state::<State>()).await;
+          });
         }
       }
       {

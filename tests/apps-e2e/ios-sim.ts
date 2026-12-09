@@ -51,6 +51,9 @@ const pageScript = (bigVideoName: string, probeUrl: string) => `
     }
     out.info = await fetch('/app/info').then((r) => r.json())
     out.screen = { inner: innerHeight, visual: Math.round(visualViewport.height), screen: screen.height, kb: document.documentElement.dataset.kb ?? null }
+    // The app's one announcement of the page's size (feature viewport): it must match the page's own.
+    const css = (n) => document.documentElement.style.getPropertyValue(n).trim()
+    out.viewport = { width: css('--app-width'), height: css('--app-height'), kb: css('--kb-height'), cover: css('--kb-cover'), inner: innerWidth + 'x' + innerHeight }
     // A script cannot raise the keyboard on iOS (that needs a tap), so this only shows whether it came.
     const box = document.querySelector('textarea, [contenteditable=true]')
     if (box) { box.focus(); await new Promise((r) => setTimeout(r, 1500)); out.focused = { inner: innerHeight, visual: Math.round(visualViewport.height), kb: document.documentElement.dataset.kb ?? null, duration: getComputedStyle(document.documentElement).getPropertyValue('--kb-duration'), curve: getComputedStyle(document.documentElement).getPropertyValue('--kb-curve') }; box.blur(); await new Promise((r) => setTimeout(r, 1000)) }
@@ -134,6 +137,13 @@ const pageScript = (bigVideoName: string, probeUrl: string) => `
     out.errors.push(String(e && e.stack || e))
   }
   await post()
+  // After the report: Log Out, as the profile sheet does. The test checks from the hub's side that the
+  // device was revoked there, not only forgotten by the app.
+  try {
+    out.logout = await fetch('/client/auth/logout', { method: 'POST' }).then((r) => r.status)
+  } catch (e) {
+    out.logout = String(e)
+  }
 `
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ios-sim-'))
@@ -192,6 +202,11 @@ try {
   check('lists pairing by code and by the camera', ['pair-code', 'pair-advanced', 'scan'].every((f) => (report.info?.features ?? []).includes(f)), JSON.stringify(report.info?.features))
   check('says it has the photo bridge', (report.info?.features ?? []).includes('photos') && report.info?.platform === 'ios', JSON.stringify(report.info?.features))
   check('the app says its build number', typeof report.info?.build === 'string' && report.info.build.length > 0, String(report.info?.build))
+  check(
+    'the app tells the page its size and the keyboard (viewport)',
+    (report.info?.features ?? []).includes('viewport') && report.viewport?.inner === `${parseInt(report.viewport?.width)}x${parseInt(report.viewport?.height)}` && report.viewport?.kb === '0px' && report.viewport?.cover === '0px',
+    JSON.stringify(report.viewport),
+  )
   check('the page fills the screen with the keyboard down', report.screen?.inner === report.screen?.screen && report.screen?.visual === report.screen?.inner, JSON.stringify(report.screen))
   console.log(`      after focusing the message box from a script: ${JSON.stringify(report.focused)}`)
   const played = (report.haptics ?? []).filter((h: any) => !h.error)
@@ -236,6 +251,14 @@ try {
     workspace = `FAILED ${(error as Error).message}`
   }
   check("an agent's Workspace page loads in a frame and cannot use the app", !workspace.startsWith('FAILED'), workspace.replace(/^FAILED /, ''))
+  // Log Out (the page's last step) leaves the hub: no app device of this test stays active there.
+  let active: string[] = []
+  for (let i = 0; i < 20; i++) {
+    active = (await hub.hub.store.listDevices()).filter((d) => d.kind === 'app' && !d.revokedAt).map((d) => d.name)
+    if (!active.length) break
+    await sleep(1000)
+  }
+  check('Log Out revokes this device on the hub', active.length === 0, active.length ? `still active: ${active.join(', ')}` : 'revoked')
   const leftover = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); ls "$data/tmp/photo-uploads" 2>/dev/null | wc -l`).trim()
   check('no temporary file is left on the phone', leftover === '0', `${leftover} left`)
 } finally {

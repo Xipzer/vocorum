@@ -4,9 +4,12 @@
 // subset of MCP Apps (JSON-RPC 2.0, web/workspace-kit): put words in his message box for him to
 // send, open a link after he agrees, learn the theme and the size it is shown at, and ask the
 // agent that published it for something by name (the hub hands that to the agent's machine alone).
+// A Briefing in a page (docs/briefing.md) keeps its draft here, since the page has no
+// storage, and its Send is checked and worded here with the model the kit draws it with.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, call } from './api.ts'
+import { answersOf, answersText, carryPicks, checkBriefing, checkPicks, NEWEST_ONLY, type Picks, type Sent } from '../../src/briefing.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
@@ -26,9 +29,18 @@ const ACTION_EVERY_MS = 1000
 type Display = 'inline' | 'fullscreen'
 type Rpc = { jsonrpc: '2.0'; id?: string | number; method?: string; params?: unknown }
 
-const theme = () => (document.documentElement.dataset['theme'] === 'og' ? 'og' : 'dark')
-const hostContext = (frame: HTMLIFrameElement, display: Display) => ({
-  theme: theme(),
+// The app's theme as the page's kit names it. Kit v2 and later take the app's own ids (vocorum,
+// light, ash, dark, onyx). Kit v1, and a page that is not the kit's, keep v1's words, which are
+// served immutable: 'og' is Discord's dark look and 'dark' is ours; Discord's dark themes draw as
+// its og there, Light (no v1 sheet) as ours. The kit names its version in ui/initialize.
+const appTheme = () => document.documentElement.dataset['theme'] || 'vocorum'
+const V1_THEME: Record<string, string> = { dark: 'og', og: 'og', ash: 'og', onyx: 'og' }
+export const kitTheme = (kit: number, theme = appTheme()) => (kit >= 2 ? (theme === 'og' ? 'dark' : theme) : (V1_THEME[theme] ?? 'dark'))
+const kitOf = (params: unknown) => Number(/^vocorum-kit-v(\d+)$/.exec(String((params as { appInfo?: { version?: unknown } } | null)?.appInfo?.version ?? ''))?.[1] ?? 1)
+// `workspace`: the version shown and the newest, so a page can say an earlier one cannot answer.
+const hostContext = (frame: HTMLIFrameElement, display: Display, shown: { v: number; newest: number }, kit: number) => ({
+  theme: kitTheme(kit),
+  workspace: shown,
   displayMode: display,
   availableDisplayModes: ['inline', 'fullscreen'],
   containerDimensions: { width: Math.round(frame.clientWidth), height: Math.round(frame.clientHeight) },
@@ -44,6 +56,24 @@ function messageText(params: unknown): string {
   return items.map((c) => ((c as { type?: string; text?: unknown })?.type === 'text' && typeof (c as { text?: unknown }).text === 'string' ? (c as { text: string }).text : '')).filter(Boolean).join('\n').trim()
 }
 
+// A Briefing's draft on this device, by thread, page and Briefing: kept as he answers, gone once
+// it is sent. The page itself has no storage.
+const draftKey = (thread: string, item: string, id: string) => `ws-briefing:${thread}:${item}:${id}`
+function readDraft(thread: string, item: string, id: string): Picks | null {
+  try {
+    const kept = JSON.parse(localStorage.getItem(draftKey(thread, item, id)) ?? 'null') as unknown
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Picks) : null
+  } catch {
+    return null
+  }
+}
+// What was last sent from this Briefing, from this version or an earlier one.
+function lastSent(item: WorkspaceItem, id: string, upTo: number): Sent | null {
+  const sent = (item.answers ?? []).filter((a) => a.briefing === id && a.v <= upTo).at(-1)
+  return sent ? { v: sent.v, at: sent.at, picks: sent.picks, user: sent.user_id } : null
+}
+const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
+
 const outside = (value: unknown) => {
   const url = typeof value === 'string' ? URL.parse(value) : null
   return url && /^https?:$/.test(url.protocol) ? url : null
@@ -52,7 +82,6 @@ const outside = (value: unknown) => {
 /** The header tools and the body for one version of a page. `onCompose`: words went into the message box. */
 export function usePage({ thread, item, v, display, onV, onCompose }: { thread: string; item: WorkspaceItem; v: number; display: Display; onV: (v: number) => void; onCompose: () => void }) {
   const version: ItemVersion = item.versions[Math.min(v, item.versions.length - 1)]!
-  const src = pageSrc(version)
   const link = pageLink(version)
   // An app from before it could frame pages (its policy allows no frame at all) offers the download.
   const [frames, setFrames] = useState(() => !native || appCan('workspace'))
@@ -61,11 +90,15 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
   }, [])
   const [source, setSource] = useState(false)
   const [reloads, setReloads] = useState(0)
+  // A version's address is fixed when it is first shown: the hub signs a fresh link on every read
+  // of the list (any item's change, an answer kept), and a new address would reload the page and
+  // lose what he was doing in it. The first link stays valid for as long as the page is open.
+  const src = useMemo(() => pageSrc(version), [item.id, version.v, reloads]) // eslint-disable-line react-hooks/exhaustive-deps
   const [asked, setAsked] = useState<{ url: URL; settle: (open: boolean) => void } | null>(null)
   const text = useText(source ? version.url : null)
   const frame = useRef<HTMLIFrameElement>(null)
-  const live = useRef({ display, onCompose, thread, item: item.id, title: item.title, v: version.v, newest: item.v, asking: false, last: 0, acted: 0 })
-  Object.assign(live.current, { display, onCompose, thread, item: item.id, title: item.title, v: version.v, newest: item.v })
+  const live = useRef({ display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, newest: item.v, last: item.versions.length - 1, asking: false, said: 0, acted: 0, kit: 1 })
+  Object.assign(live.current, { display, onCompose, onV, thread, item: item.id, hub: item, title: item.title, v: version.v, newest: item.v, last: item.versions.length - 1 })
 
   // The bridge: only this frame's own window is heard, and every request is answered.
   useEffect(() => {
@@ -78,16 +111,19 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       const reply = (result: object) => page.postMessage({ jsonrpc: '2.0', id: m.id, result }, '*')
       const refuse = (message: string, code = -32000) => page.postMessage({ jsonrpc: '2.0', id: m.id, error: { code, message } }, '*')
       const state = live.current
-      if (m.method === 'ui/initialize') return reply({ protocolVersion: PROTOCOL, hostInfo: { name: 'Vocorum', version: '1' }, hostCapabilities: { openLinks: {}, message: { text: {} } }, hostContext: hostContext(el, state.display) })
+      if (m.method === 'ui/initialize') {
+        state.kit = kitOf(m.params)
+        return reply({ protocolVersion: PROTOCOL, hostInfo: { name: 'Vocorum', version: '1' }, hostCapabilities: { openLinks: {}, message: { text: {} } }, hostContext: hostContext(el, state.display, { v: state.v, newest: state.newest }, state.kit) })
+      }
       if (m.method === 'ping') return reply({})
       if (m.method === 'ui/message') {
         const words = messageText(m.params)
         if (!words) return refuse('The message is empty.')
         if (words.length > MESSAGE_MAX) return refuse(`The message is over ${MESSAGE_MAX} characters.`)
-        if (Date.now() - state.last < MESSAGE_EVERY_MS) return refuse('Too soon after the last message.')
+        if (Date.now() - state.said < MESSAGE_EVERY_MS) return refuse('Too soon after the last message.')
         // Into his message box, under the page's name; he reads it and presses Send.
         if (!typeIntoBox(`[${state.title}] ${words}`)) return refuse('There is no message box to write in here.')
-        state.last = Date.now()
+        state.said = Date.now()
         state.onCompose()
         return reply({})
       }
@@ -110,13 +146,55 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       if (m.method === 'vocorum/action') {
         const { name, data } = (m.params ?? {}) as { name?: unknown; data?: unknown }
         if (typeof name !== 'string' || !name) return refuse('An action needs a name.')
-        if (state.v !== state.newest) return refuse('Only the newest version of a page can ask its agent.')
+        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
         if (Date.now() - state.acted < ACTION_EVERY_MS) return refuse('Too soon after the last action.')
         state.acted = Date.now()
         // The hub hands it to the machine that published the page, and says whether its agent took it.
         return void call<{ result: 'done' | 'unanswered' }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, name, data: data ?? null } }).then(
           (answer) => (answer.result === 'done' ? reply({}) : refuse('The agent did not answer.')),
           (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take actions from pages yet.' : error instanceof Error ? error.message : 'The action could not be sent.'),
+        )
+      }
+      if (m.method === 'vocorum/open-newest') {
+        state.onV(state.last)
+        return reply({})
+      }
+      const params = (m.params ?? {}) as { id?: unknown; picks?: unknown; briefing?: unknown }
+      const id = typeof params.id === 'string' && BRIEFING_ID.test(params.id) ? params.id : null
+      if (m.method.startsWith('vocorum/briefing/') && !id) return refuse('A Briefing needs its id.')
+      // What he had picked before (this device), and what was sent from this page already.
+      if (m.method === 'vocorum/briefing/state') return reply({ draft: readDraft(state.thread, state.item, id!), sent: lastSent(state.hub, id!, state.v) })
+      if (m.method === 'vocorum/briefing/draft') {
+        const picks = params.picks && typeof params.picks === 'object' && !Array.isArray(params.picks) ? params.picks : {}
+        try {
+          if (Object.keys(picks).length) localStorage.setItem(draftKey(state.thread, state.item, id!), JSON.stringify(picks))
+          else localStorage.removeItem(draftKey(state.thread, state.item, id!))
+        } catch {
+          return refuse('The draft could not be kept on this device.')
+        }
+        return reply({})
+      }
+      // One Send: checked against the page's Briefing, worded once (a line per item and the skill's
+      // answers), and handed to the agent as one action; the hub keeps it once the agent took it.
+      if (m.method === 'vocorum/briefing/send') {
+        if (state.v !== state.newest) return refuse(`${NEWEST_ONLY}.`)
+        const checked = checkBriefing(params.briefing)
+        if ('invalid' in checked) return refuse(checked.invalid)
+        if (checked.briefing.id !== id) return refuse('The Briefing and its id differ.')
+        const picks = checkPicks(checked.briefing, params.picks)
+        if ('invalid' in picks) return refuse(picks.invalid)
+        if (Date.now() - state.acted < ACTION_EVERY_MS) return refuse('Too soon after the last send.')
+        state.acted = Date.now()
+        const before = lastSent(state.hub, id!, state.v - 1)
+        const text = answersText(checked.briefing, picks.picks, before ? carryPicks(checked.briefing, before.picks) : undefined)
+        const data = { briefing: id, picks: picks.picks, answers: answersOf(checked.briefing, picks.picks), text }
+        return void call<{ result: 'done' | 'unanswered'; sent?: { v: number; at: string; picks: Picks; user_id: string } }>(`/client/threads/${state.thread}/workspace/${state.item}/actions`, { method: 'POST', json: { v: state.v, name: 'briefing', data } }).then(
+          (answer) => {
+            if (answer.result !== 'done' || !answer.sent) return refuse('The agent did not answer. Your answers are kept: send again.')
+            localStorage.removeItem(draftKey(state.thread, state.item, id!))
+            reply({ sent: { v: answer.sent.v, at: answer.sent.at, picks: answer.sent.picks, user: answer.sent.user_id } })
+          },
+          (error: unknown) => refuse(error instanceof ApiError && error.status === 404 ? 'This hub does not take answers from pages yet.' : error instanceof Error ? error.message : 'The answers could not be sent.'),
         )
       }
       refuse('Method not found', -32601)
@@ -132,18 +210,20 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
     let timer = 0
     const tell = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => el.contentWindow?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: hostContext(el, live.current.display) }, '*'), 120)
+      timer = window.setTimeout(() => el.contentWindow?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: hostContext(el, live.current.display, { v: live.current.v, newest: live.current.newest }, live.current.kit) }, '*'), 120)
     }
     const size = new ResizeObserver(tell)
     size.observe(el)
     const look = new MutationObserver(tell)
     look.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    // A newer version arrived while this one is shown: the page hears it is now an earlier one.
+    tell()
     return () => {
       window.clearTimeout(timer)
       size.disconnect()
       look.disconnect()
     }
-  }, [source, display, version.v, reloads])
+  }, [source, display, version.v, item.v, reloads])
 
   const n = item.versions.length
   const tools = (
@@ -179,8 +259,22 @@ export function usePage({ thread, item, v, display, onV, onCompose }: { thread: 
       </a>
     </>
   )
+  // An earlier version of a page: its buttons cannot reach the agent, so it says so, with the way
+  // to the newest. Drawn by the Workspace for every page, whatever the page itself does.
+  const earlier = version.v !== item.v && !source && frames && src
   const body = (
     <>
+      {earlier && (
+        <div className="wsp-older" role="status">
+          <Icon name="clock" size={16} />
+          <span>
+            An earlier version (v{v + 1} of {n}). {NEWEST_ONLY}.
+          </span>
+          <button className="button small" onClick={() => onV(n - 1)}>
+            Open the newest
+          </button>
+        </div>
+      )}
       {source ? (
         <div className="look-body">
           {text === null ? (

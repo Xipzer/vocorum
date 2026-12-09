@@ -15,10 +15,6 @@
 :root {
   --danger-fill: #d22f3f;
 }
-.rail-badge,
-.back-badge,
-.inbox-button .num,
-.services-button .num,
 .list-pill.mentions,
 .message.failed.needs .action-row > .button:first-child,
 .button.danger {
@@ -86,6 +82,9 @@ html[data-motion='reduce'] {
   --card-out: 0ms;
   --settings-in: 0ms;
   --settings-out: 0ms;
+  --settings-sub-open: 0ms;
+  --settings-sub-fade: 0ms;
+  --settings-sub-wait: 0ms;
   --confirm-out: 0ms;
   --menu-in: 0ms;
   --tip-in: 0ms;

@@ -69,10 +69,10 @@ async function open(width: number, height: number): Promise<Page> {
 }
 
 // A button's fill against a theme colour (a success button's --success-button, a danger button's
-// --danger-fill), in the Vocorum theme and in OG.
-const fills = (b: Locator, token: string, property: 'backgroundColor' | 'color' = 'backgroundColor') => b.evaluate((el, [token, property]) => ['vocorum', 'og'].map((theme) => {
+// --danger-fill), in the Vocorum theme and in Dark.
+const fills = (b: Locator, token: string, property: 'backgroundColor' | 'color' = 'backgroundColor') => b.evaluate((el, [token, property]) => ['vocorum', 'dark'].map((theme) => {
   const root = document.documentElement
-  if (theme === 'og') root.dataset['theme'] = 'og'
+  if (theme === 'dark') root.dataset['theme'] = 'dark'
   const probe = document.createElement('div')
   probe.style.background = `var(${token})`
   document.body.append(probe)

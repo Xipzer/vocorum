@@ -242,9 +242,11 @@
     opacity: 0;
   }
 }
+/* A sheet comes up over its own height; one that opens at a half height (--half-rise, Sheet.tsx)
+   over the height it shows. */
 @keyframes sheet-in {
   from {
-    transform: translateY(100%);
+    transform: translateY(var(--half-rise, 100%));
   }
 }
 @media (pointer: coarse) {

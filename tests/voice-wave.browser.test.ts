@@ -146,13 +146,13 @@ for (const view of ['desktop', 'phone'] as const) {
         expect([pill.speed.w, pill.speed.h, pill.speedText]).toEqual([32, 16, '1X'])
         expect(pill.w - (pill.volume.x + pill.volume.w)).toBe(12)
         expect(pill.disc).not.toBe('rgba(0, 0, 0, 0)')
-        // The colours are the theme's: Vocorum's own tokens, and Discord's measured ones under OG.
+        // The colours are the theme's: Vocorum's own tokens, and Discord's measured ones under Dark.
         const paint = () => row.locator('.voice-message').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).boxShadow, getComputedStyle(el.querySelector('.voice-play')!).backgroundColor, getComputedStyle(el.querySelector('.voice-speed')!).backgroundColor])
         const vocorum = await paint()
         expect(vocorum[2]).toBe('rgb(0, 210, 255)')
-        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'og' })
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
         expect(await paint()).toEqual(['rgb(41, 41, 45)', 'rgb(54, 54, 59) 0px 0px 0px 1px inset', 'rgb(88, 101, 242)', 'rgb(54, 54, 59)'])
-        await shoot(page, view, 'idle-og')
+        await shoot(page, view, 'idle-dark')
         await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
         expect(await paint()).toEqual(vocorum)
         // The speaker mutes the note and says so.

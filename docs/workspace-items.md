@@ -22,7 +22,8 @@ x-ws-show: 1
 - `id`: 1 to 32 of `a-z 0-9 -`, stable for the item; a PUT to the same id is its next version.
 - `x-ws-kind`: `html` (one self-contained page, sent as `text/html`) or `doc` (Markdown, plain text,
   CSV, JSON, PDF, PNG, JPEG, GIF, WebP, audio or video, by its `Content-Type`). Needed on the first
-  version only; an item keeps its kind.
+  version only; an item keeps its kind. `briefing` with `application/json` publishes a
+  Briefing, kept as the page that draws it (kind `html`; [briefing.md](briefing.md)).
 - `x-ws-title`: URI-encoded; kept from the last version when left out.
 - `x-ws-show: 1`: asks the reader to look. It never opens anything by itself: the hub posts one
   card in the chat for that version, a message of the agent's with `workspace: {item, v, kind,
@@ -45,13 +46,16 @@ page never silently differs from what was sent.
 
 - `GET /client/threads/{id}/workspace` gives `{thread_id, items}`, newest change first. An item:
   `{id, kind, title, v, machine, updated_at, seen_v, versions: [{v, at, size, content_type,
-  filename, url, page_url?}]}`. `url` is the file itself on the hub's own origin: fetch it to draw
+  filename, url, page_url?}], answers?}`; `answers` lists what was sent from the page's
+  Briefings ([briefing.md](briefing.md)). `url` is the file itself on the hub's own origin: fetch it to draw
   Markdown, CSV, JSON, a PDF or a page's source, use it as an image's source, or link it as the
   download. It is signed (30 days), so it needs no session; a page is never shown from it (it is
   sent as a download, `nosniff`, under a sandbox policy).
 - A page's version also has `page_url`: the page shown live. Put `workspace_origin` from
   `/client/state` before it (an empty string is the hub's own origin) and frame it with
-  `sandbox="allow-scripts allow-forms allow-modals"`.
+  `sandbox="allow-scripts allow-forms allow-modals"`. Every read signs the links afresh: keep the
+  address a version was first framed with while it is shown, or the page reloads and loses what
+  the person was doing in it.
 - `POST /client/threads/{id}/workspace/{item}/seen {v}`: the newest version this device looked at.
 - Events to the thread's readers: `WORKSPACE_ITEM {thread_id, id, kind, title, v, machine,
   updated_at, show?}` on each version, `WORKSPACE_ITEM_CLOSED {thread_id, id}`.
@@ -76,6 +80,15 @@ which answers `{item, v, name, data, user: {id, name}}` for ten minutes, and ack
 interaction as any button click. The device gets `{custom_id, result}`: `done` when the bot
 acknowledged, `unanswered` when it did not in time (the action is then dropped and cannot be acted on
 later).
+
+The action `briefing` is a Briefing's Send: `data` is `{briefing, picks, answers, text}`
+([briefing.md](briefing.md)). The hub keeps it once the bot acknowledged it (answered with
+`sent: {v, briefing, picks, answers, text, user_id, at}` beside `result`), lists it in the item's
+`answers`, and refuses a second from the same version and Briefing (409).
+
+An earlier version cannot ask. The app says so over the page ("An earlier version (v2 of 4).
+Answers go from the newest version.", with Open the newest), and tells the page in its host
+context, `workspace: {v, newest}`, so a page drawn with the kit turns its buttons off.
 
 ## Pages are shown with no origin
 

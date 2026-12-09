@@ -168,6 +168,32 @@ test.skipIf(!ready)('a person in no server sees where they are and what to do, w
   await context.close()
 }, 60_000)
 
+test.skipIf(!ready)('a hub that is slow to answer at launch shows "can\'t reach the hub" within 3 s, then the page when it answers', async () => {
+  // A page of the paired test browser: a hub opens only on a paired device.
+  const p = await page.context().newPage()
+  await p.setViewportSize({ width: 390, height: 844 })
+  // The first answer to the launch's status check is held back, as on a phone off home Wi-Fi.
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  let first = true
+  await p.route('**/client/auth/status', async (route) => {
+    if (first) {
+      first = false
+      await held
+    }
+    await route.continue()
+  })
+  const started = Date.now()
+  await p.goto(origin)
+  await p.getByRole('heading', { name: "Can't reach the hub" }).waitFor({ timeout: 4_500 })
+  expect(Date.now() - started).toBeLessThan(4_500)
+  await shot(p, 'launch-slow-hub-390.png')
+  release()
+  await p.locator('.sidebar').first().waitFor({ timeout: 10_000 })
+  expect(await p.getByText("Can't reach the hub").count()).toBe(0)
+  await p.close()
+}, 30_000)
+
 test.skipIf(!ready)('on an open hub this computer has no sign-out and its device row says what it is', async () => {
   const open = await startTestHub({ tailscaleLogin: null })
   await open.hub.stop()

@@ -93,13 +93,25 @@
      follows the finger instead (Sheet.tsx holds the scroll for that). */
   touch-action: pan-y;
   overscroll-behavior: contain;
-  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), translate 280ms cubic-bezier(0.32, 0.72, 0, 1);
   animation: sheet-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
   will-change: transform;
   max-height: 92dvh;
   overflow-y: auto;
+}
+/* A sheet with a half height (spec.half in Sheet.tsx: the message sheet, the emoji picker) is
+   laid out whole and at its half stands lower by what does not fit (--half-down, measured there),
+   its foot below the screen; drawn up it is slid to its whole height, not laid out again. It comes
+   up, and goes, over the height it shows (--half-rise: sheet-in, styles/11-phone-stack.css).
+   `grip`: nothing in it scrolls by itself at that height, so the whole of it is the handle. */
+.sheet-layer.phone .sheet.half {
+  translate: 0 var(--half-down, 0px);
+}
+.sheet-layer.phone .sheet.half.grip {
+  overflow: hidden;
+  touch-action: none;
 }
 /* On a touch tablet (an iPad), as Discord's there: the same sheet, centred, as wide as Discord's
    (measured on his iPad: 36% of the screen's width in landscape). */
@@ -264,6 +276,9 @@
   transform: translateY(100%) !important;
   transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1) !important;
   animation: none !important;
+}
+.sheet-layer.phone[data-leaving] .sheet.half {
+  transform: translateY(var(--half-rise)) !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet-layer.phone::before, .sheet-layer.phone .sheet { animation: none; transition: none; }

@@ -83,8 +83,8 @@ test.skipIf(!behaviour)('a machine’s name is in its bot’s colour in the inbo
 
 // Stills: pins and search, in both themes, on a computer and a phone (after the test above pinned it).
 test.skipIf(!stills)('stills: names in colour in pins and search', async () => {
-  for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'og'] as const) {
-    const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+  for (const size of ['desktop', 'phone'] as const) for (const theme of ['vocorum', 'dark'] as const) {
+    const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       const sent = p.locator('.message', { hasText: 'lighthouse' }).last()

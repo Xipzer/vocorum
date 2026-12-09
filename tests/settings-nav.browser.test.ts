@@ -49,9 +49,9 @@ test.skipIf(!behaviour)('Server settings (a full-screen layer): a page with sect
   }
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the settings nav on Appearance, ${theme} theme`, async () => {
-    const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
+    const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
     try {
       const layer = await userSettings(p, 'Appearance')
       await layer.locator('.settings-content .settings-heading').first().waitFor()

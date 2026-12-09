@@ -268,7 +268,7 @@ const kitValues = (frame: Frame) => frame.evaluate((names) => Object.fromEntries
 
 check("the kit's colours are the app's tokens: dark by default and for any other ask, OG when the host says so, never the system's light", async () => {
   const app = tokens(fs.readFileSync(path.join(root, 'web/src/styles/01-tokens-base.css'), 'utf8'), ':root')
-  const og = tokens(fs.readFileSync(path.join(root, 'web/src/theme-og.css'), 'utf8'), ":root[data-theme='og']", app)
+  const og = tokens(fs.readFileSync(path.join(root, 'web/src/theme-discord-dark.css'), 'utf8'), ":root[data-theme='dark']", app)
   for (const name of SHARED) expect(app[name], name).toBeTruthy()
 
   // The system asks for light throughout; the kit has no light scheme and ignores it.

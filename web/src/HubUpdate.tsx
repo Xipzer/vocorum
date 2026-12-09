@@ -4,7 +4,7 @@
 // while it restarts the app reconnects on its own, then reloads to pick up the new build.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { api, ApiError, type HubUpdate } from './api.ts'
+import { api, ApiError, type DeviceInfo, type HubUpdate } from './api.ts'
 import { Icon } from './icons.tsx'
 import { changeDays, firstLines, type ChangeDay } from './changelog.ts'
 import { ago, Group, Item, message, Switch } from './SettingsKit.tsx'
@@ -91,6 +91,44 @@ export function ChangeList({ days, label = "What's new" }: { days: ChangeDay[]; 
   )
 }
 
+// What Update now changes, said before it is pressed: the hub serves browser pages their new
+// screens at once, while an app draws the screens built into it until its own update (or, on a hub
+// with signed UI bundles, until it next opens).
+export function reachNote(update: HubUpdate) {
+  return update.reach?.apps === 'bundles'
+    ? 'This updates the hub and browser pages now. The apps take the changes too, the next time they open.'
+    : 'This updates the hub and browser pages now. The desktop and phone apps get these changes with their next update.'
+}
+
+// Two commits name the same version when one starts with the other (a release is named by a
+// shortened commit, an app by 12 characters of the same).
+const same = (a: string, b: string) => a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a))
+
+// Each of his apps with the screens it draws beside the hub's, so an app still showing older
+// screens after an update says so.
+export function AppScreensGroup() {
+  const update = useHubUpdate()
+  const [devices, setDevices] = useState<DeviceInfo[] | null>(null)
+  useEffect(() => void api.devices().then((r) => setDevices(r.devices), () => setDevices([])), [update?.checked])
+  const hub = update?.checked?.supported ? update.checked.current.commit : null
+  const apps = (devices ?? []).filter((d) => d.kind === 'app' && d.app)
+  if (!hub || !apps.length) return null
+  const later = update?.reach?.apps === 'bundles' ? 'It takes the hub’s the next time it opens.' : 'It gets the hub’s with its next update.'
+  return (
+    <Group title="Screens in your apps" note={`The hub’s screens are version ${hub.slice(0, 7)}.`}>
+      {apps.map((d) => {
+        const ui = d.app!.ui
+        const note = !ui
+          ? `Version ${d.app!.version}. It doesn’t say which screens it has (apps from 0.2.68 do).`
+          : same(ui.commit, hub)
+            ? `Screens version ${ui.commit.slice(0, 7)}, the same as the hub.`
+            : `Screens version ${ui.commit.slice(0, 7)}, not the hub’s. ${later}`
+        return <Item key={d.id} label={d.name} note={note} />
+      })}
+    </Group>
+  )
+}
+
 export function HubUpdateGroup() {
   const update = useHubUpdate()
   const [busy, setBusy] = useState<'check' | 'install' | null>(null)
@@ -172,6 +210,7 @@ export function HubUpdateGroup() {
         </div>
       )}
       {(error || failed) && <p className="settings-feedback bad" role="alert">{error ?? `The last update didn't install, so the hub went back to the version it had. ${failed}`}</p>}
+      {(releases.length > 0 || running) && <p className="settings-note">{reachNote(update)}</p>}
       {releases.length > 0 && <ChangeList days={changeDays(releases)} />}
       <Item label="Update automatically" note="The hub installs new versions by itself when no agent is working. Off: it tells you, and you choose when.">
         <Switch label="Update the hub automatically" checked={update.mode === 'auto'} disabled={update.mode === 'off'} onChange={(on) => void api.hubUpdateMode(on ? 'auto' : 'notify').then(set, (e) => setError(message(e)))} />

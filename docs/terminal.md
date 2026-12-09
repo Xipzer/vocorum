@@ -1,0 +1,70 @@
+# Terminal, machine numbers and Kimaki log
+
+A shell on each of the hub owner's machines, inside the app, and the Dashboard's live numbers and log
+per machine. All of it is for the hub's owner only.
+
+## The rules
+
+- **Two switches.** The hub's, per machine (Settings; turning it on needs a fresh passkey or app-key
+  confirm), and the machine's own in its Kimaki settings. Either off: no terminal.
+- **A confirm per session**, for that machine (purpose `terminal:<machine>`), good once.
+- **Private network only**, on a hub at security level 3 or more (every browser pairs). Checked at every
+  open; a session ends if the level drops.
+- **Short-lived.** A session ends after 15 minutes without input, 2 hours in all, when the app closes,
+  when the device is removed, when a switch goes off, or when the hub restarts. One session per machine:
+  a new confirm takes it over. Ending it kills the shell's whole process group.
+- **Recorded, not kept.** The hub relays the bytes and stores none of them. It records who opened a
+  session, when, from which device, when it ended and why, and each command line the machine's shell
+  ran, as the machine reports it, through the secret masker. What a no-echo prompt reads is never sent.
+- **Told.** Every open notifies the owner's other devices.
+
+## Bot side (machine credential, as every /hub route)
+
+### Hello
+`POST /hub/hello {features: [..., "terminal", "machine-stats", "machine-log"]}`. Send `terminal` only
+while the machine's own Kimaki switch is on (and hello again when it changes). The hub answers the
+features it has.
+
+### Terminal relay
+- The hub dispatches `TERMINAL_RELAY {}` over the gateway; the bot opens a WebSocket
+  `GET /hub/terminal/relay` with its credential (as the site relay). A newer socket replaces an older.
+- hub -> bot `{t: "TERMINAL_OPEN", d: {session, cols, rows}}`: spawn a PTY as the user (login shell,
+  home folder), its own process group. Answer `TERMINAL_READY {session}` or `TERMINAL_END {session, error}`.
+- Bytes both ways as binary frames: 4 bytes session number (uint32 big-endian), then the bytes.
+- hub -> bot `TERMINAL_RESIZE {session, cols, rows}`.
+- bot -> hub `TERMINAL_COMMAND {session, line}`: each command line as the shell runs it (preexec hook),
+  nothing else. Never keystrokes, never what a no-echo prompt reads. The hub masks and keeps it.
+- Either side `TERMINAL_END {session, code?, error?}`. On the hub's END the bot kills the whole group.
+- The bot also ends a session by itself after 15 min with no input or 2 h in all (the hub does too).
+
+### Machine numbers
+- The hub dispatches `MACHINE_STATS {every_s: 10}` while someone watches the Dashboard and
+  `MACHINE_STATS {every_s: 0}` about 30 s after the last look.
+- While watched the hub says `MACHINE_STATS {every_s: 10}` again every 30 s; a bot that hears nothing
+  for 60 s stops by itself, so a hub that stopped never leaves a machine sampling.
+- While on, the bot sends `PUT /hub/machines/stats` every `every_s` seconds:
+  `{cpu: [percent per core, 0-100], mem: {used, total}, disk: {used, total}}` (bytes; disk = the home
+  folder's file system). The hub stamps the time.
+
+### Kimaki log
+- The hub dispatches `MACHINE_LOG {request, lines: 200}`; the bot answers
+  `PUT /hub/machines/log/<request> {lines: [{at (ms), level ("info"|"warn"|"error"), text}]}`, the newest
+  last. The hub masks every line and waits up to 5 s for the answer.
+
+## Client side (owner only)
+
+| Route | Answer |
+|---|---|
+| `GET /client/machines/live` | `{machines: [{name, cpu: number[], mem: {used,total}, disk: {used,total}, at}]}`; polling it keeps sampling on |
+| `GET /client/machines/:m/log` | `{lines: [{at, level, text}]}`, masked; 504 when the bot does not answer in 5 s, 409 when it is offline |
+| `GET /client/machines/:m/terminal` | `{hub_on, machine_on, online, level_ok, session: {opened_at, device} \| null}` |
+| `POST /client/machines/:m/terminal/confirm {action: "switch"\|"open"}` | step-up options (passkey, or app key with `challenge`) |
+| `PUT /client/machines/:m/terminal {on, ...confirm}` | turning on needs the confirm (`terminal-switch:<m>`); off needs none |
+| `POST /client/machines/:m/terminal/open {...confirm, cols, rows}` | `{session, token}`; purpose `terminal:<m>`; ends a session already open there |
+| WebSocket `/client/terminal?session=&token=` | the stream: binary = bytes; text `{t: "resize", cols, rows}` from the app; `{t: "end", reason}` from the hub |
+| `POST /client/machines/:m/terminal/close` | ends the open session |
+| `GET /client/machines/:m/terminal/history` | `{entries: [{session, kind: "open"\|"command"\|"close", text, device, at}]}`, newest first |
+
+Refusals: 403 not the owner; 409 `{reason}` for `hub_off`, `machine_off`, `offline`, `level` (security
+level below 3), `not_private` (not on the private listener). The stream token is good once, for that
+device and machine.

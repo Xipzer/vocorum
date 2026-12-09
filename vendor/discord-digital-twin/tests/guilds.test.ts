@@ -208,4 +208,21 @@ describe('guild management routes', () => {
       .map((channel) => channel!.name)
     expect([...order.values()]).toEqual(['third', 'second', 'first'])
   })
+
+  test('a channel moves to another category with PATCH parent_id, and out of one with null', async () => {
+    const guild = await client.guilds.fetch(discord.guildId)
+    const from = await guild.channels.create({ name: 'kimaki one', type: ChannelType.GuildCategory })
+    const to = await guild.channels.create({ name: 'kimaki two', type: ChannelType.GuildCategory })
+    const project = await guild.channels.create({ name: 'project', type: ChannelType.GuildText, parent: from.id })
+    const updated = new Promise<string | null>((resolve) => client.once('channelUpdate', (_old, channel) => resolve((channel as { parentId: string | null }).parentId)))
+    await project.edit({ parent: to.id })
+    expect(await updated).toBe(to.id)
+    expect(((await guild.channels.fetch(project.id, { force: true })) as { parentId: string | null }).parentId).toBe(to.id)
+    await project.edit({ parent: null })
+    expect(((await guild.channels.fetch(project.id, { force: true })) as { parentId: string | null }).parentId).toBeNull()
+    // Only a category of the same guild; a category itself does not move into one.
+    await expect(project.edit({ parent: project.id })).rejects.toThrow()
+    await expect(to.edit({ parent: from.id } as never)).rejects.toThrow()
+  })
+
 })

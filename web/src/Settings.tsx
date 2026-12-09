@@ -10,14 +10,16 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, ty
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
-import { applyAccent, applyTheme, savedTheme, type Theme } from './App.tsx'
+import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, type Theme, type ThemeInfo } from './themes.ts'
+import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
+import { ACCENT_NAMES, ACCENT_PRESETS, accentHex, saveAccent, savedAccent, themeAccent, type AccentPreset } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
 import { Avatar } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { useModal } from './layers.ts'
+import { useBackEntry, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
 import { desktopUpdates, UpdatesPage } from './UpdateCheck.tsx'
 import { appInfo, native } from './native.ts'
@@ -78,10 +80,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     modal.release()
     leave(scrim.current ?? layer.current, () => closeRef.current())
   }
-  const close = () => {
-    if (history.state?.settings) history.back()
-    else shut()
-  }
+  // Its Back entry (layers.ts): Back closes it, and a menu or sheet opened inside it closes alone.
+  const entry = useBackEntry(true, shut)
+  const close = () => entry.back()
 
   // Modal: the app behind is inert, phone Back and Esc (as the top layer) leave, focus comes back after.
   // In the search field Esc clears what was typed first.
@@ -91,13 +92,6 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     else close()
   }
   const modal = useModal(layer, escape, { hold: true })
-  useEffect(() => {
-    history.pushState({ settings: true }, '')
-    const onPop = shut
-    window.addEventListener('popstate', onPop)
-    return () => window.removeEventListener('popstate', onPop)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   // Focus into the layer: the current section's nav item, or on phones the page's back button.
   useEffect(() => {
@@ -117,6 +111,8 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   const [at, setAt] = useState(0)
   // A clicked section keeps the beam until he scrolls himself (the page may not scroll that far).
   const held = useRef(false)
+  // The page settings opened on shows its sections at once; one picked later opens them.
+  const firstSection = useRef(section)
   const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content .settings-heading') ?? [])]
   // What scrolls the page: the dialog's body, or the full-screen layer's main column.
   const scroller = () => {
@@ -131,14 +127,18 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       const names = heads().map((h) => h.textContent ?? '')
       setSubs((was) => (was.of === section && was.names.length === names.length && was.names.every((n, i) => n === names[i]) ? was : { of: section, names }))
     }
-    // The section in view: the last heading that has reached the upper quarter of the page.
+    // The section in view, as Discord's: the first whose heading is wholly inside the page's view;
+    // with the page scrolled to its end, the last of those; with no heading in view, as it was.
     const spy = () => {
       if (held.current) return
-      const top = box.getBoundingClientRect().top + box.clientHeight / 4
-      const all = heads()
-      let i = 0
-      if (box.scrollTop > 0) all.forEach((h, n) => h.getBoundingClientRect().top <= top && (i = n))
-      setAt(i)
+      const view = box.getBoundingClientRect()
+      const seen = heads().flatMap((h, n) => {
+        const r = h.getBoundingClientRect()
+        return r.top >= view.top && r.bottom <= view.bottom ? [n] : []
+      })
+      if (!seen.length) return
+      const end = box.scrollTop + box.clientHeight >= box.scrollHeight - 1
+      setAt(end && box.scrollTop > 0 ? seen.at(-1)! : seen[0]!)
     }
     const free = () => {
       held.current = false
@@ -371,13 +371,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
                   <span>{item.label}</span>
                 </button>
                 {item.id === section && subs.length > 1 && (
-                  <div className="settings-subnav" role="group" aria-label={`${item.label} sections`} style={{ '--at': Math.min(at, subs.length - 1) } as CSSProperties}>
-                    <i className="settings-beam" aria-hidden="true" />
-                    {subs.map((name, i) => (
-                      <button key={`${i}${name}`} className="settings-subnav-item" aria-current={i === at ? 'location' : undefined} onClick={() => goSub(i)}>
-                        <span>{name}</span>
-                      </button>
-                    ))}
+                  <div className={`settings-subnav-wrap${section !== firstSection.current ? ' opening' : ''}`}>
+                    <div className="settings-subnav" role="group" aria-label={`${item.label} sections`} style={{ '--at': Math.min(at, subs.length - 1) } as CSSProperties}>
+                      <i className="settings-beam" aria-hidden="true" />
+                      {subs.map((name, i) => (
+                        <button key={`${i}${name}`} className="settings-subnav-item" aria-current={i === at ? 'location' : undefined} onClick={() => goSub(i)}>
+                          <span>{name}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </Fragment>
@@ -726,12 +728,7 @@ function NotificationsPage({ state }: { state: HubState }) {
 }
 
 // Each tile previews its theme: the frame colour on the left, the chat on the right, the accent as a dot.
-const THEMES: Array<{ id: Theme; label: string; frame: string; chat: string; accent: string }> = [
-  { id: 'vocorum', label: 'Vocorum', frame: '#060608', chat: '#0d0d10', accent: 'var(--vocorum-accent)' },
-  { id: 'og', label: 'OG', frame: '#121214', chat: '#1a1a1e', accent: '#5865f2' },
-]
-
-function ThemeTiles({ value, onChange }: { value: Theme; onChange: (theme: Theme) => void }) {
+function ThemeTiles({ themes: THEMES, value, onChange }: { themes: ThemeInfo[]; value: Theme; onChange: (theme: Theme) => void }) {
   return (
     <div className="settings-themes" role="radiogroup" aria-label="Theme">
       {THEMES.map((t) => (
@@ -751,9 +748,49 @@ function ThemeTiles({ value, onChange }: { value: Theme; onChange: (theme: Theme
   )
 }
 
+// A picture from this device behind the chat: choose, see it, dim it, remove it.
+function Wallpaper() {
+  const picture = useWallpaper()
+  const [dim, setDim] = useState(savedWallpaperDim)
+  const feedback = useFeedback()
+  const file = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <Item label="Wallpaper" note="A picture from this device behind the messages, dimmed so the text stays readable. It stays on this device and goes when you log out.">
+        <input ref={file} type="file" accept="image/*" hidden aria-label="Wallpaper picture" onChange={(e) => {
+          const picked = e.target.files?.[0]
+          e.target.value = ''
+          if (picked) void feedback.run(() => setWallpaper(picked))
+        }} />
+        <div className="settings-actions">
+          {picture && (
+            <button className="button medium danger" onClick={() => void feedback.run(removeWallpaper)}>
+              Remove
+            </button>
+          )}
+          <button className="button medium" onClick={() => file.current?.click()}>
+            {picture ? 'Change picture' : 'Choose picture'}
+          </button>
+        </div>
+      </Item>
+      {picture && (
+        <>
+          <div className="wallpaper-preview" role="img" aria-label="Wallpaper preview" />
+          <Item stack label="Dim the picture" note="How much of the chat's own colour covers it.">
+            <Slider label="Dim the picture" value={dim} stops={WALLPAPER_DIMS} unit="%" onChange={(d) => { setDim(d); setWallpaperDim(d) }} />
+          </Item>
+        </>
+      )}
+      <Feedback text={feedback.text} />
+    </>
+  )
+}
+
 function AppearancePage() {
   const [theme, setTheme] = useState(savedTheme)
-  const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
+  // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
+  const [accent, setAccent] = useState(savedAccent)
+  const [hexText, setHexText] = useState<string | null>(null)
   const [backdrop, setBackdrop] = useState(savedChatBackground)
   const setChatBackground = (next: Partial<ChatBackground>) => {
     const value = { ...backdrop, ...next }
@@ -762,39 +799,90 @@ function AppearancePage() {
   }
   const columns = useColumns()
   const linked = useLinkedList()
-  const pick = (value: 'cyan' | 'pink') => {
+  const pick = (value: string | null) => {
     setAccent(value)
-    localStorage.setItem('accent', value)
-    applyAccent(value)
+    setHexText(null)
+    saveAccent(value)
+  }
+  const isCustom = accent !== null && !(accent in ACCENT_PRESETS)
+  // Custom is open while a colour of his own is chosen, or once he clicks its swatch.
+  const [customOpen, setCustomOpen] = useState(isCustom)
+  // With nothing chosen the ring is on the theme's own colour.
+  const ringed = isCustom ? 'custom' : (accent ?? themeAccent())
+  const customHex = isCustom ? accent : accentHex(ringed)
+  const typeHex = (text: string) => {
+    setHexText(text)
+    const clean = text.replace(/[^0-9a-f]/gi, '').toLowerCase()
+    if (/^[0-9a-f]{6}$/.test(clean)) pick(`#${clean}`)
   }
   const pickTheme = (value: Theme) => {
     setTheme(value)
-    if (value === 'og') localStorage.setItem('theme', 'og')
-    else localStorage.removeItem('theme')
     applyTheme(value)
     // The backdrop he has not chosen follows the theme: its switches show the new theme's own.
+    setBackdrop(savedChatBackground())
+  }
+  // What this build can show: a theme is listed once its colours are in the app.
+  const offered = themes()
+  const colourThemes = gradients()
+  const [auto, setAuto] = useState(sameAsDevice)
+  const [gradient, setGradient] = useState(savedGradient)
+  const pickGradient = (id: string | null) => {
+    setGradient(id)
+    applyGradient(id)
+    setTheme(savedTheme())
     setBackdrop(savedChatBackground())
   }
   const side = columns.side
   return (
     <Page title="Appearance">
-      <Group title="Themes" note="Vocorum is the default look. OG is Discord’s dark colour scheme. Saved on this device.">
-        <ThemeTiles value={theme} onChange={pickTheme} />
+      <Group title="Themes" note="Vocorum is the default look; the others are Discord’s themes, under its names. Saved on this device.">
+        {offered.some((t) => t.light) && (
+          <Item label="Same as device theme" note="Light while your device is in its light mode; the theme picked below otherwise.">
+            <Switch label="Same as device theme" checked={auto} onChange={(on) => { setAuto(on); setSameAsDevice(on) }} />
+          </Item>
+        )}
+        <ThemeTiles themes={offered} value={theme} onChange={pickTheme} />
       </Group>
-      {theme === 'vocorum' && (
-        <Group title="Accent colour" note="Used for the selection, focus and highlights in the Vocorum theme. Saved on this device.">
-          <Radios
-            name="accent"
-            label="Accent colour"
-            value={accent}
-            onChange={(v) => pick(v as 'cyan' | 'pink')}
-            options={[
-              { id: 'cyan', label: 'Cyber cyan', swatch: 'var(--cyan)' },
-              { id: 'pink', label: 'Hyper pink', swatch: 'var(--pink)' },
-            ]}
-          />
+      {colourThemes.length > 0 && (
+        <Group title="Colour themes" note="Discord’s colour themes, each over the theme it was made for. Saved on this device.">
+          <div className="settings-themes swatches" role="radiogroup" aria-label="Colour theme">
+            {[{ id: null, label: 'None', swatch: 'var(--bg-2)' }, ...colourThemes].map((g) => (
+              <label key={g.id ?? 'none'} className={`settings-theme${gradient === g.id ? ' on' : ''}`} title={g.label}>
+                <input type="radio" name="theme-gradient" value={g.id ?? ''} checked={gradient === g.id} aria-label={g.label} onChange={() => pickGradient(g.id)} />
+                <span className="settings-theme-tile swatch" aria-hidden="true" style={{ background: g.swatch }}>
+                  {gradient === g.id && (
+                    <svg className="settings-theme-check" viewBox="0 0 24 24">
+                      <path d="M6 12.5l4 4L18 8" />
+                    </svg>
+                  )}
+                </span>
+              </label>
+            ))}
+          </div>
         </Group>
       )}
+      <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme. Saved on this device.' : 'Used for the selection, focus and highlights, in every theme. Saved on this device.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
+        <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
+          {(Object.keys(ACCENT_PRESETS) as AccentPreset[]).map((id) => (
+            <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={ACCENT_NAMES[id]} title={ACCENT_NAMES[id]} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': ACCENT_PRESETS[id] } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
+          ))}
+          <button type="button" role="radio" aria-checked={ringed === 'custom'} aria-label="Custom" title="Custom" className={`accent-swatch custom${ringed === 'custom' ? ' on' : ''}`} style={isCustom ? ({ '--swatch': accent } as CSSProperties) : undefined} onClick={() => (setCustomOpen(true), isCustom || pick(customHex))}>
+            <Icon name="pencil" size={14} />
+          </button>
+        </div>
+        {customOpen && isCustom && (
+          <div className="accent-custom">
+            <label className="colour-swatch custom on" style={{ background: accent }} title="Pick a colour">
+              <input type="color" value={accent} aria-label="Accent colour: custom" onChange={(e) => pick(e.target.value.toLowerCase())} />
+              <Icon name="pencil" size={14} className="colour-pen" />
+            </label>
+            <label className="colour-hex">
+              <span>#</span>
+              <input type="text" inputMode="text" maxLength={7} value={hexText ?? accent.replace('#', '')} aria-label="Accent colour: hex" spellCheck={false} onChange={(e) => typeHex(e.target.value)} onBlur={() => setHexText(null)} />
+            </label>
+          </div>
+        )}
+      </Group>
       <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots. Saved on this device.">
         <Item label="Dot pattern" note="A faint grid of dots across the chat.">
           <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
@@ -802,6 +890,7 @@ function AppearancePage() {
         <Item label="Background gradient" note="A soft glow in the top corner, coloured for each channel.">
           <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
         </Item>
+        <Wallpaper />
       </Group>
       <Group title="Layout">
         <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
@@ -1506,12 +1595,11 @@ export function ChannelSettings({ channelId, initial, onClose }: { channelId: st
   const phone = usePhone()
   const [picked, setPicked] = useState<string | null>(() => initial ?? (isPhone() ? null : 'overview'))
   const closing = useRef(false)
-  // Deleted here or elsewhere: nothing left to edit.
+  // Deleted here or elsewhere: nothing left to edit. Its layer goes, and its Back entry with it (layers.ts).
   useEffect(() => {
     if (!channel && !closing.current) {
       closing.current = true
-      if (history.state?.settings) history.back()
-      else onClose()
+      onClose()
     }
   }, [channel, onClose])
   if (!state || !channel) return null

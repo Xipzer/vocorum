@@ -35,8 +35,8 @@ async function edited(p: Page, answer: () => Promise<void>) {
 
 // The hub's summaries as it sends them for these two threads: one failed and waiting to retry,
 // one failed for good. `feature`: whether the hub says it marks retrying runs.
-async function open(feature: boolean, theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
+async function open(feature: boolean, theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
   await p.route('**/client/state', (r) => edited(p, async () => {
     const answer = await r.fetch()
@@ -95,7 +95,7 @@ test.skipIf(!behaviour)('a hub that does not mark retrying runs: every failed ru
   await p.context().close()
 }, 90_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the ${theme} theme`, async () => {
     const p = await open(true, theme)
     await expect.poll(() => overviewLine(p, 'Nightly import').innerText()).toContain('Waiting to retry')

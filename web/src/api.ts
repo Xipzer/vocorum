@@ -199,7 +199,8 @@ export type ServiceEvent = { unit: string; at: number; kind: string; detail: str
 export type Guild = { id: string; name: string; icon: string | null; owner_id?: string; permissions?: string }
 // open: the row an open hub signs this computer's browsers in as, with no pairing.
 export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
-export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean }
+export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
+export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number } }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
@@ -231,6 +232,9 @@ export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
   run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
+  // Where an update's new screens show: browser pages at once; the apps with their own next
+  // update, or the next time they open when this hub serves signed UI bundles.
+  reach?: { pages: true; apps: 'bundles' | 'next-app-update' }
 }
 
 export class ApiError extends Error {

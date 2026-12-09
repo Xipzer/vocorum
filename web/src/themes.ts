@@ -1,0 +1,137 @@
+// Themes, saved on this device, named as Discord's row: Vocorum (ours, the default look), then
+// Discord's Light, Ash, Dark and Onyx, and its colour themes. A theme is a
+// `:root[data-theme='<id>']` rule and a colour theme a `:root[data-theme-gradient='<id>']` rule
+// (Design writes them from measured tables), and the picker lists what the loaded stylesheets
+// hold: a theme whose sheet is not loaded is not offered, so none shows with guessed colours.
+// "Same as device" follows the system: Light on a light device, the chosen theme otherwise.
+// Dark was once called OG: a stored 'og' is read as 'dark' and rewritten.
+
+export type Theme = string
+export type ThemeInfo = { id: Theme; label: string; frame: string; chat: string; accent: string; light: boolean }
+export type GradientInfo = { id: string; label: string; swatch: string; base: Theme | null }
+
+// Discord's row order, ours first. A label is the theme's own word.
+const ORDER: Array<{ id: Theme; label: string; light?: boolean }> = [
+  { id: 'vocorum', label: 'Vocorum' },
+  { id: 'light', label: 'Light', light: true },
+  { id: 'ash', label: 'Ash' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'onyx', label: 'Onyx' },
+]
+// Ours is the base sheet, not a data-theme rule: its tile and its browser-bar colour are named here.
+const BUILT_IN: Record<string, Omit<ThemeInfo, 'id' | 'label' | 'light'>> = {
+  vocorum: { frame: '#060608', chat: '#0d0d10', accent: 'var(--vocorum-accent)' },
+}
+const BAR: Record<string, string> = { vocorum: '#060608' }
+/** Names a theme had before: what was stored or typed under them is the theme they became. */
+const ALIAS: Record<string, Theme> = { og: 'dark' }
+export const themeId = (name: string | null): string | null => (name ? (ALIAS[name] ?? name) : null)
+
+const THEME_RULE = /^:root\[data-theme=['"]?([a-z0-9-]+)['"]?\]$/
+const GRADIENT_RULE = /^:root\[data-theme-gradient=['"]?([a-z0-9-]+)['"]?\]$/
+const words = (id: string) => id.replace(/(^|-)([a-z])/g, (_, dash: string, c: string) => (dash ? ' ' : '') + c.toUpperCase())
+const unquote = (s: string) => s.trim().replace(/^(['"])(.*)\1$/, '$2')
+
+type Found = { themes: Map<string, CSSStyleDeclaration>; gradients: Map<string, CSSStyleDeclaration> }
+let found: (Found & { sheets: number }) | null = null
+/** What the loaded stylesheets hold; read again when a sheet was added. */
+function scan(): Found {
+  if (found && found.sheets === document.styleSheets.length) return found
+  const themes = new Map<string, CSSStyleDeclaration>()
+  const gradients = new Map<string, CSSStyleDeclaration>()
+  const walk = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule) {
+        for (const selector of rule.selectorText.split(',')) {
+          const theme = THEME_RULE.exec(selector.trim())
+          if (theme && !themes.has(theme[1]!)) themes.set(theme[1]!, rule.style)
+          const gradient = GRADIENT_RULE.exec(selector.trim())
+          if (gradient && !gradients.has(gradient[1]!)) gradients.set(gradient[1]!, rule.style)
+        }
+      } else if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules)
+    }
+  }
+  for (const sheet of document.styleSheets) {
+    try {
+      walk(sheet.cssRules)
+    } catch {
+      // A sheet from elsewhere cannot be read: it holds no theme of ours.
+    }
+  }
+  found = { themes, gradients, sheets: document.styleSheets.length }
+  return found
+}
+
+/** The themes this build can show, in the picker's order. */
+export function themes(): ThemeInfo[] {
+  const { themes: sheets } = scan()
+  return ORDER.filter((t) => t.id === 'vocorum' || sheets.has(t.id)).map((t) => {
+    const style = sheets.get(t.id)
+    const own = BUILT_IN[t.id]
+    return { id: t.id, label: t.label, light: Boolean(t.light), frame: own?.frame ?? style!.getPropertyValue('--bg-1').trim(), chat: own?.chat ?? style!.getPropertyValue('--bg-2').trim(), accent: own?.accent ?? style!.getPropertyValue('--accent').trim() }
+  })
+}
+/** Discord's colour themes in the app: each a gradient over a base theme. */
+export function gradients(): GradientInfo[] {
+  return [...scan().gradients].map(([id, style]) => ({
+    id,
+    label: unquote(style.getPropertyValue('--theme-name')) || words(id),
+    swatch: style.getPropertyValue('--theme-gradient').trim(),
+    base: themeId(style.getPropertyValue('--theme-base').trim() || null),
+  }))
+}
+
+const has = (id: string | null): id is string => Boolean(id) && themes().some((t) => t.id === id)
+/** The theme he chose (a dark one while "Same as device" is on and the device is light). */
+export function savedTheme(): Theme {
+  const stored = localStorage.getItem('theme')
+  const saved = themeId(stored)
+  if (saved !== stored && saved) localStorage.setItem('theme', saved)
+  return has(saved) ? saved : 'vocorum'
+}
+export const sameAsDevice = () => localStorage.getItem('themeAuto') === 'on' && has('light')
+export function savedGradient(): string | null {
+  const saved = localStorage.getItem('themeGradient')
+  return saved && scan().gradients.has(saved) ? saved : null
+}
+
+const lightDevice = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches
+/** The theme on screen now. */
+export const shownTheme = (): Theme => (sameAsDevice() && lightDevice() ? 'light' : savedTheme())
+
+function show() {
+  const root = document.documentElement
+  const theme = shownTheme()
+  if (theme === 'vocorum') delete root.dataset['theme']
+  else root.dataset['theme'] = theme
+  const gradient = savedGradient()
+  if (gradient) root.dataset['themeGradient'] = gradient
+  else delete root.dataset['themeGradient']
+  // The browser's bar takes the theme's frame: its own --theme-color where the sheet names one.
+  const bar = BAR[theme] ?? (scan().themes.get(theme)?.getPropertyValue('--theme-color').trim() || scan().themes.get(theme)?.getPropertyValue('--bg-1').trim())
+  if (bar) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bar)
+}
+
+export function applyTheme(theme: Theme) {
+  if (theme === 'vocorum') localStorage.removeItem('theme')
+  else localStorage.setItem('theme', theme)
+  show()
+}
+export function setSameAsDevice(on: boolean) {
+  if (on) localStorage.setItem('themeAuto', 'on')
+  else localStorage.removeItem('themeAuto')
+  show()
+}
+/** A colour theme, with the base theme it is drawn over where its sheet names one. */
+export function applyGradient(id: string | null) {
+  if (id) localStorage.setItem('themeGradient', id)
+  else localStorage.removeItem('themeGradient')
+  const base = id ? gradients().find((g) => g.id === id)?.base : null
+  if (has(base ?? null)) return applyTheme(base!)
+  show()
+}
+
+if (typeof document !== 'undefined' && typeof localStorage !== 'undefined') {
+  show()
+  if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', show)
+}

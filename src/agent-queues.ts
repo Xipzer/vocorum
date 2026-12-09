@@ -21,6 +21,8 @@ import type { Hub } from './hub.ts'
 import { botTokenKey } from './store.ts'
 import { maskSecrets } from './workspace-board.ts'
 import { JOBS_FEATURE } from './jobs.ts'
+import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
+import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 
 export const FEATURE = 'delivery'
@@ -136,6 +138,11 @@ export class AgentQueues {
 
   // --- what the app is told
 
+  /** The bot of this machine said this feature in its hello on its current connection. */
+  hasFeature(machine: string | null | undefined, feature: string) {
+    return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(feature))
+  }
+
   /** The bot of this machine understands queued and forked sends on its current connection. */
   takes(machine: string | null | undefined) {
     return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(FEATURE))
@@ -228,9 +235,11 @@ export class AgentQueues {
     const before = this.hellos.get(machine)
     this.hellos.set(machine, { features: new Set(features), at: before?.key === key ? before.at : Date.now(), key })
     this.changed(this.threadsOf(machine))
+    this.hub.machineLive.helloed(machine)
+    this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
   }
 
   // A thread of the hub in one of the machine's servers.

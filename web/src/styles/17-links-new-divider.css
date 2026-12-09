@@ -14,6 +14,13 @@
   flex: none;
   align-self: center;
 }
+/* A pill and the mark after it share a line; the pill leaves room for the mark. */
+.chip-glue {
+  white-space: nowrap;
+}
+.chip-glue > .channel-chip {
+  max-width: min(calc(100% - 2ch), 320px);
+}
 .channel-chip span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -96,12 +103,7 @@
   left: 18px;
   bottom: 2px;
   min-width: 18px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  color: #fff;
-  font: 700 10px/16px var(--font);
-  text-align: center;
+  font-size: 10px;
   box-shadow: 0 0 0 2px var(--bg-0);
 }
 .sub-parent {

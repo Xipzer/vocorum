@@ -35,6 +35,9 @@ import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
 import { Jobs } from './jobs.ts'
+import { StepUp } from './step-up.ts'
+import { MachineLive } from './machine-live.ts'
+import { Terminal, TERMINAL_CLIENT_PATH, TERMINAL_RELAY_PATH } from './terminal.ts'
 import { LiveRuns } from './live-runs.ts'
 import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
@@ -146,6 +149,9 @@ export class Hub {
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
   readonly jobs: Jobs
+  readonly stepUp: StepUp
+  readonly terminal: Terminal
+  readonly machineLive: MachineLive
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
@@ -302,6 +308,9 @@ export class Hub {
     this.updates = new Updates(this)
     this.liveRuns = new LiveRuns(this)
     this.jobs = new Jobs(this)
+    this.stepUp = new StepUp(this)
+    this.terminal = new Terminal(this)
+    this.machineLive = new MachineLive(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
     this.siteRelay = new WorkspaceRelay(this)
@@ -444,6 +453,7 @@ export class Hub {
     await timed('vault', () => this.vault.start())
     await timed('discord copy', () => this.discordCopy.start())
     await timed('jobs', () => this.jobs.start())
+    await timed('terminal', () => this.terminal.start())
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
       try {
@@ -468,6 +478,8 @@ export class Hub {
     this.uiBundles.stop()
     this.liveRuns.stop()
     this.jobs.stop()
+    this.terminal.stop()
+    this.machineLive.stop()
     await this.files.stop()
     this.siteRelay.close()
     await this.privateListener?.stop()
@@ -724,6 +736,7 @@ export class Hub {
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
         if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/machines/')) return sendJson(res, 200, await this.machineLive.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))
@@ -962,6 +975,14 @@ export class Hub {
     }
     if (pathname === RELAY_PATH) {
       this.siteRelay.upgradeBot(req, socket, head)
+      return true
+    }
+    if (pathname === TERMINAL_RELAY_PATH) {
+      this.terminal.upgradeBot(req, socket, head)
+      return true
+    }
+    if (pathname === TERMINAL_CLIENT_PATH) {
+      void this.terminal.upgradeClient(req, socket, head)
       return true
     }
     if (pathname !== '/client/events') return false

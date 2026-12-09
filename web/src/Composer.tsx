@@ -727,7 +727,7 @@ if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
 
 // A destination of an edition's own in place of a channel (Vocorum Max: its assistant). The box is
 // the same box, with its files, emoji and commands; its words and files go to `send` (attachment
-// ids, already on the hub), and `commands` lead the slash list under their own `app` name. What
+// ids, already on the hub), and `commands` follow Vocorum's in the slash list under their own `app` name. What
 // only a channel has is not offered: replies, mentions, the ways to an agent and scheduling; voice
 // notes only with `voice` (the note then goes to `send` as its one file). `channelId` names the
 // draft ("x:<id>").
@@ -1153,7 +1153,7 @@ export function Composer({
   // What decides which are offered can load after the box: the hub's schedules and services.
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
-  const own = useMemo(() => [...(target?.commands ?? []), ...vocorumCommandsFor(channelId, !target)], [channelId, hub?.me.id, schedulesOn, servicesOn, target])
+  const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub?.me.id, schedulesOn, servicesOn, target])
   const matches = typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(commands, slashQuery)] : []
   // The app a command is listed under: Vocorum, an edition's own, or the bot.
   const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))

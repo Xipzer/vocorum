@@ -103,9 +103,9 @@ test.skipIf(!behaviour)('Server settings, Members: a search field keeps the memb
   }
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the bookmark row and the members search, ${theme} theme`, async () => {
-    const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
+    const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
     try {
       await f.go(p, '#/overview')
       await bookmark(p)

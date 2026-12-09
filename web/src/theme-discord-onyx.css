@@ -1,6 +1,6 @@
 /* Onyx: Discord's Onyx colour scheme (the black dark), 1:1. Every value is measured from Discord's
    own colour tokens for this theme (the parity tables), not remembered. The tokens are those of
-   the OG theme, in the same order; only their values change. Vocorum's own signals keep their
+   the Dark theme, in the same order; only their values change. Vocorum's own signals keep their
    meaning: working stays pink, waiting takes the brand blurple. */
 :root[data-theme='onyx'] {
   /* The browser bar and the installed app's title colour: the frame's (--bg-0). */
@@ -92,8 +92,8 @@
   --mention-text: #8ca0fd;
   --needs-bg: rgb(248 163 0 / 0.0784);
   --needs-bar: #ce8100;
-  --mention-bg: rgb(248 163 0 / 0.0784);
-  --mention-bar: #f0b232;
+  --mentioned-bg: rgb(248 163 0 / 0.0784);
+  --mentioned-bar: #f0b232;
   --highlight-bg: rgb(88 101 242 / 0.161);
   --new-line: #d22d39;
   --pill-bg: #17181b;

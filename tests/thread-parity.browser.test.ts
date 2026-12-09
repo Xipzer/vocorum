@@ -61,8 +61,8 @@ test.skipIf(!behaviour)("a category's fold chevron follows its label, as Discord
       return [range.getBoundingClientRect().left, el.querySelector('svg')!.getBoundingClientRect().left]
     })
     expect(chevron).toBeGreaterThan(text!)
-    if (process.env['CHEV_SHOTS']) for (const theme of ['vocorum', 'og']) {
-      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    if (process.env['CHEV_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+      await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await p.waitForTimeout(200)
       await header.screenshot({ path: `${process.env['CHEV_SHOTS']}/category-${size}-${theme}.png` })
     }

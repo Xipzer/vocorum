@@ -166,7 +166,8 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
   try {
     const owner = await pairedDevice(t.hub, 'owner-laptop')
     const seen = await owner.json('/client/hub/update')
-    expect(seen).toMatchObject({ mode: 'notify', run: null })
+    // Without UI bundles an update reaches browsers and phone pages, and the desktop app only with its own next update.
+    expect(seen).toMatchObject({ mode: 'notify', run: null, reach: { pages: true, apps: 'next-app-update' } })
     const refused = await owner.fetch('/client/hub/update', { method: 'POST', json: {} })
     expect(refused.status).toBe(409)
     // It says what the hub knows now, so the page can show that instead of an offer it had.

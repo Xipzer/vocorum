@@ -13,18 +13,31 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { encodedRuns, maskSecrets } from './workspace-board.ts'
 import { WorkspaceSites, type SiteInfo } from './workspace-sites.ts'
 import { readJson } from './http.ts'
+import { BRIEFING_CAPS, briefingPage, checkBriefing, type Answer, type Picks } from './briefing.ts'
 
 export const WORKSPACE_FEATURE = 'workspace-items'
 export const SITES_FEATURE = 'workspace-sites'
+// Briefings: x-ws-kind briefing publishes one from JSON, and a page's Send is kept (docs/briefing.md).
+export const BRIEFING_FEATURE = 'workspace-briefing'
 export const ITEM_KINDS = ['html', 'doc', 'site'] as const
 export type ItemKind = (typeof ITEM_KINDS)[number]
+// A Briefing published as JSON (docs/briefing.md) is kept as the page that draws it.
+const BRIEFING_KIND = 'briefing'
+// A Briefing's JSON, pictures inlined, is read whole into memory to be checked.
+const BRIEFING_LIMIT = 64 * 1024 * 1024
+// What a Briefing's Send carries: the picks, the answers and the words for them.
+const SEND_LIMIT = 256 * 1024
+const TEXT_LIMIT = 64 * 1024
+const BRIEFING_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/
+// What was sent from a Briefing on a page: one send per version and Briefing.
+export type SentAnswers = { v: number; briefing: string; picks: Picks; answers: Answer[]; text: string; user_id: string; at: string }
 // page_url (pages only): the version shown live, for a sandboxed frame: a path on the hub's
 // workspace_origin. url: the file itself, as a download.
 export type ItemVersion = { v: number; at: string; size: number; content_type: string; filename: string; url: string; page_url?: string }
-export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null }
+export type WorkspaceItem = { id: string; kind: ItemKind; title: string; v: number; machine: string; updated_at: string; versions: ItemVersion[]; seen_v: number | null; site?: SiteInfo | null; answers?: SentAnswers[] }
 
 const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const ACTION_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
@@ -38,6 +51,8 @@ const EXTENSIONS: Record<string, string> = { 'text/html': 'html', 'text/markdown
 // Text is read for pasted secrets before it is kept; larger text is read in pieces.
 const TEXT = /^(text\/|application\/json$)/
 const SCAN_PIECE = 4 * 1024 * 1024
+// The margin of a piece that the next or previous piece judges instead (the pieces overlap by 4 KB).
+const EDGE = 1024
 
 const KIT_TYPES: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml' }
 // The desktop and phone apps' own page origins (their built-in UI frames the page).
@@ -53,6 +68,8 @@ export class WorkspaceItems {
   // Actions a reader's page sent, by their id, until the bot has read them (memory only: after a
   // restart nobody waits for the answer, and the click's interaction has expired).
   private actions = new Map<string, Action>()
+  // Briefing sends on their way to the agent, so a second Send of the same one waits its turn.
+  private sending = new Set<string>()
 
   readonly sites: WorkspaceSites
 
@@ -75,6 +92,8 @@ export class WorkspaceItems {
     await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_seen (device TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, PRIMARY KEY (device, thread, id))')
     // shown_v: the version the agent last asked him to look at (one card per version).
     if (!(await this.db.execute('PRAGMA table_info(workspace_items)')).rows.some((r) => r['name'] === 'shown_v')) await this.db.execute('ALTER TABLE workspace_items ADD COLUMN shown_v INTEGER NOT NULL DEFAULT 0')
+    // A Briefing's answers once its agent took them: one row per version and Briefing.
+    await this.db.execute('CREATE TABLE IF NOT EXISTS workspace_briefing_answers (thread TEXT NOT NULL, id TEXT NOT NULL, v INTEGER NOT NULL, briefing TEXT NOT NULL, user TEXT NOT NULL, picks TEXT NOT NULL, answers TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (thread, id, v, briefing))')
   }
 
   // A thread's items, newest change first, each with all its versions, for one device.
@@ -83,6 +102,7 @@ export class WorkspaceItems {
     if (items.length === 0) return { thread_id: thread, items: [] }
     const versions = (await this.db.execute({ sql: 'SELECT id, v, attachment, at FROM workspace_versions WHERE thread = ? ORDER BY v', args: [thread] })).rows
     const seen = new Map((await this.db.execute({ sql: 'SELECT id, v FROM workspace_seen WHERE device = ? AND thread = ?', args: [device, thread] })).rows.map((r) => [String(r['id']), Number(r['v'])]))
+    const sent = (await this.db.execute({ sql: 'SELECT id, v, briefing, user, picks, answers, text, at FROM workspace_briefing_answers WHERE thread = ? ORDER BY v, at', args: [thread] })).rows
     const out: WorkspaceItem[] = []
     for (const item of items) {
       const id = String(item['id'])
@@ -93,7 +113,7 @@ export class WorkspaceItems {
         const url = this.hub.attachments.url(file.id, file.filename)
         list.push({ v: Number(version['v']), at: new Date(Number(version['at'])).toISOString(), size: file.size, content_type: file.contentType, filename: file.filename, url, ...(file.contentType === 'text/html' && { page_url: pageUrl(url.slice(url.indexOf('/attachments/'))) }) })
       }
-      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }) })
+      out.push({ id, kind: String(item['kind']) as ItemKind, title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString(), versions: list, seen_v: seen.get(id) ?? null, ...(item['kind'] === 'site' && { site: await this.sites.of(thread, id) }), ...answersOf(sent, id) })
     }
     return { thread_id: thread, items: out }
   }
@@ -119,6 +139,8 @@ export class WorkspaceItems {
     const name = typeof body['name'] === 'string' && ACTION_NAME.test(body['name']) ? body['name'] : bad('name is 1 to 32 of a-z, 0-9, - and _')
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: thread }, select: { archived: true } })
     if (channel?.archived) throw new HttpError(409, 'This thread is archived')
+    // A Briefing's Send: kept once its agent takes it, and only once per version.
+    const answers = name === BRIEFING_KIND ? await this.checkSend(thread, id, v, body['data']) : null
     const machine = String(item['machine']).toLowerCase()
     // A component click needs a message: the newest of the hub bot's in the thread that carries no board.
     const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
@@ -128,7 +150,43 @@ export class WorkspaceItems {
     for (const [key, kept] of this.actions) if (Date.now() - kept.at > ACTION_TTL_MS) this.actions.delete(key)
     const actionId = crypto.randomBytes(9).toString('base64url')
     this.actions.set(actionId, { thread, item: id, v, name, data: body['data'] ?? null, user: userId, machine, at: Date.now() })
-    return { customId: `${ACTION_PREFIX}${id}:${v}:${actionId}`, messageId: target.id, forget: () => this.actions.delete(actionId) }
+    if (answers) this.sending.add(answers.key)
+    return {
+      customId: `${ACTION_PREFIX}${id}:${v}:${actionId}`,
+      messageId: target.id,
+      forget: () => {
+        this.actions.delete(actionId)
+        if (answers) this.sending.delete(answers.key)
+      },
+      // The agent took it: a Briefing's answers are kept, and its readers hear of them.
+      taken: async (): Promise<SentAnswers | null> => {
+        if (!answers) return null
+        this.sending.delete(answers.key)
+        const at = Date.now()
+        await this.db.execute({ sql: 'INSERT OR IGNORE INTO workspace_briefing_answers (thread, id, v, briefing, user, picks, answers, text, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [thread, id, v, answers.briefing, userId, JSON.stringify(answers.picks), JSON.stringify(answers.answers), answers.text, at] })
+        const item = (await this.db.execute({ sql: 'SELECT kind, title, machine, v, updated_at FROM workspace_items WHERE thread = ? AND id = ?', args: [thread, id] })).rows[0]
+        if (item) this.hub.events.send('WORKSPACE_ITEM', { thread_id: thread, id, kind: String(item['kind']), title: String(item['title']), v: Number(item['v']), machine: String(item['machine']), updated_at: new Date(Number(item['updated_at'])).toISOString() }, { channelId: thread })
+        return { v, briefing: answers.briefing, picks: answers.picks, answers: answers.answers, text: answers.text, user_id: userId, at: new Date(at).toISOString() }
+      },
+    }
+  }
+
+  // What a Briefing's Send carries: {briefing, picks, answers, text}. The page's own Briefing is not
+  // known here (a page is the agent's file), so the app checks the picks against it and words them
+  // (src/briefing.ts); the hub keeps them whole, once per version and Briefing.
+  private async checkSend(thread: string, id: string, v: number, data: unknown) {
+    const d = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : bad('A Briefing sends {briefing, picks, answers, text}')
+    const briefing = typeof d['briefing'] === 'string' && BRIEFING_ID.test(d['briefing']) ? d['briefing'] : bad('briefing is the Briefing id')
+    const picks = d['picks'] && typeof d['picks'] === 'object' && !Array.isArray(d['picks']) ? (d['picks'] as Picks) : bad('picks are an object of item id to pick')
+    // Every item that asks, with its title, state and answer (the skill's shape): none may be left out.
+    const answers = Array.isArray(d['answers']) && d['answers'].length && d['answers'].length <= BRIEFING_CAPS.items ? (d['answers'] as Answer[]) : bad('answers lists every item that asks, with its title, state and answer')
+    if (Buffer.byteLength(JSON.stringify([picks, answers])) > SEND_LIMIT) bad('The answers are too long')
+    const text = typeof d['text'] === 'string' && d['text'].trim() && d['text'].length <= TEXT_LIMIT ? d['text'] : bad('text is the answers in words')
+    const key = `${thread}\0${id}\0${v}\0${briefing}`
+    if (this.sending.has(key)) throw new HttpError(409, 'These answers are on their way to the agent')
+    const kept = await this.db.execute({ sql: 'SELECT 1 FROM workspace_briefing_answers WHERE thread = ? AND id = ? AND v = ? AND briefing = ?', args: [thread, id, v, briefing] })
+    if (kept.rows.length) throw new HttpError(409, 'Answers were already sent from this version')
+    return { key, briefing, picks, answers, text }
   }
 
   /** The machine a page's action goes to (twin: interactionAudience). */
@@ -141,7 +199,7 @@ export class WorkspaceItems {
   // A thread is gone: its items and their files go with it.
   async removed(thread: string) {
     const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ?', args: [thread] })).rows.map((r) => String(r['attachment']))
-    for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ?`, args: [thread] })
+    for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ?`, args: [thread] })
     for (const file of files) await this.drop(file)
     await this.sites.removed(thread)
   }
@@ -191,7 +249,7 @@ export class WorkspaceItems {
     if (req.method === 'DELETE') {
       if (!before) throw new HttpError(404, 'Unknown item')
       const files = (await this.db.execute({ sql: 'SELECT attachment FROM workspace_versions WHERE thread = ? AND id = ?', args: [thread, id] })).rows.map((r) => String(r['attachment']))
-      for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
+      for (const table of ['workspace_items', 'workspace_versions', 'workspace_seen', 'workspace_briefing_answers']) await this.db.execute({ sql: `DELETE FROM ${table} WHERE thread = ? AND id = ?`, args: [thread, id] })
       for (const file of files) await this.drop(file)
       await this.sites.close(thread, id)
       this.hub.events.send('WORKSPACE_ITEM_CLOSED', { thread_id: thread, id }, { channelId: thread })
@@ -199,26 +257,34 @@ export class WorkspaceItems {
     }
 
     if (channel.archived) throw new HttpError(409, 'This thread is archived')
-    const kind = ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${ITEM_KINDS.join(', ')}`))
+    // A Briefing is a page made from its JSON: an item of kind html.
+    const fromJson = req.headers['x-ws-kind'] === BRIEFING_KIND
+    const kind = fromJson ? 'html' : (ITEM_KINDS.find((k) => k === req.headers['x-ws-kind']) ?? (before ? (String(before['kind']) as ItemKind) : bad(`x-ws-kind must be one of ${[...ITEM_KINDS, BRIEFING_KIND].join(', ')}`)))
     if (before && before['kind'] !== kind) bad('An item keeps its kind: publish under another id')
     if (kind === 'site') return this.publishSite(req, thread, id, machine, before)
     const type = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
-    if (kind === 'html' ? type !== 'text/html' : !DOC_TYPES.test(type)) bad(kind === 'html' ? 'A page is sent as text/html' : 'A document is Markdown, plain text, CSV, JSON, PDF, an image, audio or video')
+    if (fromJson ? type !== 'application/json' : kind === 'html' ? type !== 'text/html' : !DOC_TYPES.test(type)) bad(fromJson ? 'A Briefing is sent as JSON' : kind === 'html' ? 'A page is sent as text/html' : 'A document is Markdown, plain text, CSV, JSON, PDF, an image, audio or video')
+    // Checked before anything is kept: a Briefing that is not one says why, and nothing changes.
+    const checked = fromJson ? checkBriefing(await readJson(req, BRIEFING_LIMIT)) : null
+    if (checked && 'invalid' in checked) bad(checked.invalid)
+    const briefing = checked && 'briefing' in checked ? checked.briefing : null
     let title: string
     try {
       title = decodeURIComponent(String(req.headers['x-ws-title'] ?? '')).replace(/\s+/g, ' ').trim()
     } catch {
       title = bad('x-ws-title is not URI-encoded')
     }
-    title ||= before ? String(before['title']) : id
+    title ||= briefing?.title || (before ? String(before['title']) : id)
     if (maskSecrets(title) !== title) throw new HttpError(422, 'The title holds what looks like a secret')
 
-    const file = await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename: `${id}.${EXTENSIONS[type] ?? 'bin'}`, contentType: type, uploadedBy: `workspace:${thread}` })
+    const file = briefing
+      ? await this.hub.attachments.save({ id: generateSnowflake(), filename: `${id}.html`, contentType: 'text/html', data: Buffer.from(briefingPage(briefing, title)), uploadedBy: `workspace:${thread}` })
+      : await this.hub.attachments.saveStream(req, { id: generateSnowflake(), filename: `${id}.${EXTENSIONS[type] ?? 'bin'}`, contentType: type, uploadedBy: `workspace:${thread}` })
     if (file.size === 0) {
       await this.drop(file.id)
       bad('The file is empty')
     }
-    if (TEXT.test(type) && (await this.holdsSecret(path.join(this.hub.options.paths.attachments, file.id, file.filename)))) {
+    if ((TEXT.test(type) || fromJson) && (await this.holdsSecret(path.join(this.hub.options.paths.attachments, file.id, file.filename)))) {
       await this.drop(file.id)
       // Refused whole: masking inside code or data would hand him a page that silently differs.
       throw new HttpError(422, 'The file holds what looks like a secret (a key, token or password). Remove it and publish again.')
@@ -353,13 +419,31 @@ export class WorkspaceItems {
       for (;;) {
         const { bytesRead } = await handle.read(piece, 0, piece.length, position)
         if (bytesRead === 0) return false
-        const text = piece.subarray(0, bytesRead).toString('utf8')
-        if (maskSecrets(text) !== text) return true
-        if (bytesRead < piece.length) return false
+        const last = bytesRead < piece.length
+        // Encoded data is blanked first (same length, so places stay), then only the middle is
+        // judged: a piece may cut a base64 run short at either end, and that stub is judged whole
+        // in the piece before or after, which overlaps it.
+        const raw = piece.subarray(0, bytesRead).toString('utf8')
+        let text = '', from = 0
+        for (const run of encodedRuns(raw)) {
+          text += raw.slice(from, run.index) + ' '.repeat(run[0].length)
+          from = run.index + run[0].length
+        }
+        text += raw.slice(from)
+        const judged = text.slice(position === 0 ? 0 : EDGE, last ? text.length : text.length - EDGE)
+        if (maskSecrets(judged) !== judged) return true
+        if (last) return false
         position += bytesRead - overlap
       }
     } finally {
       await handle.close()
     }
   }
+}
+
+// An item's sent answers, oldest first, as the list gives them.
+function answersOf(rows: Array<Record<string, unknown>>, id: string): { answers?: SentAnswers[] } {
+  const mine = rows.filter((r) => String(r['id']) === id)
+  if (!mine.length) return {}
+  return { answers: mine.map((r) => ({ v: Number(r['v']), briefing: String(r['briefing']), picks: JSON.parse(String(r['picks'])) as Picks, answers: JSON.parse(String(r['answers'])) as Answer[], text: String(r['text']), user_id: String(r['user']), at: new Date(Number(r['at'])).toISOString() })) }
 }

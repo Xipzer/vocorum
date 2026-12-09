@@ -47,6 +47,7 @@ import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
 initColumns()
+import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { layerOpen, useLayer } from './layers.ts'
 import { editable, focusBox, messageBox } from './message-box.ts'
@@ -64,25 +65,11 @@ import { askLogOut, LogOutHost } from './LogOut.tsx'
 import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
 import { haptic } from './haptics.ts'
+import { saveAccent, savedAccent, themeAccent } from './accent.ts'
+import { savedTheme } from './themes.ts'
 
-export function applyAccent(accent: string | null) {
-  if (accent === 'pink') document.documentElement.dataset['accent'] = 'pink'
-  else delete document.documentElement.dataset['accent']
-}
-applyAccent(localStorage.getItem('accent'))
 
-// Themes: 'vocorum' (the default look, with its accent) or 'og' (Discord's dark scheme).
-// /theme.js applies the saved one before the first paint; this keeps a live change in step.
-export type Theme = 'vocorum' | 'og'
-export function savedTheme(): Theme {
-  return localStorage.getItem('theme') === 'og' ? 'og' : 'vocorum'
-}
-export function applyTheme(theme: Theme) {
-  if (theme === 'og') document.documentElement.dataset['theme'] = 'og'
-  else delete document.documentElement.dataset['theme']
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'og' ? '#121214' : '#060608')
-}
-applyTheme(savedTheme())
+// Themes live in themes.ts (/theme.js applies the saved one before the first paint).
 
 // A pairing link (#pair=CODE) opens straight onto creating this device's passkey. The
 // fragment is read once and cleared so the code never stays in the address bar or history.
@@ -240,7 +227,7 @@ function UserPanel({ state }: { state: HubState }) {
   const [customOpen, setCustomOpen] = useState(false)
   // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
   const [self, setSelf] = useState<SheetSpec | null>(null)
-  const [accent, setAccent] = useState(localStorage.getItem('accent') ?? 'cyan')
+  const [accent, setAccent] = useState(() => savedAccent() ?? themeAccent())
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state, usePresence(state.me.id))
@@ -286,8 +273,7 @@ function UserPanel({ state }: { state: HubState }) {
   const [statusSheet, setStatusSheet] = useState<SheetSpec | null>(null)
   const pick = (value: string) => {
     setAccent(value)
-    localStorage.setItem('accent', value)
-    applyAccent(value)
+    saveAccent(value)
   }
   return (
     <div className="user-panel" ref={panel}>
@@ -297,10 +283,10 @@ function UserPanel({ state }: { state: HubState }) {
           settings: () => sessionActions.settings?.(),
           addDevice: () => sessionActions.settings?.('devices'),
           signOut: signedIn.local ? undefined : () => void signOut(),
-          accent: savedTheme() === 'vocorum' ? { value: () => localStorage.getItem('accent') ?? 'cyan', pick } : undefined,
+          accent: savedTheme() === 'vocorum' ? { value: () => savedAccent() ?? themeAccent(), pick } : undefined,
         }))
         setOpen(!open)
-        setAccent(localStorage.getItem('accent') ?? 'cyan')
+        setAccent(savedAccent() ?? themeAccent())
       }} aria-expanded={open} aria-label="Settings" title="Settings">
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
@@ -313,6 +299,7 @@ function UserPanel({ state }: { state: HubState }) {
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusSheet(null)} />, document.body)}
       <InboxButton />
+      <ScheduledButton />
       <ServicesButton />
       <HubUpdateBadge />
       {open && (
@@ -321,7 +308,7 @@ function UserPanel({ state }: { state: HubState }) {
           {savedTheme() === 'vocorum' && (
             <>
               <div className="menu-label">Accent colour</div>
-              <button className={`menu-item${accent !== 'pink' ? ' on' : ''}`} onClick={() => pick('cyan')}>
+              <button className={`menu-item${accent === 'cyan' ? ' on' : ''}`} onClick={() => pick('cyan')}>
                 <i className="swatch" style={{ background: 'var(--cyan)' }} /> Cyber cyan
               </button>
               <button className={`menu-item${accent === 'pink' ? ' on' : ''}`} onClick={() => pick('pink')}>
@@ -417,26 +404,37 @@ function InboxButton() {
   return (
     <button className="icon-button inbox-button" onClick={() => sessionActions.inbox?.()} aria-label={count ? `Inbox: ${count}` : 'Inbox'} title="Inbox">
       <Icon name="bell" />
-      {count > 0 && <span className={count > 99 ? 'num capped' : 'num'}>{count > 99 ? '99+' : count}</span>}
+      <CountBadge count={count} />
+    </button>
+  )
+}
+
+// Everything planned on every server and machine (messages, reminders, routines): the bell's
+// control, with the quiet count, opening the Scheduled drawer.
+function ScheduledButton() {
+  const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
+  return (
+    <button className="icon-button scheduled-button" onClick={() => sessionActions.scheduled?.()} aria-label={planned ? `Scheduled: ${planned} planned` : 'Scheduled'} title="Scheduled">
+      <Icon name="clock" />
+      <CountBadge count={planned} quiet />
     </button>
   )
 }
 
 // Services on the hub machine: the bell's control. A red count on its top-right corner for what
-// needs attention (failed or restarting), a green one on its bottom-right for what is healthy
-// (running, or a timer waiting for its time); each hidden at 0.
+// needs attention (failed or restarting), a grey (quiet) one on its bottom-right for what is
+// healthy (running, or a timer waiting for its time); each hidden at 0.
 function ServicesButton() {
   const services = useStore((d) => d.services)
   if (!services?.length) return null
   const failed = services.filter((s) => s.status === 'failed' || s.status === 'restarting').length
   const healthy = services.filter((s) => s.status === 'running' || s.status === 'waiting').length
   const label = ['Services', [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')].filter(Boolean).join(': ')
-  const count = (n: number) => (n > 99 ? '99+' : n)
   return (
     <button className="icon-button services-button" onClick={() => sessionActions.services?.()} aria-label={label} title="Services">
       <Icon name="server" />
-      {failed > 0 && <span className={failed > 99 ? 'num capped' : 'num'}>{count(failed)}</span>}
-      {healthy > 0 && <span className={healthy > 99 ? 'num ok capped' : 'num ok'}>{count(healthy)}</span>}
+      <CountBadge count={failed} />
+      <CountBadge count={healthy} quiet className="healthy" />
     </button>
   )
 }
@@ -1083,7 +1081,7 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
   )
   return (
     <button data-nav={channel.id} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...drag}>
-      <span className="hash">{channel.type === 15 ? <Icon name="threads" size={16} /> : channel.type === 2 ? <Icon name="voiceChannel" size={20} /> : '#'}</span>
+      <span className="hash">{channel.type === 15 ? <Icon name="threads" size={16} /> : channel.type === 2 ? <Icon name="voiceChannel" size={20} /> : channel.type === 5 ? <Icon name="megaphone" size={18} /> : '#'}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
       {can(P.MANAGE_CHANNELS, channel) && <span
@@ -1152,7 +1150,7 @@ function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpe
           <button className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
             <i className="rail-pip"><i /></i>
             <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
-            {count > 0 && <span className="rail-badge num">{count > 99 ? '99+' : count}</span>}
+            <CountBadge count={count} className="rail-badge" />
           </button>
           </Fragment>
         )
@@ -1188,7 +1186,7 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
             <span className="rail-guild has-icon rail-dm">
               <DmAvatar channel={c} size="panel" />
             </span>
-            {count > 0 && <span className="rail-badge num">{count > 99 ? '99+' : count}</span>}
+            <CountBadge count={count} className="rail-badge" />
           </a>
         )
       })}
@@ -1197,13 +1195,12 @@ function DmRail({ current, onGuild }: { current: string | null; onGuild: (id: st
   )
 }
 
-// Overview, Mentions and Scheduled cover every server, so they sit on the rail under the
-// direct messages, as icons like a server's, and not in one server's channel list, between
-// two lines. An edition's own entry (the hub owner's only) comes last, above the second.
+// Overview and Mentions cover every server, so they sit on the rail under the direct messages,
+// as icons like a server's, and not in one server's channel list, between two lines. Scheduled,
+// which asks nothing of him, is a button in the user panel beside Services. An edition's own entry (the hub owner's only) comes last, above the second.
 function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | null; scheduled: boolean; railPick: string | null; onOpen: (id: string) => void }) {
   const waiting = useStore((d) => sessionCounts(d.sessions).waiting)
   const mentions = useStore((d) => mentionTotal(d.mentions))
-  const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
@@ -1212,9 +1209,6 @@ function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | nu
       </RailEntryButton>
       <RailEntryButton label="Mentions" tell={mentions ? `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : ''} active={route === 'inbox' && !scheduled} count={mentions} onClick={() => onOpen('inbox')}>
         <Icon name="at" size={22} />
-      </RailEntryButton>
-      <RailEntryButton label="Scheduled" tell={planned ? `${planned} planned` : ''} active={scheduled} count={planned} quiet onClick={() => sessionActions.scheduled?.()}>
-        <Icon name="clock" size={22} />
       </RailEntryButton>
       {owner && extensions.map((e) => e.rail && <ExtensionRail key={e.id} useEntry={e.rail.useEntry} active={railPick === e.id && !scheduled} onClick={() => onOpen(`x:${e.id}`)} />)}
     </>
@@ -1239,7 +1233,7 @@ function RailEntryButton({ label, tell, active, count, quiet, presence, face, on
       <i className="rail-pip"><i /></i>
       <span className={`rail-guild ${face ? 'has-icon rail-face' : 'rail-home'}`}>{children}</span>
       {presence && <i className={`rail-presence ${presence}`} aria-hidden />}
-      {count > 0 && <span className={`rail-badge num${quiet ? ' quiet' : ''}`}>{count > 99 ? '99+' : count}</span>}
+      <CountBadge count={count} quiet={quiet} className="rail-badge" />
     </button>
   )
 }
@@ -2752,7 +2746,14 @@ export function App() {
   // open, and nothing wrong to retry.
   const noServer = useStore((d) => d.state !== null && !d.state.guild)
   const [error, setError] = useState('')
+  // The hub's first answer can take long (a phone off home Wi-Fi, a dead kept connection, a hub
+  // restarting): the first check is not waited on behind the splash for more than 3 s, and checks
+  // never pile up behind one that still waits.
+  const [slow, setSlow] = useState(false)
+  const checking = useRef(false)
   const check = async () => {
+    if (checking.current) return
+    checking.current = true
     try {
       let status = await api.status()
       if (!status.signedIn && status.open) {
@@ -2770,28 +2771,46 @@ export function App() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setPhase('error')
+    } finally {
+      checking.current = false
     }
   }
   useEffect(() => void check(), [])
+  useEffect(() => {
+    if (phase !== 'loading') return setSlow(false)
+    const timer = window.setTimeout(() => setSlow(true), 3000)
+    return () => window.clearTimeout(timer)
+  }, [phase])
+  // The network came back or changed (the app renewed its connections): ask again at once.
+  useEffect(() => {
+    if (phase !== 'error' && phase !== 'loading') return
+    const again = () => void check()
+    window.addEventListener('vocorum:hub-fresh', again)
+    window.addEventListener('online', again)
+    return () => {
+      window.removeEventListener('vocorum:hub-fresh', again)
+      window.removeEventListener('online', again)
+    }
+  }, [phase])
   // A hub that is restarting or out of reach: try again on its own every few seconds.
   useEffect(() => {
     if (phase !== 'error') return
     const timer = window.setInterval(() => void check(), 5000)
     return () => window.clearInterval(timer)
   }, [phase])
-  if (phase === 'loading')
+  if (phase === 'loading' && !slow)
     return (
       <div className="splash">
         <LoadingMark />
       </div>
     )
-  if (phase === 'error')
+  if (phase === 'loading' || phase === 'error')
     return (
       <div className="login">
         <div className="login-card" role="alert">
           <div className="login-head">
             <h1>Can't reach the hub</h1>
-            <p>{/can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}</p>
+            <p>{phase === 'loading' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}</p>
           </div>
           <button className="button success wide" onClick={() => void check()}>
             Try again

@@ -12,8 +12,8 @@ beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
 const copy = () => f.hub.discordCopy.current
-async function serverSettings(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function serverSettings(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.side-title').click()
@@ -26,8 +26,8 @@ async function serverSettings(size: 'desktop' | 'phone' = 'desktop', theme: 'voc
   if (size === 'phone' && (await nav.isVisible().catch(() => false))) await nav.click()
   return { p, dialog }
 }
-async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${id}`)
   // A phone has no More button: the title's tap opens the same sheet.
   if (size === 'phone') await p.locator('.chat-header .chat-title').first().tap()
@@ -56,7 +56,8 @@ test.skipIf(!behaviour)('Server settings: the hub’s switch; on asks first, Can
   expect(await ask.getByRole('button', { name: 'Turn on' }).getAttribute('class')).toContain('soft-danger')
   await ask.getByRole('button', { name: 'Turn on' }).click()
   await expect.poll(() => copy().hub).toBe(true)
-  expect(await sw.getAttribute('aria-checked')).toBe('true')
+  // The hub has it before its answer reaches the page; the switch moves when the answer lands.
+  await expect.poll(() => sw.getAttribute('aria-checked')).toBe('true')
   await sw.click()
   await expect.poll(() => copy().hub).toBe(false)
   await p.context().close()
@@ -100,7 +101,7 @@ test.skipIf(!behaviour)('someone who is not the hub’s owner sees none of it', 
   await p.context().close()
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: the hub and channel settings, ${size}, ${theme} theme`, async () => {
       await f.hub.discordCopy.set('hub', false)

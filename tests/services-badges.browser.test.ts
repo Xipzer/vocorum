@@ -1,7 +1,7 @@
 // Services in the user panel is the bell's control: the same size, hit area, spacing and hover. A red
 // count on its top-right corner for what needs attention (failed or restarting), the bell's own
-// badge; a green one of the same shape on its bottom-right for what is healthy (running, or a timer
-// waiting). Each is hidden at 0. A desktop and a phone.
+// badge; the quiet grey one (Scheduled's on the rail) on its bottom-right for what is healthy
+// (running, or a timer waiting). Each is hidden at 0. A desktop and a phone.
 // FOLD_SHOTS=after takes stills of three states, in both themes.
 
 import fs from 'node:fs'
@@ -56,11 +56,11 @@ const drawn = (p: Page, button: string) => p.locator(`.user-panel > ${button}`).
     const x = e.getBoundingClientRect(), c = getComputedStyle(e)
     return { text: e.textContent, dx: Math.round(x.left - r.left), dy: Math.round(x.top - r.top), w: Math.round(x.width), h: Math.round(x.height), radius: c.borderTopLeftRadius, fill: c.backgroundColor, ring: c.boxShadow }
   }
-  return { w: Math.round(r.width), h: Math.round(r.height), fill: s.backgroundColor, color: s.color, radius: s.borderTopLeftRadius, glyph: [Math.round(glyph.left - r.left), Math.round(glyph.top - r.top), Math.round(glyph.width)], top: badge('.num:not(.ok)'), bottom: badge('.num.ok'), label: b.getAttribute('aria-label') }
+  return { w: Math.round(r.width), h: Math.round(r.height), fill: s.backgroundColor, color: s.color, radius: s.borderTopLeftRadius, glyph: [Math.round(glyph.left - r.left), Math.round(glyph.top - r.top), Math.round(glyph.width)], top: badge('.num:not(.healthy)'), bottom: badge('.num.healthy'), label: b.getAttribute('aria-label') }
 })
 
 for (const size of ['desktop', 'phone'] as const) {
-  test.skipIf(!behaviour)(`${size}: Services is the bell's control, red count top right, green count bottom right`, async () => {
+  test.skipIf(!behaviour)(`${size}: Services is the bell's control, red count top right, the quiet count bottom right`, async () => {
     const p = await f.page(size)
     try {
       await scene('failing')
@@ -72,13 +72,16 @@ for (const size of ['desktop', 'phone'] as const) {
       expect([services.w, services.h, services.radius, services.glyph, services.fill, services.color]).toEqual([bell.w, bell.h, bell.radius, bell.glyph, bell.fill, bell.color])
       // Red on the top-right corner where the bell has its count, the same badge.
       expect(services.top!.text).toBe('2')
-      const ok = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--ok').trim())
       if (bell.top) expect({ ...services.top!, text: '' }).toEqual({ ...bell.top, text: '' })
-      // Green: the same shape and size on the bottom-right, mirrored about the glyph's middle.
+      // The quiet badge: the same shape and size on the bottom-right, mirrored about the glyph's middle,
+      // and the same fill and ink as Scheduled's quiet count on the rail (one badge, not a copy).
       expect(services.bottom!.text).toBe('3')
       expect([services.bottom!.w, services.bottom!.h, services.bottom!.radius, services.bottom!.dx, services.bottom!.ring]).toEqual([services.top!.w, services.top!.h, services.top!.radius, services.top!.dx, services.top!.ring])
       expect(services.bottom!.dy - services.top!.dy).toBe(22)
-      expect(services.bottom!.fill).toBe(await p.evaluate((c) => { const e = document.createElement('i'); e.style.color = c; document.body.append(e); const v = getComputedStyle(e).color; e.remove(); return v }, ok))
+      const quiet = await p.evaluate(() => { const e = document.createElement('span'); e.className = 'count-badge num quiet'; document.body.append(e); const c = getComputedStyle(e); const v = [c.backgroundColor, c.color, c.font]; e.remove(); return v })
+      const healthy = await p.locator('.user-panel > .services-button .num.healthy').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.font] })
+      expect(healthy).toEqual(quiet)
+      expect(healthy[0]).not.toBe(services.top!.fill)
       // Hidden at 0, each.
       await scene('healthy')
       await expect.poll(() => drawn(p, '.services-button').then((d) => [d.top, d.bottom?.text, d.label]), { timeout: 5000 }).toEqual([null, '5', 'Services: 5 healthy'])
@@ -97,7 +100,7 @@ for (const size of ['desktop', 'phone'] as const) {
 
 test.skipIf(!stills)('stills: the user panel in three states, both themes, a desktop and a phone', async () => {
   for (const size of ['desktop', 'phone'] as const) {
-    for (const theme of ['vocorum', 'og'] as const) {
+    for (const theme of ['vocorum', 'dark'] as const) {
       const p = await f.page(size, { theme })
       try {
         await scene('normal')
@@ -105,7 +108,7 @@ test.skipIf(!stills)('stills: the user panel in three states, both themes, a des
         for (const name of Object.keys(SCENES) as Scene[]) {
           await scene(name)
           const want = SCENES[name].filter((u) => u.SubState === 'running').length
-          await expect.poll(() => p.locator('.user-panel > .services-button .num.ok').textContent(), { timeout: 5000 }).toBe(String(want))
+          await expect.poll(() => p.locator('.user-panel > .services-button .num.healthy').textContent(), { timeout: 5000 }).toBe(String(want))
           await p.waitForTimeout(300)
           await p.mouse.move(0, 0)
           await p.locator('.user-panel').screenshot({ path: path.join(shots, `services-${name}-${size}-${theme}.png`), animations: 'disabled' })

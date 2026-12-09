@@ -5,13 +5,13 @@
 // be refused and shows the hub's reason when something still is.
 
 import { qrMatrix } from '../../src/qr.ts'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { api, type Channel, type Guild, type GuildMember, type HubState, type Overwrite, type Role, type User } from './api.ts'
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, P, PERMISSION_GROUPS } from './perms.ts'
-import { sessionActions } from './Sheet.tsx'
+import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { store, THREAD_TYPES, usePresence } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 
@@ -207,6 +207,8 @@ export function RolesPage({ state }: { state: HubState }) {
   const ctx = useGuild(state)
   const [editing, setEditing] = useState<string | null>(null)
   const feedback = useFeedback()
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
   if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => setEditing(null)} />
   const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => b.position - a.position)
@@ -224,8 +226,36 @@ export function RolesPage({ state }: { state: HubState }) {
       const second = await api.patchRole(ctx.guild.id, b.id, { position: a.position })
       for (const r of [first, second]) store.apply('GUILD_ROLE_UPDATE', { guild_id: ctx.guild.id, role: r })
     })
+  // A role's right-click menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID.
+  const duplicate = (r: Role) =>
+    void feedback.run(async () => {
+      const copy = await api.createRole(ctx.guild.id, { name: r.name, color: r.color, permissions: r.permissions, hoist: r.hoist, mentionable: r.mentionable })
+      store.apply('GUILD_ROLE_CREATE', { guild_id: ctx.guild.id, role: copy })
+    }, `Duplicated ${r.name}.`)
+  const remove = (r: Role) =>
+    void feedback.run(async () => {
+      await api.deleteRole(ctx.guild.id, r.id)
+      store.apply('GUILD_ROLE_DELETE', { guild_id: ctx.guild.id, role_id: r.id })
+      setDeleting(null)
+    })
+  const roleMenu = (e: React.MouseEvent, r: Role, everyone = false) => {
+    e.preventDefault()
+    setMenu({
+      at: { x: e.clientX, y: e.clientY },
+      title: r.name,
+      groups: [
+        [
+          { label: 'Edit', icon: 'gear', run: () => setEditing(r.id) },
+          ...(!everyone && ctx.canRoles ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => duplicate(r) }] : []),
+          ...(!everyone && ctx.canRoles && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => setDeleting(r.id) }] : []),
+        ],
+        [{ label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(r.id) }],
+      ],
+    })
+  }
   const row = (r: Role, i: number) => (
-    <div key={r.id} className="settings-channel">
+    <Fragment key={r.id}>
+    <div className="settings-channel" onContextMenu={(e) => roleMenu(e, r)}>
       <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
       <div className="settings-item-text">
         <div className="settings-label">{r.name}</div>
@@ -250,6 +280,8 @@ export function RolesPage({ state }: { state: HubState }) {
         </button>
       </div>
     </div>
+    {deleting === r.id && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => remove(r)} />}
+    </Fragment>
   )
   return (
     <Page title="Roles">
@@ -266,7 +298,7 @@ export function RolesPage({ state }: { state: HubState }) {
       <section className="settings-channel-group" aria-label="Roles">
         {list.map(row)}
         {ctx.everyone && (
-          <div className="settings-channel">
+          <div className="settings-channel" onContextMenu={(e) => roleMenu(e, ctx.everyone!, true)}>
             <Icon name="members" size={18} />
             <div className="settings-item-text">
               <div className="settings-label">@everyone</div>
@@ -280,6 +312,7 @@ export function RolesPage({ state }: { state: HubState }) {
           </div>
         )}
       </section>
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
     </Page>
   )
 }

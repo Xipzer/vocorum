@@ -46,8 +46,8 @@ test.skipIf(!ready)('a machine and its Discord bot are one member, in the bot\'s
     const row = (await members(p)).find((m) => m.name === 'Workstation PC')!
     expect([row.color, row.away]).toEqual(['rgb(255, 0, 0)', false])
     expect(await head(p)).toEqual(['Workstation PC', 'rgb(255, 0, 0)'])
-    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'og']) {
-      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+      await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await p.waitForTimeout(200)
       await p.locator('.side-panel').first().screenshot({ path: path.join(process.env['COLOUR_SHOTS'], `members-${theme}.png`) })
     }
@@ -87,8 +87,8 @@ test.skipIf(!ready)('a role\'s colour is chosen as on Discord: default, custom, 
     const field = choice.getByLabel('Role colour: hex')
     await field.fill('b500ff')
     await expect.poll(colour).toBe(0xb500ff)
-    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'og']) {
-      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+      await p.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await p.waitForTimeout(200)
       await p.locator('.settings-item', { has: choice }).screenshot({ path: path.join(process.env['COLOUR_SHOTS'], `role-colour-${theme}.png`) })
     }

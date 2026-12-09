@@ -1,7 +1,8 @@
 // The chat background in the built PWA (headless Chromium): Settings > Appearance has a Dot
 // pattern switch and a Background gradient switch on every theme, each saved on this device.
 // Until he chooses, the Vocorum theme shows its gradient and no dots, and every other theme
-// neither; with both on the gradient is the layer over the dots.
+// neither; with both on the gradient is the layer over the dots. A wallpaper of his
+// own (a picture from the device) sits under both, dimmed by the chat's colour.
 // Stills (1440x900 at 2x) of a thread with messages go to $HUB_SCREENSHOTS.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 
@@ -97,7 +98,8 @@ const layers = () => page.locator('section.chat:has(.chat-header)').first().eval
     else if (image[i] === ',' && depth === 0) { parts.push(image.slice(from, i).trim()); from = i + 1 }
   }
   parts.push(image.slice(from).trim())
-  return parts.slice(0, -1).map((p) => (p === 'none' ? 'none' : p.includes('at 100% 0%') ? 'gradient' : p.includes('at 1px 1px') ? 'dots' : p))
+  // The first two are the gradient and the dots; under them the wallpaper's veil, the wallpaper, and the fill.
+  return parts.slice(0, 2).map((p) => (p === 'none' ? 'none' : p.includes('at 100% 0%') ? 'gradient' : p.includes('at 1px 1px') ? 'dots' : p))
 })
 const still = async (name: string) => { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(shots, `chat-bg-${name}.png`) }) }
 
@@ -160,7 +162,7 @@ test.skipIf(!ready)('chat background: Vocorum shows its gradient until he choose
 
 test.skipIf(!ready)('chat background: another theme starts flat with the same two switches; a choice holds in every theme', async () => {
   await openAppearance()
-  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('OG', { exact: true }).click()
+  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('Dark', { exact: true }).click()
   await dialog().getByRole('heading', { name: 'Chat background' }).waitFor()
   // Not chosen yet, so the switches follow the theme just picked.
   await expect.poll(async () => [await checked(dots()), await checked(gradient())]).toEqual([false, false])
@@ -168,7 +170,7 @@ test.skipIf(!ready)('chat background: another theme starts flat with the same tw
   const chat = page.locator('section.chat:has(.chat-header)').first()
   expect(await chat.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(26, 26, 30)')
   expect(await layers()).toEqual(['none', 'none'])
-  await still('og-flat')
+  await still('dark-flat')
 
   // Opened under this theme, both switches read off; turned on, both show.
   await openAppearance()
@@ -178,7 +180,7 @@ test.skipIf(!ready)('chat background: another theme starts flat with the same tw
   await expect.poll(async () => [await checked(dots()), await checked(gradient())]).toEqual([true, true])
   await closeSettings()
   await expect.poll(layers).toEqual(['gradient', 'dots'])
-  await still('og-dots-gradient')
+  await still('dark-dots-gradient')
 
   // Back on Vocorum the choice is the same one; cleared, Vocorum's own gradient returns.
   await openAppearance()
@@ -190,3 +192,56 @@ test.skipIf(!ready)('chat background: another theme starts flat with the same tw
   await page.locator('section.chat .chat-header').waitFor()
   await expect.poll(layers).toEqual(['gradient', 'none'])
 })
+
+test.skipIf(!ready)('chat background: a wallpaper from the device sits under the chat, dimmed; kept across a reload; Remove takes it away', async () => {
+  const chat = page.locator('section.chat:has(.chat-header)').first()
+  const under = () => chat.evaluate((e) => {
+    const image = getComputedStyle(e).backgroundImage
+    return { picture: /url\("blob:/.test(image), veil: /linear-gradient/.test(image), on: document.documentElement.dataset['wallpaper'] ?? null, dim: document.documentElement.style.getPropertyValue('--chat-wallpaper-dim') }
+  })
+  expect(await under()).toEqual({ picture: false, veil: false, on: null, dim: '' })
+  await openAppearance()
+  await dialog().getByText('Choose picture').scrollIntoViewIfNeeded()
+  expect(await dialog().getByRole('button', { name: 'Remove' }).count()).toBe(0)
+  // A picture larger than a screen needs: it is kept no larger than 2560 on its long edge.
+  const big = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 4000; c.height = 1000
+    const g = c.getContext('2d')!; const fill = g.createLinearGradient(0, 0, 4000, 1000); fill.addColorStop(0, '#ff7a00'); fill.addColorStop(1, '#0040ff'); g.fillStyle = fill; g.fillRect(0, 0, 4000, 1000)
+    const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))
+    return [...new Uint8Array(await blob.arrayBuffer())]
+  })
+  await dialog().getByLabel('Wallpaper picture').setInputFiles({ name: 'harbour.png', mimeType: 'image/png', buffer: Buffer.from(big) })
+  await dialog().getByRole('button', { name: 'Remove' }).waitFor()
+  await dialog().getByRole('button', { name: 'Change picture' }).waitFor()
+  await expect.poll(under).toEqual({ picture: true, veil: true, on: 'on', dim: '85%' })
+  const kept = await page.evaluate(() => new Promise<number[]>((resolve) => {
+    const r = indexedDB.open('vocorum-wallpaper')
+    r.onsuccess = () => { const g = r.result.transaction('picture').objectStore('picture').get('chat'); g.onsuccess = () => void createImageBitmap(g.result as Blob).then((b) => resolve([b.width, b.height])) }
+  }))
+  expect(kept).toEqual([2560, 640])
+  // Less dim: more of the picture shows.
+  await dialog().getByRole('slider', { name: 'Dim the picture' }).focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect.poll(async () => (await under()).dim).toBe('75%')
+  await dialog().getByRole('img', { name: 'Wallpaper preview' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: path.join(shots, 'chat-bg-wallpaper-settings.png') })
+  await closeSettings()
+  await still('wallpaper')
+  for (const theme of ['og', 'vocorum']) {
+    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.waitForTimeout(150)
+    if (theme === 'og') await still('wallpaper-og')
+  }
+  // Kept on this device.
+  await page.reload()
+  await page.locator('section.chat .chat-header').waitFor()
+  await expect.poll(under).toEqual({ picture: true, veil: true, on: 'on', dim: '75%' })
+  // Remove: a flat chat again, and nothing kept.
+  await openAppearance()
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await dialog().getByText('Choose picture').waitFor()
+  await closeSettings()
+  await expect.poll(under).toEqual({ picture: false, veil: false, on: null, dim: '' })
+  expect(await page.evaluate(() => localStorage.getItem('chatWallpaper'))).toBeNull()
+  // A 4000px picture drawn, resized and shot at 2x: longer than the default on a busy machine.
+}, 90_000)

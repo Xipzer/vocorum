@@ -305,6 +305,7 @@ class Store {
   // (a DM opened, a role switched during a resync), so they are applied again on top.
   private loading = 0
   private late: Array<[string, any]> = []
+  private replaying = false
   // New messages during a state load: a snapshot taken before one would lose its unread mark
   // and mention count, so those are put back when the snapshot is older.
   private lateMessages: Array<{ channelId: string; id: string; mention: boolean }> = []
@@ -351,8 +352,18 @@ class Store {
       this.present.replace(presence ?? {})
       this.set({ state, seen, favourites: state.favourites ?? [], mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
     })
+    // Every snapshot gets the changes heard since the first load still out was asked, not only
+    // the last one: a snapshot landing while another load is out would otherwise take away what
+    // was made meanwhile (a channel just created) until that load lands. They are kept until no
+    // load is out, as a later snapshot can be older than them too.
+    const late = this.loading === 0 ? this.late.splice(0) : [...this.late]
+    this.replaying = true
+    try {
+      for (const [t, d] of late) this.apply(t, d)
+    } finally {
+      this.replaying = false
+    }
     if (this.loading === 0) {
-      for (const [t, d] of this.late.splice(0)) this.apply(t, d)
       for (const m of this.lateMessages.splice(0)) {
         if (!snowflakeGt(m.id, this.lasts[m.channelId])) continue
         if (m.mention && snowflakeGt(m.id, this.data.seen[m.channelId])) this.set({ mentions: { ...this.data.mentions, [m.channelId]: (this.data.mentions[m.channelId] ?? 0) + 1 } })
@@ -1004,7 +1015,7 @@ class Store {
 
   private applyEvent(t: string, d: any) {
     eventApplied(t)
-    if (this.loading && REPLAYED.has(t)) this.late.push([t, d])
+    if (this.loading && !this.replaying && REPLAYED.has(t)) this.late.push([t, d])
     switch (t) {
       case 'HUB_UPDATE':
         window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail: d }))

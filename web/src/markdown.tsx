@@ -3,7 +3,7 @@
 // bold/italic/underline/strike/spoiler, links, mentions, timestamps, emoji.
 
 import { highlight } from './highlight.tsx'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { isValidElement, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { usePress } from './Sheet.tsx'
 import { plain } from './text.ts'
@@ -270,6 +270,14 @@ export function inline(text: string, ctx: MarkdownContext, key = 'i'): ReactNode
     else if (spoiler !== undefined) out.push(<Spoiler key={k}>{inline(spoiler, ctx, k)}</Spoiler>)
     else if (escaped) out.push(escaped)
     rest = rest.slice(m.index + m[0].length)
+    // A mark right after a channel pill stays on its line: a long pill cannot push the full stop
+    // onto a line of its own.
+    const mark = /^[.,;:!?)\]]+/.exec(rest)?.[0]
+    const last = out[out.length - 1]
+    if (mark && isValidElement(last) && last.type === ChannelChip) {
+      out[out.length - 1] = <span key={`${k}-glue`} className="chip-glue">{last}{mark}</span>
+      rest = rest.slice(mark.length)
+    }
   }
   return out
 }

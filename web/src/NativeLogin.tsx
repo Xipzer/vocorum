@@ -63,7 +63,7 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
     else if (known) {
       setError(known)
       if (known.then === 'hub') setHub((h) => h ?? '')
-    } else if (text !== 'cancelled') setError({ text: kind ? text.slice(kind.length + 2) : text, then: 'advanced' })
+    } else if (text !== 'cancelled') setError({ text: loginError(new Error(kind ? text.slice(kind.length + 2) : text)), then: 'advanced' })
   }
   const run = async (doing: string, fn: () => Promise<void>) => {
     setBusy(doing)
@@ -72,7 +72,8 @@ export function NativeLogin({ onDone }: { onDone: () => void }) {
       await fn()
       onDone()
     } catch (e) {
-      fail(loginError(e))
+      // As the app said it: fail() reads its WORD first, then puts the rest in plain words.
+      fail(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
     }

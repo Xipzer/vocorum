@@ -113,6 +113,7 @@ function BoardDocument({ board, seen, ctx, writable, onCorrect }: { board: Board
     md: ctx, file: (name) => files?.[name], showDiff: (path) => { showDiff(root.current, path) }, choices, pending,
     openMessage: ctx.openMessage && ((id) => ctx.openMessage!(thread, id)),
     isThreadMessage: (id) => Boolean(board.messages?.includes(id)),
+    openNewest: historical ? showLatest : undefined,
     // Sent as a button click to the agent. A newer version or someone else's choice: refresh.
     choose: historical ? undefined : async (block, option) => {
       let answer: { acknowledged: boolean }

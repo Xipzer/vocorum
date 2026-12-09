@@ -47,8 +47,10 @@ These cover every server, so they sit at the top of the server list on the left.
 
 ## Looks
 
-Settings > Appearance has two themes: **Vocorum** (the default) and **OG**, a
-Discord-style dark one, and an accent colour.
+Settings > Appearance has the themes, named as Discord's row: **Vocorum** (ours, the
+default), then Discord's **Ash**, **Dark** and **Onyx**. The accent colour is its own
+choice: a row of presets or a colour of your own. The chat can have a dot pattern, a
+gradient or a wallpaper picture from your device.
 
 ## Updates
 

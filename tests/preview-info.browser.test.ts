@@ -30,8 +30,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   // A hub that makes previews (Build's side): its feature and switch, and the switch's answer.
   await p.route('**/client/state', async (r) => {
     const answer = await r.fetch()
@@ -127,7 +127,7 @@ test.skipIf(!behaviour)('end to end: a link sent here gets the hub’s card and 
   await p.context().close()
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: previews and the note, ${size}, ${theme} theme`, async () => {
       const p = await chat(size, theme)

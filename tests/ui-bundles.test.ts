@@ -35,12 +35,16 @@ afterAll(async () => {
 
 test('no bundle yet: none offered', async () => {
   expect((await owner.fetch('/client/ui/manifest')).status).toBe(404)
+  // The Updates page then says an update reaches the desktop app only with its own next update.
+  expect((await owner.json('/client/hub/update')).reach).toEqual({ pages: true, apps: 'next-app-update' })
 })
 
 test('the newest signed manifest is offered byte for byte; one still waiting for its signature is not', async () => {
   const first = publish(1, Buffer.from('bundle one'))
   publish(2, Buffer.from('bundle two'), { sign: false })
   const offered = await owner.json('/client/ui/manifest')
+  // A signed bundle is there: an update reaches the desktop app as well.
+  expect((await owner.json('/client/hub/update')).reach).toEqual({ pages: true, apps: 'bundles' })
   expect(offered.seq).toBe(1)
   expect(offered.hubApi).toBe(1)
   expect(offered.manifest).toBe(first.manifest)

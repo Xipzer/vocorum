@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chromium, type Browser } from 'playwright-core'
+import { chromium, type WebSocketRoute, type Browser } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
@@ -133,7 +133,9 @@ test.skipIf(!ready)('an older page asked for while still below the top lands wit
   } finally { await ctx.close() }
 }, 120_000)
 
-// Arrow Up on the list picks a message and asks for older history, without moving the view.
+// Arrow Up on the list picks a message and asks for older history, without moving the view. It
+// is pressed while the chat is being loaded again after its connection came back (a busy machine
+// makes that wait long): the older page is still asked for, once that load is in.
 test.skipIf(!ready)('older history asked for from the bottom without moving: new messages are still followed, while it loads and after', async () => {
   const th = await demo.kimaki.threads.create({ name: 'History from the bottom' })
   const sent = []
@@ -147,14 +149,24 @@ test.skipIf(!ready)('older history asked for from the bottom without moving: new
     let release = () => {}, asked = 0
     const held = new Promise<void>(r => { release = r })
     await page.route(/\/messages\?.*before=/, async route => { asked++; await held; await route.continue() })
+    let socket: WebSocketRoute | null = null
+    await page.routeWebSocket(/\/client\/events/, (ws) => { socket = ws; ws.connectToServer() })
     await visit(page, `${owner.origin}/#/c/${th.id}`)
     await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
     const list = page.locator('.chat-history')
     const gap = () => list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
     const frames = (n: number) => page.evaluate(n => new Promise<void>(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step() }), n)
     await expect.poll(gap).toBeLessThanOrEqual(1)
+    // The connection drops and comes back: the chat is loaded again, held 1.5 s, and the key is
+    // pressed while that load is on its way.
+    const latest = /\/messages\?(?!.*before=)/
+    await page.route(latest, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue() })
+    const reloading = page.waitForRequest(latest)
+    await socket!.close()
+    await reloading
     await list.focus()
     await page.keyboard.press('ArrowUp')
+    await page.unroute(latest)
     await page.getByRole('status', { name: 'Loading earlier messages' }).waitFor()
     expect(asked).toBeGreaterThan(0)
     await frames(4)

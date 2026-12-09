@@ -6,6 +6,8 @@
 // simulate* methods as that person, so bots see exactly what Discord would send.
 
 import { JOBS_FEATURE } from './jobs.ts'
+import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
+import { TERMINAL_FEATURE } from './terminal.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
@@ -30,7 +32,7 @@ import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
-import { SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
+import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
 import { SEARCH_MEDIA_FEATURE } from './search.ts'
 import { PLAN_USAGE_FEATURE } from './plan-usage.ts'
@@ -343,6 +345,10 @@ export class ClientApi {
     const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
     if (copying !== undefined) return send(200, copying)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
+    const terminal = await this.hub.terminal.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
+    if (terminal !== undefined) return send(200, terminal)
+    const machines = await this.hub.machineLive.handleClient(req, pathname, v)
+    if (machines !== undefined) return send(200, machines)
     if (vaulted !== undefined) return send(200, vaulted)
     const requested = await this.hub.requests.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (requested !== undefined) return send(200, requested)
@@ -521,7 +527,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
@@ -1167,7 +1173,8 @@ export class ClientApi {
         click.forget()
         return { custom_id: click.customId, result: 'unanswered' }
       }
-      return { custom_id: click.customId, result: 'done' }
+      const sent = await click.taken()
+      return { custom_id: click.customId, result: 'done', ...(sent && { sent }) }
     } catch (error) {
       click.forget()
       await this.hub.twin.expireInteraction(started.id).catch(() => {})

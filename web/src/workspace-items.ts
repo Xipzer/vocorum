@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { call, type Message } from './api.ts'
+import type { Answer, Picks } from '../../src/briefing.ts'
 import { markAsked } from './board-asks.ts'
 import { appReady, setWorkspaceOrigin, shareOrigin, workspaceUrl } from './native.ts'
 import { store } from './store.ts'
@@ -20,6 +21,8 @@ export type WorkspaceItem = {
   seen_v: number | null
   /** A live site: the agent's dev server on its machine, at a private address of its own that stays the same. */
   site?: { status: 'running' | 'stopped' | 'unknown'; port: number; path: string; url: string; checked_at?: string }
+  /** What was sent from Briefings on this page (docs/briefing.md), oldest first: one per version and Briefing. */
+  answers?: Array<{ v: number; briefing: string; picks: Picks; answers: Answer[]; text: string; user_id: string; at: string }>
 }
 
 const FEATURE = 'workspace-items'

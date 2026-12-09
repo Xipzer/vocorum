@@ -57,7 +57,7 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
   // One spec for as long as it is open: a new one while it slides away would be a new sheet.
   const picked = useRef(onPick)
   picked.current = onPick
-  const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, grows: phone ? '.emoji-head' : undefined, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => picked.current(e))} /> }), [phone, at, guildId])
+  const spec = useMemo<SheetSpec>(() => ({ title: 'Pick an emoji', groups: [], popover: !phone, half: phone ? { shown: 0.62, from: '.emoji-head' } : undefined, cardClass: 'emoji-picker', at, card: (finish) => <Emoji guildId={guildId} onPick={(e) => finish(() => picked.current(e))} /> }), [phone, at, guildId])
   // In the pane, where the pane's own menus go: it takes the pane's surface colours.
   return createPortal(<Sheet spec={spec} onClose={onClose} />, phone ? document.body : (pane ?? document.body))
 }

@@ -29,6 +29,14 @@ const SCHEMA = [
     echo_of INTEGER
   )`,
   'CREATE INDEX IF NOT EXISTS message_origins_echo_of ON message_origins (echo_of) WHERE echo_of IS NOT NULL',
+  // A Discord thread that is the copy of a hub thread: a session started in the hub is shown on
+  // Discord in a thread of its own there. Told by the machine's Kimaki; the copy never becomes a
+  // second thread in the hub.
+  `CREATE TABLE IF NOT EXISTS thread_copies (
+    copy TEXT PRIMARY KEY,
+    thread TEXT NOT NULL,
+    at INTEGER NOT NULL
+  )`,
   // A picture per machine (its bot's avatar, its Discord server icon); files in media/.
   `CREATE TABLE IF NOT EXISTS machine_icons (
     machine TEXT NOT NULL,
@@ -255,6 +263,10 @@ const SCHEMA = [
 
 export const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
 
+// The UI an app draws: the commit it was built from, and whether it came built into the app or as a
+// signed UI bundle (docs/ui-bundles.md).
+export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
+
 export type BotRow = { machine: string; clientId: string; secretHash: string; createdAt: number; revokedAt: number | null }
 
 // The key a bot token is registered under: clientId plus the hash of its secret.
@@ -345,6 +357,8 @@ export class HubStore {
     await this.addColumn('app_keys', 'approval_key', 'BLOB')
     // Older records were not hub-made: they keep the same-guild limit.
     await this.addColumn('forwarded_files', 'hub_made', 'INTEGER NOT NULL DEFAULT 0')
+    // The UI an app draws: {commit, source: built-in | bundle, seq} as JSON, when the app says.
+    await this.addColumn('device_apps', 'ui', 'TEXT')
     // The row open access signs this computer's browsers in as. Before the mark it was found
     // by its name; a paired browser always has a passkey, so a passkey-less one is that row.
     if (await this.addColumn('devices', 'local', 'INTEGER NOT NULL DEFAULT 0'))
@@ -820,12 +834,14 @@ export class HubStore {
     return (await this.rows('SELECT * FROM devices ORDER BY created_at')).map(deviceFromRow)
   }
 
-  async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; at: number }>> {
-    return new Map((await this.rows('SELECT device_id, version, build, platform, at FROM device_apps')).map((r) => [String(r['device_id']), { version: String(r['version']), build: r['build'] === null ? null : String(r['build']), platform: r['platform'] === null ? null : String(r['platform']), at: Number(r['at']) }]))
+  async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; ui: DeviceUi | null; at: number }>> {
+    return new Map((await this.rows('SELECT device_id, version, build, platform, ui, at FROM device_apps')).map((r) => [String(r['device_id']), { version: String(r['version']), build: r['build'] === null ? null : String(r['build']), platform: r['platform'] === null ? null : String(r['platform']), ui: r['ui'] ? (JSON.parse(String(r['ui'])) as DeviceUi) : null, at: Number(r['at']) }]))
   }
 
-  async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null }) {
-    await this.db.execute({ sql: 'INSERT INTO device_apps (device_id, version, build, platform, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, at = excluded.at', args: [deviceId, app.version, app.build, app.platform, Date.now()] })
+  // ui undefined: the app did not say (its connect header), so the UI it last named stays.
+  async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null }) {
+    const ui = app.ui === undefined ? null : JSON.stringify(app.ui)
+    await this.db.execute({ sql: `INSERT INTO device_apps (device_id, version, build, platform, ui, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, at = excluded.at${app.ui === undefined ? '' : ', ui = excluded.ui'}`, args: [deviceId, app.version, app.build, app.platform, ui, Date.now()] })
   }
 
   async renameDevice(id: string, name: string) {

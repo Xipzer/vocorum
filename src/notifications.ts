@@ -21,7 +21,7 @@ const DEFERRED = 5
 // Discord's interaction tokens last 15 minutes: a deferral still thinking by then is never answered.
 const THINKING_TTL_MS = 15 * 60_000
 
-export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder'
+export type PushKind = 'message' | 'mention' | 'needs_you' | 'reminder' | 'security'
 export type PushPayload = { kind: PushKind; title: string; body: string; tag: string; url: string; channel_id: string; guild_id: string | null; message_id: string | null }
 
 // The first level set along thread, channel, category, guild; muted if any is.
@@ -213,7 +213,7 @@ export class Notifications {
     if (this.hub.presence.visibleDevices(userId).size > 0) return
     const key = `${userId}:${channelId}`
     const previous = this.lastPush.get(key)
-    const rank = { message: 0, mention: 1, needs_you: 2, reminder: 2 }
+    const rank = { message: 0, mention: 1, needs_you: 2, reminder: 2, security: 3 }
     if (previous && Date.now() - previous.at < REPEAT_MS && rank[n.kind] <= rank[previous.kind]) return
     this.lastPush.set(key, { at: Date.now(), kind: n.kind })
     const payload: PushPayload = {

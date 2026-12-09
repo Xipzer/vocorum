@@ -16,8 +16,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function settings(page: string, theme: 'vocorum' | 'og' = 'vocorum', size: 'desktop' | 'phone' = 'desktop') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function settings(page: string, theme: 'vocorum' | 'dark' = 'vocorum', size: 'desktop' | 'phone' = 'desktop') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.composer textarea').first().waitFor()
   await p.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -68,7 +68,7 @@ test.skipIf(!behaviour)('Devices: Sign out of all other devices asks, then signs
   await p.context().close()
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: Log Out, Accessibility and Devices, ${theme} theme`, async () => {
     const p: Page = await settings('Accessibility', theme)
     await p.getByRole('switch', { name: 'Reduce motion' }).waitFor()

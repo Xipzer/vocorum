@@ -1,9 +1,9 @@
 // Action sheet: a bottom sheet on phones (long press), a menu at the pointer on
 // desktop (right click). One history entry, so phone Back closes it; Esc too.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, Tick, type IconName } from './icons.tsx'
-import { useModal } from './layers.ts'
+import { useBackEntry, useModal } from './layers.ts'
 import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
@@ -17,7 +17,7 @@ export type SheetAction = { label: string; icon?: IconName; run: () => void; red
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; /** Phones: the sheet is moved only from these parts (its own list scrolls), and drawn up it grows to the full height (the emoji picker). */ grows?: string }
+export type SheetSpec = { /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -34,43 +34,9 @@ if (typeof window !== 'undefined') {
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
 export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
 
-// A sheet's history entry can outlive it: the chat changed under an open menu, and the new
-// page went on top of the entry. Going back or forward steps over what is left.
-const live = new Set<string>()
-if (typeof window !== 'undefined') {
-  const nav = (window as { navigation?: EventTarget & { currentEntry: { index: number } | null } }).navigation
-  let from = -1
-  nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
-  window.addEventListener('popstate', () => {
-    const id = history.state?.sheet
-    if (typeof id !== 'string' || live.has(id)) return
-    if (from >= 0 && (nav?.currentEntry?.index ?? -1) > from) history.forward()
-    else history.back()
-  })
-}
-
 /** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
- *  a sheet: one history entry while `open`, taken back with it when it closes any other way. */
-export function useBackCloses(open: boolean, onBack: () => void) {
-  const id = useId()
-  const back = useRef(onBack)
-  back.current = onBack
-  useEffect(() => {
-    if (!open) return
-    const url = location.href
-    live.add(id)
-    if (history.state?.sheet !== id) history.pushState({ sheet: id }, '')
-    const onPop = () => { if (history.state?.sheet !== id) back.current() }
-    window.addEventListener('popstate', onPop)
-    return () => {
-      window.removeEventListener('popstate', onPop)
-      live.delete(id)
-      // After this commit: a sheet that opens as this closes (Schedule) has its own entry on top by
-      // then, and this one is left to be stepped over, as a sheet's is.
-      queueMicrotask(() => { if (history.state?.sheet === id && location.href === url) history.back() })
-    }
-  }, [open, id])
-}
+ *  a sheet: the layers' one Back entry (layers.ts useBackEntry). */
+export const useBackCloses = (open: boolean, onBack: () => void) => void useBackEntry(open, onBack)
 
 const TOUCH = '(hover: none) and (pointer: coarse)'
 
@@ -114,22 +80,24 @@ export function Sheet({ spec, onClose, picker }: SheetProps) {
 function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeaving: () => void }) {
   const panel = useRef<HTMLDivElement>(null)
   const layer = useRef<HTMLDivElement>(null)
-  const sheetId = useId()
   const closing = useRef(false)
   const ended = useRef(false)
-  const drag = useRef<{ y: number; t: number; dy: number } | null>(null)
+  const drag = useRef<{ y: number; t: number; dy: number; row?: boolean } | null>(null)
   // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
   // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
-  // that grows also says how far (--sheet-dy), for what it keeps at the foot of the screen.
+  // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
   const follow = (dy: number | null) => {
     const el = panel.current
     if (!el) return
     el.classList.toggle('held', dy !== null)
     el.style.transition = dy === null ? '' : 'none'
     el.style.transform = dy ? `translateY(${dy}px)` : ''
-    if (spec.grows) el.style.setProperty('--sheet-dy', `${dy ?? 0}px`)
+    if (spec.half) el.style.setProperty('--sheet-dy', `${dy ?? 0}px`)
   }
-  const [grown, setGrown] = useState(false)
+  // A sheet with a half height (spec.half) opens at it and stands there until it is drawn up; one
+  // no taller than that half has nothing to draw up. `room`: how far below its whole height it stands.
+  const [half, setHalf] = useState(Boolean(spec.half))
+  const room = useRef(0)
   const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
@@ -162,32 +130,15 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     setFly(null)
   }
 
-  useEffect(() => {
-    const url = location.href
-    live.add(sheetId)
-    if (history.state?.sheet !== sheetId) history.pushState({ sheet: sheetId }, '')
-    const onPop = () => {
-      if (history.state?.sheet === sheetId) return
-      // The phone's Back: a bottom sheet slides down first. Closed from inside, it already has.
-      const el = layer.current
-      if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
-        onLeaving()
-        leave(el, end, SHEET_OUT, true)
-      } else end()
-    }
-    window.addEventListener('popstate', onPop)
-    return () => {
-      window.removeEventListener('popstate', onPop)
-      // Unmounted by its parent (a live edit removed the control, the pane was replaced): its
-      // history entry goes with it. Also tolerate the dev mount/unmount probe.
-      queueMicrotask(() => {
-        if (panel.current) return
-        live.delete(sheetId)
-        if (history.state?.sheet === sheetId && location.href === url) history.back()
-      })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // Its Back entry (layers.ts): Back closes it, a phone's bottom sheet sliding down first; closed
+  // from inside, it has already slid.
+  const entry = useBackEntry(true, () => {
+    const el = layer.current
+    if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
+      onLeaving()
+      leave(el, end, SHEET_OUT, true)
+    } else end()
+  })
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
   // right-clicked message stays focused under its menu and takes the same keys for itself:
   // left to bubble, they never reached the menu. Focus returns to what opened the sheet.
@@ -223,6 +174,33 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     el.addEventListener('touchmove', hold, { passive: false })
     return () => el.removeEventListener('touchmove', hold)
   }, [isPhone])
+
+  // At half height the sheet is laid out whole, once, and stands lower by what does not fit
+  // (--half-down), its foot below the screen: drawn up it is slid, not laid out again at each frame.
+  const atHalf = half && isPhone
+  const shown = spec.half?.shown
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!atHalf || !el || !shown) return
+    const measure = () => {
+      room.current = Math.max(0, el.offsetHeight - Math.round(window.innerHeight * shown))
+      if (!room.current) return setHalf(false)
+      if (el.style.getPropertyValue('--half-down') === `${room.current}px`) return
+      // Where it stands is set at once: only a move between its two heights is slid.
+      el.style.transition = 'none'
+      el.style.setProperty('--half-down', `${room.current}px`)
+      void el.offsetHeight
+      el.style.transition = ''
+    }
+    measure()
+    const sized = new ResizeObserver(measure)
+    sized.observe(el)
+    window.addEventListener('resize', measure)
+    return () => {
+      sized.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [atHalf, shown])
 
   // Start on the current choice. On an action menu only move focus for keyboard input.
   // Once placed: a desktop menu is hidden until then, and hidden buttons take no focus.
@@ -311,7 +289,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const close = () => {
     if (closing.current) return
     closing.current = true
-    const go = () => history.state?.sheet === sheetId ? history.back() : end()
+    const go = () => (entry.isTop() ? history.back() : end())
     // A confirmation leaves as Discord's confirm dialog does (desktop, motion allowed); the
     // keys and focus are back with what is under it as it starts to.
     if (spec.confirm && !isPhone) {
@@ -329,7 +307,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     if (closing.current) return
     // A confirmed action happens as the question starts to leave, not after it.
     if (spec.confirm) { run(); close(); return }
-    if (history.state?.sheet === sheetId) after.current = run
+    if (entry.isTop()) after.current = run
     else window.setTimeout(run, 0)
     close()
   }
@@ -385,24 +363,40 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     >
       <div
         ref={panel}
-        onFocus={spec.grows && isPhone ? (e) => (e.target as Element).matches('input') && setGrown(true) : undefined}
-        className={`sheet${grown && isPhone ? ' grown' : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
+        // At half height, what would be hidden draws it up: a field taking the focus (the keyboard
+        // comes over the lower half), or anything that scrolls it (a key's focus on a row below).
+        onFocus={atHalf ? (e) => (e.target as Element).matches('input, textarea') && setHalf(false) : undefined}
+        onScroll={atHalf ? (e) => e.currentTarget.scrollTop > 0 && setHalf(false) : undefined}
+        className={`sheet${atHalf ? ` half${spec.half?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card ? -1 : undefined}
-        style={isPhone ? undefined : (pos ?? { visibility: 'hidden' })}
+        style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
         onPointerDown={(e) => {
-          if (!isPhone || (e.target as HTMLElement).closest('button')) return
-          if (picker && !(e.target as Element).closest('.grab, .sheet-head')) return
-          if (spec.grows && !(e.target as Element).closest(`.grab, ${spec.grows}`)) return
+          if (!isPhone) return
+          const at = e.target as Element
+          // At half height with nothing of its own to scroll, the whole sheet is the handle, a row
+          // included: the row keeps its own press, so a tap on it is still that row.
+          const row = at.closest('button')
+          const whole = atHalf && !spec.half?.from
+          if (row && !whole) return
+          if (picker && !at.closest('.grab, .sheet-head')) return
+          if (spec.half?.from && !at.closest(`.grab, ${spec.half.from}`)) return
           // Scrolled down, a drag scrolls the sheet back first.
-          if (e.currentTarget.scrollTop > 0 && !(e.target as Element).closest('.grab, .sheet-head')) return
-          drag.current = { y: e.clientY, t: performance.now(), dy: 0 }
-          e.currentTarget.setPointerCapture(e.pointerId)
+          if (e.currentTarget.scrollTop > 0 && !at.closest('.grab, .sheet-head')) return
+          drag.current = { y: e.clientY, t: performance.now(), dy: 0, row: Boolean(row) }
+          if (!row) e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
-          if (!drag.current) return
-          // A sheet that grows follows a finger up too, to its full height.
-          drag.current.dy = spec.grows && !grown ? e.clientY - drag.current.y : Math.max(0, e.clientY - drag.current.y)
-          follow(drag.current.dy)
+          const d = drag.current
+          if (!d) return
+          const dy = e.clientY - d.y
+          // A finger on a row has to mean it: then the lift that ends the drag presses nothing.
+          if (d.row && !d.dy) {
+            if (Math.abs(dy) < 8) return
+            swallowRelease()
+          }
+          // At half height it follows a finger up too, as far as its whole height.
+          d.dy = atHalf ? Math.max(-room.current, dy) : Math.max(0, dy)
+          follow(d.dy)
         }}
         onPointerUp={(e) => {
           const d = drag.current
@@ -410,8 +404,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           if (!d) return
           const speed = d.dy / Math.max(1, performance.now() - d.t)
           // A light tap as it settles at its other height (a detent), as iOS's sheets.
-          if (spec.grows && !grown && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setGrown(true); return }
-          if (spec.grows && grown && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); haptic('light'); setGrown(false); return }
+          if (atHalf && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setHalf(false); return }
+          if (spec.half && !atHalf && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); haptic('light'); e.currentTarget.scrollTop = 0; setHalf(true); return }
           // Going, it goes from where the finger left it.
           if (d.dy > 110 || speed > 0.55) { e.currentTarget.classList.remove('held'); close() }
           else follow(null)

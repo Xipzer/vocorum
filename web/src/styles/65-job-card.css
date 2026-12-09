@@ -1,0 +1,84 @@
+/* A long job's live card and its line above the message box (JobCard.tsx): the Board's progress
+   block in look (board-blocks.css .bb-bar-head, .bb-track), in the theme's tokens. */
+.job-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--r-inline);
+  max-width: var(--measure);
+  margin-top: var(--r-inline);
+  padding: var(--card-pad);
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-card);
+  background: var(--card-surface, var(--bg-3));
+}
+.job-label {
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+}
+.job-detail,
+.job-fresh {
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+}
+.job-fresh {
+  display: flex;
+  align-items: center;
+  gap: var(--r-inline);
+  color: var(--text-faint);
+}
+.job-error {
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--danger-text);
+}
+.job-card.stalled {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line-card));
+}
+.job-card.stalled .job-fresh,
+.job-line.stalled {
+  color: var(--warn);
+}
+.job-card.stalled .job-track > i {
+  background: var(--warn);
+}
+.job-card.done .job-track > i {
+  background: var(--ok);
+}
+.job-card.failed .job-track > i {
+  background: var(--danger);
+}
+/* Above the message box: one line per running job, a ring for how far, the words in the line's size. */
+.job-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--r-inline);
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+.job-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job-line:not(:disabled) {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .job-line:not(:disabled):hover {
+    color: var(--text);
+  }
+}
+.job-line:disabled {
+  opacity: 1;
+}
+.job-ring {
+  flex: none;
+  width: var(--lh-meta);
+  height: var(--lh-meta);
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--p, 0%), var(--line-raised) 0);
+  -webkit-mask: radial-gradient(circle, transparent 45%, #000 46%);
+  mask: radial-gradient(circle, transparent 45%, #000 46%);
+}

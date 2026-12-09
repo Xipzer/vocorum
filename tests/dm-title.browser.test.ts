@@ -9,8 +9,8 @@ let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function dms(size: 'phone' | 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.rail-item[aria-label="Direct messages"]').click()
@@ -28,7 +28,7 @@ test.skipIf(!behaviour)('a phone titles the page Messages; a desktop keeps Direc
   await desk.context().close()
 }, 90_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the phone's Messages page, ${theme} theme`, async () => {
     const p = await dms('phone', theme)
     await still(p, `dm-title-${theme}`)

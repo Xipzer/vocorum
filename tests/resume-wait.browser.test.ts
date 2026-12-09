@@ -7,7 +7,7 @@
 // WAIT_DIST   another build's web/dist, drawn with the same data for pairs (checks skipped)
 // WAIT_SHOTS  a folder for stills: <stage>-<scene>-<width>.png
 // WAIT_STAGE  the stage name in the stills (default: branch)
-// WAIT_THEME  "og" to draw the stills in the OG theme
+// WAIT_THEME  "dark" to draw the stills in the Dark theme
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -22,7 +22,7 @@ const other = process.env['WAIT_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['WAIT_SHOTS']
 const stage = process.env['WAIT_STAGE'] ?? 'branch'
-const og = process.env['WAIT_THEME'] === 'og'
+const og = process.env['WAIT_THEME'] === 'dark'
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
 const check = test.skipIf(!executablePath || !fs.existsSync(path.join(webDir, 'index.html')))
@@ -140,7 +140,7 @@ async function view(width: number, height: number, scene: string): Promise<Page>
     await context.clock.install()
     const p = await context.newPage()
     p.setDefaultTimeout(8000)
-    if (og) await p.addInitScript(() => localStorage.setItem('theme', 'og'))
+    if (og) await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
     const cdp = await context.newCDPSession(p)
     await cdp.send('WebAuthn.enable')
     await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })

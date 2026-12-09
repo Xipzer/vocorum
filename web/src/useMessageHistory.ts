@@ -23,6 +23,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   const asked = useRef(0)
   const touchY = useRef(0)
   const fade = useRef(0)
+  // Older history the reader asked for while another load of the chat was on its way (a
+  // refresh after a reconnect): asked for once that load is in, not dropped.
+  const wanted = useRef(false)
   // While the scroll bar is held, no page is added: the thumb follows the pointer only.
   const dragging = useRef(false)
 
@@ -33,7 +36,7 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
 
   useLayoutEffect(() => {
     const el = scroller.current
-    anchor.current = null; armed.current = 0; dragging.current = false; setState('ready')
+    anchor.current = null; armed.current = 0; dragging.current = false; wanted.current = false; setState('ready')
     filled.current = 0; setFilling(true)
     return () => { clearTimeout(fade.current); if (el) { delete el.dataset.scrolling; delete el.dataset.prepending } }
   }, [channel, scroller])
@@ -48,7 +51,9 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
   // A page that fills the pane on opening leaves a reader at the newest message there.
   const older = async (fill = false) => {
     const el = scroller.current, first = entry?.list[0]?.id
+    if (!fill && el && first && entry?.hasMore && entry.loading && !anchor.current) wanted.current = true
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
+    wanted.current = false
     armed.current = 0
     if (!fill) follow.release()
     // Use a message's position *in the content*. Someone can keep scrolling
@@ -85,6 +90,11 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     }
     anchor.current = null; delete el.dataset.prepending; setState('ready')
   }, [entry, scroller, follow])
+
+  useLayoutEffect(() => {
+    if (wanted.current && entry && !entry.loading) void older()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry])
 
   const topUp = useRef(() => {})
   topUp.current = () => {

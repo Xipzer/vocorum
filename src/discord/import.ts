@@ -152,9 +152,17 @@ export async function importDiscord(rest: DiscordRest, config: HubConfig, paths:
       const channels = only ? usable.filter((c) => only.has(c.id) || (c.type === 4 && usable.some((x) => only.has(x.id) && x.parent_id === c.id))) : usable
       if (only && !channels.some((c) => only.has(c.id))) throw new Error(`None of ${[...only].join(', ')} is a text channel the bot can see in ${guild.name}`)
       await hub.call('POST', '/admin/mirror/channels', channels.map((c) => ({ ...c, guild_id: guildId })))
-      const threads = await listThreads(rest, guildId, channels)
-      // A server with thousands of agent sessions: in slices the hub takes in one request.
-      for (let i = 0; i < threads.length; i += 100) await hub.call('POST', '/admin/mirror/channels', threads.slice(i, i + 100).map((t) => ({ ...t, guild_id: guildId })))
+      const listedThreads = await listThreads(rest, guildId, channels)
+      // A server with thousands of agent sessions: in slices the hub takes in one request. The
+      // Discord copies of hub threads (a session started in the hub, shown on Discord in a thread
+      // of its own) are not brought in: the hub names them, and they are left out from here on.
+      const copies = new Set<string>()
+      for (let i = 0; i < listedThreads.length; i += 100) {
+        const answer = (await hub.call('POST', '/admin/mirror/channels', listedThreads.slice(i, i + 100).map((t) => ({ ...t, guild_id: guildId })))) as { copies?: string[] } | undefined
+        for (const id of answer?.copies ?? []) copies.add(id)
+      }
+      const threads = listedThreads.filter((t) => !copies.has(t.id))
+      if (copies.size) log(`${guild.name}: ${copies.size} Discord ${copies.size === 1 ? 'thread is the copy' : 'threads are copies'} of hub threads, left out`)
       const done = new Set(progress[guildId] ?? [])
       const community = await importStructure(rest, hub, guildId, guild, listed, channels, threads, config.ownerDiscordIds ?? [], log)
       const stats: ImportReport['guilds'][string] = { name: guild.name, channels: channels.filter((c) => c.type !== 4 && c.type !== 2).length, threads: threads.length, complete: 0, messages_created: 0, files_copied: 0, files_missing: 0, files_failed: 0, gaps: {}, unreadable: [], community }

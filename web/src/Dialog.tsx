@@ -3,11 +3,12 @@
 // press on the overlay closes it with Discord's exit, and focus goes back to what opened it.
 // What happens inside stays inside: a dialog opened from a message never scrolls, keys or
 // right-clicks the chat behind it (React hands a portal's events to the component that drew it).
+// Back closes it too, as it closes every layer that takes Back.
 
 import { useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
-import { tabbable, useModal } from './layers.ts'
+import { tabbable, useBackEntry, useModal } from './layers.ts'
 import { leave } from './text.ts'
 
 const contain = (e: SyntheticEvent) => e.stopPropagation()
@@ -50,6 +51,8 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     leave(overlay.current, onClose, exit)
   }
   const modal = useModal(card, close, { hold: true })
+  // Back closes it, and it alone when it is over another layer (layers.ts).
+  useBackEntry(true, close)
   // Focus starts inside: a field that asked for it, else the first control (a phone gets the
   // card itself, so the keyboard stays down until a field is tapped).
   useLayoutEffect(() => {

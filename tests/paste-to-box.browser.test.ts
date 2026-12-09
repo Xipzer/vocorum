@@ -75,12 +75,16 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
 
     // The search field keeps its own paste.
     await p.keyboard.press('Control+f')
-    const search = p.locator('.side-panel input').first()
+    const search = p.getByRole('textbox', { name: 'Search messages' })
     await expect.poll(() => search.evaluate((el) => el === document.activeElement)).toBe(true)
     await paste(p, { text: 'query' })
     expect(await box.inputValue()).toBe('pasted in words')
     expect(await inBox(p)).toBe(false)
+    // Escape with a query closes search and hands the keys back to the chat's box, as Discord's.
     await p.keyboard.press('Escape')
+    await p.locator('.search-panel').waitFor({ state: 'detached' })
+    await expect.poll(() => inBox(p)).toBe(true)
+    await box.evaluate((el: HTMLTextAreaElement) => el.blur())
 
     // Settings open: nothing reaches the box, wherever the paste lands.
     await p.locator('.user-panel-me').click()
@@ -105,7 +109,9 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
     await p.locator('.split-panel .messages').click({ position: { x: 20, y: 20 } })
     await p.keyboard.type('s')
     await expect.poll(() => split.inputValue()).toBe('to the sides')
-    await p.locator('.chat:not(.split) .messages').click({ position: { x: 20, y: 20 } })
+    // An empty spot of the channel's own pane: under its last message (its top holds the Edit Channel button).
+    const main = p.locator('.chat:not(.split) .messages')
+    await main.click({ position: { x: 20, y: (await main.boundingBox())!.height - 12 } })
     await paste(p, { text: 'to the channel' })
     await expect.poll(() => p.locator('.chat:not(.split) .composer textarea').inputValue()).toBe('to the channel')
     expect(await split.inputValue()).toBe('to the sides')

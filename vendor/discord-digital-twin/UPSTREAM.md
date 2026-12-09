@@ -106,6 +106,9 @@ order by position then id.
   ids. Mirrored messages reach observers only, never bots.
 - Twin test: messages (mention_everyone). Hub tests: message-actions, mirror, threads,
   history-after, community, fields.
+- `PATCH /channels/:id` takes `parent_id` (a category of the same guild, or null) and
+  `position`, as Discord does. A thread's or a category's parent is refused with 50035.
+  Before, both were dropped and the answer was 200. Twin test: guilds.
 
 ## 7. Forum tags
 

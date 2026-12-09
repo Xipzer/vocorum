@@ -14,8 +14,8 @@ afterAll(async () => { if (f) await f.stop() })
 
 let n = 0
 const key = () => `sk-ant-api03-${'Q7mZx2Lp9VtR4wYc8NbD1fHs6KjE3gAu'.slice(n % 5)}${String(++n).padStart(4, '0')}abcdEFGH`
-async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page(size, theme === 'og' ? { theme: 'og' } : {})
+async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.composer textarea').first().waitFor()
   return p
@@ -93,7 +93,7 @@ test.skipIf(!behaviour)('an edit held back gets the same bar, and Move to vault 
   await p.context().close()
 }, 60_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   for (const size of ['desktop', 'phone'] as const)
     test.skipIf(!stills)(`stills: the bar and its form, ${size}, ${theme} theme`, async () => {
       const p = await chat(size, theme)

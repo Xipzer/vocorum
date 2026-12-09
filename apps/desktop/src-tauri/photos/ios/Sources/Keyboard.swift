@@ -33,6 +33,13 @@ final class Keyboard: NSObject {
   private var full: NSLayoutConstraint?
   private var overlay = false
   private var still: NSKeyValueObservation?
+  private var sized: NSKeyValueObservation?
+  private var loaded: NSKeyValueObservation?
+  // Where the keyboard last said it would end, in screen coordinates (.null: no keyboard seen yet).
+  private var keyboardEnd = CGRect.null
+  private var keyboardHiding = true
+  // Below this a keyboard is a hardware keyboard's bar, not a keyboard (the page's THRESHOLD too).
+  static let threshold: CGFloat = 120
 
   init(webview: WKWebView) {
     self.webview = webview
@@ -62,7 +69,19 @@ final class Keyboard: NSObject {
     // not move with it, and the first move is the one that starts late.
     makeProbe()
     paint(Keyboard.fallback)
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.follow() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.follow(); self?.announce() }
+    // The web view's size changes with rotation, split view and the resized/full switch: the page is
+    // told each time (CALayer's bounds can be observed; UIView's cannot be relied on).
+    // A page that loads (or loads again) after the last announcement starts with none of it: each
+    // finished load is told again, or the page would wait for the next keyboard move or rotation.
+    loaded = webview.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+      guard change.newValue == false else { return }
+      DispatchQueue.main.async { self?.announce() }
+    }
+    sized = webview.layer.observe(\.bounds, options: [.old, .new]) { [weak self] _, change in
+      guard change.oldValue?.size != change.newValue?.size else { return }
+      DispatchQueue.main.async { self?.announce() }
+    }
     let center = NotificationCenter.default
     center.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
     center.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -84,6 +103,29 @@ final class Keyboard: NSObject {
     webview.superview?.layoutIfNeeded()
     webview.scrollView.contentOffset = .zero
     follow()
+    announce()
+  }
+
+  /// The page's one source for its size and the keyboard (feature "viewport"): the web view's bounds,
+  /// the keyboard's height over it (0 when it is down or only a hardware keyboard's bar), how much of
+  /// the bottom any keyboard or bar covers, and data-kb; then the event vocorum:viewport. Sent on every
+  /// keyboard move, every change of the web view's size and every return to the front, so the page
+  /// never measures or guesses any of these itself.
+  private func announce(extra: String = "") {
+    guard let webview = webview, let window = webview.window else { return }
+    let size = webview.bounds.size
+    let covered = keyboardHiding || keyboardEnd.isNull ? 0 : window.convert(keyboardEnd, from: nil).intersection(window.bounds).height
+    let open = covered >= Keyboard.threshold
+    let script = """
+      (() => { const r = document.documentElement; \(extra)\
+      r.style.setProperty('--app-width', '\(Int(size.width.rounded()))px'); \
+      r.style.setProperty('--app-height', '\(Int(size.height.rounded()))px'); \
+      r.style.setProperty('--kb-height', '\(open ? Int(covered.rounded()) : 0)px'); \
+      r.style.setProperty('--kb-cover', '\(Int(covered.rounded()))px'); \
+      r.dataset.kb = '\(open ? "open" : "closed")'; \
+      window.dispatchEvent(new Event('vocorum:viewport')) })()
+      """
+    webview.evaluateJavaScript(script, completionHandler: nil)
   }
 
   // The page's theme-color today (--bg-1), shown only until the page has been read.
@@ -247,25 +289,16 @@ final class Keyboard: NSObject {
       webview?.evaluateJavaScript("document.documentElement.dataset.kbWork = '[\(work.joined(separator: ","))]'", completionHandler: nil)
     }
     #endif
-    guard let webview = webview, let window = webview.window else { return }
+    guard let webview = webview, webview.window != nil else { return }
     let info = note.userInfo ?? [:]
     let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
     let raw = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? Int) ?? 7
-    let end = (info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-    let onScreen = window.convert(end, from: nil).intersection(window.bounds)
-    let open = note.name != UIResponder.keyboardWillHideNotification && onScreen.height > 80
+    keyboardEnd = (info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .null
+    keyboardHiding = note.name == UIResponder.keyboardWillHideNotification
     if note.name == UIResponder.keyboardWillShowNotification { follow() }
-    let height = open ? Int(onScreen.height.rounded()) : 0
     let at = Int64((Date().timeIntervalSince1970 * 1000).rounded())
-    let script = """
-      (() => { const r = document.documentElement; \
-      r.dataset.kbAt = '\(at)'; \
-      r.style.setProperty('--kb-duration', '\(Int((duration * 1000).rounded()))ms'); \
-      r.style.setProperty('--kb-curve', '\(curve(raw))'); \
-      r.style.setProperty('--kb-height', '\(height)px'); \
-      r.dataset.kb = '\(open ? "open" : "closed")' })()
-      """
-    webview.evaluateJavaScript(script, completionHandler: nil)
+    // The move's timing first, then the same announcement as every other change.
+    announce(extra: "r.dataset.kbAt = '\(at)'; r.style.setProperty('--kb-duration', '\(Int((duration * 1000).rounded()))ms'); r.style.setProperty('--kb-curve', '\(curve(raw))'); ")
     startWatch()
     if overlay { return }
     // The guide follows the keyboard; laying out inside the keyboard's own animation moves the

@@ -4,6 +4,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Attachment } from './api.ts'
 import { ACTION_FAILED_MS, type AskState, type Block, type Cell, type FileItem, type RequestItem, type StepItem, type StepState } from '../../src/board-blocks.ts'
+import { NEWEST_ONLY } from '../../src/briefing.ts'
 import { highlight } from './highlight.tsx'
 import { Icon } from './icons.tsx'
 import { inline, type MarkdownContext } from './markdown.tsx'
@@ -17,6 +18,8 @@ export type BlockContext = {
   showDiff: (path: string) => void
   // Choose an option of an actions block (latest version only). Absent on older versions.
   choose?: (block: string, option: string) => Promise<void>
+  // Show the newest version, from an earlier one whose choices cannot answer.
+  openNewest?: () => void
   // Who chose what on this version, by actions block id.
   choices: Record<string, { option: string; user_id: string; at: string }>
   // Choices sent and not acknowledged yet, or not in time, by actions block id.
@@ -140,7 +143,7 @@ function Actions({ block, ctx }: { block: Extract<Block, { kind: 'actions' }>; c
         ? <div className="bb-chosen bb-waiting ws-meta" role="status"><span className="shimmer">Waiting for the agent…</span> <b>{label(waiting)}</b></div>
         : <div className="bb-actions-row">{block.options.map((o) => <button key={o.id} className={`button${o.style === 'danger' ? ' danger' : o.style === 'primary' ? ' primary' : ''}`} disabled={!usable} aria-pressed={armed === o.id || undefined} title={o.send} onClick={() => void run(o.id, o.style === 'danger')}>{armed === o.id ? `Confirm: ${o.label}` : o.label}</button>)}</div>}
     {!chosen && !block.id && <div className="ws-meta">This choice has no id, so the agent cannot receive it. Reply in the chat.</div>}
-    {!chosen && block.id && !ctx.choose && <div className="ws-meta">An earlier version. Choices go on the latest one.</div>}
+    {!chosen && block.id && !ctx.choose && <div className="ws-meta bb-older">An earlier version. {NEWEST_ONLY}.{ctx.openNewest && <> <button className="link-button" onClick={ctx.openNewest}>Open the newest</button></>}</div>}
     {!chosen && !waiting && failed && <div className="board-notice" role="status">{failed}</div>}
   </div>
 }

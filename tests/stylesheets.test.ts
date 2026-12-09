@@ -33,9 +33,9 @@ test('the base loads first in its numbered order, and the themes last', () => {
   expect(listed.slice(0, base.length)).toEqual(base)
   // Its numbers are the cascade order: 01, 02, 03 and on, with none missing and none twice.
   expect(base.map((f) => Number(/^styles\/(\d\d)-[a-z0-9-]+\.css$/.exec(f)?.[1]))).toEqual(base.map((_, i) => i + 1))
-  // The themes are the tail of the list, OG first: nothing is imported after or between them.
+  // The themes are the tail of the list, Dark first: nothing is imported after or between them.
   const themes = listed.filter((f) => f.startsWith('theme-'))
-  expect(themes[0]).toBe('theme-og.css')
+  expect(themes[0]).toBe('theme-discord-dark.css')
   expect(listed.slice(-themes.length)).toEqual(themes)
 })
 

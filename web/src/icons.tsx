@@ -47,6 +47,8 @@ const PATHS = {
   star: 'm12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   hash: 'M9.5 4 8 20M16 4l-1.5 16M4.5 9h15M4 15h15',
+  // An announcement channel, as Discord's: a megaphone in the hash's place.
+  megaphone: 'M4 9.5v5h3l8 5v-15l-8 5zM7 14.5l1 5h3l-1-4.2M18 9a4 4 0 0 1 0 6',
   stop: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17ZM9.5 9.5h5v5h-5z',
   // Diagonal like Discord's, so it fills the grid as the other toolbar glyphs do.
   pin: 'M14.82 2.25 21.75 9.18M16.12 3.55l-5.2 5.2-6.94.87 10.4 10.4.87-6.94 5.2-5.2M9.18 14.82 2.25 21.75',

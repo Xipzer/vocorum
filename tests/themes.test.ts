@@ -1,6 +1,6 @@
-// Discord's default themes (Dark as OG, Ash, Onyx; Light joins when its own values are ready) are
+// Discord's default themes (Dark as Dark, Ash, Onyx; Light joins when its own values are ready) are
 // one token list with a set of values each. A token one theme sets and another doesn't would fall through to Vocorum's own
-// value there, so every file holds exactly OG's tokens; and the text each theme draws must stay
+// value there, so every file holds exactly Dark's tokens; and the text each theme draws must stay
 // readable on its own surfaces.
 
 import fs from 'node:fs'
@@ -9,7 +9,7 @@ import { expect, test } from 'vitest'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
 const THEMES = [
-  { id: 'og', file: 'theme-og.css' },
+  { id: 'dark', file: 'theme-discord-dark.css' },
   { id: 'ash', file: 'theme-discord-ash.css' },
   { id: 'onyx', file: 'theme-discord-onyx.css' },
 ]
@@ -40,15 +40,15 @@ function contrast(a: string, b: string): number | null {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-const og = declarations('theme-og.css', 'og').map(([name]) => name)
+const og = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
 
-test('the stylesheet list ends with the themes, OG first', () => {
+test('the stylesheet list ends with the themes, Dark first', () => {
   const listed = [...fs.readFileSync(path.join(dir, 'stylesheets.ts'), 'utf8').matchAll(/^import\s+'\.\/([\w/-]+\.css)'/gm)].map((m) => m[1]!)
   expect(listed.slice(-THEMES.length)).toEqual(THEMES.map((t) => t.file))
 })
 
 for (const { id, file } of THEMES) {
-  test(`${id}: sets exactly the tokens OG sets, in OG's order`, () => {
+  test(`${id}: sets exactly the tokens Dark sets, in Dark's order`, () => {
     const own = declarations(file, id).map(([name]) => name)
     expect(og.filter((name) => !own.includes(name)), 'missing').toEqual([])
     expect(own.filter((name) => !og.includes(name)), 'extra').toEqual([])
@@ -68,6 +68,15 @@ for (const { id, file } of THEMES) {
       if (ratio === null) continue
       expect(ratio, `${ink} ${v.get(ink)} on ${surface} ${v.get(surface)}`).toBeGreaterThanOrEqual(4.5)
     }
+  })
+}
+
+// A name written twice in one theme silently loses its first value: the mention pill's tint was
+// overwritten by the gold of a message that mentions him, so every pill in a message turned gold.
+for (const { id, file } of THEMES) {
+  test(`${id}: sets each token once`, () => {
+    const names = declarations(file, id).map(([n]) => n)
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
   })
 }
 

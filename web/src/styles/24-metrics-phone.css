@@ -127,3 +127,35 @@
   opacity: 0.5;
 }
 
+
+/* Words that differ on a phone, as Discord's iPhone app has them: both are in the page, one shows. */
+.phone-words {
+  display: none;
+}
+@media (max-width: 767px) {
+  .phone-words {
+    display: inline;
+  }
+  .wide-words {
+    display: none;
+  }
+  /* The channel start's Edit channel: a small link in the theme's link colour, its pencil before
+     the words, 18pt tall as Discord's iPhone app (1943/005), a finger's height to touch. */
+  .channel-start .start-edit {
+    position: relative;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    gap: 4px;
+    background: none;
+    box-shadow: none;
+    border: 0;
+    color: var(--link);
+    font: var(--fw-medium) var(--fs-small) / 18px var(--font);
+  }
+  .channel-start .start-edit::after {
+    content: '';
+    position: absolute;
+    inset: calc((18px - var(--hit)) / 2) 0;
+  }
+}

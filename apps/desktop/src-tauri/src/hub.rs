@@ -147,6 +147,14 @@ impl Hub {
     Ok(Hub { config, tls, http, dir: dir.to_path_buf(), token: Mutex::new(None) })
   }
 
+  /// The same hub with a new connection pool (and the token it holds): the kept connections of the
+  /// old one may be dead after a network change and would take ~25 s to say so.
+  pub async fn fresh(&self) -> Result<Hub, String> {
+    let hub = Hub::new(self.config.clone(), &self.dir)?;
+    *hub.token.lock().await = self.token.lock().await.clone();
+    Ok(hub)
+  }
+
   pub fn url(&self, path_and_query: &str) -> String {
     format!("{}{}", self.config.origin(), path_and_query)
   }
@@ -223,6 +231,14 @@ impl Hub {
   /// `action` is reveal (POST .../reveal) or change (PUT /client/secrets/<name>); `body` carries the
   /// rest of the change (value, machines). Returns the hub's answer.
   pub async fn confirm_secret(&self, name: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+    self.step_up(&format!("/client/secrets/{name}/confirm"), action, body).await
+  }
+
+  /// One confirm path for every step-up the hub asks for (secrets, the Dashboard's terminal): the
+  /// hub's confirm route gives a challenge, this device's approval key signs it (Face ID, Touch ID,
+  /// Windows Hello), and the follow-up call goes with the signature. Only the routes and actions of
+  /// `step_up_route` can be confirmed, so a page cannot have the key sign anything else.
+  pub async fn step_up(&self, route: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Confirm {
@@ -233,14 +249,7 @@ impl Hub {
     let Some(tag) = self.config.approval_tag.clone() else {
       return Err(HubError::Other("This device can't confirm with its own key. Use a passkey in a browser instead.".into()));
     };
-    if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
-      return Err(HubError::Other("Bad secret name".into()));
-    }
-    let (method, path) = match action {
-      "reveal" => (reqwest::Method::POST, format!("/client/secrets/{name}/reveal")),
-      "change" => (reqwest::Method::PUT, format!("/client/secrets/{name}")),
-      _ => return Err(HubError::Other("action must be reveal or change".into())),
-    };
+    let (method, path) = step_up_route(route, action).map_err(HubError::Other)?;
     let json = |v: serde_json::Value| {
       let mut headers = reqwest::header::HeaderMap::new();
       headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
@@ -256,7 +265,7 @@ impl Hub {
       }
     };
     let (headers, payload) = json(serde_json::json!({ "action": action }));
-    let confirm: Confirm = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/secrets/{name}/confirm"), headers, payload).await?).await?)
+    let confirm: Confirm = serde_json::from_value(read(self.send(reqwest::Method::POST, route, headers, payload).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
     let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
@@ -273,6 +282,22 @@ impl Hub {
     out.extend(signed);
     let (headers, payload) = json(serde_json::Value::Object(out));
     read(self.send(method, &path, headers, payload).await?).await
+  }
+
+  /// This device leaves the hub for good: the hub revokes it (sessions, push, sockets), with this
+  /// device's own key, as Settings, Devices does. Used whenever the app lets go of a pairing, so a
+  /// device the app forgets never stays listed and active on the hub. At most 5 s; a hub that cannot
+  /// be reached keeps the device, and its owner removes it in Settings.
+  pub async fn retire(&self) -> Result<(), HubError> {
+    let path = format!("/client/devices/{}", self.config.device_id);
+    let sent = tokio::time::timeout(Duration::from_secs(5), self.send(reqwest::Method::DELETE, &path, reqwest::header::HeaderMap::new(), Vec::new()))
+      .await
+      .map_err(|_| HubError::Other("the hub did not answer in 5 s".into()))??;
+    if sent.status().is_success() || sent.status() == reqwest::StatusCode::NOT_FOUND {
+      Ok(())
+    } else {
+      Err(HubError::Other(format!("the hub answered {}", sent.status())))
+    }
   }
 
   pub async fn forget_token(&self) -> Option<String> {
@@ -343,6 +368,34 @@ impl Hub {
       }
       return Ok(response);
     }
+  }
+}
+
+/// The confirm routes the app's key answers, and the call each action then makes.
+pub fn step_up_route(route: &str, action: &str) -> Result<(reqwest::Method, String), String> {
+  let named = |n: &str| !n.is_empty() && n.len() <= 128 && n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+  let parts: Vec<&str> = route.split('/').collect();
+  match (parts.as_slice(), action) {
+    (["", "client", "secrets", name, "confirm"], "reveal") if named(name) => Ok((reqwest::Method::POST, format!("/client/secrets/{name}/reveal"))),
+    (["", "client", "secrets", name, "confirm"], "change") if named(name) => Ok((reqwest::Method::PUT, format!("/client/secrets/{name}"))),
+    (["", "client", "machines", m, "terminal", "confirm"], "switch") if named(m) => Ok((reqwest::Method::PUT, format!("/client/machines/{m}/terminal"))),
+    (["", "client", "machines", m, "terminal", "confirm"], "open") if named(m) => Ok((reqwest::Method::POST, format!("/client/machines/{m}/terminal/open"))),
+    _ => Err(format!("{route} with {action} is not a confirm this app answers")),
+  }
+}
+
+#[cfg(test)]
+mod step_up_tests {
+  use super::step_up_route;
+
+  #[test]
+  fn only_known_confirms_are_signed() {
+    assert_eq!(step_up_route("/client/secrets/api-key/confirm", "reveal").unwrap().1, "/client/secrets/api-key/reveal");
+    assert_eq!(step_up_route("/client/machines/desk-pc/terminal/confirm", "open").unwrap().1, "/client/machines/desk-pc/terminal/open");
+    assert_eq!(step_up_route("/client/machines/desk-pc/terminal/confirm", "switch").unwrap().0, reqwest::Method::PUT);
+    assert!(step_up_route("/client/secrets/../admin/confirm", "reveal").is_err());
+    assert!(step_up_route("/client/devices/x/confirm", "open").is_err());
+    assert!(step_up_route("/client/machines/p/terminal/confirm", "reveal").is_err());
   }
 }
 
@@ -487,6 +540,26 @@ pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result
       None
     }
   };
+  // A hub that has just restarted (he pressed Update) answers its setup port before its sign-in port
+  // is up: the register waits up to 10 s for that port to take a connection, so the one-time code is
+  // only sent to a hub that can take it. Still closed: the error says it was the sign-in port.
+  let socket = hub.config.socket()?;
+  let ready = tokio::time::timeout(Duration::from_secs(10), async {
+    loop {
+      if tokio::time::timeout(Duration::from_secs(2), tokio::net::TcpStream::connect(socket)).await.is_ok_and(|c| c.is_ok()) {
+        return;
+      }
+      tokio::time::sleep(Duration::from_millis(700)).await;
+    }
+  })
+  .await
+  .is_ok();
+  if !ready {
+    if let Some(created) = &approval {
+      crate::approval::delete(&created.tag);
+    }
+    return Err(format!("HUB_UNREACHABLE: the hub's sign-in port ({}) did not answer. If the hub was just updated, wait a minute and try again.", link.port));
+  }
   let registered = hub
     .post_json::<Registered>(
       "/client/auth/app/register",

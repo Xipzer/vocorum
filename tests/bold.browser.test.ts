@@ -49,7 +49,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-for (const theme of ['vocorum', 'og']) {
+for (const theme of ['vocorum', 'dark']) {
   test.skipIf(!ready)(`bold in a message is weight 750 in the bright text colour (${theme} theme); subtext keeps 500`, async () => {
     const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' })
     try {
@@ -57,7 +57,7 @@ for (const theme of ['vocorum', 'og']) {
       await ctx.addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
       const p = await ctx.newPage()
       p.setDefaultTimeout(8000)
-      if (theme === 'og') await p.addInitScript(() => localStorage.setItem('theme', 'og'))
+      if (theme === 'dark') await p.addInitScript(() => localStorage.setItem('theme', 'dark'))
       await visit(p, `${origin}/#/c/${thread.id}`)
       await p.locator('.paragraph strong', { hasText: 'The fixes worked.' }).waitFor()
       const m = await p.evaluate(() => {

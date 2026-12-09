@@ -1,0 +1,216 @@
+// The terminal per machine (src/terminal.ts) and the Dashboard's machine numbers and Kimaki log
+// (src/machine-live.ts): owner only, over the private listener, two switches, a confirm per
+// session, bytes relayed and never kept, commands recorded masked, and the limits that end a session.
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import https from 'node:https'
+import { once } from 'node:events'
+import { Client, GatewayIntentBits } from 'discord.js'
+import WebSocket from 'ws'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { APP_APPROVE_PREFIX, APP_LOGIN_PREFIX } from '../src/auth.ts'
+import { initHub } from '../src/config.ts'
+import { Hub } from '../src/hub.ts'
+import { IDLE_MS, TOTAL_MS } from '../src/terminal.ts'
+import { LOGIN, startTestHub, waitFor } from './helpers.ts'
+
+const MACHINE = 'desk'
+let t: Awaited<ReturnType<typeof startTestHub>>
+let hub: Hub
+let token = '', botToken = ''
+let keyId = ''
+let approval: crypto.KeyObject
+let bot: Client<true>
+let relay: WebSocket | null = null
+const dispatches: Array<{ t: string; d: Record<string, unknown> }> = []
+// What the fake machine's shell saw, per session number.
+const typed = new Map<number, string>()
+
+type Reply = { status: number; json: () => any }
+const priv = (path: string, { method = 'GET', json, bearer = token }: { method?: string; json?: unknown; bearer?: string } = {}): Promise<Reply> =>
+  new Promise((resolve, reject) => {
+    const port = hub.privateListener!.port
+    const body = json === undefined ? undefined : JSON.stringify(json)
+    const req = https.request({ host: '127.0.0.1', port, path, method, servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, authorization: `Bearer ${bearer}`, ...(body && { 'content-type': 'application/json' }) } }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, json: () => JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+const local = (path: string, init: { method?: string; json?: unknown } = {}) =>
+  fetch(`${hub.localUrl}${path}`, { method: init.method ?? 'GET', headers: { 'tailscale-user-login': LOGIN, authorization: `Bearer ${token}`, ...(init.json !== undefined && { 'content-type': 'application/json' }) }, body: init.json === undefined ? undefined : JSON.stringify(init.json) })
+const botCall = (path: string, method: string, body: unknown) => fetch(`${hub.localUrl}${path}`, { method, headers: { authorization: `Bot ${botToken}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+// A confirm with the app's key behind Touch ID / Windows Hello, for this purpose.
+async function confirm(action: 'switch' | 'open') {
+  const opts = (await priv(`/client/machines/${MACHINE}/terminal/confirm`, { method: 'POST', json: { action } })).json()
+  const signature = crypto.sign('sha256', Buffer.from(`${APP_APPROVE_PREFIX}\n${opts.challenge}\n${opts.purpose}\n${keyId}`), { key: approval, dsaEncoding: 'der' }).toString('base64url')
+  return { challengeId: opts.challengeId, keyId, signature }
+}
+
+function stream(session: string, streamToken: string) {
+  const port = hub.privateListener!.port
+  const ws = new WebSocket(`wss://127.0.0.1:${port}/client/terminal?session=${session}&token=${streamToken}`, { servername: 'hub.home.arpa', rejectUnauthorized: false, headers: { host: `hub.home.arpa:${port}`, authorization: `Bearer ${token}` } } as WebSocket.ClientOptions)
+  const got: Array<Buffer | string> = []
+  ws.on('message', (raw, binary) => got.push(binary ? Buffer.from(raw as Buffer) : String(raw)))
+  return { ws, got, text: () => got.filter((g) => Buffer.isBuffer(g)).map(String).join('') }
+}
+
+beforeAll(async () => {
+  t = await startTestHub()
+  await t.hub.stop()
+  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: 0, names: ['hub.home.arpa'], allowedCidrs: ['127.0.0.0/8'] } })
+  hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
+  await hub.start()
+  // His desktop app: a device key and an approval key behind Windows Hello.
+  const device = crypto.generateKeyPairSync('ed25519')
+  const pair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  approval = pair.privateKey
+  const jwk = pair.publicKey.export({ format: 'jwk' })
+  const approvalKey = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url')
+  const post = (path: string, json: unknown) => fetch(`${hub.localUrl}${path}`, { method: 'POST', headers: { 'tailscale-user-login': LOGIN, 'content-type': 'application/json' }, body: JSON.stringify(json) }).then((r) => r.json() as Promise<any>)
+  keyId = (await post('/client/auth/app/register', { code: await hub.store.createPairing('desktop app'), publicKey: device.publicKey.export({ format: 'jwk' }).x, approvalKey })).keyId
+  const { challengeId, challenge } = await post('/client/auth/app/challenge', {})
+  token = (await post('/client/auth/app/login', { challengeId, keyId, signature: crypto.sign(null, Buffer.from(`${APP_LOGIN_PREFIX}\n${challenge}\n${keyId}`), device.privateKey).toString('base64url') })).token
+  // The machine's bot: on the gateway, and a fake shell behind the relay that echoes and runs.
+  const minted = await hub.store.addBot(MACHINE)
+  botToken = `${minted.clientId}:${minted.secret}`
+  await hub.reload()
+  bot = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${hub.localUrl}/api` } }) as Client<true>
+  bot.on('raw', (p: { t: string; d: Record<string, unknown> }) => {
+    if (!['TERMINAL_RELAY', 'MACHINE_STATS', 'MACHINE_LOG'].includes(p.t)) return
+    dispatches.push(p)
+    if (p.t === 'TERMINAL_RELAY') openRelay()
+    if (p.t === 'MACHINE_LOG') void botCall(`/hub/machines/log/${p.d['request']}`, 'PUT', { lines: [{ at: 1, level: 'info', text: 'started' }, { at: 2, level: 'warn', text: 'export OPENAI_API_KEY=sk-proj-abcdef0123456789abcdef0123456789' }] })
+  })
+  const ready = once(bot, 'clientReady')
+  await bot.login(botToken)
+  await ready
+}, 60_000)
+
+function openRelay() {
+  relay = new WebSocket(`ws://127.0.0.1:${hub.port}/hub/terminal/relay`, { headers: { authorization: `Bot ${botToken}` } })
+  relay.on('message', (raw, binary) => {
+    if (binary) {
+      const b = raw as Buffer
+      const num = b.readUInt32BE(0)
+      const input = b.subarray(4).toString()
+      typed.set(num, (typed.get(num) ?? '') + input)
+      // Echo, and on Enter report the command the shell ran.
+      const out = Buffer.concat([b.subarray(0, 4), Buffer.from(`echo:${input}`)])
+      relay!.send(out)
+      if (input.endsWith('\r')) relay!.send(JSON.stringify({ t: 'TERMINAL_COMMAND', d: { session: num, line: typed.get(num)!.trim().split('\r').at(-1) } }))
+      return
+    }
+    const m = JSON.parse(String(raw)) as { t: string; d: { session: number } }
+    if (m.t === 'TERMINAL_OPEN') {
+      relay!.send(JSON.stringify({ t: 'TERMINAL_READY', d: { session: m.d.session } }))
+      const prompt = Buffer.alloc(4 + 2)
+      prompt.writeUInt32BE(m.d.session, 0)
+      prompt.write('$ ', 4)
+      relay!.send(prompt)
+    }
+    if (m.t === 'TERMINAL_END') typed.set(m.d.session, (typed.get(m.d.session) ?? '') + '<killed>')
+  })
+}
+
+afterAll(async () => {
+  relay?.close()
+  await bot?.destroy()
+  await hub?.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+test('both switches, the level and the private network decide; a confirm turns the hub switch on', async () => {
+  expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ hub_on: false, machine_on: false, level_ok: true, session: null })
+  // Not over the private listener: refused.
+  const off = await local(`/client/machines/${MACHINE}/terminal/confirm`, { method: 'POST', json: { action: 'switch' } })
+  expect([off.status, ((await off.json()) as { reason?: string }).reason]).toEqual([409, 'not_private'])
+  // On needs a confirm for that purpose; one for opening does not do.
+  expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('open')) } })).status).toBe(400)
+  expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).json()).toMatchObject({ hub_on: true, machine_on: false })
+  // The machine's own switch is off: nothing opens.
+  expect((await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json()).toMatchObject({ reason: 'machine_off' })
+  expect(await (await botCall('/hub/hello', 'POST', { features: ['terminal', 'machine-stats', 'machine-log'] })).json()).toMatchObject({ features: ['terminal', 'machine-stats', 'machine-log'] })
+  expect((await priv(`/client/machines/${MACHINE}/terminal`)).json()).toMatchObject({ hub_on: true, machine_on: true })
+  expect((await priv('/client/machines/nowhere/terminal')).status).toBe(404)
+})
+
+test('a session: one confirm, bytes both ways and kept nowhere, commands recorded masked, ended from the app', async () => {
+  const opened = await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 100, rows: 30 } })
+  expect(opened.status).toBe(200)
+  const { session, token: streamToken } = opened.json()
+  // The confirm is good once.
+  const s = stream(session, streamToken)
+  await once(s.ws, 'open')
+  await waitFor(() => s.text().includes('$ '))
+  s.ws.send(Buffer.from('ls\r'))
+  s.ws.send(Buffer.from('export OPENAI_API_KEY=sk-proj-abcdef0123456789abcdef0123456789\r'))
+  await waitFor(() => s.text().includes('echo:ls\r'))
+  // The stream token is spent: a second socket is refused.
+  const again = stream(session, streamToken)
+  await expect(once(again.ws, 'open')).rejects.toBeTruthy()
+  expect((await priv(`/client/machines/${MACHINE}/terminal`)).json().session).toMatchObject({ device: 'desktop app' })
+  await waitFor(async () => (await priv(`/client/machines/${MACHINE}/terminal/history`)).json().entries.filter((e: { kind: string }) => e.kind === 'command').length === 2)
+  expect((await priv(`/client/machines/${MACHINE}/terminal/close`, { method: 'POST', json: {} })).json().session).toBeNull()
+  await waitFor(() => s.got.some((g) => typeof g === 'string' && g.includes('"end"')))
+  await waitFor(() => [...typed.values()].some((v) => v.includes('<killed>')))
+  const entries = (await priv(`/client/machines/${MACHINE}/terminal/history`)).json().entries as Array<{ kind: string; text: string | null; device: string }>
+  expect(entries.map((e) => e.kind)).toEqual(['close', 'command', 'command', 'open'])
+  expect(entries[2]!.text).toBe('ls')
+  expect(entries[1]!.text).not.toContain('sk-proj-abcdef')
+  expect(entries[3]!.device).toBe('desktop app')
+  // Nothing of the stream is stored: the audit holds only its rows.
+  const stored = JSON.stringify((await hub.store.db.execute('SELECT * FROM terminal_audit')).rows)
+  expect(stored).not.toContain('echo:')
+})
+
+test('limits: idle, total, a takeover, the switch going off, and the level dropping end a session', async () => {
+  const open = async () => {
+    const { session, token: st } = (await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).json()
+    const s = stream(session, st)
+    await once(s.ws, 'open')
+    return s
+  }
+  const ended = (s: ReturnType<typeof stream>) => waitFor(() => s.got.find((g) => typeof g === 'string' && g.includes('"end"')) as string)
+  let s = await open()
+  await hub.terminal.sweep(Date.now() + IDLE_MS + 1000)
+  expect(await ended(s)).toContain('15 minutes')
+  s = await open()
+  s.ws.send(Buffer.from('x'))
+  const total = Date.now() + TOTAL_MS + 1000
+  await hub.terminal.sweep(total)
+  expect(await ended(s)).toMatch(/15 minutes|2 hours/)
+  // A second confirm takes the machine over.
+  s = await open()
+  const second = await open()
+  expect(await ended(s)).toContain('Taken over')
+  // The hub switch off ends it at once; open is then refused.
+  expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: false } })).json()).toMatchObject({ hub_on: false, session: null })
+  expect(await ended(second)).toContain('turned off')
+  expect((await priv(`/client/machines/${MACHINE}/terminal/open`, { method: 'POST', json: { ...(await confirm('open')), cols: 80, rows: 24 } })).status).toBe(409)
+  // Open access on this computer (level 2): the switch will not turn on.
+  hub.options.config.localAccess = 'open'
+  try {
+    expect((await priv(`/client/machines/${MACHINE}/terminal`, { method: 'PUT', json: { on: true, ...(await confirm('switch')) } })).json()).toMatchObject({ reason: 'level' })
+  } finally {
+    hub.options.config.localAccess = undefined
+  }
+})
+
+test('machine numbers are sampled only while someone looks; the log comes masked', async () => {
+  expect((await priv('/client/state')).json().features).toEqual(expect.arrayContaining(['machine-stats', 'machine-log', 'terminal']))
+  dispatches.length = 0
+  expect((await priv('/client/machines/live')).json()).toEqual({ every_s: 10, machines: [] })
+  await waitFor(() => dispatches.some((d) => d.t === 'MACHINE_STATS' && d.d['every_s'] === 10))
+  expect((await botCall('/hub/machines/stats', 'PUT', { cpu: [12.5, 40], mem: { used: 4e9, total: 16e9 }, disk: { used: 1e11, total: 5e11 } })).status).toBe(200)
+  expect((await botCall('/hub/machines/stats', 'PUT', { cpu: [120], mem: { used: 1, total: 2 }, disk: { used: 1, total: 2 } })).status).toBe(400)
+  const live = (await priv('/client/machines/live')).json()
+  expect(live.machines).toEqual([{ name: MACHINE, cpu: [12.5, 40], mem: { used: 4e9, total: 16e9 }, disk: { used: 1e11, total: 5e11 }, at: expect.any(Number) }])
+  const log = (await priv(`/client/machines/${MACHINE}/log`)).json()
+  expect(log.lines[0]).toEqual({ at: 1, level: 'info', text: 'started' })
+  expect(log.lines[1].text).not.toContain('sk-proj-abcdef')
+  expect((await botCall('/hub/machines/log/unknown', 'PUT', { lines: [] })).status).toBe(404)
+})

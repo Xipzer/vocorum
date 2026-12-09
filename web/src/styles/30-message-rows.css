@@ -72,6 +72,6 @@
 .message.mentioned:not(.needs),
 .message.mentioned:not(.needs):hover,
 .message.compact.mentioned:not(.needs) {
-  background: var(--mention-bg, color-mix(in srgb, var(--warn) 10%, transparent));
-  box-shadow: inset 2px 0 0 var(--mention-bar, var(--warn));
+  background: var(--mentioned-bg, color-mix(in srgb, var(--warn) 10%, transparent));
+  box-shadow: inset 2px 0 0 var(--mentioned-bar, var(--warn));
 }

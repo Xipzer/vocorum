@@ -6,7 +6,8 @@
 // types and pick a from: or in: filter; Media, Pins, Links and Files are the hub's has: searches;
 // any other tab with words shows the messages that match.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { api, type Channel, type SearchResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
@@ -15,7 +16,9 @@ import { kindOf } from './Media.tsx'
 import { Empty, Panel, Snippet, useWhere, when, type Jump } from './Panels.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
 import { authorName, DM_GUILD, dmName, isDm, machineOf, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
+import { focusBack, focusNow } from './layers.ts'
 import { plain } from './text.ts'
+import { isPhone } from './viewport.ts'
 import { snowflakeTime } from './thread-list.ts'
 
 export type SearchScope = { guildId?: string | null; channelId?: string | null }
@@ -71,6 +74,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const guildName = guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (state?.guild.id === guildId ? state.guild.name : null)) : null
   const tabs = channel ? CHANNEL_TABS : SERVER_TABS
   const [tab, setTab] = useState<Tab>(tabs[0]!)
+  // On a computer, as Discord's: the header's search field is the one typed in, and the panel holds
+  // the results. Where there is no header field (no chat open), the panel keeps it.
+  const [slot, setSlot] = useState<Element | null>(null)
+  useLayoutEffect(() => {
+    if (!isPhone()) setSlot(document.querySelector('section.chat .header-search'))
+  }, [])
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0]!)
   }, [channel?.id])
@@ -97,6 +106,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const people = useMemo(() => (state ? peopleIn(state, channel ?? guildChannels[0]) : []), [state, channel, guildChannels])
   const threads = useMemo(() => (channel ? (state?.threads ?? []).filter((t) => t.parent_id === channel.id && THREAD_TYPES.has(t.type)) : []), [state?.threads, channel])
   const like = (s: string) => !text || s.toLowerCase().includes(text.toLowerCase())
+  const matchedPeople = people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`))
 
   // What goes to the hub: his words, the tab's has:, and where: the channel, else the server's
   // channels (and their threads), else everything he can see (Ctrl+Shift+F).
@@ -113,7 +123,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const words = text.replace(/(^|\s)pinned:true(?=\s|$)/gi, '$1has:pin')
   const query = searching ? scoped(words) : ''
 
-  useEffect(() => input.current?.focus(), [])
+  // The field takes focus as search opens, and gives it back to what had it as search goes (the
+  // layers' one rule): Escape from a search started in the message box types there again.
+  const [opener] = useState(focusNow)
+  useEffect(() => () => focusBack(opener), [opener])
+  useEffect(() => input.current?.focus(), [slot])
   useEffect(() => {
     if (!query) {
       setResults([])
@@ -150,13 +164,14 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
 
   // Suggestions for the filter being typed: people, channels, what a message has, days.
   const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
-  const suggestions: Array<{ value: string; label: string; hint?: string }> = (() => {
+  // A person (from:, mentions:) carries their id for the avatar, as Discord's rows: picture, display name, username.
+  const suggestions: Array<{ value: string; label: string; hint?: string; user?: string }> = (() => {
     if (!typing) return []
     const [, key, part] = typing as unknown as [string, string, string]
     const like = (s: string) => s.toLowerCase().includes(part.toLowerCase())
     switch (key.toLowerCase()) {
       case 'from':
-        return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: u.username, label: u.global_name ?? u.username, ...(u.global_name && u.global_name !== u.username && { hint: u.username }) }))
+        return people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).slice(0, 8).map((u) => ({ value: u.username, label: u.global_name ?? u.username, hint: u.username, user: u.id }))
       case 'in':
         return guildChannels.filter((c) => like(c.name ?? '')).slice(0, 8).map((c) => ({ value: c.name ?? c.id, label: `#${plain(c.name ?? '')}` }))
       case 'has':
@@ -240,11 +255,15 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
         enterKeyHint="search"
       />
       {busy && <i className="search-spinner" role="status" aria-label="Searching" />}
-      {q && (
+      {q ? (
         <button className="icon-button" onClick={() => setQ('')} aria-label="Clear search">
           <Icon name="close" size={16} />
         </button>
-      )}
+      ) : slot ? (
+        <button className="icon-button" onClick={onClose} aria-label="Close search">
+          <Icon name="close" size={16} />
+        </button>
+      ) : null}
       <button className="icon-button" onClick={(e) => filters(below(e.currentTarget, 'end'))} aria-label="Search options" title="Search options">
         <Icon name="filter" size={18} />
       </button>
@@ -266,7 +285,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const suggested = guildChannels.filter((c) => lasts[c.id]).slice(0, 3)
 
   return (
-    <Panel title={field} kind="search" onClose={onClose}>
+    <Panel title={slot ? null : field} kind="search" onClose={onClose}>
+      {slot && createPortal(field, slot)}
       <div className="search-tabs" role="tablist" aria-label="Search in">
         {tabs.map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
@@ -287,7 +307,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <div className="search-suggest" role="listbox" aria-label="Search options">
             <div className="search-head">{`${typing[1]!.toLowerCase()}:`}</div>
             {suggestions.map((s) => (
-              <button key={s.value} role="option" aria-selected={false} className="search-place" onClick={() => takeSuggestion(s.value)}>
+              <button key={s.value} role="option" aria-selected={false} className={`search-place${s.user ? ' search-person' : ''}`} onClick={() => takeSuggestion(s.value)}>
+                {s.user && <Avatar id={s.user} name={s.label} size="inline" />}
                 <span>
                   <b>{s.label}</b>
                   {s.hint && <span className="search-sub">{s.hint}</span>}
@@ -342,11 +363,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
             )}
           </>
         )}
-        {tab === 'members' && (
+        {/* A group with nothing in it is not shown, its heading neither (as Discord's). */}
+        {tab === 'members' && matchedPeople.length > 0 && (
           <>
-            <div className="search-head">{`Members — ${people.filter((u) => like(`${u.global_name ?? ''} ${u.username}`)).length}`}</div>
-            {people
-              .filter((u) => like(`${u.global_name ?? ''} ${u.username}`))
+            <div className="search-head">{`Members — ${matchedPeople.length}`}</div>
+            {matchedPeople
               .slice(0, text ? 5 : 100)
               .map((u) => (
                 <button key={u.id} className="search-place" onClick={() => addFilter(`from:${u.username}`)}>

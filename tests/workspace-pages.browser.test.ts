@@ -126,6 +126,9 @@ check('the kit: only what its manifest lists, open to pages with no origin, kept
   expect([asked.status, asked.headers.get('access-control-allow-origin'), asked.headers.get('access-control-allow-headers')]).toEqual([204, '*', '*'])
   const latest = await fetch(`${t.hub.localUrl}/kit/latest/kit.js`, { redirect: 'manual', headers: via })
   expect(latest.status).toBe(302)
-  expect(latest.headers.get('location')).toBe('/kit/v1/kit.js')
+  expect(latest.headers.get('location')).toBe('/kit/v2/kit.js')
+  // A kept page names its version: v1 stays served beside v2.
+  expect((await fetch(`${t.hub.localUrl}/kit/v1/kit.js`, { headers: via })).status).toBe(200)
+  expect((await fetch(`${t.hub.localUrl}/kit/v2/briefing.js`, { headers: via })).status).toBe(200)
   for (const bad of ['/kit/v1/..%2f..%2findex.html', '/kit/v1/..%2fmanifest.json', '/kit/v9/kit.css', '/kit/v1/nope.css', '/kit/manifest.json']) expect((await fetch(`${t.hub.localUrl}${bad}`, { headers: via })).status, bad).toBe(404)
 })

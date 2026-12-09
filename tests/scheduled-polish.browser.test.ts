@@ -62,7 +62,7 @@ async function open(size: Size = 'desktop') {
 async function drawer(p: Page, phone = false) {
   await f.go(p, `#/c/${watch}`)
   if (phone) await p.locator('.chat-header .icon-button.menu').click()
-  await p.getByRole('navigation', { name: 'Servers' }).locator('.rail-global[aria-label^="Scheduled"]').click()
+  await p.locator('.user-panel > .scheduled-button').click()
   await p.locator('.scheduled-list .reminder-row').first().waitFor()
   await p.waitForTimeout(500)
 }

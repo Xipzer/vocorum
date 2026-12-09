@@ -1,8 +1,8 @@
-/* OG: Discord's dark colour scheme, 1:1. Every value is measured from Discord's desktop app
+/* Dark: Discord's dark colour scheme, 1:1. Every value is measured from Discord's desktop app
    (its colour tokens and screen captures), not remembered. The Vocorum
    tokens keep their roles; only their values change. Vocorum's own signals keep their
    meaning: working stays pink, waiting takes the brand blurple, unread stays white. */
-:root[data-theme='og'] {
+:root[data-theme='dark'] {
   /* The browser bar and the installed app's title colour: the frame's (--bg-0). */
   --theme-color: #121214;
   /* Surfaces: the frame (rail, list, title bar), the chat, raised cards and popouts. */
@@ -92,9 +92,9 @@
   --mention-text: #a9bbff;
   --needs-bg: rgb(234 152 0 / 0.08);
   --needs-bar: #ea9800;
-  --mention-bg: rgb(240 177 50 / 0.1);
-  --mention-bar: #f0b132;
-  --highlight-bg: rgb(88 101 242 / 0.29);
+  --mentioned-bg: rgb(240 177 50 / 0.1);
+  --mentioned-bar: #f0b132;
+  --highlight-bg: rgb(var(--accent-rgb) / 0.29);
   --new-line: #d22d39;
   --pill-bg: #2c2d32;
   --pill-line: #414248;

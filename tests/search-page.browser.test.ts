@@ -27,8 +27,8 @@ const field = (p: Page) => p.getByRole('textbox', { name: 'Search messages' })
 const tabs = (p: Page) => p.locator('.search-tab').allInnerTexts()
 
 // From the server (the Overview's search) or, on a phone, from a channel's header.
-async function open(from: 'server' | 'channel', theme: 'vocorum' | 'og' = 'vocorum', recent: string[] = []) {
-  const p = await f.page('phone', theme === 'og' ? { theme: 'og' } : {})
+async function open(from: 'server' | 'channel', theme: 'vocorum' | 'dark' = 'vocorum', recent: string[] = []) {
+  const p = await f.page('phone', theme === 'dark' ? { theme: 'dark' } : {})
   await p.addInitScript((list) => localStorage.setItem('recent-searches', JSON.stringify(list)), recent)
   await f.go(p, from === 'server' ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
@@ -173,6 +173,19 @@ test.skipIf(!behaviour)('filters: typing from:, in: or has: suggests values; the
   await p.context().close()
 }, 90_000)
 
+test.skipIf(!behaviour)('from a channel, typing from: lists the people once, each with picture, name and username: no empty Members group under them', async () => {
+  const p = await open('channel')
+  await field(p).fill('from:')
+  await p.locator('.search-suggest .search-place').first().waitFor()
+  expect(await p.locator('.search-head').allInnerTexts()).toEqual(['from:'])
+  // Each person as Discord's row: their picture, display name, then username.
+  const row = p.locator('.search-suggest .search-place', { hasText: 'owner' }).first()
+  expect(await row.locator('.avatar').count()).toBe(1)
+  expect(await row.locator('b').innerText()).toBe('owner')
+  expect(await row.locator('.search-sub').innerText()).toBe('owner')
+  await p.context().close()
+})
+
 test.skipIf(!behaviour)('a direct message: its header search is "Search in @name", scoped to that conversation', async () => {
   const p = await f.page('desktop')
   await f.go(p, '#/overview')
@@ -188,7 +201,7 @@ test.skipIf(!behaviour)('a direct message: its header search is "Search in @name
   await p.context().close()
 }, 90_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: phone search, ${theme} theme`, async () => {
     const p = await open('server', theme, ['flamingo', 'deploy from:owner', 'has:link heron'])
     await p.locator('.search-head', { hasText: 'Suggested' }).waitFor()
@@ -198,4 +211,57 @@ for (const theme of ['vocorum', 'og'] as const)
     await c.locator('.search-head', { hasText: /^Members/ }).waitFor()
     await still(c, `search-channel-${theme}`)
     await c.context().close()
+  }, 90_000)
+
+// A computer: one search field, the header's, as Discord's; the panel under it holds the results.
+async function desk(theme: 'vocorum' | 'og' = 'vocorum') {
+  const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator('.chat-header .search-field').click()
+  await field(p).waitFor()
+  return p
+}
+
+test.skipIf(!behaviour)('on a computer the header’s field is the one typed in; the panel shows only tabs and results', async () => {
+  const p = await desk()
+  expect(await field(p).count()).toBe(1)
+  expect(await p.locator('.chat-header .header-search .search-page-field').count()).toBe(1)
+  expect(await p.locator('.search-panel .search-page-field, .search-panel .panel-head:visible').count()).toBe(0)
+  await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
+  // It takes the header field's place and covers none of the header's buttons.
+  const box = (await p.locator('.chat-header .search-page-field').boundingBox())!
+  const buttons = await p.locator('.chat-header .chat-actions .icon-button:visible').evaluateAll((all) => all.filter((b) => !b.closest('.header-search')).map((b) => b.getBoundingClientRect().right))
+  for (const right of buttons) expect(right).toBeLessThanOrEqual(box.x)
+  expect(await p.locator('.chat-header .search-field').isVisible()).toBe(false)
+  await field(p).fill('flamingo')
+  await p.locator('.search-panel .result', { hasText: 'flamingo' }).first().waitFor()
+  // Escape with a query closes search, and the keys are the chat's message box's again (as Discord's).
+  await field(p).press('Escape')
+  await p.locator('.search-panel').waitFor({ state: 'detached' })
+  await p.keyboard.type('still here')
+  await expect.poll(() => p.locator('.chat:not(.split) .composer textarea').inputValue()).toBe('still here')
+  // Opened from the message box with Ctrl+F, Escape puts the caret back in it.
+  await p.keyboard.press('Control+f')
+  await field(p).press('Escape')
+  await expect.poll(() => p.evaluate(() => document.activeElement === document.querySelector('.chat:not(.split) .composer textarea'))).toBe(true)
+  await p.locator('.chat-header .search-field').click()
+  await field(p).fill('flamingo')
+  // Cleared, its × closes search.
+  await p.getByRole('button', { name: 'Clear search' }).click()
+  await p.getByRole('button', { name: 'Close search' }).click()
+  await p.locator('.search-panel').waitFor({ state: 'detached' })
+  expect(await p.locator('.chat-header .search-field').isVisible()).toBe(true)
+  await p.context().close()
+}, 60_000)
+
+for (const theme of ['vocorum', 'og'] as const)
+  test.skipIf(!stills)(`stills: computer search, ${theme} theme`, async () => {
+    const p = await desk(theme)
+    await field(p).fill('from:')
+    await p.locator('.search-suggest .search-place').first().waitFor()
+    await still(p, `search-desk-from-${theme}`)
+    await field(p).fill('flamingo')
+    await p.locator('.search-panel .result').first().waitFor()
+    await still(p, `search-desk-results-${theme}`)
+    await p.context().close()
   }, 90_000)

@@ -170,6 +170,46 @@ test.skipIf(!ready)('a message that lands while the state reloads keeps its unre
   await p.context().close()
 }, 45_000)
 
+test.skipIf(!ready)('a channel made while two state loads are out stays through the first one landing', async () => {
+  // State loads are answered at once (the snapshot is taken then) but handed to the app only
+  // when the test says.
+  const p = await open(`#/c/${demo.kimaki.id}`, undefined, undefined, () => {
+    const w = window as unknown as { held: Array<() => void>; hold: boolean }
+    w.held = []
+    w.hold = false
+    const real = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const response = await real(input, init)
+      if (!w.hold || !String(input).endsWith('/client/state')) return response
+      await new Promise<void>((resolve) => w.held.push(resolve))
+      return response
+    }
+  })
+  const held = () => p.evaluate(() => (window as unknown as { held: unknown[] }).held.length)
+  const release = () => p.evaluate(() => (window as unknown as { held: Array<() => void> }).held.shift()!())
+  const settle = () => p.evaluate(() => new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(resolve)), 50)))
+  await p.evaluate(() => void ((window as unknown as { hold: boolean }).hold = true))
+  // Two loads, both asked for before the channel exists.
+  t.hub.events.send('ACCESS_CHANGED', { guild_id: t.config.guildId }, { guildId: t.config.guildId })
+  await expect.poll(held).toBe(1)
+  t.hub.events.send('ACCESS_CHANGED', { guild_id: t.config.guildId }, { guildId: t.config.guildId })
+  await expect.poll(held).toBe(2)
+  const guild = await demo.bot.guilds.fetch(t.config.guildId)
+  const made = await guild.channels.create({ name: 'made-meanwhile', parent: demo.kimaki.parentId })
+  const row = p.locator('.sidebar .channel', { hasText: 'made-meanwhile' })
+  await row.waitFor()
+  // The first snapshot, older than the channel, lands while the second is still out: the channel stays.
+  await release()
+  await settle()
+  expect(await row.count()).toBe(1)
+  // And when the second lands.
+  await release()
+  await settle()
+  expect(await row.count()).toBe(1)
+  await made.delete()
+  await p.context().close()
+}, 45_000)
+
 // Holds the page's next state load with a snapshot taken when it was asked for.
 async function holdState(p: Page) {
   let taken!: () => void, release!: () => void

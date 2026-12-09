@@ -564,10 +564,10 @@ async function still(page: Page, name: string, _clock?: string, target: Page | L
   await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
 }
 const strip = (page: Page) => page.locator('.send-strip')
-// The go way (what Enter does) against the theme's accent, as Send, in the Vocorum theme and in OG.
+// The go way (what Enter does) against the theme's accent, as Send, in the Vocorum theme and in Dark.
 async function expectAccent(page: Page, l: Locator, prop: 'color' | 'backgroundColor') {
-  for (const theme of ['vocorum', 'og']) {
-    await page.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+  for (const theme of ['vocorum', 'dark']) {
+    await page.evaluate((th) => { if (th === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
     await expect.poll(() => l.evaluate((el, prop) => {
       const probe = document.createElement('i')
       probe.style.color = 'var(--accent)'
@@ -1182,10 +1182,10 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
       expect(t.y).toBeGreaterThan((await box(list.locator('.queue-rows'))).bottom - 1)
       await page.mouse.move(0, 0)
       await still(page, `merge-list-${view}`)
-      // The OG theme draws it with its own colours (theme tokens only).
+      // The Dark theme draws it with its own colours (theme tokens only).
       if (shots) {
-        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'og' })
-        await still(page, `merge-list-${view}-og`)
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
+        await still(page, `merge-list-${view}-dark`)
         await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
       }
 

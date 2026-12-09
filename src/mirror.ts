@@ -11,6 +11,7 @@ import type http from 'node:http'
 import { Readable } from 'node:stream'
 import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
+import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
@@ -145,7 +146,40 @@ export class Mirror {
   // --- channels
 
   async channel(machine: string | null, channel: DiscordChannel) {
+    const copyOf = await this.copyOf(channel.id)
+    if (copyOf) return { copy_of: copyOf }
     return this.hub.twin.mirrorChannel(await this.checkedChannel(machine, channel))
+  }
+
+  // The hub thread a Discord thread is the copy of, if it is one.
+  async copyOf(id: string): Promise<string | null> {
+    const row = (await this.hub.store.db.execute({ sql: 'SELECT thread FROM thread_copies WHERE copy = ?', args: [id] })).rows[0]
+    return row ? String(row['thread']) : null
+  }
+
+  // PUT /hub/mirror/thread-copies {copies: [{copy, thread}]}: the Discord threads that show the
+  // machine's hub threads. Each hub thread must be a thread of the machine's servers; a copy the
+  // hub already has must sit in the same channel.
+  private async threadCopies(machine: string, body: Record<string, unknown>) {
+    const list = Array.isArray(body['copies']) ? body['copies'] : null
+    if (!list || list.length > 1000) throw new HttpError(400, 'copies must be a list of up to 1000 {copy, thread}')
+    const id = (value: unknown, name: string): string => {
+      if (typeof value === 'string' && /^\d{1,20}$/.test(value)) return value
+      throw new HttpError(400, `${name} must be a thread id`)
+    }
+    const pairs = list.map((p, i) => ({ copy: id((p as Record<string, unknown>)?.['copy'], `copies[${i}].copy`), thread: id((p as Record<string, unknown>)?.['thread'], `copies[${i}].thread`) }))
+    let added = 0
+    for (const { copy, thread } of pairs) {
+      if (copy === thread) continue
+      const hubThread = await this.prisma.channel.findUnique({ where: { id: thread }, select: { type: true, guildId: true, parentId: true } })
+      if (!hubThread || !THREAD_TYPES.has(hubThread.type)) throw new HttpError(404, `Unknown hub thread ${thread}`)
+      await this.ownGuild(machine, hubThread.guildId)
+      const there = await this.prisma.channel.findUnique({ where: { id: copy }, select: { parentId: true } })
+      if (there && there.parentId !== hubThread.parentId) throw new HttpError(409, `Thread ${copy} is in another channel than ${thread}`)
+      const done = await this.hub.store.db.execute({ sql: 'INSERT INTO thread_copies (copy, thread, at) VALUES (?, ?, ?) ON CONFLICT(copy) DO NOTHING', args: [copy, thread, Date.now()] })
+      added += done.rowsAffected
+    }
+    return { copies: pairs.length, added }
   }
 
   private async checkedChannel(machine: string | null, channel: DiscordChannel) {
@@ -240,6 +274,9 @@ export class Mirror {
 
   private async writeMessage(machine: string | null, message: DiscordMessage, { files = new Map<string, Buffer>(), quiet = false }: { files?: Map<string, Buffer>; quiet?: boolean }): Promise<{ linked: string } | { change: 'created' | 'updated' | 'same' }> {
     if (!/^\d{1,20}$/.test(message.id) || !message.author?.id) throw new HttpError(400, 'Bad message')
+    // A message in the Discord copy of a hub thread is already in the hub thread: nothing to write.
+    const copyOf = await this.copyOf(message.channel_id)
+    if (copyOf) return { linked: copyOf }
     const channel = await this.prisma.channel.findUnique({ where: { id: message.channel_id } })
     if (!channel) throw new HttpError(404, 'Unknown channel: mirror it first')
     const guildId = await this.ownGuild(machine, channel.guildId)
@@ -385,6 +422,10 @@ export class Mirror {
   // indexed for search before answering (back-pressure for the importer).
   async bulk(messages: DiscordMessage[]) {
     const prisma = this.prisma
+    // Messages in the Discord copy of a hub thread are already in the hub thread.
+    const copies = new Set<string>()
+    for (const id of new Set(messages.map((m) => m.channel_id))) if (await this.copyOf(id)) copies.add(id)
+    if (copies.size) messages = messages.filter((m) => !copies.has(m.channel_id))
     const channelIds = [...new Set(messages.map((m) => m.channel_id))]
     const channels = new Map((await prisma.channel.findMany({ where: { id: { in: channelIds } } })).map((c) => [c.id, c]))
     for (const id of channelIds) if (!channels.has(id)) throw new HttpError(404, `Unknown channel ${id}: mirror it first`)
@@ -497,7 +538,15 @@ export class Mirror {
       return this.guild(null, String(body['id']), String(body['name'] ?? 'Discord server'))
     }
     if (pathname === '/admin/mirror/channels') {
-      const channels = await this.withoutVoiceTwins(await readJson<DiscordChannel[]>(req))
+      // Discord threads that are copies of hub threads are not made again here: the answer names
+      // them, and the import leaves them alone.
+      const copies: string[] = []
+      const listed: DiscordChannel[] = []
+      for (const c of await readJson<DiscordChannel[]>(req)) {
+        if (await this.copyOf(c.id)) copies.push(c.id)
+        else listed.push(c)
+      }
+      const channels = await this.withoutVoiceTwins(listed)
       // Parents first, so a thread finds its channel's guild; then one write for the rest.
       const checked: Array<Awaited<ReturnType<Mirror['checkedChannel']>>> = []
       for (const channel of channels) {
@@ -505,7 +554,7 @@ export class Mirror {
         checked.push(await this.checkedChannel(null, channel))
       }
       await this.hub.twin.mirrorChannels(checked)
-      return { channels: channels.length }
+      return { channels: channels.length, copies }
     }
     if (pathname === '/admin/mirror/messages') return this.bulk(await readJson<DiscordMessage[]>(req))
     if (pathname === '/admin/mirror/pins') {
@@ -621,6 +670,7 @@ export class Mirror {
     }
     if (pathname === '/hub/mirror/machine-bot' && method === 'PUT') return this.machineBot(machine, await readJson(req))
     if (pathname === '/hub/mirror/routines' && method === 'PUT') return this.hub.routines.put(machine, req)
+    if (pathname === '/hub/mirror/thread-copies' && method === 'PUT') return this.threadCopies(machine, await readJson(req))
     if ((params = match('/hub/mirror/channels/:id', pathname)) && method === 'PUT') {
       // ?known=1: only a channel or thread the hub already has (a rename passed on from Discord must
       // not bring an empty thread into being). One it does not have is answered 404, nothing written.

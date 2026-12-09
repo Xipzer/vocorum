@@ -70,7 +70,9 @@ export function sendError(res: http.ServerResponse, error: unknown) {
     return
   }
   if (error instanceof HttpError) {
-    sendJson(res, error.status, { error: error.message })
+    // A refusal that names its reason as a code the app reads (TerminalRefused and the like).
+    const reason = (error as { reason?: unknown }).reason
+    sendJson(res, error.status, { error: error.message, ...(typeof reason === 'string' && { reason }) })
     return
   }
   // A malformed percent-escape in the path, wherever it was decoded.

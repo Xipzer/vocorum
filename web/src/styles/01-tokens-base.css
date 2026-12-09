@@ -212,6 +212,10 @@
   /* User Settings: Discord's card grows in over ~270 ms (most of it in the first half) and
      shrinks out with its backdrop over ~100 ms. */
   --settings-in: 270ms;
+  /* Settings nav, a page's sections opening under it (Discord's, measured 9 Dec): height, then the fade after a short wait. */
+  --settings-sub-open: 200ms;
+  --settings-sub-fade: 150ms;
+  --settings-sub-wait: 80ms;
   --settings-out: 100ms;
   --confirm-out: 120ms;
   --menu-in: 130ms;
@@ -263,6 +267,11 @@
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
+    /* Discord's iPhone emoji grid (2130/007, on 440pt): rows of 41 with a 33pt emoji, ten across
+       at a 43.5pt pitch, which needs the grid 14pt wider each side than the sheet's own inset. */
+    --emoji-cell-row: 41px;
+    --emoji-glyph: 33px;
+    --emoji-grid-bleed: 14px;
     /* Discord's iPhone app: 16/21.5 body, 14 semibold button labels, an 18 bold header title over
        a 12 sub-line. */
     --lh-body: 21px;
@@ -283,6 +292,9 @@
     --card-out: 0ms;
     --settings-in: 0ms;
     --settings-out: 0ms;
+    --settings-sub-open: 0ms;
+    --settings-sub-fade: 0ms;
+    --settings-sub-wait: 0ms;
     --confirm-out: 0ms;
     --menu-in: 0ms;
     --tip-in: 0ms;

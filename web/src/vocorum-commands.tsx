@@ -4,7 +4,8 @@
 // what is still to come, is in the coordination notes (slash-catalogue.md).
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { applyAccent, applyTheme, savedTheme, type Theme } from './App.tsx'
+import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
+import { saveAccent, savedAccent, themeAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -14,6 +15,8 @@ import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
 import { remindOptions, remindTime } from './remind.ts'
 import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
 import { toReminder, type NotifyLevel } from './api.ts'
+import { useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
+import { openItemInWorkspace, openSiteInWorkspace } from './board-route.ts'
 import { clock, summary } from './text.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
@@ -52,21 +55,20 @@ function Choices<T extends string>({ value, options, onPick, label }: { value: T
 
 function ThemeCard({ args }: Ctx) {
   const [theme, setTheme] = useState<Theme>(savedTheme)
-  const [accent, setAccent] = useState(localStorage.getItem('accent') === 'pink' ? 'pink' : 'cyan')
+  const [accent, setAccent] = useState(() => savedAccent() ?? themeAccent())
+  const offered = themes()
   const pickTheme = (t: Theme) => {
     setTheme(t)
-    if (t === 'og') localStorage.setItem('theme', 'og')
-    else localStorage.removeItem('theme')
     applyTheme(t)
   }
-  // "/theme og" or "/theme vocorum": that one at once.
+  // "/theme dark" or "/theme vocorum": that one at once, by its name (or the name it once had: og).
   useEffect(() => {
-    const t = args.toLowerCase()
-    if (t === 'og' || t === 'vocorum') pickTheme(t)
+    const t = themeId(args.trim().toLowerCase())
+    if (offered.some((o) => o.id === t)) pickTheme(t!)
   }, [args])
   return (
     <>
-      <Choices label="Theme" value={theme} options={[{ id: 'vocorum', label: 'Vocorum' }, { id: 'og', label: 'OG' }]} onPick={pickTheme} />
+      <Choices label="Theme" value={theme} options={offered.map((o) => ({ id: o.id, label: o.label }))} onPick={pickTheme} />
       {theme === 'vocorum' && (
         <Choices
           label="Accent"
@@ -74,8 +76,7 @@ function ThemeCard({ args }: Ctx) {
           options={[{ id: 'cyan', label: 'Cyber cyan', swatch: 'var(--cyan)' }, { id: 'pink', label: 'Hyper pink', swatch: 'var(--pink)' }]}
           onPick={(a) => {
             setAccent(a)
-            localStorage.setItem('accent', a)
-            applyAccent(a)
+            saveAccent(a)
           }}
         />
       )}
@@ -295,6 +296,38 @@ function ThreadsCard({ channelId, close }: Ctx) {
   )
 }
 
+// The thread's Workspace: what its agent published (pages, documents, sites), newest change first.
+const KIND_WORDS: Record<WorkspaceItem['kind'], string> = { html: 'Page', doc: 'Document', site: 'Site' }
+const workspaceOn = () => store.data.state?.features?.includes('workspace-items') === true
+function WorkspaceCard({ channelId, close }: Ctx) {
+  const items = useWorkspaceItems(channelId)
+  const open = (i: WorkspaceItem) => {
+    close()
+    if (i.kind === 'site') openSiteInWorkspace(channelId, i.id)
+    else openItemInWorkspace(channelId, i.id, i.v)
+  }
+  return (
+    <>
+      {items.length ? (
+        <ul className="vcard-list">
+          {items.slice(0, 5).map((i) => (
+            <li key={i.id}>
+              <button type="button" className="vcard-row" onClick={() => open(i)}>
+                <Icon name={i.kind === 'site' ? 'external' : i.kind === 'html' ? 'sidebar' : 'file'} size={16} />
+                <span className="vcard-text">{i.title}</span>
+                <span className="vcard-meta">{i.kind === 'site' ? (i.site?.status === 'running' ? 'Running' : 'Stopped') : `${KIND_WORDS[i.kind]} · v${i.v}`}</span>
+              </button>
+            </li>
+          ))}
+          {items.length > 5 && <li className="vcard-line">{`${items.length - 5} more`}</li>}
+        </ul>
+      ) : (
+        <p className="vcard-line">Nothing is in this thread’s Workspace yet.</p>
+      )}
+    </>
+  )
+}
+
 const STATE_WORDS: Record<string, string> = { busy: 'Working', waiting: 'Waiting for you', failed: 'Failed', done: 'Done', idle: 'Idle' }
 function LinksCard({ channelId, close }: Ctx) {
   const links = useStore((d) => d.linked[channelId])
@@ -331,7 +364,7 @@ function LinksCard({ channelId, close }: Ctx) {
 }
 
 export const VOCORUM_COMMANDS: VocorumCommand[] = [
-  define({ name: 'theme', anywhere: true, description: 'Switch between the Vocorum and OG themes and pick the accent', icon: 'palette', Card: ThemeCard }),
+  define({ name: 'theme', anywhere: true, description: 'Switch theme and pick the accent', icon: 'palette', Card: ThemeCard }),
   define({ name: 'status', anywhere: true, description: 'Set yourself online, idle, do not disturb or invisible', icon: 'user', Card: StatusCard }),
   define({ name: 'services', anywhere: true, description: 'What runs on the hub machine and what needs attention', icon: 'server', offered: () => Boolean(store.data.services?.length), Card: ServicesCard }),
   define({ name: 'pins', description: 'Pinned messages in this chat', icon: 'pin', Card: PinsCard }),
@@ -355,6 +388,7 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
   define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
   define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
   define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'clock', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
+  define({ name: 'workspace', description: 'What this thread’s agent published: pages, documents and sites', icon: 'sidebar', offered: (id) => workspaceOn() && THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: WorkspaceCard }),
   define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'link', offered: (id) => THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: LinksCard }),
   define({ name: 'shortcuts', anywhere: true, description: 'Keyboard shortcuts', icon: 'keyboard', run: () => sessionActions.shortcuts?.() }),
 ]

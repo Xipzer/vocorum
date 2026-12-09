@@ -556,8 +556,8 @@ test.skipIf(!ready)('a phone: the message sheet is Discord\'s iPhone sheet: the 
     ])
     expect(await sheet.locator('.sheet-item', { hasText: 'Delete Message' }).evaluate((el) => el.classList.contains('red'))).toBe(true)
     expect(await sheet.locator('.sheet-item', { hasText: 'Create Reminder' }).locator('.sheet-more').count()).toBe(1)
-    if (process.env['SHEET_SHOTS']) for (const theme of ['vocorum', 'og']) {
-      await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    if (process.env['SHEET_SHOTS']) for (const theme of ['vocorum', 'dark']) {
+      await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, theme)
       await page.waitForTimeout(200)
       await page.screenshot({ path: `${process.env['SHEET_SHOTS']}/sheet-${viewport.width}-${theme}.png`, animations: 'disabled' })
     }

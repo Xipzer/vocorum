@@ -2,7 +2,7 @@
 // Components V2 layout (Container with accent, TextDisplay, Section,
 // Separator, MediaGallery, File, Thumbnail).
 
-import { createContext, useContext, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Component } from './api.ts'
 import { Markdown, MdTable, keyValueBlock, type MarkdownContext } from './markdown.tsx'
@@ -74,7 +74,24 @@ export function Button({ c, interact, disabled, first }: { c: Component; interac
 
 export type Option = { label: string; value: string; description?: string; default?: boolean; emoji?: { name?: string } }
 
-export function Select({ c, interact, disabled }: { c: Component; interact: Interact; disabled: boolean }) {
+const SELECTS = new Set([3, 5, 6, 7, 8])
+// The first select in a message that can be used, in the order it is drawn (rows, sections, containers).
+function firstSelect(components: Component[]): Component | null {
+  for (const c of components) {
+    if (SELECTS.has(c.type)) { if (!c['disabled']) return c; continue }
+    const inner = firstSelect([...(c['components'] ?? []), ...(c['accessory'] ? [c['accessory']] : [])])
+    if (inner) return inner
+  }
+  return null
+}
+
+// A message whose picker should open as it arrives (the reply to a control standing in for a
+// command): which select that is, and what to tell once it has opened.
+const OpenFirst = createContext<{ select: Component | null; opened: () => void } | null>(null)
+
+export function Select({ c, interact, disabled, source = c }: { c: Component; interact: Interact; disabled: boolean; /** The component as the message has it, when `c` is a copy. */ source?: Component }) {
+  const first = useContext(OpenFirst)
+  const opens = Boolean(first && first.select === source && !disabled)
   const options: Option[] = c['options'] ?? []
   const [picked, setPicked] = useState<string[]>(options.filter((o) => o.default).map((o) => o.value))
   const [busy, setBusy] = useState(false)
@@ -84,15 +101,29 @@ export function Select({ c, interact, disabled }: { c: Component; interact: Inte
       if (await interact({ type: 'select', customId: c['custom_id'], values }) !== false) setPicked(values)
     } finally { setBusy(false) }
   }
-  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled']} onPick={(values) => void submit(values)} />
+  return <SelectMenu options={options} min={c['min_values'] ?? 1} max={c['max_values'] ?? 1} placeholder={c['placeholder']} picked={picked} busy={busy} disabled={disabled || c['disabled']} onPick={(values) => void submit(values)} onOpen={opens ? first!.opened : undefined} />
 }
 
 /** A select's trigger and its field-anchored list (a sheet on phones). A modal's optional
  *  select may be left empty: picking its one value again clears it, and Done takes none. */
-export function SelectMenu({ options, min, max, placeholder, picked, busy = false, disabled, optional = false, label, onPick }: { options: Option[]; min: number; max: number; placeholder?: string; picked: string[]; busy?: boolean; disabled?: boolean; optional?: boolean; label?: string; onPick: (values: string[]) => void }) {
+export function SelectMenu({ options, min, max, placeholder, picked, busy = false, disabled, optional = false, label, onPick, onOpen }: { options: Option[]; min: number; max: number; placeholder?: string; picked: string[]; busy?: boolean; disabled?: boolean; optional?: boolean; label?: string; onPick: (values: string[]) => void; /** Given: the list opens by itself, then this is called. */ onOpen?: () => void }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [at, setAt] = useState<ReturnType<typeof below> | null>(null)
   const [draft, setDraft] = useState<string[]>([])
+  const open = (el: HTMLButtonElement) => {
+    // A field partly out of the chat's view (under the message box) comes into it first.
+    if (el.closest('.chat-history')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    setDraft(picked)
+    setAt(below(el, 'start'))
+  }
+  useEffect(() => {
+    const el = trigger.current
+    if (!onOpen || disabled || !el) return
+    el.focus({ preventScroll: true })
+    open(el)
+    onOpen()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onOpen, disabled])
   const title = placeholder || 'Make a selection'
   // One spec for each opening: a tap that opens it again is a new sheet (Sheet).
   const spec = useMemo<SheetSpec | null>(() => at && { title, groups: [], at, plain: true }, [title, at])
@@ -100,11 +131,7 @@ export function SelectMenu({ options, min, max, placeholder, picked, busy = fals
   return (
     <div className={`select${at ? ' open' : ''}`}>
       <button type="button" ref={trigger} className="select-trigger" aria-haspopup="dialog" aria-expanded={Boolean(at)} aria-busy={busy} aria-label={label && `${label}: ${shown || title}`} disabled={disabled} onClick={(e) => {
-        if (busy) return
-        // A field partly out of the chat's view (under the message box) comes into it first.
-        if (e.currentTarget.closest('.chat-history')) e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        setDraft(picked)
-        setAt(below(e.currentTarget, 'start'))
+        if (!busy) open(e.currentTarget)
       }}>
         <span className={shown ? '' : 'muted'}>{shown || title}</span>
         <Icon name="down" size={16} />
@@ -233,10 +260,13 @@ export function unshown(attachments: Attachment[], components: Component[]): Att
 
 /** `channelId`: where the message is, so its user, role and channel menus list that server's. */
 /** `files`: the message's attachments, which galleries and File components show in place. */
-export function Components(props: Parameters<typeof ComponentList>[0]) {
+export function Components({ onFirstOpened, ...props }: Parameters<typeof ComponentList>[0] & { /** Given: the first usable select opens by itself, then this is called. */ onFirstOpened?: () => void }) {
   const [id, set] = useState<string | null>(null)
   const value = useMemo(() => ({ id, set }), [id])
-  return <Pending.Provider value={value}><ComponentList {...props} /></Pending.Provider>
+  const first = useMemo(() => (onFirstOpened && !props.disabled ? { select: firstSelect(props.components), opened: onFirstOpened } : null), [onFirstOpened, props.disabled, props.components])
+  const outer = useContext(OpenFirst)
+  // Always the same tree: an open list survives being told it has opened.
+  return <OpenFirst.Provider value={first ?? outer}><Pending.Provider value={value}><ComponentList {...props} /></Pending.Provider></OpenFirst.Provider>
 }
 
 function ComponentList({ components, ctx, interact, disabled = false, channelId, files = [] }: { components: Component[]; ctx: MarkdownContext; interact: Interact; disabled?: boolean; channelId?: string; files?: Attachment[] }) {
@@ -273,7 +303,7 @@ function ComponentView({ c, ctx, interact, disabled, channelId, files }: { c: Co
       // A bot may reuse the custom id for the next page or step. Its new options and
       // defaults own the trigger; don't carry a selection across an edited response.
       const options: Option[] = c.type === 3 ? c['options'] ?? [] : ctx.selectOptions?.(c.type, c['channel_types'], channelId) ?? []
-      return <Select key={JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map((o) => [o.value, o.default])])} c={{ ...c, options }} interact={interact} disabled={disabled} />
+      return <Select key={JSON.stringify([c['custom_id'], c['placeholder'], c['min_values'], c['max_values'], c['disabled'], options.map((o) => [o.value, o.default])])} c={{ ...c, options }} source={c} interact={interact} disabled={disabled} />
     case 9:
       return (
         <div className="section">

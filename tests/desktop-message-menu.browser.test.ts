@@ -50,7 +50,7 @@ test.skipIf(!ready || Boolean(stills))('a computer: the message menu has Discord
 }, 60_000)
 
 test.skipIf(!stills)('stills: the message menu on a computer, both themes', async () => {
-  for (const theme of ['vocorum', 'og'] as const) {
+  for (const theme of ['vocorum', 'dark'] as const) {
     const p = await f.page('desktop', { theme })
     try {
       await f.go(p, `#/c/${f.demo.thread.id}`)

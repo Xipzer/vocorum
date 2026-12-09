@@ -2,7 +2,7 @@
 // image viewer, the emoji picker, settings, a popout. One window listener gives Escape, and
 // the other keys a layer asks for, to the top layer only.
 
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { dropKeyboard } from './viewport.ts'
 
 type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean }
@@ -101,9 +101,19 @@ if (typeof document !== 'undefined') {
   document.addEventListener('focusin', (e) => (last = e.target as HTMLElement), true)
   document.addEventListener('focusout', (e) => (last = e.relatedTarget || (e.target as HTMLElement).matches(':disabled') ? last : null), true)
 }
-function focusNow(): HTMLElement | null {
+export function focusNow(): HTMLElement | null {
   const active = document.activeElement as HTMLElement | null
   return active && active !== document.body ? active : last?.isConnected ? last : active
+}
+/** Focus goes back to what opened a layer as it goes: one rule for every layer that took focus
+ *  (a modal, the search field). `root`: the layer, while it is still in the page. */
+export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null) {
+  const active = document.activeElement
+  // Only when focus was left in the layer (or nowhere): a close that already moved it keeps its choice.
+  if (!opener?.isConnected || (active && active !== document.body && !root?.contains(active))) return
+  // A phone keeps its keyboard down: focus does not go back into a text field by itself.
+  if (coarse() && opener.matches('input, textarea, [contenteditable]')) return
+  opener.focus({ preventScroll: true })
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
@@ -144,15 +154,67 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       free?.()
       if (done) return
       done = true
-      const active = document.activeElement
-      // Only when focus was left in the layer (or nowhere): a close that already moved it keeps its choice.
-      if (!opener?.isConnected || (active && active !== document.body && !root.current?.contains(active))) return
-      // A phone keeps its keyboard down: focus does not go back into a text field by itself.
-      if (coarse() && opener.matches('input, textarea, [contenteditable]')) return
-      opener.focus({ preventScroll: true })
+      focusBack(opener, root.current)
     })
     return release
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hold])
   return { ...layer, release: () => letGo.current?.() }
+}
+
+// --- Back
+
+// A layer that Back closes (a phone's back gesture or button, the browser's Back) has one history
+// entry while it is open. Each entry carries the layers open at it, outermost first
+// (history.state.layers), so a layer closes exactly when Back reaches an entry that no longer lists
+// it: Back from a menu inside Settings, or a sheet inside a sheet, closes the inner one alone, and
+// any layer that takes Back through useBackEntry gets that by itself. A layer closed another way
+// takes its entry back with it; an entry left behind (the page changed under an open menu) is
+// stepped over in the direction of travel.
+const backOpen = new Set<string>()
+const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? history.state.layers : [])
+if (typeof window !== 'undefined') {
+  const nav = (window as { navigation?: EventTarget & { currentEntry: { index: number } | null } }).navigation
+  let from = -1
+  nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
+  window.addEventListener('popstate', () => {
+    const innermost = entryLayers().at(-1)
+    if (innermost === undefined || backOpen.has(innermost)) return
+    if (from >= 0 && (nav?.currentEntry?.index ?? -1) > from) history.forward()
+    else history.back()
+  })
+}
+
+export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }
+
+/** While `open`, the layer has its history entry and `onBack` runs when Back leaves it. */
+export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
+  const id = useId()
+  const run = useRef(onBack)
+  run.current = onBack
+  useEffect(() => {
+    if (!open) return
+    const url = location.href
+    backOpen.add(id)
+    if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
+    const onPop = () => {
+      if (!entryLayers().includes(id)) run.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => {
+      window.removeEventListener('popstate', onPop)
+      backOpen.delete(id)
+      // Closed another way: its entry goes too. Not when it opens again at once (a remount), and
+      // not when a layer opened as this closed already has the top: that entry stays and is
+      // stepped over later.
+      queueMicrotask(() => {
+        if (backOpen.has(id)) return
+        if (entryLayers().at(-1) === id && location.href === url) history.back()
+      })
+    }
+  }, [open, id])
+  return {
+    isTop: () => entryLayers().at(-1) === id,
+    back: () => (entryLayers().at(-1) === id ? history.back() : run.current()),
+  }
 }

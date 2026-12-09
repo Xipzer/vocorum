@@ -11,14 +11,22 @@
      Appearance). Until he chooses, the Vocorum theme shows its gradient and other themes neither. */
   --chat-gradient: none;
   --chat-dots: none;
+  /* A picture of his own under both (chat-wallpaper.ts sets --chat-wallpaper on <html>), with
+     the chat's colour drawn over it so text keeps its contrast. */
+  --chat-veil: none;
   background:
     var(--chat-gradient),
     var(--chat-dots) 0 0 / 22px 22px,
+    var(--chat-veil),
+    var(--chat-wallpaper, none) center / cover no-repeat,
     var(--bg-2);
 }
 /* The dots take the theme's own ink, so they show on a light theme as on a dark one. */
 :root[data-dots='on'] .chat {
   --chat-dots: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text-strong) 4.5%, transparent) 1px, transparent 1.5px);
+}
+:root[data-wallpaper='on'] .chat {
+  --chat-veil: linear-gradient(color-mix(in srgb, var(--bg-2) var(--chat-wallpaper-dim, 85%), transparent) 0 0);
 }
 :root:not([data-theme]):not([data-gradient='off']) .chat,
 :root[data-gradient='on'] .chat {

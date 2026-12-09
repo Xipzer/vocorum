@@ -514,13 +514,13 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   await page.context().close()
 })
 
-test.skipIf(!ready)('a panel opened from the list (Scheduled on the rail) pushes over the list, which drifts beneath it, and a swipe takes it off', async () => {
+test.skipIf(!ready)('a panel opened from the list (Scheduled from the user panel) pushes over the list, which drifts beneath it, and a swipe takes it off', async () => {
   const page = await phone()
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
   await page.waitForTimeout(500)
   await slides(page)
-  await page.locator('.rail [aria-label^="Scheduled"]').tap()
+  await page.locator('.user-panel > .scheduled-button').tap()
   await page.locator('.side-panel').waitFor()
   await rest(page)
   expect([Math.round((await box(page, '.side-panel'))!.x), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([0, 0])

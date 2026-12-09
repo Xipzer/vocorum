@@ -192,7 +192,7 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   await expect.poll(() => inPage(p).locator('title').evaluate((t) => t.textContent)).toBe('Deploy dashboard')
   const clicks = f.demo.workspaceClicks.length
   await inPage(p).getByRole('button', { name: 'Deploy main' }).click()
-  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('Only the newest version of a page can ask its agent.')
+  await expect.poll(() => inPage(p).locator('#out').innerText()).toBe('Answers go from the newest version.')
   expect(f.demo.workspaceClicks).toHaveLength(clicks)
   await pop(p).getByRole('button', { name: 'Newer version' }).click()
   // A third version while it is open and shown: the newest is shown, and nothing is marked.

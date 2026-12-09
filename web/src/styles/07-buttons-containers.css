@@ -185,7 +185,7 @@
   margin-left: 6px;
 }
 /* Discord's voice message pill, as measured in its app: 421 x 48 with a 1px edge, the play button
-   a 32px disc 8px in, then 12px between the parts. Colours are the theme's: Discord's under OG. */
+   a 32px disc 8px in, then 12px between the parts. Colours are the theme's: Discord's under its themes. */
 .voice-message {
   display: flex;
   align-items: center;

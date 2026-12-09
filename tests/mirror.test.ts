@@ -154,6 +154,44 @@ test('a message typed in the hub reaches the machine; its Discord echo links bac
   expect(messages.find((m: { id: string }) => m.id === typed.id)).toMatchObject({ discord_echo: '950000000000000004' })
 })
 
+test('the Discord copy of a hub thread never becomes a second thread: not live, not by the import', async () => {
+  const admin = { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/json' }
+  const batch = async (rows: unknown[]) => (await fetch(`${t.hub.localUrl}/admin/mirror/channels`, { method: 'POST', headers: admin, body: JSON.stringify(rows) })).json()
+  const exists = async (id: string) => Boolean(await t.hub.twin.prisma.channel.findUnique({ where: { id }, select: { id: true } }))
+  // He starts a session in the hub (thread A); its machine shows it on Discord in thread B.
+  const hubThread = '931000000000000001', copy = '931000000000000002', older = '931000000000000003', olderCopy = '931000000000000004'
+  for (const id of [hubThread, older]) await t.hub.twin.simulateChannelCreate({ id, guildId: GUILD, name: 'Social Studio', type: 11, parentId: CHANNEL })
+  // An earlier import already brought one copy in: it stays as it is (folding it is the owner's choice).
+  await t.hub.twin.simulateChannelCreate({ id: olderCopy, guildId: GUILD, name: 'Social Studio', type: 11, parentId: CHANNEL })
+  const copies = (body: unknown, auth = token) => put('/thread-copies', body, auth)
+  // Checked: a thread of the machine's servers, in the same channel, ids only.
+  expect((await copies({ copies: [{ copy, thread: '999999999999999999' }] })).status).toBe(404)
+  expect((await copies({ copies: [{ copy, thread: CHANNEL }] })).status).toBe(404)
+  expect((await copies({ copies: [{ copy: 'x', thread: hubThread }] })).status).toBe(400)
+  expect((await copies({ copies: [{ copy: THREAD, thread: hubThread }] })).status).toBe(200)
+  expect((await copies({ copies: [{ copy, thread: hubThread }] }, otherToken)).status).toBe(403)
+  expect(await (await copies({ copies: [{ copy, thread: hubThread }, { copy: olderCopy, thread: older }] })).json()).toEqual({ copies: 2, added: 2 })
+  expect(await (await copies({ copies: [{ copy, thread: hubThread }] })).json()).toEqual({ copies: 1, added: 0 })
+
+  // Live: the machine mirroring the copy, or a message in it, writes nothing.
+  expect(await (await put(`/channels/${copy}`, { guild_id: GUILD, type: 11, name: 'Social Studio', parent_id: CHANNEL })).json()).toEqual({ copy_of: hubThread })
+  expect(await exists(copy)).toBe(false)
+  expect(await (await put(`/messages/950000000000000901`, { id: '950000000000000901', channel_id: copy, author: { id: OWNER_DISCORD, username: 'owner' }, content: 'echo of the prompt', timestamp: new Date().toISOString() })).json()).toEqual({ linked: hubThread })
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: '950000000000000901' } })).toBeNull()
+
+  // The import: the hub names the copies and makes none of them; other threads come in as before.
+  const fresh = '931000000000000005'
+  const answer = await batch([{ id: copy, guild_id: GUILD, type: 11, name: 'Social Studio', parent_id: CHANNEL }, { id: olderCopy, guild_id: GUILD, type: 11, name: 'Social Studio', parent_id: CHANNEL }, { id: fresh, guild_id: GUILD, type: 11, name: 'Started on Discord', parent_id: CHANNEL }])
+  expect(answer).toEqual({ channels: 1, copies: [copy, olderCopy] })
+  expect(await exists(copy)).toBe(false)
+  expect(await exists(fresh)).toBe(true)
+  // A copy already in the hub before its link was known is left as it was, and gets no new messages.
+  expect(await exists(olderCopy)).toBe(true)
+  const bulk = await fetch(`${t.hub.localUrl}/admin/mirror/messages`, { method: 'POST', headers: admin, body: JSON.stringify([{ id: '950000000000000902', channel_id: olderCopy, author: { id: OWNER_DISCORD, username: 'owner' }, content: 'a late render', timestamp: new Date().toISOString() }]) })
+  expect(bulk.status).toBe(200)
+  expect(await t.hub.twin.prisma.message.findUnique({ where: { id: '950000000000000902' } })).toBeNull()
+})
+
 test('a mirrored thread is a normal thread for the hub bot: it posts there and devices see it', async () => {
   const thread = await waitFor(() => bot.channels.cache.get(THREAD))
   const sent = await (thread as import('discord.js').ThreadChannel).send('rendered natively by the hub bot')

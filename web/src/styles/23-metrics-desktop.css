@@ -92,8 +92,12 @@
     height: var(--header-icon);
     color: var(--text-faint);
   }
+  .chat-header {
+    /* Discord's header search, measured: the search panel's field takes the same width there. */
+    --header-search-w: 244px;
+  }
   .search-field {
-    width: 244px;
+    width: var(--header-search-w);
     height: 32px;
     margin-left: 8px;
     background: var(--search-bg, var(--bg-1));

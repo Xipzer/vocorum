@@ -37,8 +37,8 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
-async function open(theme: 'vocorum' | 'og' = 'vocorum') {
-  const p = await f.page('desktop', theme === 'og' ? { theme: 'og' } : {})
+async function open(theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.user-panel > .services-button').click()
   await p.locator('.service-row', { hasText: 'vocorum-sync' }).click()
@@ -79,7 +79,7 @@ test.skipIf(!behaviour)('a timer reads how often it runs and why its last run fa
   await p.context().close()
 }, 90_000)
 
-for (const theme of ['vocorum', 'og'] as const)
+for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the vocorum-sync page, ${theme} theme`, async () => {
     const p = await open(theme)
     await still(p, `timer-service-${theme}`)

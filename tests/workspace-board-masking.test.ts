@@ -267,6 +267,11 @@ test('what is masked: a value that could be a secret, after a name that is one, 
   const part = (n: number) => 'eyJ' + 'a'.repeat(n)
   expect(masked(`id ${part(20)}.${part(20)}.${'s'.repeat(20)} end\n`)).toBe('id [redacted] end\n')
   expect(masked(`${part(5000)}.${part(2000)}.${'s'.repeat(20)}\n`)).toBe('[redacted]\n')
+  // Encoded data is not read for key shapes: an inlined picture's base64 that holds one by chance
+  // stays as it is; a key in the text beside it is still masked.
+  const picture = `data:image/png;base64,${'iVBORw0+Kgo/'.repeat(100)}AKIAABCDEFGHIJKLMNOP${'Qk9+P/'.repeat(100)}`
+  expect(masked(`<img src="${picture}">\n`)).toBe(`<img src="${picture}">\n`)
+  expect(masked(`${'abc+/'.repeat(300)}AKIAABCDEFGHIJKLMNOP${'abc+/'.repeat(300)} AKIAABCDEFGHIJKLMNOP\n`)).toBe(`${'abc+/'.repeat(300)}AKIAABCDEFGHIJKLMNOP${'abc+/'.repeat(300)} [redacted]\n`)
   expect(masked(`key_${part(3)}${part(20)}.${part(20)}.${'s'.repeat(20)}.x\n`)).toBe('key_[redacted].x\n')
   // Trailing space is cut from a block's text as before, and only there.
   expect(parseBlock('diff', JSON.stringify({ path: 'a', patch: '\n\n+a  \n  +b \t\n \n' }))).toMatchObject({ block: { patch: '+a  \n  +b' } })

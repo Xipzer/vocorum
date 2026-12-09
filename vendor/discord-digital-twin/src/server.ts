@@ -1359,9 +1359,23 @@ export function createServer({
           availableTags = JSON.stringify(tags)
         }
         const applied = body.applied_tags !== undefined && isThread ? await appliedTags(prisma, channel.parentId, body.applied_tags) : undefined
+        // A guild channel moves to another category (or to none), as on Discord: the category
+        // must be one of the same guild. A thread's parent and a category's cannot change.
+        let parentId: string | null | undefined
+        if (body.parent_id !== undefined) {
+          if (isThread || channel.type === ChannelType.GuildCategory || !channel.guildId) throw invalidForm('parent_id', 'This channel cannot be moved to a category')
+          if (body.parent_id === null) parentId = null
+          else {
+            const category = await prisma.channel.findUnique({ where: { id: String(body.parent_id) }, select: { type: true, guildId: true } })
+            if (!category || category.type !== ChannelType.GuildCategory || category.guildId !== channel.guildId) throw invalidForm('parent_id', 'Category does not exist')
+            parentId = String(body.parent_id)
+          }
+        }
         await prisma.channel.update({
           where: { id: params.channel_id },
           data: {
+            ...(parentId !== undefined && { parentId }),
+            ...(body.position != null && !isThread ? { position: body.position } : {}),
             ...(availableTags !== undefined && { availableTags }),
             ...(applied !== undefined && { appliedTags: applied }),
             ...(body.name != null ? { name: body.name } : {}),

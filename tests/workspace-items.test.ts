@@ -115,6 +115,17 @@ test('what is refused: a secret in the text, a wrong type or id, another machine
   expect(secret.status).toBe(422)
   expect(await secret.text()).not.toContain('ghp_')
   expect(await items(thread.id)).toEqual([])
+  // A picture inlined as a data: URL, whose base64 holds a key shape by chance: it is not a secret.
+  // Across the 4 MB pieces the file is read in, a run cut at a piece's edge is judged whole.
+  const run = (n: number, mark = '') => 'iVBORw0+Kgo/'.repeat(Math.ceil(n / 12)).slice(0, n) + mark + 'Qk9+P/'.repeat(300)
+  const picture = `<img src="data:image/png;base64,${run(2000, 'AIzaSyA1234567890abcdefghijklmnopqrstuv')}">`
+  expect((await put(thread.id, 'inline-picture', `<p>Chart</p>${picture}`, html)).status).toBe(200)
+  const long = `<p>${'x'.repeat(4 * 1024 * 1024 - 1500)}</p><img src="data:image/png;base64,${run(5000, 'AKIAABCDEFGHIJKLMNOP')}">`
+  expect((await put(thread.id, 'long-picture', long, html)).status).toBe(200)
+  // A real key in the page's text beside such a picture is still found, even across a piece edge.
+  expect((await put(thread.id, 'leaky-picture', `${picture}<p>token: ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>`, html)).status).toBe(422)
+  const edge = `<p>${'x'.repeat(4 * 1024 * 1024 - 20)} ghp_abcdefghijklmnopqrstuvwxyz0123456789</p>`
+  expect((await put(thread.id, 'leaky-edge', edge, html)).status).toBe(422)
   expect((await put(thread.id, 'Bad_Id', '<p>x</p>', html)).status).toBe(400)
   expect((await put(thread.id, 'script', 'alert(1)', { 'content-type': 'text/javascript', 'x-ws-kind': 'doc' })).status).toBe(400)
   expect((await put(thread.id, 'page', '# not html', { 'content-type': 'text/markdown', 'x-ws-kind': 'html' })).status).toBe(400)
@@ -191,5 +202,68 @@ test('a page asks its agent: the click goes to the machine of the item alone, wh
   } finally {
     bot.off('interactionCreate', onBot)
     await other.destroy()
+  }
+}, 60_000)
+
+test('a Briefing: published as JSON and kept as its page; one Send per version reaches the agent and is kept', async () => {
+  const { answersPrompt, briefingPage, checkBriefing } = await import('../src/briefing.ts')
+  const thread = await session('briefing')
+  const json = { 'content-type': 'application/json', 'x-ws-kind': 'briefing' }
+  const spec = { title: 'Needs you', stats: [{ value: '3', label: 'landed today' }], sections: [
+    { title: 'Needs you', items: [
+      { id: 'land', title: '1. Colour picker: OK to land?', choices: [{ label: 'Land it', primary: true }, { label: 'I want changes' }] },
+      { id: 'panels', title: '2. Which panels do you use?', multi: ['Search', 'Pins'], free: true },
+    ] },
+    { title: 'Fixed and live', items: [{ id: 'send', title: 'Send button on the theme colour', badge: 'live on your hub', tone: 'ok' }] },
+  ] }
+  // Not a Briefing: refused with the reason, nothing kept.
+  const bad = await put(thread.id, 'status', JSON.stringify({ ...spec, sections: [] }), json)
+  expect(bad.status).toBe(400)
+  expect(await bad.text()).toContain('sections must have 1 to 12 entries')
+  expect(await items(thread.id)).toEqual([])
+  expect((await put(thread.id, 'status', '<p>x</p>', { 'content-type': 'text/html', 'x-ws-kind': 'briefing' })).status).toBe(400)
+  // Kept as the page that draws it with the kit, titled from the Briefing.
+  expect((await put(thread.id, 'status', JSON.stringify(spec), json)).status).toBe(200)
+  const [item] = await items(thread.id)
+  expect(item).toMatchObject({ id: 'status', kind: 'html', title: 'Needs you', v: 1 })
+  const checked = checkBriefing(spec)
+  if (!('briefing' in checked)) throw new Error(checked.invalid)
+  expect(await (await fetch(`${t.hub.localUrl}${item!.versions[0]!.url}`)).text()).toBe(briefingPage(checked.briefing, 'Needs you'))
+  expect(((await owner.json('/client/state')) as { features: string[] }).features).toContain('workspace-briefing')
+  await put(thread.id, 'status', JSON.stringify(spec), { 'content-type': 'application/json' }).then((r) => expect(r.status).toBe(400))
+  expect((await put(thread.id, 'status', JSON.stringify(spec), json)).status).toBe(200)
+
+  // The agent's side (Kimaki): read what was asked and turn it into one turn of the person.
+  const turns: string[] = []
+  const onBot = async (i: Interaction) => {
+    if (!i.isButton() || i.channelId !== thread.id) return
+    const asked = (await (await fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/actions/${i.customId.split(':')[3]}`, { headers: { authorization: `Bot ${token}` } })).json()) as { item: string; name: string; data: { text: string; answers: never } }
+    await fetch(`${t.hub.localUrl}/api/v10/interactions/${i.id}/${(i as ButtonInteraction).token}/callback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 6 }) })
+    if (asked.name === 'briefing') turns.push(answersPrompt({ item: asked.item, text: asked.data.text, answers: asked.data.answers }))
+  }
+  bot.on('interactionCreate', onBot)
+  const answers = [{ id: 'land', title: '1. Colour picker: OK to land?', state: 'answered', answer: 'Land it' }, { id: 'panels', title: '2. Which panels do you use?', state: 'open', answer: null }]
+  const text = 'Answers to Needs you (1 answered, 1 left open)\n1. Colour picker: OK to land?: Land it\nLeft open: 2. Which panels do you use?'
+  try {
+    const send = (v: number, picks: unknown, list: unknown = answers) =>
+      owner.fetch(`/client/threads/${thread.id}/workspace/status/actions`, { method: 'POST', json: { v, name: 'briefing', data: { briefing: 'briefing', picks, answers: list, text } } })
+    // An earlier version cannot send; a Send without every item's answer is refused.
+    expect((await send(1, { land: { choice: 'Land it' } })).status).toBe(409)
+    expect((await send(2, 'nope')).status).toBe(400)
+    expect((await send(2, { land: { choice: 'Land it' } }, [])).status).toBe(400)
+    const first = (await (await send(2, { land: { choice: 'Land it' } })).json()) as { result: string }
+    expect(first).toMatchObject({ result: 'done', sent: { v: 2, briefing: 'briefing', picks: { land: { choice: 'Land it' } }, answers, user_id: t.config.ownerUserId } })
+    await waitFor(() => turns.length === 1)
+    expect(turns[0]).toBe(`${text}\n\nWorkspace status: answers ${JSON.stringify({ answers })}`)
+    // Once sent from a version, that version shows it and sends no more; every device reads it.
+    expect((await send(2, { land: { choice: 'I want changes' } })).status).toBe(409)
+    expect((await items(thread.id))[0]!).toMatchObject({ answers: [{ v: 2, briefing: 'briefing', picks: { land: { choice: 'Land it' } }, answers, text }] })
+    // A newer version can change an answer: sent again, kept beside the first.
+    expect((await put(thread.id, 'status', JSON.stringify(spec), json)).status).toBe(200)
+    expect(((await (await send(3, { land: { choice: 'I want changes' } })).json()) as { result: string }).result).toBe('done')
+    expect(((await items(thread.id))[0] as unknown as { answers: Array<{ v: number }> }).answers.map((a) => a.v)).toEqual([2, 3])
+    expect(turns).toHaveLength(2)
+  } finally {
+    bot.off('interactionCreate', onBot)
   }
 }, 60_000)

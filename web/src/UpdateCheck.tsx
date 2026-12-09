@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { appInfo, invoke, native } from './native.ts'
 import { busy } from './busy.ts'
 import { Group, Item, Page, Switch } from './SettingsKit.tsx'
-import { ChangeList, HubUpdateGroup } from './HubUpdate.tsx'
+import { AppScreensGroup, ChangeList, HubUpdateGroup } from './HubUpdate.tsx'
 
 export const desktopUpdates = native && !/iPhone|iPad|Android/.test(navigator.userAgent)
 const requestUpdateCheck = () => window.dispatchEvent(new Event('vocorum-settings-update-check'))
@@ -176,5 +176,6 @@ export function UpdatesPage() {
   return <Page title="Updates" stacked>
     <HubUpdateGroup />
     {desktopUpdates && <AppUpdateGroup />}
+    <AppScreensGroup />
   </Page>
 }

@@ -3,6 +3,7 @@
 // are passed to the hub from Rust, so the page keeps its relative URLs and
 // never holds a credential. Nothing else is reachable.
 
+use std::time::Duration;
 use std::borrow::Cow;
 
 use tauri::http::{header, HeaderValue, Request, Response, StatusCode};
@@ -224,7 +225,10 @@ fn mime(path: &str) -> &'static str {
 // "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
 // "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor (photos.rs).
 // "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand; "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan"];
+// "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key; "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
+// "hub-fresh": hub_fresh renews the connections to the hub (after a network change or a return to the front); iOS also sends vocorum:network on a path change.
+// "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket"];
 #[cfg(not(target_os = "ios"))]
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
@@ -233,15 +237,25 @@ const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap",
 const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced"];
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
-/// there is none; "0.2.57-preview; macos" from a preview). Sent when the event socket opens (events.rs).
+/// there is none; "0.2.57-preview; macos" from a preview), then which UI it draws: "ui <12 hex>
+/// built-in" or "ui <12 hex> bundle <seq>" (none from a build of working files). Sent when the event
+/// socket opens (events.rs); the hub compares it with the UI it serves (its Updates page).
 pub fn app_label(app: &AppHandle) -> String {
   // A preview (an A/B slot, Vocorum Live) says the version it was built beside, marked, so the hub
   // does not take it for a device that is behind.
   let version = format!("{}{}", app.package_info().version, if crate::PREVIEW { "-preview" } else { "" });
-  match build_number() {
+  let mut label = match build_number() {
     Some(build) => format!("{version}; build {build}; {}", std::env::consts::OS),
     None => format!("{version}; {}", std::env::consts::OS),
+  };
+  let short = |commit: &str| commit.chars().take(12).collect::<String>();
+  let bundle = app.try_state::<State>().and_then(|state| Some((state.bundles.running()?, state.bundles.running_commit()?)));
+  match (bundle, option_env!("VOCORUM_UI_COMMIT")) {
+    (Some((seq, commit)), _) => label.push_str(&format!("; ui {} bundle {seq}", short(&commit))),
+    (None, Some(commit)) => label.push_str(&format!("; ui {} built-in", short(commit))),
+    (None, None) => {}
   }
+  label
 }
 
 #[cfg(target_os = "ios")]
@@ -311,13 +325,12 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
     }
     return json_error(StatusCode::UNAUTHORIZED, "Not signed in");
   }
-  // Signing out keeps the device key: the user signs in again with one click.
+  // Log Out: this device leaves the hub (revoked there, its keys gone); it pairs again with a code.
   if path == "/client/auth/logout" {
-    if let Some(token) = hub.forget_token().await {
-      let _ = hub.http.post(hub.url("/client/auth/logout")).bearer_auth(token).json(&serde_json::json!({})).send().await;
-    }
-    state.set_signed_out(app, true).await;
-    return reply(StatusCode::OK, "application/json", &br#"{"ok":true}"#[..]);
+    return match crate::leave(&state).await {
+      Ok(()) => reply(StatusCode::OK, "application/json", &br#"{"ok":true}"#[..]),
+      Err(error) => json_error(StatusCode::INTERNAL_SERVER_ERROR, &error),
+    };
   }
   if path.starts_with("/client/auth/") && path != "/client/auth/status" {
     return json_error(StatusCode::NOT_FOUND, "Not found");
@@ -338,7 +351,27 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
       }
     }
   }
-  let response = match hub.send(method, &path_and_query, headers, request.into_body()).await {
+  // The launch's own asks (status, then the state) have an overall limit: one that does not answer in
+  // 5 s is most likely on a connection that died with a network change, so the connections are
+  // renewed and it is asked once more at once, instead of waiting ~25 s for TCP to give up.
+  let launch = method == reqwest::Method::GET && (path == "/client/auth/status" || path == "/client/state");
+  let body = request.into_body();
+  let sent = if launch {
+    match tokio::time::timeout(Duration::from_secs(5), hub.send(method.clone(), &path_and_query, headers.clone(), body.clone())).await {
+      Ok(Ok(response)) => Ok(response),
+      Ok(Err(HubError::Removed(m))) => Err(HubError::Removed(m)),
+      _ => {
+        let _ = state.refresh(app).await;
+        let hub = state.hub().unwrap_or(hub);
+        tokio::time::timeout(Duration::from_secs(10), hub.send(method, &path_and_query, headers, body))
+          .await
+          .unwrap_or_else(|_| Err(HubError::Unreachable("Can't reach the hub. Check the connection and try again.".into())))
+      }
+    }
+  } else {
+    hub.send(method, &path_and_query, headers, body).await
+  };
+  let response = match sent {
     Ok(response) => response,
     Err(HubError::Removed(message)) => {
       eprintln!("[vocorum] sign-in refused: {message}");

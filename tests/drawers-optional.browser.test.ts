@@ -91,13 +91,13 @@ test.skipIf(!behaviour)('the Activity column opens from its button, is kept acro
   }
 }, 120_000)
 
-test.skipIf(!behaviour)('Scheduled opens from its rail icon, is kept across a reload, and once closed stays closed on a wider window', async () => {
+test.skipIf(!behaviour)('Scheduled opens from its user panel button, is kept across a reload, and once closed stays closed on a wider window', async () => {
   for (const width of [1440, 2560]) {
     const p = await f.page({ width, height: 1200 })
     await f.go(p, '#/inbox')
     await p.locator('.mentions-page').waitFor()
     expect(await scheduled(p).count()).toBe(0)
-    await p.getByRole('navigation', { name: 'Servers' }).locator('.rail-global[aria-label^="Scheduled"]').click()
+    await p.locator('.user-panel > .scheduled-button').click()
     await scheduled(p).waitFor()
     await p.reload()
     await scheduled(p).waitFor()

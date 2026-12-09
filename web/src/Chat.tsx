@@ -3,7 +3,7 @@
 
 import { developerMode } from './developer.ts'
 import { isMac } from './columns.ts'
-import { memo, Profiler, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createContext, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { wasTitle } from './thread-names.ts'
@@ -15,6 +15,8 @@ import { Components, unshown, type Interact } from './components.tsx'
 import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
+import { JobCard, JobLines } from './JobCard.tsx'
+import { live, useJobFor, useJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
@@ -22,12 +24,13 @@ import { keepsHead } from './queue.ts'
 import { deliveryOf } from './busy-contract.ts'
 import { Markdown, toolKind, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
-import { isModelReceipt, modelReceipt, switchedLine } from './ModelBadge.tsx'
+import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, type Gap, mentionTotal, sessionCounts } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
 import { FirstSteps } from './FirstSteps.tsx'
+import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { extensions } from './extensions.tsx'
 import { renamer, renameThread } from './RenameThread.tsx'
@@ -68,6 +71,10 @@ const IS_VOICE = 1 << 13
 const LOADING = 1 << 7
 // Discord gives up on a deferred reply when its interaction token expires.
 const DEFER_TTL_MS = 15 * 60_000
+const NO_IDS: ReadonlySet<string> = new Set()
+// The interactions whose reply opens its own picker: a command run by a control standing in for it.
+type ReplyPicker = { opens: (interactionId: string) => boolean; opened: (interactionId: string) => void }
+const ReplyPickerContext = createContext<ReplyPicker>({ opens: () => false, opened: () => {} })
 const SPEEDS = [1, 1.5, 2]
 
 // Discord's voice message, in its pill: a round play button in the accent, bars from the waveform
@@ -646,6 +653,11 @@ const MessageItem = memo(function MessageItem({
   const embeds = (message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
   const used = message.interaction_metadata ?? message.interaction
   const usedName = message.interaction_metadata?.name ?? message.interaction?.name
+  // The reply to a command a control ran for him: its picker opens by itself, once.
+  const replyPicker = useContext(ReplyPickerContext)
+  const usedId = used?.id
+  const opensPicker = Boolean(usedId && replyPicker.opens(usedId))
+  const pickerOpened = useMemo(() => (opensPicker ? () => replyPicker.opened(usedId!) : undefined), [opensPicker, usedId, replyPicker.opened])
   const receipt = message.author.bot && usedName === 'model' && !message.components?.length ? modelReceipt(message.content, switched && switchedLine(switched.content)) : null
   // Kimaki's permission prompt shows as an approval card.
   const ask = message.author.bot ? parsePermission(message.content) : null
@@ -665,6 +677,8 @@ const MessageItem = memo(function MessageItem({
   const clicked = clickedLabel(message)
   const attachments = components ? (v2 ? [] : unshown(message.attachments, components)) : message.attachments
   const spoken = Boolean((message.flags ?? 0) & IS_VOICE)
+  // A long job's live card, in the place of the bot's text bar for it (jobs.ts).
+  const job = useJobFor(channelId, message.id)
   const silent = Boolean((message.flags ?? 0) & SUPPRESS_NOTIFICATIONS)
   const thinking = message.author.bot && Boolean((message.flags ?? 0) & LOADING)
   const recording = spoken ? recordingOf(message) : undefined
@@ -722,6 +736,8 @@ const MessageItem = memo(function MessageItem({
       at,
       title: name,
       headless: true,
+      // Discord's stands with its top 40% down the screen (measured on its iPhone app: 382 of 956pt).
+      half: { shown: 0.6 },
       lead: (finish) => [
         ...menuQuick().map((emoji) => (
           <button key={emoji} className={`sheet-quick${mineOn(emoji) ? ' on' : ''}`} onClick={() => finish(() => (rememberEmoji(emoji), toggle(emoji)))} aria-pressed={mineOn(emoji)} aria-label={`React ${emoji}`}>
@@ -951,7 +967,7 @@ const MessageItem = memo(function MessageItem({
             <div className="subtext">Esc to cancel, Enter to save</div>
           </div>
         ) : (
-          message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
+          job ? <JobCard job={job} /> : message.workspace ? <WorkspaceCard threadId={channelId} {...message.workspace} /> : spoken ? (message.content && <div className="voice-transcript">{message.content}</div>) : ask ? <PermissionCard ask={ask} components={message.components} interact={interact} /> : resume ? <ResumeRow content={message.content} controls={resume.controls} ctx={ctx} interact={interact} /> : clicked !== null ? (
             <ClickedMarker label={clicked} style={message.clicked_style} at={message.edited_timestamp ?? null} />
           ) : !v2 && !onlyEmbedLink(message.content, embeds) && (receipt || (settled ? <><SettledWait wait={settled} ctx={ctx} />{settledRest && <Markdown text={settledRest} ctx={ctx} runFooter />}</> : <Markdown text={message.content} ctx={ctx} runFooter={message.author.bot} />))
         )}
@@ -974,7 +990,7 @@ const MessageItem = memo(function MessageItem({
             ))}
           </div>
         )}
-        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} />}
+        {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
         {components && unanswered && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
@@ -1143,10 +1159,13 @@ const snowflakeDate = (id: string) => new Date(Number((BigInt(id) >> 22n) + 1420
 export function SearchField({ onSearch, guildId }: { onSearch: () => void; guildId?: string | null }) {
   const guild = useStore((d) => (guildId ? (store.guilds().find((g) => g.id === guildId)?.name ?? (d.state?.guild.id === guildId ? d.state.guild.name : null)) : null))
   return (
-    <button className="search-field desk-only" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? '⌘F' : 'Ctrl F'})`}>
-      <span className="search-label">{guild ? `Search ${guild}` : 'Search'}</span>
-      <Icon name="search" size={16} />
-    </button>
+    // The search panel puts its field over this one while it is open (SearchPage.tsx).
+    <div className="header-search desk-only">
+      <button className="search-field" onClick={onSearch} aria-label="Search messages" title={`Search (${isMac ? '⌘F' : 'Ctrl F'})`}>
+        <span className="search-label">{guild ? `Search ${guild}` : 'Search'}</span>
+        <Icon name="search" size={16} />
+      </button>
+    </div>
   )
 }
 
@@ -1388,6 +1407,8 @@ function WorkingTitle({ channelId, children }: { channelId: string; children: Re
 function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; scheduled: number; onJump?: (messageId: string) => void }) {
   const work = useWork(channelId)
   const offered = useDeliveryOffered(channelId)
+  // A long job running here keeps its progress in view as the chat moves on (jobs.ts); a click goes to its card.
+  const jobs = useJobs(channelId)
   const said = work.names.length > 0 && (
     <>
       {work.busy ? <WorkingDots /> : <span className="busy-dot" />}
@@ -1396,7 +1417,13 @@ function FooterStatus({ channelId, scheduled, onJump }: { channelId: string; sch
       </span>
     </>
   )
-  const line = said ? <div className="footer-line">{said}</div> : scheduled > 0 ? (
+  const running = jobs.some(live)
+  const line = said || running ? (
+    <div className="footer-line">
+      {said}
+      <JobLines jobs={jobs} onJump={onJump} />
+    </div>
+  ) : scheduled > 0 ? (
     <div className="footer-line">
       <button className="link-button scheduled-link num" onClick={() => sessionActions.scheduled?.(channelId)}>
         <Icon name="clock" size={14} />
@@ -1816,6 +1843,31 @@ export function Chat({
     else if (!result.acknowledged) setToast("The bot didn't answer. Try again, or type your reply.")
   }
 
+  // A slash command's answer, typed in the box or run by a control that stands in for it.
+  const commandResult = (result: InteractionResult, name: string) => {
+    if (result.acknowledged && (result.type === 4 || result.type === 5)) setReceipts((rows) => [...rows.slice(-4), { id: result.interactionId, name, channelId: channel.id }])
+    onResult(result)
+  }
+
+  // A control that stands in for a bot command (the model chip for /model) runs it here, as if
+  // typed. The reply names the interaction; its first usable menu opens by itself (ReplyPicker).
+  const [opensReply, setOpensReply] = useState<ReadonlySet<string>>(NO_IDS)
+  const runCommand = async (name: string) => {
+    try {
+      const result = await api.command(channel.id, name, [])
+      if (!result.acknowledged) return setToast(`The bot did not acknowledge /${name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)
+      setOpensReply((ids) => new Set(ids).add(result.interactionId))
+      commandResult(result, name)
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const pickerOpened = useCallback((id: string) => setOpensReply((ids) => { const next = new Set(ids); next.delete(id); return next }), [])
+  const replyPicker = useMemo<ReplyPicker>(() => ({
+    opens: (id) => opensReply.has(id) && Date.now() - new Date(snowflakeDate(id)).getTime() <= DEFER_TTL_MS,
+    opened: pickerOpened,
+  }), [opensReply, pickerOpened])
+
   // Scroll to a message, loading older pages until it is there (search, pins, replies).
   // One jump at a time: it ends when another starts or the chat closes.
   const jump = async (id: string) => {
@@ -1931,8 +1983,14 @@ export function Chat({
 
   // Row callbacks that never change identity, so a memoised row skips redrawing when
   // nothing it shows has changed. They call the latest versions of these functions.
-  const latest = useRef({ jump, onResult, start: selection.start })
-  latest.current = { jump, onResult, start: selection.start }
+  const latest = useRef({ jump, onResult, start: selection.start, runCommand })
+  latest.current = { jump, onResult, start: selection.start, runCommand }
+  const commandNames = useStore(() => store.commandsFor(channel.id).map((c) => c.name).join(' ')).split(' ')
+  const hasModel = commandNames.includes('model'), hasVariant = commandNames.includes('model-variant')
+  const modelChange = useMemo<ModelChange>(() => ({
+    model: hasModel ? () => latest.current.runCommand('model') : undefined,
+    effort: hasVariant ? () => latest.current.runCommand('model-variant') : undefined,
+  }), [hasModel, hasVariant])
   const facts = useRowFacts(channel.id)
   const rowJump = useCallback((id: string) => void latest.current.jump(id), [])
   const rowResult = useCallback((result: InteractionResult, messageId: string) => latest.current.onResult(result, messageId), [])
@@ -1944,6 +2002,8 @@ export function Chat({
   }
 
   return (
+    <ModelChangeContext.Provider value={modelChange}>
+    <ReplyPickerContext.Provider value={replyPicker}>
     <section ref={selection.pane} role={split ? undefined : 'main'} className={`chat${split ? ' split' : ''}${adminHere ? ' admin' : ''}${selection.picked ? ' picking' : ''}`} style={{ '--wall': adminHere ? '245 166 35' : wallHue(project.name ?? '') } as CSSProperties} onKeyDownCapture={(e) => {
       // An open menu or dialog is the top layer and had Escape before this (layers.ts).
       if (e.key === 'Escape' && selection.picked) {
@@ -1961,7 +2021,7 @@ export function Chat({
         {!split && <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
           <Icon name="back" size={22} className="phone-only" />
           <Icon name="sidebar" size={20} className="desk-only-icon" />
-          {elsewhere > 0 && <span className="back-badge num" aria-label={`${elsewhere} waiting for you elsewhere`}>{elsewhere > 99 ? '99+' : elsewhere}</span>}
+          <CountBadge count={elsewhere} className="back-badge" label={`${elsewhere} waiting for you elsewhere`} />
         </button>}
         <div className="chat-titles">
           {renaming !== null ? (
@@ -2004,7 +2064,7 @@ export function Chat({
                     <DmAvatar channel={channel} size="inline" />
                   </span>
                 ) : (
-                  <Icon name={isThread ? 'threadCrumb' : 'hash'} size={isThread ? 20 : 18} className="title-icon" />
+                  <Icon name={isThread ? 'threadCrumb' : channel.type === 5 ? 'megaphone' : 'hash'} size={isThread ? 20 : 18} className="title-icon" />
                 )}
                 <span className="title-text"><E>{title}</E></span>
                 {/* A phone's header, as Discord's: "# motion-test ›", a tap opens the options. */}
@@ -2191,7 +2251,7 @@ export function Chat({
           {entry && !entry.hasMore && !dm && !split?.headless && (
             <div className="channel-start">
               <span className="start-icon">
-                <Icon name={isThread ? 'thread' : 'hash'} size={28} />
+                <Icon name={isThread ? 'thread' : channel.type === 5 ? 'megaphone' : 'hash'} size={28} />
               </span>
               <h2>{isThread ? title : `Welcome to #${title}!`}</h2>
               <p>
@@ -2203,7 +2263,8 @@ export function Chat({
               {/* Discord's "Edit Channel", for who may manage it. */}
               {!isThread && can(P.MANAGE_CHANNELS, channel) && (
                 <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
-                  <Icon name="pencil" size={14} /> Edit Channel
+                  {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
+                  <Icon name="pencil" size={14} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
                 </button>
               )}
               {firstRun && !isThread && (
@@ -2347,10 +2408,7 @@ export function Chat({
               replyPing={replyPing}
               onReplyPing={setReplyPing}
               onCancelReply={() => setReplyTo(null)}
-              onResult={(result, name) => {
-                if (result.acknowledged && (result.type === 4 || result.type === 5)) setReceipts((rows) => [...rows.slice(-4), { id: result.interactionId, name, channelId: channel.id }])
-                onResult(result)
-              }}
+              onResult={commandResult}
               onError={setToast}
             />
           </Profiler>
@@ -2358,5 +2416,7 @@ export function Chat({
       )}
       {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </section>
+    </ReplyPickerContext.Provider>
+    </ModelChangeContext.Provider>
   )
 }
