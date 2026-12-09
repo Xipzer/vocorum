@@ -1,0 +1,114 @@
+/* Ash: Discord's Ash colour scheme (the grey dark), 1:1. Every value is measured from Discord's
+   own colour tokens for this theme (the parity tables), not remembered. The tokens are those of
+   the OG theme, in the same order; only their values change. Vocorum's own signals keep their
+   meaning: working stays pink, waiting takes the brand blurple. */
+:root[data-theme='ash'] {
+  /* The browser bar and the installed app's title colour: the frame's (--bg-0). */
+  --theme-color: #2c2d32;
+  /* Surfaces: the frame (rail, list, title bar), the chat, raised cards and popouts. */
+  --bg-0: #2c2d32;
+  --bg-1: #2c2d32;
+  --bg-2: #323339;
+  --bg-3: #393a41;
+  --bg-4: #3f4048;
+  --sheet: #3c3d45;
+  --group: #36373e;
+  --group-line: #414248;
+  /* A voice message's pill as Discord draws it: #3e3f45 with a #494a50 edge, the speed key #494a50. */
+  --voice-pill: #3e3f45;
+  --voice-pill-line: #494a50;
+  --voice-key: #494a50;
+  /* State fills over any surface: list hover #393a3f and selected #414248 on #2c2d32,
+     message and member hover #3e3f45 on #323339, menu hover #474850 on #3c3d45. */
+  --fill-hover: rgb(151 151 159 / 0.122);
+  --fill-selected: rgb(151 151 159 / 0.2);
+  --fill-press: rgb(151 151 159 / 0.161);
+  --fill-control-hover: rgb(151 151 159 / 0.161);
+  --fill-control-press: rgb(151 151 159 / 0.2);
+  --fill-menu-hover: rgb(151 151 159 / 0.122);
+  --fill-row-hover: rgb(151 151 159 / 0.122);
+  /* Rules: the frame #393a3f, chat-side rules #3e3f45, cards #44454c, menus #474850. */
+  --line: #393a3f;
+  --line-strong: #3e3f45;
+  --line-card: #44454c;
+  --line-raised: #474850;
+  --spine: #595a63;
+  /* Text: strong #ffffff, body #f3f3f4, icons and quotes #c5c6ca, secondary #abacb2,
+     muted #999aa1 (channel names, categories), timestamps #9d9ea5. */
+  --text-strong: #ffffff;
+  --text: #f3f3f4;
+  --text-muted: #c5c6ca;
+  --text-faint: #abacb2;
+  --text-quiet: #999aa1;
+  --danger-text: #ffa09b;
+  /* Brand and signals. */
+  --accent: #5865f2;
+  --accent-rgb: 88 101 242;
+  --accent-ink: #ffffff;
+  --on-accent: #ffffff;
+  --on-ok: #ffffff;
+  --busy: var(--pink);
+  --busy-rgb: 255 46 136;
+  --link: #76aff6;
+  --ok: #3d9e60;
+  --success-button: #008545;
+  --success-ring: #0c8950;
+  --danger: #d22d39;
+  --danger-fill: #d22d39;
+  --warn: #ffcb6e;
+  /* Role colours Discord gives their own value (Vocorum derives these from the tokens above). */
+  --frame-line: #393a3f;
+  --rail-active-ink: #ffffff;
+  --selected-thread-text: var(--text-strong);
+  --menu-bg: #3c3d45;
+  --float-bg: #393a41;
+  --float-well: #323339;
+  --float-line: #44454c;
+  --popout-line: #3d3e45;
+  --tip-text: #f3f3f4;
+  --toolbar-line: #3e3f45;
+  --card-surface: #393a41;
+  --card-surface-line: #44454c;
+  --panel-bg: #36373e;
+  --panel-line: #3a3b42;
+  --panel-sub: #abacb2;
+  --composer-bg: #393a41;
+  --composer-line: #3d3e45;
+  --composer-focus-line: #44454c;
+  --composer-placeholder: #6d6f78;
+  --search-bg: #2e2f35;
+  --search-line: #43444a;
+  --search-text: #a4a5ab;
+  --select-bg: #2e2f35;
+  --select-line: #43444a;
+  --switcher-field-bg: #35353c;
+  --switcher-field-line: #484950;
+  --time-text: #9d9ea5;
+  --members-head: #999aa1;
+  --code-bg: #353748;
+  --code-line: #494a59;
+  --quote-bar: #595a63;
+  --mention-bg: rgb(88 101 242 / 0.239);
+  --mention-text: #cdd7ff;
+  --needs-bg: rgb(248 163 0 / 0.0784);
+  --needs-bar: #fcb529;
+  --mention-bg: rgb(248 163 0 / 0.0784);
+  --mention-bar: #f0b232;
+  --highlight-bg: rgb(88 101 242 / 0.161);
+  --new-line: #d22d39;
+  --pill-bg: #3f4048;
+  --pill-line: #515159;
+  --thread-count: #76aff6;
+  --button-fill: rgb(151 151 159 / 0.122);
+  --settings-bg: #36373e;
+  --settings-rule: #616169;
+  --settings-nav-rule: #393a3f;
+  --settings-side: #323339;
+  --field-bg: #323339;
+  --field-line: #46474e;
+  --switch-off: #2f3036;
+  --switch-line: #44454b;
+  --scrollbar: #767780;
+  --scrollbar-active: #7d7e87;
+  --radio-ring: #c5c6ca;
+}

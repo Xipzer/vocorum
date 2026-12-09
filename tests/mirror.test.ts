@@ -193,7 +193,7 @@ test('import: attachments are copied to the hub, and imported history is read fo
 test('a machine names its Discord bot; imported users and guilds get their Discord pictures', async () => {
   const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
   expect((await put('/machine-bot', { discord_user_id: '960000000000000001', name: 'Desktop PC' })).status).toBe(200)
-  expect((await phone.json('/client/state')).machine_bots).toEqual({ desktop: { discord_user_id: '960000000000000001', name: 'Desktop PC' } })
+  expect((await phone.json('/client/state')).machine_bots).toEqual({ desktop: { discord_user_id: '960000000000000001', name: 'Desktop PC', color: null } })
   const admin = (path: string, body: Buffer) => fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': 'application/octet-stream' }, body })
   expect((await admin('avatars/960000000000000001', PNG)).status).toBe(200)
   expect((await phone.fetch('/client/avatars/960000000000000001')).headers.get('content-type')).toBe('image/png')

@@ -67,6 +67,23 @@ extension PhotosPlugin {
     return ("image", image.identifier, (stem ?? "photo") + "." + ext)
   }
 
+  // A picked picture for the page's editor: upright, its longer side at most `longest` pixels.
+  static func pickedPicture(_ picked: Picked, longest: CGFloat, done: @escaping (Data?) -> Void) {
+    _ = picked.provider.loadFileRepresentation(forTypeIdentifier: picked.type) { url, _ in
+      guard let url = url, let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return done(nil) }
+      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+      let w = (props?[kCGImagePropertyPixelWidth] as? CGFloat) ?? longest
+      let h = (props?[kCGImagePropertyPixelHeight] as? CGFloat) ?? longest
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: min(longest, max(w, h)),
+      ]
+      guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return done(nil) }
+      done(UIImage(cgImage: image).jpegData(compressionQuality: 0.92))
+    }
+  }
+
   // A thumbnail of a picked file whose shorter side is `side` pixels.
   static func pickedThumb(_ picked: Picked, side: CGFloat, done: @escaping (Data?) -> Void) {
     _ = picked.provider.loadFileRepresentation(forTypeIdentifier: picked.type) { url, _ in

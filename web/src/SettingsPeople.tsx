@@ -13,7 +13,7 @@ import { Icon } from './icons.tsx'
 import { bits, can, P, PERMISSION_GROUPS } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, THREAD_TYPES, usePresence } from './store.ts'
-import { Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 
 const fmtTime = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
@@ -141,20 +141,8 @@ function RoleEditor({ state, ctx, role, onBack }: { state: HubState; ctx: GuildC
         {!everyone && (
           <Group title="Display">
             <TextSetting label="Role name" value={role.name} max={100} disabled={!editable} onSave={(v) => api.patchRole(ctx.guild.id, role.id, { name: v }).then(apply)} />
-            <Item label="Role colour" note="Members show in the colour of their highest coloured role.">
-              <div className="settings-actions">
-                <input className="settings-color" type="color" disabled={!editable} value={color ?? current ?? '#a3a3ae'} aria-label="Role colour" onChange={(e) => setColor(e.target.value)} />
-                {color !== null && color !== current && (
-                  <button className="button medium success" onClick={() => (patch({ color: parseInt(color.slice(1), 16) }), setColor(null))}>
-                    Save colour
-                  </button>
-                )}
-                {current && editable && (
-                  <button className="button medium" onClick={() => (patch({ color: 0 }), setColor(null))}>
-                    No colour
-                  </button>
-                )}
-              </div>
+            <Item stack label="Role colour" note="Members use the colour of the highest role they have on the roles list.">
+              <ColourChoice label="Role colour" value={color ?? current} disabled={!editable} onChange={(c) => (setColor(c), patch({ color: c ? parseInt(c.slice(1), 16) : 0 }))} />
             </Item>
             <Item label="Show members separately" note="List people with this role in their own group in the member list.">
               <Switch label="Show members separately" checked={role.hoist} disabled={!editable} onChange={(v) => patch({ hoist: v })} />
@@ -478,12 +466,21 @@ export function MembersPage({ state }: { state: HubState }) {
   const ctx = useGuild(state)
   const user = (id: string) => state.users.find((u) => u.id === id)
   const sorted = [...ctx.members].sort((a, b) => Number(b.user_id === ctx.guild.owner_id) - Number(a.user_id === ctx.guild.owner_id) || nameOf(user(a.user_id)).localeCompare(nameOf(user(b.user_id))))
+  // Discord's Search Members: by display name or username.
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const shown = q ? sorted.filter((m) => { const u = user(m.user_id); return [u?.global_name, u?.username, m.nick].some((n) => n?.toLowerCase().includes(q)) }) : sorted
   return (
     <Page title="Members">
       {ctx.canServer && <InvitePerson ctx={ctx} state={state} />}
       <Group title={`Members · ${sorted.length}`}>
+        <label className="settings-search settings-members-search">
+          <Icon name="search" size={16} />
+          <input type="search" value={query} placeholder="Search members" aria-label="Search members" onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {q && shown.length === 0 && <p className="settings-search-empty">No members match.</p>}
         <div className="settings-list">
-          {sorted.map((m) => (
+          {shown.map((m) => (
             <MemberRow key={m.user_id} state={state} ctx={ctx} member={m} />
           ))}
         </div>

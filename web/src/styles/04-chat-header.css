@@ -7,19 +7,22 @@
   min-height: 0;
   position: relative;
   /* One backdrop for the whole chat, so the floating composer sits on it too. The gradient
-     is the top layer, over the dots; each is a device setting (Settings > Appearance). */
-  --chat-gradient: radial-gradient(900px 520px at 100% 0%, rgb(var(--wall) / 0.1), transparent 70%);
+     is the top layer, over the dots; each is a device setting on every theme (Settings >
+     Appearance). Until he chooses, the Vocorum theme shows its gradient and other themes neither. */
+  --chat-gradient: none;
   --chat-dots: none;
   background:
     var(--chat-gradient),
     var(--chat-dots) 0 0 / 22px 22px,
     var(--bg-2);
 }
+/* The dots take the theme's own ink, so they show on a light theme as on a dark one. */
 :root[data-dots='on'] .chat {
-  --chat-dots: radial-gradient(circle at 1px 1px, rgb(255 255 255 / 0.045) 1px, transparent 1.5px);
+  --chat-dots: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text-strong) 4.5%, transparent) 1px, transparent 1.5px);
 }
-:root[data-gradient='off'] .chat {
-  --chat-gradient: none;
+:root:not([data-theme]):not([data-gradient='off']) .chat,
+:root[data-gradient='on'] .chat {
+  --chat-gradient: radial-gradient(900px 520px at 100% 0%, rgb(var(--wall) / 0.1), transparent 70%);
 }
 .chat.no-channel {
   align-items: center;

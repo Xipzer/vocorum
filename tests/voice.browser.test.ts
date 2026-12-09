@@ -579,13 +579,13 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
         .concat([pill.left === 16, innerWidth - pill.right === 16, pill.height === 58])
     })
     expect(inside).toEqual([true, true, true, true, true, true])
-    // Send is the go green with a white glyph, whichever the accent, cyan or pink.
+    // Send takes the theme's accent with a white glyph, whichever the accent, cyan or pink.
     for (const tone of ['cyan', 'pink']) {
       const look = () => page.evaluate((tone) => {
         if (tone === 'pink') document.documentElement.dataset['accent'] = 'pink'
         else delete document.documentElement.dataset['accent']
         const probe = document.createElement('i')
-        probe.style.cssText = 'background: var(--success-button); color: #fff'
+        probe.style.cssText = 'background: var(--accent); color: #fff'
         document.body.append(probe)
         const want = [getComputedStyle(probe).backgroundColor, getComputedStyle(probe).color]
         probe.remove()

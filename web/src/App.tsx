@@ -61,7 +61,9 @@ import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
 import { drawn, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
+import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
+import { haptic } from './haptics.ts'
 
 export function applyAccent(accent: string | null) {
   if (accent === 'pink') document.documentElement.dataset['accent'] = 'pink'
@@ -274,6 +276,14 @@ function UserPanel({ state }: { state: HubState }) {
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [open])
+  // A long press on himself: his status at once, as Discord's (NAV0197). A tap is as before.
+  const statusPress = usePress(() => setStatusSheet({
+    title: 'Set Status',
+    groups: [[
+      ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.say) })),
+    ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', icon: 'smile' as const, run: () => setCustomOpen(true) }]],
+  }))
+  const [statusSheet, setStatusSheet] = useState<SheetSpec | null>(null)
   const pick = (value: string) => {
     setAccent(value)
     localStorage.setItem('accent', value)
@@ -281,7 +291,7 @@ function UserPanel({ state }: { state: HubState }) {
   }
   return (
     <div className="user-panel" ref={panel}>
-      <button ref={trigger} className="user-panel-me" onClick={() => {
+      <button ref={trigger} className="user-panel-me" {...statusPress} onClick={() => {
         if (isPhone() && me) return setSelf(selfSheet(me, {
           onCustom: () => setCustomOpen(true),
           settings: () => sessionActions.settings?.(),
@@ -301,6 +311,7 @@ function UserPanel({ state }: { state: HubState }) {
           <small>{custom?.text ?? (status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>
       </button>
+      {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusSheet(null)} />, document.body)}
       <InboxButton />
       <ServicesButton />
       <HubUpdateBadge />
@@ -524,6 +535,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
     let on = false
     let base = 0
     let fling = { x: 0, t: 0, v: 0 }
+    let past = false
     const root = document.documentElement
     const parts = () => [document.querySelector<HTMLElement>('.sidebar.open'), document.querySelector<HTMLElement>('.app > .chat')] as const
     const sideways = (el: Element | null) => {
@@ -534,6 +546,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       const t = e.target instanceof Element ? e.target : null
       start = e.touches.length === 1 && t?.closest('.sidebar.open') && !t.closest('input, textarea, .sheet-layer, .overlay, [data-swipe="off"]') && !sideways(t) && parts()[1] ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : null
       dx = 0
+      past = false
       on = false
       fling = { x: start?.x ?? 0, t: Date.now(), v: 0 }
     }
@@ -553,6 +566,9 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       }
       dx = Math.min(-1, x - base)
       e.preventDefault()
+      // A light tap as the finger passes the point where letting go would go through, either way.
+      const passed = -dx > window.innerWidth / 2
+      if (passed !== past) { past = passed; haptic('light') }
       if (motion() === 'auto') return
       const [list, chat] = parts()
       if (!list || !chat) return
@@ -608,6 +624,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     let dx = 0
     let still = false
     let fling = { x: 0, t: 0, v: 0 }
+    let past = false
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
     const page = () => document.querySelector<HTMLElement>('main > .chat, .app > .chat, section.chat')
@@ -640,6 +657,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       const at = panel(e.target)
       const pushed = at?.matches('.side-panel:not(.members-panel, .with-action, .popout)') && panelShut.has(at)
       if (e.touches.length !== 1 || skip(e.target) || (at && !at.matches('.members-panel') && !pushed) || (listed && !pushed)) return void (start = null)
+      past = false
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
       fling = { x: start.x, t: start.t, v: 0 }
       side = at instanceof HTMLElement ? at : null
@@ -672,6 +690,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       }
       dx = mode === 'members' ? Math.min(-1, x) : Math.max(1, x + base)
       e.preventDefault()
+      // A light tap as the finger passes the point where letting go would go through, either way.
+      const passed = Math.abs(dx) > window.innerWidth / 2
+      if (passed !== past) { past = passed; haptic('light') }
       if (still) return
       if (mode === 'panel') {
         const below = under()
@@ -1386,7 +1407,9 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     <div ref={dockRef} className={`list-pill-dock ${edge}`}>
       {kind && (
         <button ref={pillRef} className={`list-pill ${kind}`} onClick={() => target.current?.scrollIntoView({ block: 'center', behavior: motion() })}>
-          {kind === 'mentions' ? 'New mentions' : 'New unreads'}
+          <span className="pill-words">{kind === 'mentions' ? 'New mentions' : 'New unreads'}</span>
+          {/* A phone, as Discord's iPhone list: "NEW" and an arrow the way they lie (NAV0252). */}
+          <span className="pill-short" aria-hidden="true">NEW <Icon name="down" size={12} className={edge === 'top' ? 'up' : undefined} /></span>
         </button>
       )}
     </div>
@@ -1820,6 +1843,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
   const mentions = useStore((d) => d.mentions)
   const held = useStore((d) => d.held)
   const machines = useStore((d) => d.machines)
+  const favourites = useStore((d) => d.favourites)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const q = query.trim().toLowerCase()
@@ -1828,7 +1852,12 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
     .filter(isDm)
     .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
     .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
-    .sort((a, b) => (snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1))
+    // Favourites first, in the order they were added, as Discord's (NAV0285); then by the newest message.
+    .sort((a, b) => {
+      const fa = favourites.indexOf(a.c.id), fb = favourites.indexOf(b.c.id)
+      if (fa >= 0 || fb >= 0) return fa < 0 ? 1 : fb < 0 ? -1 : fa - fb
+      return snowflakeGt(lasts[a.c.id] ?? a.c.id, lasts[b.c.id] ?? b.c.id) ? -1 : 1
+    })
   const start = (at: SheetAt) => setSheet(newDmSheet(state, at, onOpen))
   // A phone's page is "Messages", as Discord's; a desktop's list keeps its name.
   const phone = useMediaQuery(PHONE)
@@ -2222,6 +2251,8 @@ function Main() {
   }
   const togglePanel = (next: { kind: 'pins' | 'links' | 'threads' | 'members' | 'workspace'; channelId: string }) => setPanel((p) => (p && p.kind === next.kind && 'channelId' in p && p.channelId === next.channelId ? null : next))
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
+  sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })
+  sessionActions.members = (channelId) => setPanel({ kind: 'members', channelId })
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
     if (isPhone() || current === id) setCurrent(id)
@@ -2257,6 +2288,7 @@ function Main() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   const [switcher, setSwitcher] = useState<'switcher' | 'shortcuts' | null>(null)
+  sessionActions.shortcuts = () => setSwitcher('shortcuts')
   // Opened by the service worker after another app shared to Vocorum (Web Share Target).
   const [shared, setShared] = useState<Shared | null>(null)
   // The hub's answer when a share arrived without the service worker: nothing was kept.
@@ -2649,6 +2681,7 @@ function Main() {
       {linkSheet && <Sheet spec={linkSheet} onClose={() => setLinkSheet(null)} />}
       <CallPill state={state} current={channel?.id ?? null} listed={drawer} onOpen={open} />
       <LogOutHost />
+      <PairLinkHost />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'services' && (
         <ServicesPanel

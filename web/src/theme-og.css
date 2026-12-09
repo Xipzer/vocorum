@@ -3,6 +3,8 @@
    tokens keep their roles; only their values change. Vocorum's own signals keep their
    meaning: working stays pink, waiting takes the brand blurple, unread stays white. */
 :root[data-theme='og'] {
+  /* The browser bar and the installed app's title colour: the frame's (--bg-0). */
+  --theme-color: #121214;
   /* Surfaces: the frame (rail, list, title bar), the chat, raised cards and popouts. */
   --bg-0: #121214;
   --bg-1: #121214;
@@ -109,8 +111,4 @@
   --scrollbar: #5f606a;
   --scrollbar-active: #666770;
   --radio-ring: #abacb2;
-}
-/* Discord's chat is a flat surface: no wall tint, no dot grid. */
-:root[data-theme='og'] .chat {
-  background: var(--bg-2);
 }

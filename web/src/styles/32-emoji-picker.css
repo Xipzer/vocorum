@@ -310,3 +310,44 @@
     animation: none;
   }
 }
+
+/* A phone's grid, as Discord's iPhone picker (measured on 440pt: ten across at a 43.5pt pitch,
+   rows of 41, the emoji 33pt): in the reactions sheet and in the box's drawer alike. */
+@media (max-width: 767px) {
+  .sheet-layer.phone .emoji-picker .emoji-scroll,
+  .attach-sheet.content .emoji-drawer .emoji-scroll {
+    margin-inline: -14px;
+  }
+  .sheet-layer.phone .emoji-picker .emoji-grid,
+  .attach-sheet.content .emoji-drawer .emoji-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-auto-rows: 41px;
+  }
+  .sheet-layer.phone .emoji-picker .emoji-cell,
+  .attach-sheet.content .emoji-drawer .emoji-cell {
+    height: 41px;
+    font-size: 33px;
+  }
+  .sheet-layer.phone .emoji-picker .emoji-cell img.emoji,
+  .attach-sheet.content .emoji-drawer .emoji-cell img.emoji {
+    width: 33px;
+    height: 33px;
+  }
+  /* The headings keep the sheet's inset over the wider grid. */
+  .sheet-layer.phone .emoji-picker .emoji-scroll h4,
+  .attach-sheet.content .emoji-drawer .emoji-scroll h4 {
+    padding-inline: 14px;
+  }
+  /* The categories (and the delete key) share the rail's width, whatever their count. */
+  .attach-sheet.content .emoji-drawer .emoji-rail .emoji-rail-item,
+  .sheet-layer.phone .emoji-picker .emoji-rail .emoji-rail-item {
+    flex: 1 1 0;
+    min-width: 0;
+    width: auto;
+  }
+}
+/* The delete key at the rail's end: in the text's colour, never greyed as a category is. */
+.emoji-rail .emoji-delete {
+  margin-left: auto;
+  color: var(--text-strong);
+}

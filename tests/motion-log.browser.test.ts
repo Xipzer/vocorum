@@ -91,3 +91,24 @@ test.skipIf(!ready)('moves that overlap are named on the first one, and a list s
   expect(m.scrolled).toBeGreaterThan(0)
   await ctx.close()
 }, 60_000)
+
+test.skipIf(!ready)('a chat that waits for the hub: the wait is in its time, not in its script', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  const read = () => page.evaluate(() => ({ n: 0, ms: 0, script: 0, ...(window as unknown as { perfLog: () => { totals: Record<string, { n: number; ms: number; script: number }> } }).perfLog().totals['chat-open'] }))
+  const before = await read()
+  // The hub's answer to the other chat's messages comes 400 ms late.
+  await page.route(`**/client/channels/${other}/messages*`, async (route) => { await new Promise((r) => setTimeout(r, 400)); await route.continue() })
+  await page.evaluate((to) => { location.hash = to }, `#/c/${other}`)
+  await page.locator('.chat-history .message', { hasText: 'Bravo 29' }).waitFor()
+  const after = await read()
+  const ms = after.ms - before.ms, script = after.script - before.script
+  expect(after.n - before.n).toBe(1)
+  expect(ms).toBeGreaterThan(400)
+  expect(script).toBeLessThan(ms - 300)
+  await ctx.close()
+}, 60_000)

@@ -1002,12 +1002,13 @@ test.skipIf(!ready)('emoji picker on a phone: a bottom sheet with the categories
     expect(rail.y + rail.height).toBeCloseTo(Math.min(sheetBox.y + sheetBox.height, 844), 0)
     expect(rail.height).toBeLessThan(80)
     const cols = await list.locator('.emoji-grid').first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length)
-    expect(cols).toBe(Math.floor((await list.evaluate((s) => s.clientWidth)) / 48))
+    // Discord's iPhone grid (COM0089): ten across at any phone width, rows of 41.
+    expect(cols).toBe(10)
     expect(await list.locator('.emoji-cell').count()).toBeLessThan(total / 3)
     const measured = () => list.evaluate((s) => ({ height: s.scrollHeight, tops: [...s.querySelectorAll('section')].map((x) => x.offsetTop) }))
     const full = await p.evaluate((c) => (window as unknown as EmojiWindow).emojiProbe.full(c), counts)
     expect(await measured()).toEqual(full)
-    expect(full.height).toBeGreaterThan((total / cols) * 48)
+    expect(full.height).toBeGreaterThan((total / cols) * 41)
     // The end of the list: the last flag, in a list no shorter for it.
     await list.evaluate((s) => { s.scrollTop = s.scrollHeight })
     await list.locator(`.emoji-cell[aria-label="${EMOJI_GROUPS.at(-1)!.emoji.at(-1)![1]}"]`).waitFor()
@@ -1863,12 +1864,12 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
   for (const img of await p.locator('.upload-preview img').all()) expect(await img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
 
   // Spoiler the first: the button presses and the preview blurs.
-  await tiles.nth(0).getByRole('button', { name: 'Spoiler attachment' }).click()
+  await tiles.nth(0).getByRole('button', { name: 'Spoiler Attachment' }).click()
   expect(await tiles.nth(0).getAttribute('class')).toMatch(/spoilered/)
-  expect(await tiles.nth(0).getByRole('button', { name: 'Remove spoiler' }).getAttribute('aria-pressed')).toBe('true')
+  expect(await tiles.nth(0).getByRole('button', { name: 'Remove Spoiler' }).getAttribute('aria-pressed')).toBe('true')
 
   // Rename the second in the dialog.
-  await tiles.nth(1).getByRole('button', { name: 'Modify attachment' }).click()
+  await tiles.nth(1).getByRole('button', { name: 'Modify Attachment' }).click()
   const dialog = p.locator('form.upload-editor')
   await dialog.waitFor()
   await p.screenshot({ path: path.join(shots, 'upload-editor.png'), animations: 'disabled' })
@@ -1908,7 +1909,7 @@ test.skipIf(!ready)('upload tiles: previews in the composer, spoiler, rename and
   expect(new Set(geometry.barPad).size).toBe(1)
   expect(geometry.box).toEqual([11, 21])
 
-  await tiles.nth(2).getByRole('button', { name: 'Remove attachment' }).click()
+  await tiles.nth(2).getByRole('button', { name: 'Remove Attachment' }).click()
   await expect.poll(() => tiles.count()).toBe(2)
 
   await p.locator('.composer textarea').fill('zz-tiles')
@@ -2248,6 +2249,20 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await visit(page, `${origin}/#/c/${general}`)
   await page.locator('.channel-start').waitFor()
   expect(await page.locator('.channel-start .welcome-step').count()).toBe(0)
+  // Discord's words, and its Edit Channel for who may manage the channel (the owner here).
+  expect(await page.locator('.channel-start h2').innerText()).toBe('Welcome to #general!')
+  expect(await page.locator('.channel-start p').first().innerText()).toMatch(/^This is the start of the #general channel\./)
+  await page.locator('.channel-start').getByRole('button', { name: 'Edit Channel' }).click()
+  await page.locator('.settings-layer').waitFor()
+  if (process.env['START_SHOTS']) for (const theme of ['vocorum', 'og']) {
+    await page.keyboard.press('Escape')
+    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.waitForTimeout(200)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.locator('.channel-start').screenshot({ path: `${process.env['START_SHOTS']}/channel-start-${theme}.png` })
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
+  await page.keyboard.press('Escape')
   // A new hub: no machine yet.
   const p = await page.context().newPage()
   await p.route('**/client/state', async (r) => {

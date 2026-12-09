@@ -8,7 +8,7 @@ import { api, type Channel, type Component, type HubState, type InteractionResul
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { wasTitle } from './thread-names.ts'
 import { profileSheet } from './Profile.tsx'
-import { nameColor } from './scope.ts'
+import { authorColor } from './scope.ts'
 import { EmojiPicker, recentEmoji, rememberEmoji } from './EmojiPicker.tsx'
 import { ReactionTip, reactionsSheet, type ReactionSummary } from './Reactions.tsx'
 import { Components, unshown, type Interact } from './components.tsx'
@@ -55,6 +55,7 @@ import { ResumeRow, Retries, SettledWait } from './Resume.tsx'
 import { isDesktop, isPhone } from './viewport.ts'
 import { focusBox, messageBox, usePane } from './message-box.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
+import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -375,7 +376,7 @@ function LiveSteps({ entry, ctx, threadId }: { entry: StepEntry; ctx: MarkdownCo
 // a window left on one). `render` draws the rows only while messages are being picked.
 const Steps = memo(function Steps({ messages, ctx, render, picked, tailOf = '', head: headed, botName, onSheet, channelId }: { messages: Message[]; ctx: MarkdownContext; render: RenderMessage; picked: Set<string> | null; tailOf?: string; head: boolean; botName: string | null; onSheet: (sheet: SheetSpec) => void; channelId: string }) {
   drawn('steps')
-  const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? nameColor(store.data.state, store.channel(channelId), messages[0]!.author.id) : undefined} /> : undefined
+  const head = headed ? <MessageHead message={messages[0]!} botName={botName} onSheet={onSheet} channelId={channelId} color={store.data.state ? authorColor(store.data.state, store.channel(channelId), messages[0]!.author.id, messages[0]!.author.bot ? botName : null) : undefined} /> : undefined
   const [open, setOpen] = useState(false)
   const holdsPick = messages.some((m) => picked?.has(m.id))
   const all = stepEntries(messages)
@@ -519,7 +520,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
 // was the main cost of a new message in a long chat.
 // What every message row shows of the workspace, read once by the chat and handed to its rows:
 // each row asked the store for each of these on every hub event, six questions a row.
-type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string) => string | undefined }
+type RowFacts = { me: string; users: HubState['users']; icons: HubState['machine_icons']; bots: HubState['machine_bots']; guildName: string; bookmarks: boolean; /** The reader's roles where this chat is: a mention of one is a mention of them. */ myRoles: string[]; /** A name's colour here (scope.ts), worked out once per person. */ nameColor: (userId: string, machine?: string | null) => string | undefined }
 function useRowFacts(channelId: string): RowFacts {
   const me = useStore((d) => d.state!.me.id)
   const users = useStore((d) => d.state!.users)
@@ -533,9 +534,11 @@ function useRowFacts(channelId: string): RowFacts {
   // Kept per person until a role, a member or a profile changes: a row asks for its author's only.
   const nameColors = useMemo(() => {
     const known = new Map<string, string | undefined>()
-    return (userId: string) => {
-      if (!known.has(userId)) known.set(userId, nameColor(store.data.state!, store.channel(channelId), userId))
-      return known.get(userId)
+    // A bot's message takes its machine's colour (the Discord bot that machine is).
+    return (userId: string, machine?: string | null) => {
+      const key = machine ? `${userId}:${machine}` : userId
+      if (!known.has(key)) known.set(key, authorColor(store.data.state!, store.channel(channelId), userId, machine))
+      return known.get(key)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read live; these say when a colour may have changed
   }, [roles, members, users, channelId])
@@ -588,6 +591,17 @@ const MessageItem = memo(function MessageItem({
   // event cost a search of hundreds of threads for each row in the open chat.
   const inThread = useStore((d) => Boolean(d.state && byId(d.state.threads, message.channel_id)))
   const [editing, setEditing] = useState<string | null>(null)
+  // An edit the hub held back as a secret: where, for the bar over the edit box.
+  const [editHeld, setEditHeld] = useState<SecretSpan[] | null>(null)
+  const saveEdit = (content: string, secretOk = false) =>
+    api.edit(channelId, message.id, content, secretOk).then(
+      () => (setEditing(null), setEditHeld(null)),
+      (err: Error) => {
+        const spans = heldSpans(err)
+        if (spans && !secretOk) setEditHeld(spans)
+        else onError(err.message)
+      },
+    )
   const answeredFrom = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     const button = answeredFrom.current
@@ -917,19 +931,20 @@ const MessageItem = memo(function MessageItem({
       )}
       {compact && <span className="row-time" title={stamp(message.timestamp)}>{clock(message.timestamp)}{silent && <SilentMark />}</span>}
       <div className="message-body">
-        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
+        {!compact && <MessageHead message={message} botName={botName} onSheet={onSheet} channelId={channelId} color={facts.nameColor(message.author.id, message.author.bot ? botName : null)} edited={receipt && message.edited_timestamp ? `Edited ${stamp(message.edited_timestamp)}` : undefined} />}
         {spoken && <div className="voice-note-label"><Icon name="mic" size={16} />Voice note</div>}
         {thinking ? <Thinking name={name} since={message.timestamp} /> : editing !== null ? (
           <div className="edit-box">
+            {editHeld && <SecretGuard key={editing} text={editing} spans={editHeld} channelId={channelId} editing onSend={(content, ok) => saveEdit(content, ok)} onCancel={() => setEditHeld(null)} />}
             <textarea
               autoFocus
               value={editing}
               onChange={(e) => setEditing(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') setEditing(null)
+                if (e.key === 'Escape') (setEditing(null), setEditHeld(null))
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  void api.edit(channelId, message.id, editing).then(() => setEditing(null), (err: Error) => onError(err.message))
+                  void saveEdit(editing)
                 }
               }}
             />
@@ -1557,11 +1572,14 @@ export function Chat({
   // A chat remounts on navigation. Keep the initial backlog bounded to what was
   // there on entry; later arrivals follow the live read cursor.
   const [onEntry] = useState(() => ({ after: seen, through: last }))
-  // For the stall log: how long a chat that had to be fetched took to show its messages.
+  // For the stall log: how long a chat that had to be fetched took to show its messages. Most of
+  // that is the wait for the hub's answer; the script is this render of the messages, to its commit.
   const fetching = useRef(entry?.list.length ? 0 : performance.now())
+  const renderedAt = performance.now()
   useLayoutEffect(() => {
     if (!fetching.current || !entry || entry.loading) return
-    timed('chat-open', performance.now() - fetching.current)
+    const now = performance.now()
+    timed('chat-open', now - fetching.current, now - renderedAt)
     fetching.current = 0
   }, [entry])
   useEffect(() => () => store.release(channel.id), [channel.id])
@@ -1975,7 +1993,12 @@ export function Chat({
                   <Icon name="chevron" size={14} className="crumb-sep desk-only wide-only" />
                 </>
               )}
-              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => !isDesktop() && threadSheet(below(e.currentTarget, 'start'))} aria-label={`${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
+              <button className={`chat-title${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => {
+                if (isDesktop()) return
+                // A direct message: the person's profile, as Discord's (NAV0168); the rest is under its More.
+                if (dm && dmWith && !channel.machine) return setSheet(profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id))
+                threadSheet(below(e.currentTarget, 'start'))
+              }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
@@ -2139,7 +2162,12 @@ export function Chat({
         }}
       >
         <div ref={content}>
-          {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className="history-edge" aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
+          {/* A chat opened for the first time shows its messages' outlines until they come, as
+              Discord's (MES0011). */}
+          {(!entry || (entry.loading && entry.list.length === 0)) && <HistorySkeleton />}
+          {/* While earlier pages load by themselves as he scrolls up, the button is not shown (still
+              there for a keyboard, and its room kept); only a page that failed shows it (MES0004). */}
+          {entry?.hasMore && entry.list.length > 0 && (history.filling || (history.state === 'loading' && entry.loading) ? <HistorySkeleton /> : <div className={`history-edge${history.state === 'error' ? '' : ' quiet'}`} aria-live="polite"><button aria-label="Load earlier messages" onClick={() => void history.older()}>
             <Icon name="back" size={14} /><span>{history.state === 'error' ? 'Could not load history. Try again' : 'Load earlier messages'}</span>
           </button></div>)}
           {entry && !entry.hasMore && dm && (
@@ -2165,13 +2193,19 @@ export function Chat({
               <span className="start-icon">
                 <Icon name={isThread ? 'thread' : 'hash'} size={28} />
               </span>
-              <h2>{isThread ? title : `Welcome to #${title}`}</h2>
+              <h2>{isThread ? title : `Welcome to #${title}!`}</h2>
               <p>
                 {isThread
                   ? `Started${list[0] ? ` ${when(list[0].timestamp)}` : ''}${parent ? ` in #${parent.name}` : ''}.`
-                  : `This is the start of #${title}.`}
+                  : `This is the start of the #${title} channel.`}
                 {!isThread && topic ? ` ${topic}` : ''}
               </p>
+              {/* Discord's "Edit Channel", for who may manage it. */}
+              {!isThread && can(P.MANAGE_CHANNELS, channel) && (
+                <button className="button small start-edit" onClick={() => sessionActions.channelSettings?.(channel.id)}>
+                  <Icon name="pencil" size={14} /> Edit Channel
+                </button>
+              )}
               {firstRun && !isThread && (
                 <div className="start-steps">
                   <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
@@ -2183,7 +2217,7 @@ export function Chat({
           {gapBars.get(-1)?.map(gapBar)}
           {rows.map((item, at) => {
             const render = () => {
-              const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id)} /> : undefined
+              const head = item.kind === 'retries' && item.head ? <MessageHead message={item.messages[0]!} botName={botName} onSheet={setSheet} channelId={channel.id} color={facts.nameColor(item.messages[0]!.author.id, item.messages[0]!.author.bot ? botName : null)} /> : undefined
               if (item.kind === 'retries') return <Retries key={item.id} messages={item.messages} ctx={ctx} render={message} picked={selection.picked} head={head} />
               if (item.kind === 'steps') return <Steps key={item.id} messages={item.messages} ctx={ctx} render={selection.picked ? message : NO_ROWS} picked={selection.picked} tailOf={item.messages.at(-1) === list.at(-1) ? channel.id : ''} head={Boolean(item.head)} botName={botName} onSheet={setSheet} channelId={channel.id} />
               if (item.kind === 'day')

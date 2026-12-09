@@ -291,11 +291,14 @@ test.skipIf(!ready)('an older page that fails says so, and trying again loads it
     const edge = list.locator('.history-edge')
     const rows = () => list.locator('[id^="m-"]').count()
     const loaded = await rows()
+    // While pages load by themselves the button is not shown (MES0004); a failed page shows it.
+    expect(await list.getByLabel('Load earlier messages').evaluate(b => getComputedStyle(b).opacity)).toBe('0')
     await page.route(/\/messages\?.*before=/, route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub could not read its history' }) }))
     // Asked for from the bottom (a click would scroll the button into view first).
     const ask = () => list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
     await ask()
     await expect.poll(() => edge.innerText()).toBe('Could not load history. Try again')
+    expect(await list.getByLabel('Load earlier messages').evaluate(b => getComputedStyle(b).opacity)).toBe('1')
     expect(await list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
     expect(await rows()).toBe(loaded)
     await page.unroute(/\/messages\?.*before=/)
@@ -304,3 +307,23 @@ test.skipIf(!ready)('an older page that fails says so, and trying again loads it
     await expect.poll(() => edge.innerText()).toBe('Load earlier messages')
   } finally { await ctx.close() }
 }, 120_000)
+
+test.skipIf(!ready)('a chat opened for the first time shows its messages\' outlines until they come (MES0011)', async () => {
+  const th = await demo.kimaki.threads.create({ name: 'First open skeleton' })
+  for (let i = 0; i < 5; i++) await th.send(`first ${i}`)
+  const owner = await pairedDevice(hub, 'first-open')
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  try {
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    await page.route(new RegExp(`/channels/${th.id}/messages`), async route => { await held; await route.continue() })
+    await visit(page, `${owner.origin}/#/c/${th.id}`)
+    await page.locator('.chat-history .history-skeleton').waitFor()
+    release()
+    await page.locator('.chat-history .message', { hasText: 'first 4' }).waitFor()
+    await expect.poll(() => page.locator('.chat-history .history-skeleton').count()).toBe(0)
+  } finally { await ctx.close() }
+}, 60_000)

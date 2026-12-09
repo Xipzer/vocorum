@@ -1,7 +1,7 @@
 // Edit Image: a picture attached to the message is cropped (freely or to a fixed shape), turned
 // and drawn on, with undo, before it is sent; Done puts the new picture in the old one's place
 // under the same name and uploads it, Cancel leaves it. On a phone from the file's sheet, on a
-// desktop from Modify attachment. The picture is read back pixel by pixel to check each change.
+// desktop from Modify Attachment. The picture is read back pixel by pixel to check each change.
 // Screenshots go to $HUB_SCREENSHOTS.
 
 import fs from 'node:fs'
@@ -194,11 +194,11 @@ test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail abov
   } finally { await page.context().close() }
 }, 90_000)
 
-test.skipIf(!ready)('a desktop: Edit image from Modify attachment, the same editor in a dialog', async () => {
+test.skipIf(!ready)('a desktop: Edit image from Modify Attachment, the same editor in a dialog', async () => {
   const { page } = await open({ width: 1440, height: 900 }, 'Desk')
   try {
     await expect.poll(() => page.locator('.upload-tile:not(.busy)').count()).toBe(1)
-    await page.locator('.upload-tile').getByRole('button', { name: 'Modify attachment' }).click()
+    await page.locator('.upload-tile').getByRole('button', { name: 'Modify Attachment' }).click()
     if (shots) await page.screenshot({ path: path.join(shots, 'image-editor-modify.png') })
     await page.getByRole('button', { name: 'Edit image' }).click()
     await editor(page).waitFor()
@@ -220,7 +220,7 @@ test.skipIf(!ready)('a desktop: Edit image from Modify attachment, the same edit
     // Turned, the red half on top; the cyan line across the middle (in the blue half).
     expect((await picture(page, '.upload-tile img', [[0.5, 0.15], [0.5, 0.5], [0.5, 0.85]]))).toEqual({ size: [400, 800], at: ['red', 'cyan', 'blue'] })
     // Escape is Cancel.
-    await page.locator('.upload-tile').getByRole('button', { name: 'Modify attachment' }).click()
+    await page.locator('.upload-tile').getByRole('button', { name: 'Modify Attachment' }).click()
     await page.getByRole('button', { name: 'Edit image' }).click()
     await editor(page).waitFor()
     await page.keyboard.press('Escape')

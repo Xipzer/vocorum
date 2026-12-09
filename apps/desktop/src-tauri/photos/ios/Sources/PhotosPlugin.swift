@@ -21,9 +21,15 @@ struct IdsArgs: Decodable {
   let ids: [String]
 }
 
+struct ScanResult: Encodable {
+  let text: String?
+}
+
 struct ThumbArgs: Decodable {
   let id: String
   let size: Int?
+  /// For the page's editor: `size` is then the longer side, up to 4096, and only pictures are given.
+  let edit: Bool?
 }
 
 struct ExportArgs: Decodable {
@@ -90,6 +96,10 @@ class PhotosPlugin: Plugin {
   @objc public override func load(webview: WKWebView) {
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
     DispatchQueue.main.async {
+      #if targetEnvironment(simulator)
+      // The Simulator build can be read by Web Inspector (layers, paints) for measuring; a phone build cannot.
+      if #available(iOS 16.4, *) { webview.isInspectable = true }
+      #endif
       let rate = FrameRate.allowFull(webview)
       NSLog("[vocorum] page drawing limit near 60 fps: \(rate)")
       FrameRate.report(webview, rate)
@@ -260,9 +270,37 @@ class PhotosPlugin: Plugin {
 
   // MARK: thumbnail
 
-  // A JPEG whose shorter side is `size` pixels (at most 512), not cropped.
+  // A JPEG whose shorter side is `size` pixels (at most 512), not cropped. With `edit`, the picture for the
+  // page's editor: its longer side `size` pixels (at most 4096, never larger than the original), upright,
+  // at quality 0.92; a video is not given.
   @objc public func thumb(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ThumbArgs.self)
+    if args.edit == true {
+      let longest = CGFloat(min(max(args.size ?? 2048, 32), 4096))
+      if let one = pickedItem(args.id) {
+        guard one.kind == "image" else { return invoke.reject(gone) }
+        PhotosPlugin.pickedPicture(one, longest: longest) { data in
+          guard let data = data else { return invoke.reject(gone) }
+          invoke.resolve(Thumb(jpeg: data.base64EncodedString()))
+        }
+        return
+      }
+      guard let asset = asset(args.id), asset.mediaType == .image else { return invoke.reject(gone) }
+      let longer = CGFloat(max(asset.pixelWidth, asset.pixelHeight, 1))
+      let scale = min(longest / longer, 1)
+      let target = CGSize(width: (CGFloat(asset.pixelWidth) * scale).rounded(), height: (CGFloat(asset.pixelHeight) * scale).rounded())
+      let options = PHImageRequestOptions()
+      options.deliveryMode = .highQualityFormat
+      options.resizeMode = .exact
+      options.isNetworkAccessAllowed = true
+      PHImageManager.default().requestImage(for: asset, targetSize: target, contentMode: .aspectFit, options: options) { image, info in
+        // PhotoKit may first hand a small degraded picture; only the final one is answered.
+        if (info?[PHImageResultIsDegradedKey] as? Bool) == true { return }
+        guard let data = image?.jpegData(compressionQuality: 0.92) else { return invoke.reject(gone) }
+        invoke.resolve(Thumb(jpeg: data.base64EncodedString()))
+      }
+      return
+    }
     if let one = pickedItem(args.id) {
       PhotosPlugin.pickedThumb(one, side: CGFloat(min(max(args.size ?? 256, 32), 512))) { data in
         guard let data = data else { return invoke.reject(gone) }
@@ -492,6 +530,27 @@ class PhotosPlugin: Plugin {
     lock.lock()
     pickedReads[token] = progress
     lock.unlock()
+  }
+
+  // MARK: pairing
+
+  // The camera reads a pairing QR code; resolves { text } or { text: null } when he cancels.
+  @objc public func scanQr(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      guard let parent = self.manager.viewController else { return invoke.reject("NO_CAMERA: the camera could not open.") }
+      Scanner.show(from: parent) { result in
+        switch result {
+        case .success(let text): invoke.resolve(ScanResult(text: text))
+        case .failure(.noCamera): invoke.reject("NO_CAMERA: this device has no camera.")
+        case .failure(.denied): invoke.reject("CAMERA_DENIED: Vocorum may not use the camera. Allow it in Settings, Vocorum, Camera, or use Enter code.")
+        }
+      }
+    }
+  }
+
+  // The name this device gives itself when it pairs: "iPad", "iPhone" (what iOS lets an app read).
+  @objc public func deviceName(_ invoke: Invoke) {
+    DispatchQueue.main.async { invoke.resolve(ScanResult(text: UIDevice.current.name)) }
   }
 
   // MARK: haptics

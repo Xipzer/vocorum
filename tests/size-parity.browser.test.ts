@@ -135,14 +135,32 @@ test.skipIf(!ready)("a computer: buttons, dialogs, the tooltip, menus, the autoc
     atMost(off, 'header title size (S18)', title.size, d.headerTitle.size)
     atMost(off, 'header title line (S18)', title.line, d.headerTitle.line)
 
-    // A tooltip over a header tool.
-    await p.locator('.chat-header .chat-actions .icon-button').locator('visible=true').first().hover()
+    // A tooltip over a header tool with a one-line name (a long one wraps at 190px, as Discord's: below).
+    await p.locator('.chat-header .chat-actions .icon-button[title="Members"], .chat-header .chat-actions .icon-button[title="Threads"]').locator('visible=true').first().hover()
     await p.locator('.tip').waitFor()
     const tip = await measure(p, '.tip')
     atMost(off, 'tooltip height (H30)', tip.height, d.tooltip.height)
     atMost(off, 'tooltip size (S25)', tip.size, d.tooltip.size)
     atMost(off, 'tooltip line (S25)', tip.line, d.tooltip.line)
     atMost(off, 'tooltip weight (S25)', tip.weight, d.tooltip.weight)
+    await p.mouse.move(700, 450)
+    await p.locator('.tip').waitFor({ state: 'detached' })
+    // A long label wraps at Discord's 190px, the box included, padding 8px 12px inside the 1px edge.
+    const tool = p.locator('.chat-header .chat-actions .icon-button').locator('visible=true').first()
+    await tool.evaluate((el) => { el.setAttribute('title', 'Notification settings for this channel and every thread in it'); delete (el as HTMLElement).dataset['tip'] })
+    await tool.hover()
+    await p.locator('.tip').waitFor()
+    const long = await p.locator('.tip').evaluate((el) => { const r = el.getBoundingClientRect(), c = getComputedStyle(el); return { w: Math.round(r.width), h: Math.round(r.height), text: el.textContent } })
+    expect(long.text).toBe('Notification settings for this channel and every thread in it')
+    expect(long.w).toBeLessThanOrEqual(190)
+    expect(long.h).toBeGreaterThan(40)
+    if (process.env['TIP_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await p.waitForTimeout(200)
+      const b = (await p.locator('.tip').boundingBox())!
+      await p.screenshot({ path: `${process.env['TIP_SHOTS']}/tooltip-${theme}.png`, clip: { x: b.x - 40, y: b.y - 10, width: b.width + 80, height: b.height + 60 } })
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
     await p.mouse.move(700, 450)
 
     // A message's menu.

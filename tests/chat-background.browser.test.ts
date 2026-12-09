@@ -1,8 +1,8 @@
-// The Vocorum theme's chat background in the built PWA (headless Chromium): Settings >
-// Appearance has a Dot pattern switch (off by default) and a Background gradient switch (on by
-// default), each saved on this device; with both on the gradient is the layer over the dots;
-// the OG theme keeps its flat chat and shows neither switch. Stills (1440x900 at 2x) of a
-// thread with messages go to $HUB_SCREENSHOTS.
+// The chat background in the built PWA (headless Chromium): Settings > Appearance has a Dot
+// pattern switch and a Background gradient switch on every theme, each saved on this device.
+// Until he chooses, the Vocorum theme shows its gradient and no dots, and every other theme
+// neither; with both on the gradient is the layer over the dots.
+// Stills (1440x900 at 2x) of a thread with messages go to $HUB_SCREENSHOTS.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 
 import fs from 'node:fs'
@@ -101,7 +101,7 @@ const layers = () => page.locator('section.chat:has(.chat-header)').first().eval
 })
 const still = async (name: string) => { await page.mouse.move(0, 0); await page.screenshot({ path: path.join(shots, `chat-bg-${name}.png`) }) }
 
-test.skipIf(!ready)('chat background: the gradient alone by default, each switch on its own, kept across a reload, gradient over dots', async () => {
+test.skipIf(!ready)('chat background: Vocorum shows its gradient until he chooses; each switch on its own, kept across a reload, gradient over dots', async () => {
   await still(process.env['CHAT_BG_BEFORE'] ? 'before' : 'default')
   expect(await layers()).toEqual(['gradient', 'none'])
   expect(await page.evaluate(() => [document.documentElement.dataset['dots'], document.documentElement.dataset['gradient']])).toEqual([undefined, undefined])
@@ -120,7 +120,7 @@ test.skipIf(!ready)('chat background: the gradient alone by default, each switch
   await expect.poll(layers).toEqual(['gradient', 'dots'])
   await still('dots-gradient')
 
-  // Gradient off: the dots stay.
+  // Gradient off: the dots stay. It is his choice now, kept as "off".
   await openAppearance()
   await gradient().click()
   await expect.poll(() => checked(gradient())).toBe(false)
@@ -141,40 +141,52 @@ test.skipIf(!ready)('chat background: the gradient alone by default, each switch
 
   // Dots off too: a flat chat.
   await openAppearance()
-  expect([await checked(dots()), await checked(gradient())]).toEqual([true, false])
   await dots().click()
   await expect.poll(() => checked(dots())).toBe(false)
   await closeSettings()
   await expect.poll(layers).toEqual(['none', 'none'])
   await still('flat')
-  await page.reload()
-  await page.locator('section.chat .chat-header').waitFor()
-  await expect.poll(layers).toEqual(['none', 'none'])
 
-  // Back to the default: the gradient alone, and nothing left in storage.
+  // The gradient back on.
   await openAppearance()
   await gradient().click()
   await expect.poll(() => checked(gradient())).toBe(true)
   await closeSettings()
   await expect.poll(layers).toEqual(['gradient', 'none'])
-  expect(await page.evaluate(() => [localStorage.getItem('chatDots'), localStorage.getItem('chatGradient')])).toEqual([null, null])
+  await page.evaluate(() => localStorage.removeItem('chatGradient'))
+  await page.reload()
+  await page.locator('section.chat .chat-header').waitFor()
 })
 
-test.skipIf(!ready)('chat background: the OG theme stays flat whatever the switches say, and hides them', async () => {
+test.skipIf(!ready)('chat background: another theme starts flat with the same two switches; a choice holds in every theme', async () => {
   await openAppearance()
-  await dots().click()
-  await expect.poll(() => checked(dots())).toBe(true)
   await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('OG', { exact: true }).click()
-  await expect(dialog().getByRole('heading', { name: 'Chat background' }).count()).resolves.toBe(0)
+  await dialog().getByRole('heading', { name: 'Chat background' }).waitFor()
+  // Not chosen yet, so the switches follow the theme just picked.
+  await expect.poll(async () => [await checked(dots()), await checked(gradient())]).toEqual([false, false])
   await closeSettings()
   const chat = page.locator('section.chat:has(.chat-header)').first()
-  await expect.poll(() => chat.evaluate((e) => [getComputedStyle(e).backgroundImage, getComputedStyle(e).backgroundColor])).toEqual(['none', 'rgb(26, 26, 30)'])
+  expect(await chat.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(26, 26, 30)')
+  expect(await layers()).toEqual(['none', 'none'])
+  await still('og-flat')
 
-  // Back on Vocorum, the saved choice returns.
+  // Opened under this theme, both switches read off; turned on, both show.
   await openAppearance()
-  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('Vocorum', { exact: true }).click()
-  await dialog().getByRole('heading', { name: 'Chat background' }).waitFor()
-  expect([await checked(dots()), await checked(gradient())]).toEqual([true, true])
+  expect([await checked(dots()), await checked(gradient())]).toEqual([false, false])
+  await dots().click()
+  await gradient().click()
+  await expect.poll(async () => [await checked(dots()), await checked(gradient())]).toEqual([true, true])
   await closeSettings()
   await expect.poll(layers).toEqual(['gradient', 'dots'])
+  await still('og-dots-gradient')
+
+  // Back on Vocorum the choice is the same one; cleared, Vocorum's own gradient returns.
+  await openAppearance()
+  await dialog().getByRole('radiogroup', { name: 'Theme' }).getByText('Vocorum', { exact: true }).click()
+  await closeSettings()
+  await expect.poll(layers).toEqual(['gradient', 'dots'])
+  await page.evaluate(() => { localStorage.removeItem('chatGradient'); localStorage.removeItem('chatDots') })
+  await page.reload()
+  await page.locator('section.chat .chat-header').waitFor()
+  await expect.poll(layers).toEqual(['gradient', 'none'])
 })

@@ -600,9 +600,11 @@ export class Mirror {
     return { machine, ...bots[machine] }
   }
 
-  async machineBots(): Promise<Record<string, { discord_user_id: string; name: string }>> {
+  // color: the machine's name colour, kept on its bot's profile (null: none chosen).
+  async machineBots(): Promise<Record<string, { discord_user_id: string; name: string; color: number | null }>> {
     const rows = await this.hub.store.db.execute('SELECT machine, discord_user_id, name FROM machine_bots')
-    return Object.fromEntries(rows.rows.map((r) => [String(r['machine']), { discord_user_id: String(r['discord_user_id']), name: String(r['name']) }]))
+    const profiles = await this.hub.store.profiles()
+    return Object.fromEntries(rows.rows.map((r) => [String(r['machine']), { discord_user_id: String(r['discord_user_id']), name: String(r['name']), color: profiles[String(r['discord_user_id'])]?.color ?? null }]))
   }
 
   // /hub/mirror/* with a machine's bot token.

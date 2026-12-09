@@ -77,7 +77,7 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   {
     name: 'invite',
     open: (p, size) => settings(p, size, 'Members', true),
-    buttons: (p) => p.getByRole('button', { name: 'Invite a person' }),
+    buttons: (p) => p.locator('.settings-content').getByRole('button', { name: 'Invite a person' }),
     text: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }).locator('.settings-note'),
     crop: (p) => p.locator('.settings-group', { has: p.getByRole('button', { name: 'Invite a person' }) }),
   },

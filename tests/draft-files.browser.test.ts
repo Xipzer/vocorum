@@ -71,10 +71,10 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     await paste(p, 'screenshot.png')
     await p.locator('.composer input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('steps to reproduce\n') })
     await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(2)
-    await tiles.nth(0).getByRole('button', { name: 'Modify attachment' }).click()
+    await tiles.nth(0).getByRole('button', { name: 'Modify Attachment' }).click()
     await p.getByPlaceholder('Add a description').fill('the error dialog')
     await p.getByRole('button', { name: 'Save', exact: true }).click()
-    await tiles.nth(1).getByRole('button', { name: 'Spoiler attachment' }).click()
+    await tiles.nth(1).getByRole('button', { name: 'Spoiler Attachment' }).click()
     await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(2)
     const inA = { text: 'the dialog from earlier', files: [
       { name: 'screenshot.png', preview: 'shown', alt: 'the error dialog', busy: false, failed: false },

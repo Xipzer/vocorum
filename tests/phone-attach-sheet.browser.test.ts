@@ -802,10 +802,10 @@ test.skipIf(!ready)('the iPhone app: the system asks once; limited access offers
   } finally { await context.close() }
 }, 90_000)
 
-test.skipIf(!ready)('the iPhone app: a photo held in the grid pops up over the page, as Discord\'s; a tap puts it back, and a tap still ticks', async () => {
+test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, as Discord\'s: the picture, Edit Image, and a green Add file', async () => {
   const viewport = { width: 390, height: 844 }
   const id = await thread('Peek')
-  const context = await phone(viewport, true)
+  const context = await phone(viewport, true, ['photos', 'photos-edit'])
   const page = await open(context, id, 'Peek')
   try {
     const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
@@ -814,24 +814,29 @@ test.skipIf(!ready)('the iPhone app: a photo held in the grid pops up over the p
     const tile = await rect(page, '.attach-tile', 1)
     const cdp = await context.newCDPSession(page)
     const at = { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 }
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
-    await page.waitForTimeout(650)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    const peek = page.locator('.attach-peek[role=dialog][aria-label="Photo preview"]')
-    await peek.waitFor()
-    // Larger than its tile, inside the screen, and the photo not ticked by the hold.
-    const card = await rect(page, '.attach-peek-card')
-    expect(card.w).toBeGreaterThan(tile.w * 2)
-    expect([card.x >= 0, card.bottom <= viewport.height]).toEqual([true, true])
+    const hold = async () => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
+      await page.waitForTimeout(650)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await hold()
+    const held = page.locator('.sheet-layer .sheet:has(.attach-held)')
+    await held.waitFor()
+    // Not ticked by the hold; the sheet offers Edit Image and the green Add file.
     expect(await photos.first().getAttribute('aria-pressed')).toBe('false')
-    await still(page, 'sheet-390x844-peek')
-    // A tap puts it back; the sheet is still open.
-    await peek.tap()
-    await peek.waitFor({ state: 'detached' })
-    expect(await sheet(page).count()).toBe(1)
-    // A plain tap still ticks the photo.
-    await photos.first().tap()
+    expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Edit Image', 'Add file'])
+    expect(await held.locator('.sheet-wide').evaluate((el) => el.classList.contains('green'))).toBe(true)
+    await still(page, 'sheet-390x844-held')
+    await held.getByRole('menuitem', { name: 'Add file' }).tap()
     await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')
+    // Held again, now in the message: Remove file, red.
+    await hold()
+    await held.waitFor()
+    expect(await held.locator('.sheet-wide').innerText()).toBe('Remove file')
+    // Edit Image: the editor opens on it.
+    await held.getByRole('menuitem', { name: 'Edit Image' }).tap()
+    await page.getByRole('dialog', { name: 'Edit image' }).waitFor()
+    await page.locator('.image-editor canvas').waitFor()
   } finally { await context.close() }
 }, 90_000)
 
@@ -869,6 +874,24 @@ test.skipIf(!ready)('the iPhone app with photos-edit: a library photo in the row
     expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
   } finally { await context.close() }
 }, 90_000)
+
+test.skipIf(!ready)('words in the box: the + sheet offers them As file, as Discord\'s Upload message as file', async () => {
+  const viewport = { width: 390, height: 844 }
+  const id = await thread('As file')
+  const context = await phone(viewport, false)
+  const page = await open(context, id, 'As file')
+  try {
+    await plus(page).tap()
+    await bar(page).waitFor()
+    expect(await bar(page).getByRole('button', { name: 'As file' }).count()).toBe(0)
+    await plus(page).tap()
+    await page.locator('.composer textarea').fill('A long note that should go up as a file')
+    await plus(page).tap()
+    await bar(page).getByRole('button', { name: 'As file' }).tap()
+    await page.locator('.upload-row > .upload-thumb[aria-label="message.txt"]').waitFor()
+    expect(await page.locator('.composer textarea').inputValue()).toBe('')
+  } finally { await context.close() }
+}, 60_000)
 
 test.skipIf(!ready)('desktop: + is still the menu', async () => {
   const id = await thread('Desk')

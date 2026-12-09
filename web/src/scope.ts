@@ -2,7 +2,7 @@
 // never another server's. In a direct message: its two people, and no roles.
 
 import type { Channel, HubState, Role, User } from './api.ts'
-import { isDm } from './store.ts'
+import { isDm, machineOf } from './store.ts'
 
 const guildOf = (state: HubState, channel: Channel) => channel.guild_id ?? state.guild.id
 
@@ -43,6 +43,26 @@ export function nameColor(state: HubState, channel: Channel | undefined, userId:
   const own = state.users.find((u) => u.id === userId)?.color
   return own != null ? hex(own) : undefined
 }
+
+/** The Discord bot a machine's agent is (machine_bots): the machine and that bot are one member. */
+export const machineBotId = (state: HubState, machine: string | null | undefined) => (machine ? state.machine_bots?.[machine]?.discord_user_id : undefined)
+
+/** A name's colour where it shows for a machine: its bot's (role, else its own), as Discord colours
+ *  that bot; anyone else's as nameColor. `machine` is the machine a bot's message or row is for. */
+export function authorColor(state: HubState, channel: Channel | undefined, userId: string, machine?: string | null): string | undefined {
+  const bot = machine ? state.machine_bots?.[machine] : undefined
+  if (!bot) return nameColor(state, channel, userId)
+  // The bot's role where it is a member; else the machine's own colour; else the bot user's.
+  const role = rolesOf(state, channel, bot.discord_user_id).find((r) => r.color)
+  if (role) return hex(role.color)
+  if (bot.color != null) return hex(bot.color)
+  return nameColor(state, channel, bot.discord_user_id) ?? nameColor(state, channel, userId)
+}
+
+/** A message author's name colour outside the chat (search, pins, the inbox), as the chat colours it:
+ *  a bot's message takes the colour of the machine the channel is for. */
+export const messageAuthorColor = (state: HubState | null | undefined, channel: Channel | undefined, author: { id: string; bot?: boolean }) =>
+  state ? authorColor(state, channel, author.id, author.bot ? machineOf(state, channel) : null) : undefined
 
 /** Whether `other` is in the same place as `channel`: the same server, or the direct messages. */
 export const sameGuild = (state: HubState, channel: Channel | undefined, other: Channel) => !channel || guildOf(state, channel) === guildOf(state, other)

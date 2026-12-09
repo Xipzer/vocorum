@@ -31,6 +31,8 @@
   unicode-range: U+A9, U+AE, U+200D, U+203C, U+2049, U+20E3, U+2122, U+2139, U+2194-21AA, U+231A-23FA, U+24C2, U+25AA-27BF, U+2934-2935, U+2B05-2B55, U+3030, U+303D, U+3297-3299, U+FE0F, U+1F000-1FAFF, U+E0020-E007F;
 }
 :root {
+  /* The browser bar and the installed app's title colour. Each theme sets its own. */
+  --theme-color: #060608;
   --bg-0: #000000;
   --bg-1: #060608;
   --bg-2: #0d0d10;

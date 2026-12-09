@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { isMac } from './columns.ts'
 import { Icon } from './icons.tsx'
 import { waysFor, type Way } from './SendWay.tsx'
+import { haptic } from './haptics.ts'
 
 /** A computer with a mouse: no send button, the ways in the box (as the composer's own rule). */
 export { DESKTOP as DESK } from './viewport.ts'
@@ -66,7 +67,12 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     const onMove = (ev: PointerEvent) => {
       if (!mine(ev) || !press.current) return
       press.current.heard = performance.now()
-      if (fired.current) return setOver(under(ev.clientX, ev.clientY))
+      if (fired.current) {
+        // A selection tap each time the finger comes onto another way, as iOS's menus.
+        const now = under(ev.clientX, ev.clientY)
+        setOver((was) => { if (now && now !== was) haptic('selection'); return now })
+        return
+      }
       if (Math.hypot(ev.clientX - press.current.x, ev.clientY - press.current.y) > 10) stop()
     }
     const onUp = (ev: PointerEvent) => { if (mine(ev)) release(ev.clientX, ev.clientY) }
@@ -97,7 +103,7 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
       if (!press.current) return
       fired.current = true
       press.current.heard = performance.now()
-      navigator.vibrate?.(8)
+      haptic('medium')
       learnt()
       setOpen(rect)
     }, HOLD_MS)

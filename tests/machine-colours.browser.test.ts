@@ -1,0 +1,100 @@
+// A machine is the Discord bot its agent posts as there (machine_bots): in the member list it is one
+// member, not the machine and again its bot, and it takes that bot's colour: its role's where it has
+// one (as Discord colours the bot), else the colour the hub owner chose for the machine. Its messages
+// take the same colour. COLOUR_SHOTS=<dir> takes stills of the member list in both themes.
+
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+const BOT = '960000000000000077'
+let f: Fold
+let roleId: string
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const twin = f.hub.twin
+  const guildId = f.hub.options.config.guildId
+  // The demo machine's Discord bot, imported into the server with its managed red role.
+  await twin.mirrorUser({ id: BOT, username: 'Workstation PC', bot: true })
+  await twin.mirrorMember({ guildId, userId: BOT })
+  roleId = (await twin.createRole({ guildId, name: 'Workstation PC', color: 0xff0000 })).id
+  await twin.prisma.guildMember.update({ where: { guildId_userId: { guildId, userId: BOT } }, data: { roles: JSON.stringify([roleId]) } })
+  await f.hub.mirror.machineBot('workstation', { discord_user_id: BOT, name: 'Workstation PC' })
+  await f.demo.kimaki.send('Build finished.')
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+const members = (p: Page) => p.locator('.side-panel .member').evaluateAll((all) => all.map((m) => {
+  const b = m.querySelector('.member-line b') as HTMLElement
+  return { name: b.textContent, color: getComputedStyle(b).color, away: m.classList.contains('away') }
+}))
+const openMembers = async (p: Page) => {
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator('.chat-header button[aria-label="Members"], .chat-header button[aria-label="Show Member List"]').first().click()
+  await p.locator('.side-panel .member').first().waitFor()
+}
+const head = (p: Page) => p.locator('.message', { hasText: 'Build finished.' }).last().locator('.message-head .author, .message-head b, .message-head .name').first().evaluate((e) => [e.textContent, getComputedStyle(e).color])
+
+test.skipIf(!ready)('a machine and its Discord bot are one member, in the bot\'s role colour; its messages too; the owner can colour a machine without a role', async () => {
+  const p = await f.page('desktop')
+  try {
+    await openMembers(p)
+    await expect.poll(async () => (await members(p)).filter((m) => m.name === 'Workstation PC').length, { timeout: 5000 }).toBe(1)
+    const row = (await members(p)).find((m) => m.name === 'Workstation PC')!
+    expect([row.color, row.away]).toEqual(['rgb(255, 0, 0)', false])
+    expect(await head(p)).toEqual(['Workstation PC', 'rgb(255, 0, 0)'])
+    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await p.waitForTimeout(200)
+      await p.locator('.side-panel').first().screenshot({ path: path.join(process.env['COLOUR_SHOTS'], `members-${theme}.png`) })
+    }
+    // Without its role, the machine takes the colour the owner gives it, everywhere at once.
+    await f.hub.twin.prisma.guildMember.update({ where: { guildId_userId: { guildId: f.hub.options.config.guildId, userId: BOT } }, data: { roles: '[]' } })
+    const put = await p.evaluate(() => fetch('/client/machines/workstation/color', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ color: 0xb500ff }) }).then((r) => r.status))
+    expect(put).toBe(200)
+    await p.reload()
+    await openMembers(p)
+    await expect.poll(async () => (await members(p)).find((m) => m.name === 'Workstation PC')?.color, { timeout: 5000 }).toBe('rgb(181, 0, 255)')
+    expect(await head(p)).toEqual(['Workstation PC', 'rgb(181, 0, 255)'])
+    // Settings, Devices: the machine's colour is there to change.
+    expect(await p.evaluate(() => fetch('/client/state').then((r) => r.json()).then((s) => s.machine_bots.workstation.color))).toBe(0xb500ff)
+  } finally {
+    await p.context().close()
+  }
+}, 90_000)
+
+test.skipIf(!ready)('a role\'s colour is chosen as on Discord: default, custom, twenty swatches and the hex', async () => {
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.side-title').first().click()
+    await p.getByRole('menuitem', { name: /Server settings/ }).click()
+    await p.locator('.settings-nav-item', { hasText: /^Roles$/ }).first().click()
+    await p.getByRole('button', { name: 'Edit Workstation PC' }).click()
+    const choice = p.getByRole('group', { name: 'Role colour' })
+    await choice.waitFor()
+    expect(await choice.locator('.colour-grid .colour-swatch').count()).toBe(20)
+    // The bot's role is red: none of Discord's twenty, so the custom swatch is the chosen one.
+    expect(await choice.getByLabel('Role colour: hex').inputValue()).toBe('ff0000')
+    expect(await choice.locator('.colour-swatch.custom.on').count()).toBe(1)
+    const colour = () => p.evaluate((id) => fetch('/client/state').then((r) => r.json()).then((s) => (Object.values(s.roles) as Array<Array<{ id: string; color: number }>>).flat().find((r) => r.id === id)?.color), roleId)
+    await choice.getByRole('button', { name: '#9b59b6' }).click()
+    await expect.poll(colour).toBe(0x9b59b6)
+    expect(await choice.getByRole('button', { name: '#9b59b6' }).getAttribute('aria-pressed')).toBe('true')
+    const field = choice.getByLabel('Role colour: hex')
+    await field.fill('b500ff')
+    await expect.poll(colour).toBe(0xb500ff)
+    if (process.env['COLOUR_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await p.waitForTimeout(200)
+      await p.locator('.settings-item', { has: choice }).screenshot({ path: path.join(process.env['COLOUR_SHOTS'], `role-colour-${theme}.png`) })
+    }
+    await choice.getByRole('button', { name: 'Default colour' }).click()
+    await expect.poll(colour).toBe(0)
+  } finally {
+    await p.context().close()
+  }
+}, 90_000)

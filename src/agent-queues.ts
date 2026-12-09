@@ -20,6 +20,7 @@ import { JSON_LIMIT, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
 import { botTokenKey } from './store.ts'
 import { maskSecrets } from './workspace-board.ts'
+import { JOBS_FEATURE } from './jobs.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
 
 export const FEATURE = 'delivery'
@@ -229,7 +230,7 @@ export class AgentQueues {
     this.changed(this.threadsOf(machine))
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.
-    return { features: [FEATURE, LIVE_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
   }
 
   // A thread of the hub in one of the machine's servers.

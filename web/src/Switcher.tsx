@@ -163,6 +163,7 @@ const SHORTCUTS: Array<[string, string]> = [
   [`${mod} Alt ↑ / ↓`, 'Previous or next server'],
   [`${mod} [ / ]`, 'Back or forward'],
   [`${mod} I`, 'Inbox'],
+  [`${mod} Shift E`, 'Mark the top Inbox entry read'],
   [`${mod} P`, 'Pinned messages'],
   [`${mod} U`, 'Member list'],
   [`${mod} Shift U`, 'Upload a file'],

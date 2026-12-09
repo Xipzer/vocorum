@@ -6,7 +6,7 @@
 
 import { SecretsPage } from './SettingsSecrets.tsx'
 import { developerMode, setDeveloperMode } from './developer.ts'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
@@ -26,13 +26,15 @@ import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
 import { clock, leave, motion, plain, topicText } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
-import { ago, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
 import { FORUM_TYPES, ForumTagsEditor, MAX_FORUM_TAGS, MAX_POST_TAGS, TagPicker } from './Forum.tsx'
 import { ChannelPermissionsPage, MembersPage, AddDevice, RolesPage, ServerPermissionsPage } from './SettingsPeople.tsx'
 import { can, P } from './perms.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
 import { askLogOut } from './LogOut.tsx'
 import { reduceMotionChosen, setReduceMotion } from './motion.ts'
+import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
+import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -107,6 +109,66 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   }, [phone, phone ? section : null])
 
   const items = groups.flatMap((g) => g.items)
+  // Discord's nested nav: the open page's own sections (its headings) listed under it, with a beam
+  // beside the one in view that slides as the page scrolls or one is clicked.
+  // Kept with the page they were read from: another page's never show under this one.
+  const [found, setSubs] = useState<{ of: string | null; names: string[] }>({ of: null, names: [] })
+  const subs = found.of === section ? found.names : []
+  const [at, setAt] = useState(0)
+  // A clicked section keeps the beam until he scrolls himself (the page may not scroll that far).
+  const held = useRef(false)
+  const heads = () => [...(layer.current?.querySelectorAll<HTMLElement>('.settings-content .settings-heading') ?? [])]
+  // What scrolls the page: the dialog's body, or the full-screen layer's main column.
+  const scroller = () => {
+    const page = layer.current?.querySelector<HTMLElement>('.settings-content')
+    return page?.closest<HTMLElement>('.settings-body') ?? page?.closest<HTMLElement>('.settings-main') ?? null
+  }
+  useEffect(() => {
+    const root = layer.current?.querySelector('.settings-content')
+    const box = scroller()
+    if (phone || !root || !box) return setSubs({ of: section, names: [] })
+    const read = () => {
+      const names = heads().map((h) => h.textContent ?? '')
+      setSubs((was) => (was.of === section && was.names.length === names.length && was.names.every((n, i) => n === names[i]) ? was : { of: section, names }))
+    }
+    // The section in view: the last heading that has reached the upper quarter of the page.
+    const spy = () => {
+      if (held.current) return
+      const top = box.getBoundingClientRect().top + box.clientHeight / 4
+      const all = heads()
+      let i = 0
+      if (box.scrollTop > 0) all.forEach((h, n) => h.getBoundingClientRect().top <= top && (i = n))
+      setAt(i)
+    }
+    const free = () => {
+      held.current = false
+    }
+    held.current = false
+    read()
+    spy()
+    const seen = new MutationObserver(() => (read(), spy()))
+    seen.observe(root, { childList: true, subtree: true, characterData: true })
+    box.addEventListener('scroll', spy, { passive: true })
+    box.addEventListener('wheel', free, { passive: true })
+    box.addEventListener('touchmove', free, { passive: true })
+    box.addEventListener('keydown', free)
+    return () => {
+      seen.disconnect()
+      box.removeEventListener('scroll', spy)
+      box.removeEventListener('wheel', free)
+      box.removeEventListener('touchmove', free)
+      box.removeEventListener('keydown', free)
+    }
+  }, [section, phone, dialog])
+  const goSub = (i: number) => {
+    const head = heads()[i]
+    const box = scroller()
+    if (!head || !box) return
+    held.current = true
+    setAt(i)
+    const group = head.closest<HTMLElement>('.settings-group') ?? head
+    box.scrollTo({ top: i === 0 ? 0 : box.scrollTop + group.getBoundingClientRect().top - box.getBoundingClientRect().top, behavior: motion() === 'auto' ? 'auto' : 'smooth' })
+  }
   const pick = (item: NavItem) => (item.run ? item.run() : onSection(item.id))
   // Discord's settings search: the nav keeps the sections whose name or settings match.
   const [query, setQuery] = useState('')
@@ -129,6 +191,30 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     </label>
   )
   const empty = <p className="settings-search-empty">No settings match.</p>
+  // The matched words lit in the nav and the open section, as Discord's: the CSS highlight API
+  // paints them (::highlight(settings-search)), so React's nodes are left as they are.
+  useEffect(() => {
+    const lit = typeof Highlight === 'undefined' ? undefined : CSS.highlights
+    const root = layer.current
+    if (!lit || !root) return
+    if (!words.length) return void lit.delete('settings-search')
+    const ranges: Range[] = []
+    for (const scope of root.querySelectorAll('.settings-nav, .settings-phone-list, .settings-content')) {
+      const walk = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest('.settings-search, input, textarea, select') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) })
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const text = (n.textContent ?? '').toLowerCase()
+        for (const w of words)
+          for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + w.length)) {
+            const r = new Range()
+            r.setStart(n, i)
+            r.setEnd(n, i + w.length)
+            ranges.push(r)
+          }
+      }
+    }
+    lit.set('settings-search', new Highlight(...ranges))
+  })
+  useEffect(() => () => void (typeof Highlight === 'undefined' || CSS.highlights.delete('settings-search')), [])
 
   // Phones: a section is pushed over the list as iOS's navigation stack pushes a page, and goes
   // back off the way it came. The list stays where it is beneath (its scroll with it), and the
@@ -139,9 +225,81 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   if (section !== null) pushed.current = true
   const [off, setOff] = useState<string | null>(null)
   const was = useRef(section)
+  // A pushed section taken off by a finger from the screen's left edge, as iOS's stack and Discord's
+  // settings (SET0088): it follows the finger, the list rising beneath it; let go past a third (or
+  // flicked) it goes the rest of the way and Back is said, else it springs back.
+  const swiped = useRef(false)
+  // After a swipe the list is already in place: none of its moves plays again.
+  const settled = useRef(false)
+  useEffect(() => {
+    const el = layer.current
+    if (!phone || section === null || !el || motion() === 'auto') return
+    let start: { x: number; y: number; t: number } | null = null
+    let dx = 0, on = false, last = { x: 0, t: 0 }, v = 0
+    const parts = () => [el.querySelector<HTMLElement>('.settings-push.page'), el.querySelector<HTMLElement>('.settings-push.list')] as const
+    const place = (x: number) => {
+      const [page, list] = parts()
+      const w = el.clientWidth || 1
+      if (page) page.style.transform = `translateX(${x}px)`
+      if (list) { list.style.visibility = 'visible'; list.style.transform = `translateX(${-30 * (1 - x / w)}%)`; list.style.filter = `brightness(${0.55 + 0.45 * (x / w)})` }
+    }
+    const clear = () => { for (const p of parts()) if (p) { p.style.transform = ''; p.style.visibility = ''; p.style.filter = '' } }
+    const down = (e: TouchEvent) => {
+      const f = e.touches[0]
+      start = e.touches.length === 1 && f && f.clientX < 24 ? { x: f.clientX, y: f.clientY, t: e.timeStamp } : null
+      on = false
+      dx = 0
+    }
+    const move = (e: TouchEvent) => {
+      const f = e.touches[0]
+      if (!start || !f) return
+      const x = f.clientX - start.x, y = f.clientY - start.y
+      if (!on) {
+        if (Math.abs(x) < 8 && Math.abs(y) < 8) return
+        if (Math.abs(y) > Math.abs(x) || x < 0) return void (start = null)
+        on = true
+      }
+      e.preventDefault()
+      if (e.timeStamp > last.t) v = (f.clientX - last.x) / Math.max(1, e.timeStamp - last.t)
+      last = { x: f.clientX, t: e.timeStamp }
+      dx = Math.max(0, x)
+      place(dx)
+    }
+    const up = () => {
+      if (!start || !on) return void (start = null)
+      start = null
+      const [page, list] = parts()
+      const w = el.clientWidth || 1
+      const gone = dx > w / 3 || v > 0.5
+      const timing = { duration: Math.max(120, 350 * (gone ? 1 - dx / w : dx / w)), easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' as const }
+      const runs = [
+        page?.animate([{ transform: `translateX(${dx}px)` }, { transform: gone ? `translateX(${w}px)` : 'translateX(0)' }], timing),
+        list?.animate([{ transform: `translateX(${-30 * (1 - dx / w)}%)`, filter: `brightness(${0.55 + 0.45 * (dx / w)})` }, gone ? { transform: 'translateX(0)', filter: 'brightness(1)' } : { transform: 'translateX(-30%)', filter: 'brightness(0.55)' }], timing),
+      ].filter(Boolean) as Animation[]
+      void Promise.all(runs.map((a) => a.finished)).then(() => {
+        if (gone) { swiped.current = true; onSection(null) }
+        clear()
+        for (const a of runs) a.cancel()
+      }, () => {})
+    }
+    el.addEventListener('touchstart', down, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    el.addEventListener('touchend', up)
+    el.addEventListener('touchcancel', up)
+    return () => {
+      el.removeEventListener('touchstart', down)
+      el.removeEventListener('touchmove', move)
+      el.removeEventListener('touchend', up)
+      el.removeEventListener('touchcancel', up)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phone, section])
   useLayoutEffect(() => {
     const from = was.current
     was.current = section
+    // Taken off by a finger: it is already where Back would take it.
+    if (swiped.current && section === null) { swiped.current = false; settled.current = true; return setOff(null) }
+    if (section !== null) settled.current = false
     if (!phone || section !== null || from === null || motion() === 'auto') return setOff(null)
     setOff(from)
     // A page that draws no frames never ends its move.
@@ -154,7 +312,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     const going = section === null
     return createPortal(
       <div ref={layer} className="settings-layer phone" role="dialog" aria-modal="true" aria-label={label}>
-        <div className={`settings-push list${section !== null ? ' under' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
+        <div className={`settings-push list${section !== null ? ' under' : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
           <header className="settings-phone-head">
             <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`}>
               <Icon name="close" />
@@ -207,10 +365,22 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <div key={i} className="settings-nav-group">
             {group.heading && <div className="settings-nav-head">{group.heading}</div>}
             {group.items.map((item) => (
-              <button key={item.id} className={`settings-nav-item${item.red ? ' red' : ''}`} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
-                {item.icon && <Icon name={item.icon} size={20} />}
-                <span>{item.label}</span>
-              </button>
+              <Fragment key={item.id}>
+                <button className={`settings-nav-item${item.red ? ' red' : ''}`} aria-current={item.id === section ? 'page' : undefined} onClick={() => pick(item)}>
+                  {item.icon && <Icon name={item.icon} size={20} />}
+                  <span>{item.label}</span>
+                </button>
+                {item.id === section && subs.length > 1 && (
+                  <div className="settings-subnav" role="group" aria-label={`${item.label} sections`} style={{ '--at': Math.min(at, subs.length - 1) } as CSSProperties}>
+                    <i className="settings-beam" aria-hidden="true" />
+                    {subs.map((name, i) => (
+                      <button key={`${i}${name}`} className="settings-subnav-item" aria-current={i === at ? 'location' : undefined} onClick={() => goSub(i)}>
+                        <span>{name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Fragment>
             ))}
           </div>
         ))}
@@ -325,6 +495,34 @@ function AccountPage({ state }: { state: HubState }) {
   )
 }
 
+// The hub owner's machines: each one's name colour, as a role colours a person (Discord's colours a
+// bot by its role). Shown on its messages and its row in the member list.
+function MachineColours() {
+  const owner = useStore((d) => d.state?.hub_owner === true)
+  const bots = useStore((d) => d.state?.machine_bots)
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  const feedback = useFeedback()
+  const machines = Object.entries(bots ?? {})
+  if (!owner || !machines.length) return null
+  const save = (machine: string, color: number | null) => void feedback.run(async () => {
+    // The hub tells every window, this one too (MACHINE_BOTS_UPDATE).
+    await api.machineColor(machine, color)
+  })
+  return (
+    <Group title="Machines" note="Each machine's name colour in messages and the member list. A role's colour, where it has one, comes first, as on Discord.">
+      {machines.map(([machine, bot]) => {
+        const current = bot.color != null ? hex(bot.color) : null
+        return (
+          <Item stack key={machine} label={bot.name} note={machine}>
+            <ColourChoice label={`${bot.name} colour`} value={picked[machine] === '' ? null : (picked[machine] ?? current)} onChange={(c) => (setPicked({ ...picked, [machine]: c ?? '' }), save(machine, c ? parseInt(c.slice(1), 16) : null))} />
+          </Item>
+        )
+      })}
+      <Feedback text={feedback.text} />
+    </Group>
+  )
+}
+
 function DevicesPage() {
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -421,6 +619,7 @@ function DevicesPage() {
         <Feedback text={feedback.text} />
       </Group>
       <AddDevice onAdded={reload} />
+      <MachineColours />
     </Page>
   )
 }
@@ -559,7 +758,7 @@ function AppearancePage() {
   const setChatBackground = (next: Partial<ChatBackground>) => {
     const value = { ...backdrop, ...next }
     setBackdrop(value)
-    saveChatBackground(value)
+    saveChatBackground(value, backdrop)
   }
   const columns = useColumns()
   const linked = useLinkedList()
@@ -573,6 +772,8 @@ function AppearancePage() {
     if (value === 'og') localStorage.setItem('theme', 'og')
     else localStorage.removeItem('theme')
     applyTheme(value)
+    // The backdrop he has not chosen follows the theme: its switches show the new theme's own.
+    setBackdrop(savedChatBackground())
   }
   const side = columns.side
   return (
@@ -594,16 +795,14 @@ function AppearancePage() {
           />
         </Group>
       )}
-      {theme === 'vocorum' && (
-        <Group title="Chat background" note="Behind the messages in the Vocorum theme. When both are on, the gradient sits over the dots. Saved on this device.">
-          <Item label="Dot pattern" note="A faint grid of dots across the chat.">
-            <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
-          </Item>
-          <Item label="Background gradient" note="A soft glow in the top corner, coloured for each channel.">
-            <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
-          </Item>
-        </Group>
-      )}
+      <Group title="Chat background" note="Behind the messages, in every theme. When both are on, the gradient sits over the dots. Saved on this device.">
+        <Item label="Dot pattern" note="A faint grid of dots across the chat.">
+          <Switch label="Dot pattern" checked={backdrop.dots} onChange={(dots) => setChatBackground({ dots })} />
+        </Item>
+        <Item label="Background gradient" note="A soft glow in the top corner, coloured for each channel.">
+          <Switch label="Background gradient" checked={backdrop.gradient} onChange={(gradient) => setChatBackground({ gradient })} />
+        </Item>
+      </Group>
       <Group title="Layout">
         <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
           <button className="button medium" onClick={resetColumns}>
@@ -719,7 +918,34 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
         </Item>
         <Feedback text={feedback.text} />
       </Group>
+      {!server && <LinkPreviews state={state} />}
     </Page>
+  )
+}
+
+// Link previews the hub makes for messages sent here (its owner's switch), and the small notes on
+// previews from outside the hub that this device can bring back after "Don't show again".
+function LinkPreviews({ state }: { state: HubState }) {
+  const feedback = useFeedback()
+  const [notesHidden, setNotesHidden] = useState(previewInfoHidden)
+  const hubSide = state.hub_owner === true && state.features?.includes('link-previews') === true
+  if (!hubSide && !notesHidden) return null
+  return (
+    <Group title="Link previews" note="A preview shows a link's title, text and picture. To make one, your hub visits the page itself, so the site sees a visit from your hub; your devices never contact it.">
+      {hubSide && (
+        <Item label="Link previews" note="For links sent in Vocorum, on every server on this hub. Off, new messages get no preview; ones already made stay.">
+          <Switch label="Link previews" checked={state.link_previews !== false} onChange={(v) => void feedback.run(() => api.setLinkPreviews(v).then(() => store.loadState()))} />
+        </Item>
+      )}
+      {notesHidden && (
+        <Item label="Notes on previews" note="The small i on previews and pictures from other sites is hidden on this device.">
+          <button className="button small" onClick={() => (showPreviewInfoAgain(), setNotesHidden(false))}>
+            Show again
+          </button>
+        </Item>
+      )}
+      <Feedback text={feedback.text} />
+    </Group>
   )
 }
 
@@ -755,6 +981,7 @@ function ServerPage({ state }: { state: HubState }) {
         <Feedback text={icon.text} />
         <TextSetting label="Server name" value={guild.name} max={100} disabled={!allowed} onSave={(v) => api.patchGuild(guild.id, { name: v }).then(applyGuild)} />
       </Group>
+      <HubDiscordCopy state={state} />
     </Page>
   )
 }
@@ -1153,6 +1380,7 @@ function ChannelOverview({ state, channel }: { state: HubState; channel: Channel
           </dl>
         </Group>
       )}
+      <ChannelDiscordCopy state={state} channel={channel} />
     </Page>
   )
 }

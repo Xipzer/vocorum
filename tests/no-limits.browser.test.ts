@@ -191,8 +191,8 @@ test.skipIf(!ready)('a forum post, a forward note and alt text go whole from the
 
     // An attachment's alt text.
     await page.locator('.composer input[type=file]').setInputFiles({ name: 'chart.png', mimeType: 'image/png', buffer: png(40, 30, [10, 20, 30]) })
-    await page.getByRole('button', { name: 'Modify attachment' }).click()
-    const modify = page.getByRole('dialog', { name: 'Modify attachment' })
+    await page.getByRole('button', { name: 'Modify Attachment' }).click()
+    const modify = page.getByRole('dialog', { name: 'Modify Attachment' })
     await modify.getByPlaceholder('Add a description').fill(long('d', 1500))
     await modify.getByRole('button', { name: 'Save' }).click()
     await page.locator('.composer textarea').press('Enter')

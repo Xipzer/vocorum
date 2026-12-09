@@ -564,13 +564,13 @@ async function still(page: Page, name: string, _clock?: string, target: Page | L
   await target.screenshot({ path: path.join(shots!, `${stage}-${name}.png`), animations: 'disabled' })
 }
 const strip = (page: Page) => page.locator('.send-strip')
-// The go way (what Enter does) against the theme's green, --success-button, in the Vocorum theme and in OG.
-async function expectGreen(page: Page, l: Locator, prop: 'color' | 'backgroundColor') {
+// The go way (what Enter does) against the theme's accent, as Send, in the Vocorum theme and in OG.
+async function expectAccent(page: Page, l: Locator, prop: 'color' | 'backgroundColor') {
   for (const theme of ['vocorum', 'og']) {
     await page.evaluate((th) => { if (th === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
     await expect.poll(() => l.evaluate((el, prop) => {
       const probe = document.createElement('i')
-      probe.style.color = 'var(--success-button)'
+      probe.style.color = 'var(--accent)'
       el.parentElement!.append(probe)
       const [got, want] = [getComputedStyle(el)[prop], getComputedStyle(probe).color]
       probe.remove()
@@ -838,7 +838,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
         expect(await inline(page).count()).toBe(0)
         await page.locator('.composer textarea').fill(text)
         expect(await page.locator('.composer .send').getAttribute('title')).toBe('Send (hold for more ways)')
-        await expectGreen(page, page.locator('.composer .send'), 'backgroundColor')
+        await expectAccent(page, page.locator('.composer .send'), 'backgroundColor')
         expect(await page.locator('.composer .spoken-way').evaluateAll((all) => all.map((b) => [b.getAttribute('aria-label'), b.getBoundingClientRect().width]))).toEqual([['Send, queued until this run ends', 1], ['Send to a fork', 1]])
         await page.locator('.composer textarea').fill('')
       } else {
@@ -856,7 +856,7 @@ test.skipIf(!on)('V1: the send choice on the message box while the agent works',
         expect(await ways(page)).toEqual([['Interrupt', null], ['Queue', null], ['Fork', null]])
         expect(await page.locator('.composer .send').count()).toBe(0)
         // The way Enter takes is the go colour, green; the others stay grey.
-        await expectGreen(page, inline(page).getByRole('button', { name: 'Interrupt' }), 'color')
+        await expectAccent(page, inline(page).getByRole('button', { name: 'Interrupt' }), 'color')
         expect(await inline(page).getByRole('button', { name: 'Queue' }).evaluate((el) => getComputedStyle(el).color)).not.toBe(await inline(page).getByRole('button', { name: 'Interrupt' }).evaluate((el) => getComputedStyle(el).color))
         await page.mouse.move(0, 0)
         await still(page, `v1-busy-ways-${view}`, WORKING)
@@ -1512,7 +1512,7 @@ test.skipIf(!full)('idle: Send, Queue greyed and Fork; the box keeps its place a
           await input.fill('Which of the two badges is stale?')
           expect(await ways(page)).toEqual([['Send', null], ['Queue', 'true'], ['Fork', null]])
           // Send, what Enter does, is the go colour: green in both themes.
-          await expectGreen(page, inline(page).getByRole('button', { name: 'Send' }), 'color')
+          await expectAccent(page, inline(page).getByRole('button', { name: 'Send' }), 'color')
           // Queue cannot be used: a click sends nothing, and its tooltip says why.
           const sent = fields.sent.length
           await inline(page).getByRole('button', { name: 'Queue' }).dispatchEvent('click')

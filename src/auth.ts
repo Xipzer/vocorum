@@ -73,9 +73,17 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return cookies
 }
 
-// An approval key as stored: an uncompressed P-256 point (Secure Enclave), or
-// the DER SubjectPublicKeyInfo of an RSA key of 2048 to 4096 bits (Windows Hello).
+// A Windows Hello key that signs only WebAuthn assertions (webauthn.dll, ES256): stored as this
+// marker and its P-256 point. Its assertions are for this relying party, whatever the app.
+const WEBAUTHN_MARK = Buffer.from('webauthn-es256:')
+export const APP_RP_ID = 'vocorum.app'
+const isWebauthnKey = (raw: Buffer) => raw.length === WEBAUTHN_MARK.length + 65 && raw.subarray(0, WEBAUTHN_MARK.length).equals(WEBAUTHN_MARK)
+
+// An approval key as stored: an uncompressed P-256 point (Secure Enclave), a WebAuthn P-256 key
+// (Windows Hello through webauthn.dll), or the DER SubjectPublicKeyInfo of an RSA key of 2048 to
+// 4096 bits (older Windows Hello keys).
 function approvalPublicKey(raw: Buffer): crypto.KeyObject {
+  if (isWebauthnKey(raw)) raw = raw.subarray(WEBAUTHN_MARK.length)
   if (raw.length === 65 && raw[0] === 4) {
     return crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: raw.subarray(1, 33).toString('base64url'), y: raw.subarray(33).toString('base64url') }, format: 'jwk' })
   }
@@ -86,6 +94,18 @@ function approvalPublicKey(raw: Buffer): crypto.KeyObject {
 }
 
 function parseApprovalKey(value: unknown): Buffer {
+  // { kind: 'webauthn-es256', publicKey: <65-byte P-256 point, base64url> }
+  if (value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'webauthn-es256') {
+    const point = (value as { publicKey?: unknown }).publicKey
+    const bytes = typeof point === 'string' && /^[A-Za-z0-9_-]{87}$/.test(point) ? Buffer.from(point, 'base64url') : null
+    if (bytes?.length === 65 && bytes[0] === 4) {
+      try {
+        approvalPublicKey(bytes)
+        return Buffer.concat([WEBAUTHN_MARK, bytes])
+      } catch {}
+    }
+    throw new HttpError(400, 'A webauthn-es256 approvalKey needs publicKey: an uncompressed P-256 point (65 bytes), base64url')
+  }
   const raw = typeof value === 'string' && /^[A-Za-z0-9_-]{87,1024}$/.test(value) ? Buffer.from(value, 'base64url') : null
   try {
     if (raw) {
@@ -94,6 +114,32 @@ function parseApprovalKey(value: unknown): Buffer {
     }
   } catch {}
   throw new HttpError(400, 'approvalKey must be an uncompressed P-256 key (65 bytes) or an RSA SubjectPublicKeyInfo of 2048 to 4096 bits, base64url')
+}
+
+// A WebAuthn assertion standing for an approval: the client data asks for this approval (its
+// challenge is the SHA-256 of the approval message), for this relying party, with the person
+// verified (face, finger or PIN), signed over authenticatorData || SHA-256(clientDataJSON).
+function verifyWebauthnApproval(key: crypto.KeyObject, message: Buffer, body: { authenticatorData?: unknown; clientDataJSON?: unknown }, signature: Buffer) {
+  const b64 = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9_-]+$/.test(v) ? Buffer.from(v, 'base64url') : null)
+  const authData = b64(body.authenticatorData), clientJSON = b64(body.clientDataJSON)
+  if (!authData || !clientJSON || authData.length < 37 || signature.length === 0) return false
+  let client: { type?: unknown; challenge?: unknown }
+  try {
+    client = JSON.parse(clientJSON.toString('utf8'))
+  } catch {
+    return false
+  }
+  if (client.type !== 'webauthn.get' || client.challenge !== crypto.createHash('sha256').update(message).digest('base64url')) return false
+  if (!authData.subarray(0, 32).equals(crypto.createHash('sha256').update(APP_RP_ID).digest())) return false
+  const flags = authData[32]!
+  // User present and user verified.
+  if ((flags & 0x01) === 0 || (flags & 0x04) === 0) return false
+  const data = Buffer.concat([authData, crypto.createHash('sha256').update(clientJSON).digest()])
+  try {
+    return crypto.verify('sha256', data, { key, dsaEncoding: 'der' }, signature)
+  } catch {
+    return false
+  }
 }
 
 export class HubAuth {
@@ -373,7 +419,7 @@ export class HubAuth {
   // A request approval from an app: its approval key signed
   // vocorum-app-approve\n<challenge>\n<requestId>\n<keyId> with SHA-256 (ECDSA
   // P-256 in DER or raw r||s, or RSA PKCS#1 v1.5), on the device that asked.
-  async verifyAppApproval(deviceId: string, challenge: string, requestId: string, body: { keyId?: unknown; signature?: unknown }) {
+  async verifyAppApproval(deviceId: string, challenge: string, requestId: string, body: { keyId?: unknown; signature?: unknown; authenticatorData?: unknown; clientDataJSON?: unknown }) {
     const keyId = typeof body.keyId === 'string' ? body.keyId : ''
     const key = keyId ? await this.store.getAppKey(keyId) : null
     if (!key || key.deviceId !== deviceId) throw new HttpError(403, 'Use the app key of this device')
@@ -381,6 +427,10 @@ export class HubAuth {
     const signature = typeof body.signature === 'string' ? Buffer.from(body.signature, 'base64url') : Buffer.alloc(0)
     const publicKey = approvalPublicKey(key.approvalKey)
     const signed = Buffer.from(`${APP_APPROVE_PREFIX}\n${challenge}\n${requestId}\n${keyId}`, 'utf8')
+    if (isWebauthnKey(key.approvalKey)) {
+      if (!verifyWebauthnApproval(publicKey, signed, body, signature)) throw new HttpError(403, 'Signature rejected')
+      return
+    }
     const attempt = (check: () => boolean) => {
       try {
         return check()

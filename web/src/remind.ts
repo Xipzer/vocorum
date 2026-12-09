@@ -21,7 +21,7 @@ export function remindTime(ms: number, now = Date.now()): string {
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${time}`
 }
 
-function remindOptions(now = new Date()): { label: string; at: number }[] {
+export function remindOptions(now = new Date()): { label: string; at: number }[] {
   const tomorrow = at9(addDays(now, 1))
   const monday = at9(addDays(now, ((8 - now.getDay()) % 7) || 7))
   return [
@@ -30,7 +30,8 @@ function remindOptions(now = new Date()): { label: string; at: number }[] {
     { label: 'In 3 hours', at: now.getTime() + 3 * 60 * 60_000 },
     { label: 'Tomorrow', at: tomorrow.getTime() },
     { label: 'Next week', at: monday.getTime() },
-  ]
+    // On a Sunday next week is tomorrow: one item for that time.
+  ].filter((o, i, all) => all.findIndex((x) => remindTime(x.at) === remindTime(o.at)) === i)
 }
 
 // The menu: pick a time; for an existing reminder it moves (snooze), else one is made.

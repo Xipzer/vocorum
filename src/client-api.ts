@@ -5,6 +5,7 @@
 // where their permissions allow. Human actions go through the twin's
 // simulate* methods as that person, so bots see exactly what Discord would send.
 
+import { JOBS_FEATURE } from './jobs.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
@@ -152,6 +153,11 @@ export class ClientApi {
     if (method === 'GET' && (params = match('/client/threads/:id/live', pathname))) {
       await this.channel(v, params['id']!)
       return send(200, this.hub.liveRuns.read(params['id']!))
+    }
+    // The thread's long jobs, running and finished (jobs.ts).
+    if (method === 'GET' && (params = match('/client/threads/:id/jobs', pathname))) {
+      await this.channel(v, params['id']!)
+      return send(200, await this.hub.jobs.read(params['id']!))
     }
     // What the thread's agent holds back, as its machine's bot last reported it (agent-queues.ts).
     if (method === 'GET' && (params = match('/client/threads/:id/queue', pathname))) {
@@ -515,7 +521,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The private Admin server (owner and admin agent only), so the app can mark it apart.

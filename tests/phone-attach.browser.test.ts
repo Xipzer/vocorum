@@ -104,7 +104,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       const send = await rect(page, '.composer .send')
       expect([send.w, send.h, box.right - send.right, send.y - box.y, box.bottom - send.bottom]).toEqual([36, 36, 11, 11, 11])
       expect(await page.locator('.composer .send').evaluate((el) => {
-        const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--success-button)'
+        const probe = document.body.appendChild(document.createElement('i')); probe.style.background = 'var(--accent)'
         const green = getComputedStyle(probe).backgroundColor; probe.remove()
         return [getComputedStyle(el).backgroundColor === green, getComputedStyle(el).borderRadius]
       })).toEqual([true, '8px'])
@@ -266,7 +266,7 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
     expect(await page.locator('.upload-row, .upload-thumb, .upload-reasons').count()).toBe(0)
     const tile = await rect(page, '.upload-tile')
     expect([tile.w, tile.h]).toEqual([218, 218])
-    expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Spoiler attachment', 'Modify attachment', 'Remove attachment'])
+    expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Spoiler Attachment', 'Modify Attachment', 'Remove Attachment'])
     await page.mouse.move(0, 0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-desktop-footer.png'), animations: 'disabled' })
     // A failed upload: "Upload failed" and Retry on the tile, the reason in its tooltip and for screen readers.

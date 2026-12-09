@@ -8,6 +8,7 @@
 //   photos_upload({ id, filename?, token, progress })       -> the hub's Attachment
 //   photos_upload_cancel({ token })
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
+//   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
 //
 // On every other system the commands exist and say so; the page asks /app/info (features) first.
 
@@ -95,6 +96,16 @@ mod ios {
     call::<Value>(app, command, json!({ "kind": kind, "intensity": intensity })).await.map(|_| ())
   }
 
+  #[derive(Deserialize)]
+  struct Text {
+    text: Option<String>,
+  }
+
+  /// The pairing camera (scanQr) or the device's name (deviceName): text, or none.
+  pub async fn text(app: &AppHandle, command: &str) -> Result<Option<String>, String> {
+    Ok(call::<Text>(app, command, json!({})).await?.text)
+  }
+
   pub async fn settings(app: &AppHandle) -> Result<(), String> {
     call::<Value>(app, "settings", json!({})).await.map(|_| ())
   }
@@ -103,9 +114,9 @@ mod ios {
     Ok(call::<Items>(app, command, payload).await?.items)
   }
 
-  pub async fn thumb(app: &AppHandle, id: &str, size: u32) -> Option<Vec<u8>> {
+  pub async fn thumb(app: &AppHandle, id: &str, size: u32, edit: bool) -> Option<Vec<u8>> {
     use base64::Engine;
-    let thumb = call::<Thumb>(app, "thumb", json!({ "id": id, "size": size })).await.ok()?;
+    let thumb = call::<Thumb>(app, "thumb", json!({ "id": id, "size": size, "edit": edit })).await.ok()?;
     base64::engine::general_purpose::STANDARD.decode(thumb.jpeg).ok()
   }
 
@@ -238,6 +249,22 @@ mod ios {
   }
 }
 
+/// Text from the iOS side for pairing (see pairing.rs).
+#[cfg(target_os = "ios")]
+pub async fn scan_text(app: &AppHandle, command: &str) -> Result<Option<String>, String> {
+  ios::text(app, command).await
+}
+
+/// The camera reads a pairing QR code: its text, or null when he cancels. "NO_CAMERA: ..." where
+/// there is no camera to use (desktops for now).
+#[tauri::command]
+pub async fn scan_qr(app: AppHandle) -> Result<Option<String>, String> {
+  #[cfg(target_os = "ios")]
+  return ios::text(&app, "scanQr").await;
+  #[cfg(not(target_os = "ios"))]
+  Err((app, "NO_CAMERA: scanning needs a phone or tablet; use Enter code.").1.into())
+}
+
 #[tauri::command]
 pub async fn photos_status(app: AppHandle) -> Result<String, String> {
   #[cfg(target_os = "ios")]
@@ -334,22 +361,29 @@ pub async fn photos_upload_cancel(app: AppHandle, token: String) -> Result<(), S
 }
 
 /// GET /app/photos/thumb/<id>?w=N (or size=N): a JPEG whose shorter side is N pixels, up to 512.
+/// With `edit=1` ("photos-edit"): the picture for the page's editor, its longer side N pixels (up to
+/// 4096, 2048 when not given), upright, JPEG quality 0.92; 404 for a video.
 pub async fn thumbnail(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
   let id = request.uri().path().strip_prefix("/app/photos/thumb/").unwrap_or("").to_string();
-  let size = request
+  let params: Vec<(String, String)> = request
     .uri()
     .query()
     .unwrap_or("")
     .split('&')
     .filter_map(|pair| pair.split_once('='))
-    .find(|(key, _)| *key == "w" || *key == "size")
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+  let edit = params.iter().any(|(k, v)| k == "edit" && (v == "1" || v == "true"));
+  let size = params
+    .iter()
+    .find(|(key, _)| key == "w" || key == "size")
     .and_then(|(_, value)| value.parse::<u32>().ok())
-    .unwrap_or(256);
+    .unwrap_or(if edit { 2048 } else { 256 });
   if id.is_empty() || request.method().as_str() != "GET" {
     return plain(StatusCode::NOT_FOUND);
   }
   #[cfg(target_os = "ios")]
-  if let Some(jpeg) = ios::thumb(app, &id, size).await {
+  if let Some(jpeg) = ios::thumb(app, &id, size, edit).await {
     // The same address always gives the same picture, so the page may keep it.
     return Response::builder()
       .status(StatusCode::OK)
@@ -358,6 +392,6 @@ pub async fn thumbnail(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
       .body(Cow::Owned(jpeg))
       .unwrap();
   }
-  let _ = (app, size);
+  let _ = (app, size, edit);
   plain(StatusCode::NOT_FOUND)
 }

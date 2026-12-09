@@ -65,9 +65,7 @@
     padding: 0 8px 6px;
     font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
   }
-  /* The fold chevron follows the label, as Discord's: "Text Channels ⌄". */
   .category-name > svg {
-    order: 1;
     width: 12px;
     height: 12px;
   }

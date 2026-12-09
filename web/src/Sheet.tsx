@@ -8,11 +8,12 @@ import { beside as placedBeside, dropped, fitX, fitY } from './place.ts'
 import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, PHONE, useMediaQuery } from './viewport.ts'
+import { haptic, prepareHaptic } from './haptics.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
@@ -31,7 +32,7 @@ if (typeof window !== 'undefined') {
 }
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
-export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void } = {}
+export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
 
 // A sheet's history entry can outlive it: the chat changed under an open menu, and the new
 // page went on top of the entry. Going back or forward steps over what is left.
@@ -408,8 +409,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           drag.current = null
           if (!d) return
           const speed = d.dy / Math.max(1, performance.now() - d.t)
-          if (spec.grows && !grown && (d.dy < -60 || speed < -0.55)) { follow(null); setGrown(true); return }
-          if (spec.grows && grown && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); setGrown(false); return }
+          // A light tap as it settles at its other height (a detent), as iOS's sheets.
+          if (spec.grows && !grown && (d.dy < -60 || speed < -0.55)) { follow(null); haptic('light'); setGrown(true); return }
+          if (spec.grows && grown && d.dy > 0 && d.dy < 260 && speed < 1) { follow(null); haptic('light'); setGrown(false); return }
           // Going, it goes from where the finger left it.
           if (d.dy > 110 || speed > 0.55) { e.currentTarget.classList.remove('held'); close() }
           else follow(null)
@@ -438,7 +440,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
             </div>,
           ])}
         {!picker && spec.wide && (
-          <button className={`sheet-wide${spec.wide.red ? ' red' : ''}`} role="menuitem" onClick={() => finish(spec.wide!.run)}>
+          <button className={`sheet-wide${spec.wide.red ? ' red' : spec.wide.green ? ' green' : ''}`} role="menuitem" onClick={() => finish(spec.wide!.run)}>
             {spec.wide.icon && <Icon name={spec.wide.icon} size={20} />}
             {spec.wide.label}
           </button>
@@ -497,10 +499,11 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
       const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select')
       if (inner && inner !== e.currentTarget) return
       start.current = { x: e.clientX, y: e.clientY }
+      prepareHaptic('medium')
       timer.current = window.setTimeout(() => {
         fired.current = true
         swallowRelease()
-        navigator.vibrate?.(8)
+        haptic('medium')
         onPress(start.current ?? { x: e.clientX, y: e.clientY })
         start.current = null
       }, 500)

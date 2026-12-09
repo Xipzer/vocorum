@@ -14,6 +14,7 @@ import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { useImageMenu } from './image-menu.tsx'
 import { isPhone } from './viewport.ts'
+import { fromHub, PreviewInfo } from './preview-info.tsx'
 
 const IS_VOICE = 1 << 13
 const IS_SPOILER = 1 << 3
@@ -726,8 +727,13 @@ function EmbedCard({ g, ctx, open }: { g: Group; ctx: MarkdownContext; open: (it
   // 432 card): the text wraps to it.
   const one = !video && images.length === 1 ? images[0]! : null
   const hug = one?.width && one.height ? Math.round(one.width * Math.min(1, 400 / one.width, 300 / one.height)) : 0
+  // A link's preview: made by the hub (its picture is the hub's own file) or by Discord.
+  const linkCard = (e.type === 'link' || e.type === 'article' || e.type === 'video') && Boolean(web(e.url))
+  const shown = thumbUrl ?? images[0]?.url
+  const maker = linkCard ? (shown ? (fromHub(shown) ? 'hub' : 'discord') : 'hub') : shown && !fromHub(shown) ? 'picture' : null
   return (
     <article className={`embed-card${thumb ? ' has-thumb' : ''}${video ? ' has-video' : ''}${hug ? ' hugs-image' : ''}`} style={{ '--embed-color': hex(e.color), ...(hug && { width: `min(100%, ${hug + 32}px)` }) } as CSSProperties}>
+      {maker && <PreviewInfo maker={maker} />}
       {e.provider?.name && <div className="embed-provider">{web(e.provider.url) ? <a href={web(e.provider.url)} target="_blank" rel="noreferrer noopener">{e.provider.name}</a> : e.provider.name}</div>}
       {author && (
         <div className="embed-author">
@@ -802,8 +808,8 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
         if (bare(e)) {
           if (e.type === 'gifv' && media(e.video))
             return (
+              <div key={i} className={fromHub(media(e.video)) ? 'embed-gifv' : 'embed-gifv embed-remote'}>
               <video
-                key={i}
                 className="gifv"
                 src={media(e.video)}
                 poster={media(e.thumbnail)}
@@ -813,6 +819,8 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
                 playsInline
                 style={e.video?.width && e.video.height ? { width: Math.round(e.video.width * Math.min(1, 400 / e.video.width, 300 / e.video.height)), aspectRatio: `${e.video.width} / ${e.video.height}` } : undefined}
               />
+              {!fromHub(media(e.video)) && <PreviewInfo maker="picture" />}
+              </div>
             )
           if (e.type === 'video')
             return (
@@ -822,7 +830,15 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
             )
           const m = e.thumbnail ?? e.image!
           const item: Viewable = { url: media(m)!, name: e.url?.split('/').pop()?.split('?')[0] || 'Image', width: m.width, height: m.height }
-          return <MediaCell key={i} item={item} onOpen={() => open([item], 0)} fit={{ maxW: 550, maxH: 350 }} />
+          // A picture from another site carries the same quiet note; the hub's own does not.
+          return fromHub(item.url) ? (
+            <MediaCell key={i} item={item} onOpen={() => open([item], 0)} fit={{ maxW: 550, maxH: 350 }} />
+          ) : (
+            <div key={i} className="embed-remote">
+              <MediaCell item={item} onOpen={() => open([item], 0)} fit={{ maxW: 550, maxH: 350 }} />
+              <PreviewInfo maker="picture" />
+            </div>
+          )
         }
         return <EmbedCard key={i} g={g} ctx={ctx} open={open} />
       })}

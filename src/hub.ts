@@ -34,6 +34,7 @@ import { MachineIconStore } from './machine-icons.ts'
 import { Community } from './community.ts'
 import { Updates } from './updates.ts'
 import { UiBundles } from './ui-bundles.ts'
+import { Jobs } from './jobs.ts'
 import { LiveRuns } from './live-runs.ts'
 import { MessageFiles } from './message-files.ts'
 import { Mirror } from './mirror.ts'
@@ -144,6 +145,7 @@ export class Hub {
   readonly updates: Updates
   readonly uiBundles: UiBundles
   readonly liveRuns: LiveRuns
+  readonly jobs: Jobs
   readonly threadNames: ThreadNames
   readonly workspace: WorkspaceItems
   readonly planUsage: PlanUsage
@@ -299,6 +301,7 @@ export class Hub {
     this.community = new Community(this)
     this.updates = new Updates(this)
     this.liveRuns = new LiveRuns(this)
+    this.jobs = new Jobs(this)
     this.threadNames = new ThreadNames(this)
     this.workspace = new WorkspaceItems(this)
     this.siteRelay = new WorkspaceRelay(this)
@@ -440,6 +443,7 @@ export class Hub {
     await timed('schedules', () => this.schedules.start())
     await timed('vault', () => this.vault.start())
     await timed('discord copy', () => this.discordCopy.start())
+    await timed('jobs', () => this.jobs.start())
     // One that fails to start is left out; the hub runs without it.
     for (const extension of [...this.extensions]) {
       try {
@@ -463,6 +467,7 @@ export class Hub {
     this.schedules.stop()
     this.uiBundles.stop()
     this.liveRuns.stop()
+    this.jobs.stop()
     await this.files.stop()
     this.siteRelay.close()
     await this.privateListener?.stop()
@@ -718,6 +723,7 @@ export class Hub {
         if (!machine) throw new HttpError(401, 'Bot token required')
         if (pathname.startsWith('/hub/mirror/')) return sendJson(res, 200, await this.mirror.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/live/')) return sendJson(res, 200, await this.liveRuns.handleBot(req, pathname, machine))
+        if (pathname === '/hub/jobs' || pathname.startsWith('/hub/jobs/')) return sendJson(res, 200, await this.jobs.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/threads/')) return sendJson(res, 200, await this.threadNames.handleBot(req, pathname, machine))
         if (pathname === '/hub/workspace/sites' && req.method === 'GET') return sendJson(res, 200, await this.workspace.sites.registry(machine))
         if (pathname.startsWith('/hub/workspace/')) return sendJson(res, 200, await this.workspace.handleBot(req, pathname, machine))

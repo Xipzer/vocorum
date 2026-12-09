@@ -197,7 +197,7 @@ class Changes<T> {
 type Seen = Record<string, string>
 
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -1223,6 +1223,12 @@ class Store {
         if (state) this.set({ state: { ...state, machine_icons: { ...state.machine_icons, [d.machine]: { avatar: d.avatar, guild_icon: d.guild_icon } } } })
         break
       }
+      case 'MACHINE_BOTS_UPDATE': {
+        const { machine, ...bot } = d as { machine: string; discord_user_id: string; name: string; color?: number | null }
+        const state = this.data.state
+        if (state) this.set({ state: { ...state, machine_bots: { ...state.machine_bots, [machine]: bot } } })
+        break
+      }
       case 'USER_UPDATE': {
         const user = d as User
         const state = this.data.state
@@ -1665,6 +1671,9 @@ export const agentName = (bots: HubState['machine_bots'], machine: string) => bo
 // Who wrote something, as shown: a bot by the name of the machine it posts for, anyone else by their own.
 // The caller knows the machine: a message row has its chat's, a list resolves it from the channel (machineOf).
 export const authorName = (bots: HubState['machine_bots'] | undefined, user: { bot?: boolean; username: string; global_name?: string | null } | undefined, machine: string | null | undefined) => (user?.bot && machine ? agentName(bots, machine) : displayName(user))
+/** A message's author as the chat names it, wherever the message is shown or named outside its row
+ *  (search, pins, the inbox, the reply bar): a machine's bot by the machine's name. */
+export const shownAuthor = (state: HubState | null | undefined, channelId: string, author: Message['author']) => authorName(state?.machine_bots, author, machineOf(state, store.channel(channelId)))
 // A machine named as its messages show it: once, from the loaded state, or in a component that follows changes.
 export const machineName = (machine: string) => agentName(store.data.state?.machine_bots, machine)
 export function useMachineName() {

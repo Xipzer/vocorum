@@ -43,7 +43,7 @@ test.skipIf(!behaviour)("the header's search names the server it searches, with 
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!behaviour)("a category's fold chevron follows its label on a computer, and stays before it on a phone", async () => {
+test.skipIf(!behaviour)("a category's fold chevron follows its label, as Discord's on a computer and a phone (\"Text Channels ⌄\")", async () => {
   for (const size of ['desktop', 'phone'] as const) {
     const p = await f.page(size)
     await f.go(p, `#/c/${f.demo.thread.id}`)
@@ -60,8 +60,13 @@ test.skipIf(!behaviour)("a category's fold chevron follows its label on a comput
       range.selectNode(words)
       return [range.getBoundingClientRect().left, el.querySelector('svg')!.getBoundingClientRect().left]
     })
-    if (size === 'desktop') expect(chevron).toBeGreaterThan(text!)
-    else expect(chevron).toBeLessThan(text!)
+    expect(chevron).toBeGreaterThan(text!)
+    if (process.env['CHEV_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await p.waitForTimeout(200)
+      await header.screenshot({ path: `${process.env['CHEV_SHOTS']}/category-${size}-${theme}.png` })
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
     // It still folds the category.
     await header.click()
     await expect.poll(() => header.getAttribute('aria-expanded')).toBe('false')

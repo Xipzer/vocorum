@@ -37,7 +37,8 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   const mention = p.locator('.mention-row').first()
   await mention.waitFor()
   // The age follows the author, before where it was said.
-  expect(await mention.locator('.ov-title').innerText()).toMatch(/^Kimaki\s*\d{2}:\d{2}\s*Home · #website$/)
+  // A machine's message is named as the chat names it: by its machine.
+  expect(await mention.locator('.ov-title').innerText()).toMatch(/^Workstation\s*\d{2}:\d{2}\s*Home · #website$/)
   expect(await mention.locator('.ov-main > .ov-age').count()).toBe(0)
   const needs = p.locator('.thread-row').first()
   await needs.waitFor()

@@ -13,7 +13,7 @@ import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { kindOf } from './Media.tsx'
 import { Empty, Panel, Snippet, useWhere, when, type Jump } from './Panels.tsx'
-import { peopleIn } from './scope.ts'
+import { messageAuthorColor, peopleIn } from './scope.ts'
 import { authorName, DM_GUILD, dmName, isDm, machineOf, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { plain } from './text.ts'
 import { snowflakeTime } from './thread-list.ts'
@@ -409,7 +409,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                   <span className="result-where">{where(r.channel)}</span>
                   <span className="result-head">
                     <Avatar id={r.message.author.id} name={author(r)} size="inline" />
-                    <b>{author(r)}</b>
+                    <b style={{ color: messageAuthorColor(state, store.channel(r.channel.id), r.message.author) }}>{author(r)}</b>
                     <span className="num">{when(r.message.timestamp)}</span>
                   </span>
                   <Snippet text={r.snippet ?? plain(r.message.content, userName, channelName).slice(0, 200)} userName={userName} channelName={channelName} />

@@ -12,10 +12,11 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useLayer } from './layers.ts'
+import { Sheet } from './Sheet.tsx'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
+import { haptic } from './haptics.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 
@@ -32,6 +33,7 @@ export function AttachSheet({
   actions,
   picked,
   onToggle,
+  onEdit,
   onPicked,
   onFiles,
   onClose,
@@ -50,6 +52,8 @@ export function AttachSheet({
   /** The library's photos that are in the message. */
   picked: ReadonlySet<string>
   onToggle: (photo: Photo) => void
+  /** Edit Image from a held photo's sheet: it goes into the message and opens in the editor. */
+  onEdit?: (photo: Photo) => void
   /** Chosen in iOS's own picker: added as photos from the library, ticked in the grid or not. */
   onPicked: (photos: Photo[]) => void
   onFiles: (files: FileList) => void
@@ -269,6 +273,8 @@ export function AttachSheet({
     else to = now < -70 ? 'close' : heights.reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a))
     // Written here too: a render does not write a place it believes the drawer already has.
     const end = to === 'close' ? 0 : to
+    // A light tap as it settles at its other height (a detent), as iOS's sheets.
+    if (to !== 'close' && Math.abs(to - d.p) > 2) haptic('light')
     at.current = end
     show(end)
     setPos(end)
@@ -412,49 +418,16 @@ export function AttachSheet({
         ))}
       </div>
       </>}
-      {peek && library && <Peek photo={peek.photo} from={peek.from} src={library.thumb(peek.photo.id, 512)} placeholder={library.thumb(peek.photo.id, THUMB)} on={picked.has(peek.photo.id)} onClose={() => setPeek(null)} />}
+      {peek && library && createPortal(<Sheet spec={{
+        tablet: true,
+        title: peek.photo.name || (peek.photo.kind === 'video' ? 'Video' : 'Photo'),
+        // As Discord's: the picture large, Edit Image, and the one way on, Add file (or out again).
+        preview: <img className="attach-held" src={library.thumb(peek.photo.id, 512)} alt="" draggable={false} style={{ aspectRatio: peek.photo.width && peek.photo.height ? `${peek.photo.width} / ${peek.photo.height}` : undefined }} />,
+        groups: [peek.photo.kind === 'image' && library.edit && onEdit ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: () => onEdit(peek.photo) }] : []],
+        wide: picked.has(peek.photo.id)
+          ? { label: 'Remove file', icon: 'trash', red: true, run: () => onToggle(peek.photo) }
+          : { label: 'Add file', icon: 'image', green: true, run: () => onToggle(peek.photo) },
+      }} onClose={() => setPeek(null)} />, document.body)}
     </div>
-  )
-}
-
-// The held photo, popped up: grown from its tile to the middle of the screen over a dimmed page,
-// a transform and an opacity only, and back into the tile as it goes.
-const PEEK_MOVE = { duration: 260, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
-function Peek({ photo, from, src, placeholder, on, onClose }: { photo: Photo; from: DOMRect; src: string; placeholder: string; on: boolean; onClose: () => void }) {
-  const card = useRef<HTMLDivElement>(null)
-  const shade = useRef<HTMLDivElement>(null)
-  const going = useRef(false)
-  // Where it stands: as large as fits in 92% of the width and 70% of the height, kept to its shape.
-  const ratio = photo.width > 0 && photo.height > 0 ? photo.width / photo.height : 1
-  const maxW = window.innerWidth * 0.92, maxH = window.innerHeight * 0.7
-  const w = Math.min(maxW, maxH * ratio), h = w / ratio
-  const box = { left: (window.innerWidth - w) / 2, top: (window.innerHeight - h) / 2, w, h }
-  const fromTransform = () => `translate(${from.left + from.width / 2 - (box.left + w / 2)}px, ${from.top + from.height / 2 - (box.top + h / 2)}px) scale(${Math.max(from.width / w, from.height / h)})`
-  const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  useLayoutEffect(() => {
-    if (still()) return
-    card.current?.animate([{ transform: fromTransform(), opacity: 0.6 }, { transform: 'none', opacity: 1 }], PEEK_MOVE)
-    shade.current?.animate([{ opacity: 0 }, { opacity: 1 }], PEEK_MOVE)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-  const close = () => {
-    if (going.current) return
-    going.current = true
-    if (still() || !card.current) return onClose()
-    card.current.animate([{ transform: 'none', opacity: 1 }, { transform: fromTransform(), opacity: 0 }], { ...PEEK_MOVE, fill: 'forwards' })
-    shade.current?.animate([{ opacity: 1 }, { opacity: 0 }], { ...PEEK_MOVE, fill: 'forwards' }).finished.then(onClose, onClose)
-  }
-  useLayer(true, close)
-  // The finger that held the photo lifts over the preview: its click is not a tap to put it back.
-  const pressed = useRef(false)
-  return createPortal(
-    <div className="attach-peek" role="dialog" aria-label={`${photo.kind === 'video' ? 'Video' : 'Photo'} preview`} onPointerDown={() => (pressed.current = true)} onClick={() => pressed.current && close()}>
-      <div ref={shade} className="attach-peek-shade" />
-      <div ref={card} className={`attach-peek-card${on ? ' on' : ''}`} style={{ left: box.left, top: box.top, width: w, height: h }}>
-        <img src={src} alt="" draggable={false} style={{ backgroundImage: `url("${placeholder}")` }} />
-        {photo.kind === 'video' && <span className="attach-length">{photo.durationSecs ? length(photo.durationSecs) : 'Video'}</span>}
-      </div>
-    </div>,
-    document.body,
   )
 }

@@ -235,9 +235,13 @@ button img,
   color: var(--text-quiet);
   text-align: left;
 }
-/* The fold chevron turns, as Discord's collapse icons do. */
+/* The fold chevron turns, as Discord's collapse icons do, and follows the label ("Text Channels ⌄")
+   on every screen. */
 .category-name svg {
   transition: transform var(--fold-turn) ease;
+}
+.category-name > svg {
+  order: 1;
 }
 .category-name.collapsed svg {
   transform: rotate(-90deg);

@@ -4,6 +4,7 @@ mod approval;
 mod bundles;
 mod events;
 mod hub;
+mod pairing;
 mod photos;
 mod protocol;
 mod secrets;
@@ -43,6 +44,8 @@ pub struct State {
   hub: RwLock<Option<Arc<Hub>>>,
   events: events::Events,
   pending_link: Mutex<Option<String>>,
+  // The hub's short name while the app pairs from a handed-over link (/app/info "pairing").
+  pairing: Mutex<Option<String>>,
   last_alert: Mutex<Option<(String, Option<String>, std::time::Instant)>>,
   #[cfg(desktop)]
   update: Mutex<Option<tauri_plugin_updater::Update>>,
@@ -386,20 +389,73 @@ fn linux_media(window: &tauri::WebviewWindow) {
 
 // --- Commands the page calls
 
-#[tauri::command]
-async fn pair(app: AppHandle, state: tauri::State<'_, State>, link: String) -> Result<(), String> {
-  let link = hub::parse_link(&link)?;
+#[derive(serde::Serialize)]
+struct Paired {
+  hub: String,
+}
+
+// Pairs with the hub in `link` (any form parse_link takes) and signs in; the hub's short name back.
+async fn pair_with(app: &AppHandle, state: &State, link: hub::PairLink, short: Option<String>) -> Result<Paired, String> {
+  pair_named(app, state, link, short, None).await
+}
+
+// The same with the name he gave this device (Advanced setup); None: the device's own.
+async fn pair_named(app: &AppHandle, state: &State, link: hub::PairLink, short: Option<String>, name: Option<String>) -> Result<Paired, String> {
+  let device = match name.map(|n| n.trim().chars().take(64).collect::<String>()).filter(|n| !n.is_empty()) {
+    Some(n) => Some(n),
+    None => pairing::device_name(app).await,
+  };
+  let config = hub::pair(&state.dir, &link, device).await?;
   if let Some(old) = state.hub() {
-    forget_keys(&state, &old.config);
+    forget_keys(state, &old.config);
   }
-  let config = hub::pair(&state.dir, &link).await?;
   if let Ok(mut pending) = state.pending_link.lock() {
     *pending = None;
   }
-  state.install(&app, config).await?;
+  state.install(app, config).await?;
   let hub = state.hub().ok_or("not paired")?;
   hub.token().await.map_err(|e| e.message())?;
-  Ok(())
+  Ok(Paired { hub: short.unwrap_or_else(|| link.name.split('.').next().unwrap_or(&link.name).to_string()) })
+}
+
+#[tauri::command]
+async fn pair(app: AppHandle, state: tauri::State<'_, State>, link: String) -> Result<Paired, String> {
+  let link = hub::parse_link(&link)?;
+  pair_with(&app, &state, link, None).await
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Advanced {
+  link: Option<String>,
+  address: Option<String>,
+  port: Option<u16>,
+  http_port: Option<u16>,
+  fingerprint: Option<String>,
+  code: Option<String>,
+  name: Option<String>,
+}
+
+/// Advanced setup: { link, name } or { address, port, httpPort, fingerprint (null: trust on first
+/// use), code, name (null: the device's own) }. Errors as pair_by_code's.
+#[tauri::command]
+async fn pair_advanced(app: AppHandle, state: tauri::State<'_, State>, pairing: Advanced) -> Result<Paired, String> {
+  if let Some(link) = pairing.link.as_deref().filter(|l| !l.trim().is_empty()) {
+    let link = hub::parse_link(link)?;
+    return pair_named(&app, &state, link, None, pairing.name).await;
+  }
+  let address = pairing.address.filter(|a| !a.trim().is_empty()).ok_or("hub-not-found: enter the hub's address.")?;
+  let manual = pairing::Manual { address, port: pairing.port, http_port: pairing.http_port, fingerprint: pairing.fingerprint, code: pairing.code.unwrap_or_default() };
+  let (link, short) = pairing::manual(&manual).await?;
+  pair_named(&app, &state, link, Some(short), pairing.name).await
+}
+
+/// A code typed on the first screen; `hub` is the "Hub name" field when shown (see pairing.rs).
+#[tauri::command]
+async fn pair_by_code(app: AppHandle, state: tauri::State<'_, State>, code: String, hub: Option<String>) -> Result<Paired, String> {
+  let known = state.hub().map(|h| h.config.clone()).or_else(|| HubConfig::load(&state.dir));
+  let (link, short) = pairing::discover(&code, hub.as_deref(), known.as_ref()).await?;
+  pair_with(&app, &state, link, Some(short)).await
 }
 
 #[tauri::command]
@@ -450,6 +506,14 @@ async fn ui_loaded(app: AppHandle) -> Result<(), String> {
 async fn approve_request(state: tauri::State<'_, State>, id: String) -> Result<Value, String> {
   let hub = state.hub().ok_or("Not signed in")?;
   hub.approve(&id).await.map_err(|e| e.message())
+}
+
+/// A secret in the hub's vault, seen (action "reveal") or changed ("change", body { value, machines }),
+/// confirmed with this device's approval key (Face ID, Touch ID, Windows Hello). The hub's answer back.
+#[tauri::command]
+async fn confirm_secret(state: tauri::State<'_, State>, name: String, action: String, body: Option<Value>) -> Result<Value, String> {
+  let hub = state.hub().ok_or("Not signed in")?;
+  hub.confirm_secret(&name, &action, body.unwrap_or(Value::Null)).await.map_err(|e| e.message())
 }
 
 #[tauri::command]
@@ -709,17 +773,51 @@ fn auto_update(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
   { let _ = (app, enabled); Ok(false) }
 }
 
+// A window event with a string detail for the page.
+fn event(app: &AppHandle, name: &str, detail: &str) {
+  if let Some(window) = app.get_webview_window(MAIN) {
+    let detail = serde_json::to_string(detail).unwrap_or_else(|_| "\"\"".into());
+    let _ = window.eval(format!("window.dispatchEvent(new CustomEvent({}, {{ detail: {detail} }}))", serde_json::to_string(name).unwrap()));
+  }
+}
+
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   for url in urls {
     if url.scheme() == "vocorum" && url.host_str() == Some("pair") {
+      show_main(app);
+      // With no hub yet, the link pairs at once (the hand-off from a signed-in browser on this device)
+      // and the page follows vocorum-pairing / vocorum-paired / vocorum-pair-failed (detail: the hub's
+      // short name, or the error as "WORD: sentence"); with a hub, the page shows it and asks.
+      if app.state::<State>().hub().is_none() {
+        // The app pairs from it and never puts it in pendingLink, so the page cannot spend the same
+        // single-use code a second time.
+        if let Ok(link) = hub::parse_link(url.as_str()) {
+          let app = app.clone();
+          let short = link.name.split('.').next().unwrap_or(&link.name).to_string();
+          event(&app, "vocorum-pairing", &short);
+          if let Ok(mut pairing) = app.state::<State>().pairing.lock() {
+            *pairing = Some(short.clone());
+          }
+          tauri::async_runtime::spawn(async move {
+            let state = app.state::<State>();
+            let result = pair_with(&app, &state, link, Some(short)).await;
+            if let Ok(mut pairing) = state.pairing.lock() {
+              *pairing = None;
+            }
+            match result {
+              Ok(paired) => event(&app, "vocorum-paired", &paired.hub),
+              Err(error) => event(&app, "vocorum-pair-failed", &error),
+            }
+          });
+          continue;
+        }
+      }
       if let Ok(mut pending) = app.state::<State>().pending_link.lock() {
         *pending = Some(url.to_string());
       }
-      // The page shows it in the pairing form; nothing pairs without a click.
       if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.eval("window.dispatchEvent(new Event('vocorum-pair-link'))");
       }
-      show_main(app);
     }
   }
 }
@@ -787,14 +885,14 @@ pub fn run() {
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
     .register_asynchronous_uri_scheme_protocol(workspace::SCHEME, |ctx, request, responder| workspace::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, sign_in, approve_request, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, pair_by_code, pair_advanced, photos::scan_qr, sign_in, approve_request, confirm_secret, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
         None => app.path().app_config_dir()?,
       };
       std::fs::create_dir_all(&dir)?;
-      let state = State { dir: dir.clone(), hub: RwLock::new(None), events: Default::default(), pending_link: Mutex::new(None),
+      let state = State { dir: dir.clone(), hub: RwLock::new(None), events: Default::default(), pending_link: Mutex::new(None), pairing: Mutex::new(None),
         last_alert: Mutex::new(None),
         show_update_check: Default::default(),
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
@@ -842,7 +940,7 @@ pub fn run() {
         tauri::async_runtime::spawn(async move {
           let state = pair_handle.state::<State>();
           let result = match hub::parse_link(&link) {
-            Ok(link) => match hub::pair(&state.dir, &link).await {
+            Ok(link) => match hub::pair(&state.dir, &link, pairing::device_name(&pair_handle).await).await {
               Ok(config) => state.install(&pair_handle, config).await,
               Err(error) => Err(error),
             },

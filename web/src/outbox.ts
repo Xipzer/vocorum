@@ -37,6 +37,8 @@ export type Outgoing = {
   after?: string
   /** A send of it went out and its answer never came: the hub may have it. */
   tried?: boolean
+  /** He chose to send it although it looks like it holds a key (the hub's secret_ok). */
+  secretOk?: boolean
 }
 
 const KEY = 'outbox'
@@ -69,10 +71,12 @@ const nonceNow = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) | B
 // Who is told when a send of theirs is answered, while this page lives.
 const answers = new Map<string, { sent: (m: Message) => void; refused: (e: Error) => void }>()
 // A chat's message box, told when a send from it is refused: its words are in its draft again.
-const boxes = new Map<string, Set<(content: string, error: string) => void>>()
+type Refusal = (content: string, error: string, cause: Error, sent: Outgoing) => void
+const boxes = new Map<string, Set<Refusal>>()
 
-/** The message box of a chat hears its refused sends. */
-export function onRefused(channelId: string, listener: (content: string, error: string) => void) {
+/** The message box of a chat hears its refused sends: the words, the hub's reason, the error
+ *  itself (a held-back secret carries where it is) and the send as it was. */
+export function onRefused(channelId: string, listener: Refusal) {
   const set = boxes.get(channelId) ?? new Set()
   set.add(listener)
   boxes.set(channelId, set)
@@ -168,6 +172,7 @@ const post = (o: Outgoing) => api.send(o.channelId, {
   ...(o.flags && { flags: o.flags }),
   ...(o.reply && { message_reference: { message_id: o.reply.id }, allowed_mentions: { replied_user: o.reply.ping } }),
   ...deliveryFields(o.delivery),
+  ...(o.secretOk && { secret_ok: true }),
 })
 
 const claimed = (): string[] => {
@@ -214,7 +219,7 @@ function refuse(o: Outgoing, error: Error) {
   // Its words go back where he wrote them, ahead of anything typed there since: into the open
   // message box, or into the chat's kept draft when its box is not open.
   const listening = boxes.get(o.channelId)
-  if (listening?.size) for (const l of listening) l(o.content, error.message)
+  if (listening?.size) for (const l of listening) l(o.content, error.message, error, o)
   else {
     const key = `draft:${o.channelId}`
     const typed = readDraft(key)

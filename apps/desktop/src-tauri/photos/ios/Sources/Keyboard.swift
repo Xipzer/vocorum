@@ -25,6 +25,7 @@
 
 import UIKit
 import WebKit
+import os
 
 final class Keyboard: NSObject {
   private weak var webview: WKWebView?
@@ -66,6 +67,23 @@ final class Keyboard: NSObject {
     center.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
     center.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     center.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+    center.addObserver(self, selector: #selector(returned), name: UIApplication.willEnterForegroundNotification, object: nil)
+    center.addObserver(self, selector: #selector(returned), name: UIApplication.didBecomeActiveNotification, object: nil)
+  }
+
+  // Back from another app (an iPad with a hardware keyboard, 6 Dec: the box, the chat header and the user
+  // panel were gone after switching back from Discord): the web view is laid out again for the keyboard
+  // as it is now, its scroll view is put back unscrolled in either mode (WebKit may have panned it for a
+  // field while the app was away), and the page's choice of mode is read again.
+  @objc private func returned() {
+    guard let webview = webview, let resized = resized, let full = full else { return }
+    // The one to drop first, so the two never hold at once.
+    (overlay ? resized : full).isActive = false
+    (overlay ? full : resized).isActive = true
+    webview.superview?.setNeedsLayout()
+    webview.superview?.layoutIfNeeded()
+    webview.scrollView.contentOffset = .zero
+    follow()
   }
 
   // The page's theme-color today (--bg-1), shown only until the page has been read.
@@ -176,6 +194,7 @@ final class Keyboard: NSObject {
     watchSeen = false
     #if targetEnvironment(simulator)
     trace = []
+    lastTick = 0
     #endif
     watch?.isPaused = false
   }
@@ -186,13 +205,20 @@ final class Keyboard: NSObject {
     if watchStart.isNaN { watchStart = y }
     if !watchSeen && abs(y - watchStart) >= 1 {
       watchSeen = true
+      #if targetEnvironment(simulator)
+      os_signpost(.event, log: Keyboard.poi, name: "keyboard", "moved")
+      #endif
       let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
       webview?.evaluateJavaScript("document.documentElement.dataset.kbMoving = '\(now)'", completionHandler: nil)
     }
     #if targetEnvironment(simulator)
     // Only in a build for the Simulator, for measuring (max/scripts/ios-keyboard-record.sh in
     // Vocorum Max): the keyboard's top at each screen frame of the move, [[ms since announced, y], ...].
-    trace.append("[\(ms),\(Int(y.rounded()))]")
+    // With the main thread's lateness: how long since the previous screen frame's callback (a frame the
+    // main thread could not serve shows as about 33 ms or more).
+    let gap = lastTick > 0 ? Int(((link.timestamp - lastTick) * 1000).rounded()) : 0
+    lastTick = link.timestamp
+    trace.append("[\(ms),\(Int(y.rounded())),\(gap)]")
     if ms > 600 {
       webview?.evaluateJavaScript("document.documentElement.dataset.kbTrace = '[\(trace.joined(separator: ","))]'", completionHandler: nil)
       link.isPaused = true
@@ -203,10 +229,24 @@ final class Keyboard: NSObject {
   }
 
   #if targetEnvironment(simulator)
+  static let poi = OSLog(subsystem: "dev.xipz.vocorum", category: .pointsOfInterest)
   private var trace: [String] = []
+  private var lastTick: CFTimeInterval = 0
+  private var work: [String] = []
   #endif
 
   @objc private func change(_ note: Notification) {
+    #if targetEnvironment(simulator)
+    // How long each announcement keeps the main thread, by part, for measuring: data-kb-work.
+    let t0 = CACurrentMediaTime()
+    defer {
+      let name = note.name == UIResponder.keyboardWillHideNotification ? "hide" : note.name == UIResponder.keyboardWillShowNotification ? "show" : "frame"
+      os_signpost(.event, log: Keyboard.poi, name: "keyboard", "%{public}s", name)
+      work.append("[\"\(name)\",\(Int(((CACurrentMediaTime() - t0) * 1000000).rounded()))]")
+      if work.count > 40 { work.removeFirst(work.count - 40) }
+      webview?.evaluateJavaScript("document.documentElement.dataset.kbWork = '[\(work.joined(separator: ","))]'", completionHandler: nil)
+    }
+    #endif
     guard let webview = webview, let window = webview.window else { return }
     let info = note.userInfo ?? [:]
     let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25

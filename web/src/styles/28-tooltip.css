@@ -11,7 +11,12 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
   font: var(--tooltip-font);
   color: var(--tip-text, var(--text-strong));
-  white-space: nowrap;
+  /* Discord's: a long label wraps at 190px, the box and its edge included (.tooltip_3_v8qp). */
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 190px;
+  white-space: normal;
+  overflow-wrap: break-word;
   transform: translate(-50%, calc(-100% - 8px));
   animation: tip-in var(--tip-in) var(--pop-ease);
 }

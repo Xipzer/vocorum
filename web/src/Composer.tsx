@@ -9,7 +9,7 @@ import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-doc
 import { hold } from './busy.ts'
 import { Dialog } from './Dialog.tsx'
 import { EmojiDrawer, EmojiPicker, rememberEmoji } from './EmojiPicker.tsx'
-import { authorName, machineOf, store, useStore } from './store.ts'
+import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
@@ -38,6 +38,8 @@ import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboard
 import { useLayer } from './layers.ts'
 import { levelByte, waveformOf } from './waveform.ts'
 import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
+import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
+import { haptic, prepareHaptic } from './haptics.ts'
 
 type Upload = DraftFile
 
@@ -97,13 +99,13 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
         {upload.name}
       </span>
       <div className="upload-actions" role="toolbar" aria-label="Attachment actions">
-        <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove spoiler' : 'Spoiler attachment'} title={upload.spoiler ? 'Remove spoiler' : 'Spoiler attachment'} onClick={onSpoiler}>
+        <button className="icon-button" aria-pressed={upload.spoiler} aria-label={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} title={upload.spoiler ? 'Remove Spoiler' : 'Spoiler Attachment'} onClick={onSpoiler}>
           <Icon name={upload.spoiler ? 'eyeOff' : 'eye'} size={18} />
         </button>
-        <button className="icon-button" aria-label="Modify attachment" title="Modify attachment" onClick={onEdit}>
+        <button className="icon-button" aria-label="Modify Attachment" title="Modify Attachment" onClick={onEdit}>
           <Icon name="pencil" size={18} />
         </button>
-        <button className="icon-button danger" aria-label="Remove attachment" title="Remove attachment" onClick={onRemove}>
+        <button className="icon-button danger" aria-label="Remove Attachment" title="Remove Attachment" onClick={onRemove}>
           <Icon name="trash" size={18} />
         </button>
       </div>
@@ -234,7 +236,7 @@ function UploadEditor({ upload, focus, onSave, onClose, onEditImage }: { upload:
   const valid = name.trim().length > 0
   return (
     <Dialog
-      title="Modify attachment"
+      title="Modify Attachment"
       heading={upload.name}
       className="upload-editor"
       grab={false}
@@ -723,6 +725,18 @@ const draftFiles = createDraftFiles({
 // The hub can be reached again: files that waited for it go up now.
 if (typeof window !== 'undefined') outbox.onBack(() => draftFiles.resume())
 
+// A destination of an edition's own in place of a channel (Vocorum Max: its assistant). The box is
+// the same box, with its files, emoji and commands; its words and files go to `send` (attachment
+// ids, already on the hub), and `commands` lead the slash list under their own `app` name. What
+// only a channel has is not offered: replies, mentions, the ways to an agent and scheduling; voice
+// notes only with `voice` (the note then goes to `send` as its one file). `channelId` names the
+// draft ("x:<id>").
+export type ComposerTarget = {
+  send: (content: string, attachmentIds: string[]) => Promise<void>
+  commands?: VocorumCommand[]
+  voice?: boolean
+}
+
 export function Composer({
   channelId,
   placeholder,
@@ -734,9 +748,11 @@ export function Composer({
   onCancelReply,
   onResult,
   onError,
+  target,
 }: {
   channelId: string
   placeholder: string
+  target?: ComposerTarget
   commands: Command[]
   channels: Array<{ id: string; name: string }>
   replyTo: Message | null
@@ -755,13 +771,15 @@ export function Composer({
   const [card, setCard] = useState<VocorumCommand | null>(null)
   const [cardArgs, setCardArgs] = useState('')
   const closeCard = useCallback(() => setCard(null), [])
+  // A send the hub held back as a secret (SecretGuard.tsx): its words and how to send them again.
+  const [guard, setGuard] = useState<{ text: string; spans: SecretSpan[]; resend: (content: string, secretOk: boolean) => Promise<void> } | null>(null)
   const [pick, setPick] = useState(0)
   // The text Escape closed the command list on: it opens again once the text changes.
   const [slashClosed, setSlashClosed] = useState<string | null>(null)
   // Where the thread takes it, how a message reaches its agent (SendWay.tsx): a plain send
   // interrupts, as it always has; the send button offers queue and fork (SendChoices.tsx).
   // Offered in this thread (whether or not its agent works), and working now.
-  const choice = useDeliveryOffered(channelId)
+  const choice = useDeliveryOffered(channelId) && !target
   const busy = useSendChoice(channelId)
   // How a message sent `way` goes: queue only while there is a run to wait behind.
   const deliveryNow = (way?: Way): Delivery | undefined => (choice && way && way !== 'interrupt' && (busy || way !== 'queue') ? way : undefined)
@@ -791,6 +809,15 @@ export function Composer({
       const meta = await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' }))
       // As a typed message: the note shows in the chat at once, sending, played from this device,
       // while the hub converts it; the hub's message takes its place. The way it goes shows on it too.
+      if (target) {
+        if (!d.attachment) {
+          d.attachment = (await api.upload(d.blob, d.name, meta)).id
+          await saveVoice(d.key, d).catch(() => {})
+        }
+        await target.send('', [d.attachment])
+        await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
+        return
+      }
       url = URL.createObjectURL(d.blob)
       const replied = d.reply ? store.data.messages[channelId]?.list.find((m) => m.id === d.reply) : undefined
       local = store.sendLocal(channelId, '', replied, d.ping ?? true, undefined, d.delivery, { url, duration_secs: meta.durationSecs || undefined, waveform: meta.waveform || undefined })
@@ -860,7 +887,9 @@ export function Composer({
   })
   const recording = rec.phase === 'holding' || rec.phase === 'locked'
   // Not while a note waits to be sent or is on its way.
+  const takesVoice = !target || Boolean(target.voice)
   const mayRecord = () => {
+    if (!takesVoice) return false
     if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
     if (retained || voiceSending.current) return false
     setTip('')
@@ -881,6 +910,16 @@ export function Composer({
   const [editing, setEditing] = useState<string | null>(null)
   // The file whose picture is open in Edit Image.
   const [editingImage, setEditingImage] = useState<string | null>(null)
+  // Edit Image from a photo held in the + sheet's grid: put in the message, then opened in the
+  // editor once its row item is there (found by the library id).
+  const [editingPhoto, setEditingPhoto] = useState<string | null>(null)
+  useEffect(() => {
+    if (!editingPhoto) return
+    const u = uploads.find((x) => x.library?.id === editingPhoto)
+    if (!u) return
+    setEditingPhoto(null)
+    setEditingImage(u.key)
+  }, [editingPhoto, uploads])
   const sending = useRef(false)
   // Sending, with photos from the phone's library still on their way to the hub.
   const [posting, setPosting] = useState(false)
@@ -987,9 +1026,20 @@ export function Composer({
   }, [draftKey])
   useEffect(() => writeDraft(draftKey, text), [draftKey, text])
   // A send the hub refused: its words come back into the box, ahead of what is typed since.
-  useEffect(() => outbox.onRefused(channelId, (content, error) => {
+  useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent) => {
     setText((t) => (t ? `${content}\n${t}` : content))
-    onError(error)
+    // Held back as a secret: the words stay in the box and the bar asks what to do with them.
+    const spans = heldSpans(cause)
+    if (!spans) return onError(error)
+    setGuard({
+      text: content,
+      spans,
+      resend: async (body, secretOk) => {
+        setText((t) => (t.startsWith(content) ? t.slice(content.length).replace(/^\n/, '') : t))
+        setGuard(null)
+        void outbox.send({ channelId, content: body, ...(sent.flags && { flags: sent.flags }), ...(sent.reply && { reply: sent.reply }), ...(sent.delivery && { delivery: sent.delivery }), ...(secretOk && { secretOk }) }).catch(() => {})
+      },
+    })
   }), [channelId])
   useEffect(() => {
     const receive = (event: Event) => {
@@ -1100,9 +1150,14 @@ export function Composer({
   const slashQuery = !command && !recording && /^\/(\S*)$/.exec(text)?.[1]
   // Vocorum's own commands first, then the bot's, each group best match first, as Discord lists
   // each app's commands together.
-  const own = useMemo(() => vocorumCommandsFor(channelId), [channelId, hub?.me.id])
+  // What decides which are offered can load after the box: the hub's schedules and services.
+  const schedulesOn = useStore((d) => d.reminders !== null)
+  const servicesOn = useStore((d) => Boolean(d.services?.length))
+  const own = useMemo(() => [...(target?.commands ?? []), ...vocorumCommandsFor(channelId, !target)], [channelId, hub?.me.id, schedulesOn, servicesOn, target])
   const matches = typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(commands, slashQuery)] : []
-  const grouped = matches.some(isVocorum) && matches.some((m) => !isVocorum(m))
+  // The app a command is listed under: Vocorum, an edition's own, or the bot.
+  const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))
+  const grouped = new Set(matches.map((m) => (isVocorum(m) ? (m.app ?? 'Vocorum') : ''))).size > 1
   useEffect(() => setPick(0), [slashQuery])
   const commandList = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -1127,6 +1182,8 @@ export function Composer({
   }, [token?.trigger, guildId])
   const suggestions: Suggestion[] = (() => {
     if (!token || caret.start !== caret.end || dismissed === token.start || !hub) return []
+    // A target is no channel: nobody and nothing to mention, emoji only.
+    if (target && token.trigger !== ':') return []
     const q = token.query
     if (token.trigger === '@') {
       const everyone = ['everyone', 'here'].filter((x) => x.startsWith(q)).map((x) => ({ key: x, label: x, hint: x === 'here' ? 'Everyone online' : 'Everyone in the channel', insert: `@${x} `, glyph: '@' }))
@@ -1273,7 +1330,7 @@ export function Composer({
       wide: { label: 'Remove file', icon: 'trash', red: true, run: () => removeUpload(u) },
     }
   }
-  const canSchedule = useStore((d) => d.reminders !== null)
+  const canSchedule = useStore((d) => d.reminders !== null) && !target
   const scheduleChoice = useStore((d) => threadTakesDelivery(d.state, d.sessions[channelId]))
   const schedule = async (when: ({ at: number } | { cron: string; at: number }) & { delivery?: 'queue' }) => {
     const content = text
@@ -1345,7 +1402,7 @@ export function Composer({
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
         ...(text.trim() ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
         ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
-        ...(!recording && !retained ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
+        ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
     })
   }
@@ -1448,8 +1505,10 @@ export function Composer({
   }
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
+    // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
+    ...(text.trim() ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
-    ...(!retained ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
+    ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
   // `way`: how this message reaches the thread's agent (Alt+Enter queues, Ctrl+Shift+Enter forks).
   const send = async (way?: Way) => {
@@ -1489,6 +1548,20 @@ export function Composer({
         setText((t) => (t === content ? '' : t))
         onCancelReply()
       }
+      // A target takes the words and the files itself. The box clears at once, as a channel's does
+      // for words alone; refused, they come back to an empty box, and the files stay in it.
+      if (target) {
+        if (!files.length) clear()
+        try {
+          await target.send(body, attachments.map((a) => a.id))
+          if (files.length) clear()
+          draftFiles.remove(draftKey, files.map((u) => u.key))
+        } catch (e) {
+          if (!files.length) setText((t) => t || content)
+          onError(e instanceof Error ? e.message : String(e))
+        }
+        return
+      }
       // Text alone shows at once, the box clears, and it goes through the outbox: kept on this
       // device until the hub has it, sent when it can be reached (outbox.ts). A refusal puts its
       // words back in the box (below). A message with files waits for the hub's answer as before,
@@ -1502,14 +1575,21 @@ export function Composer({
         void sent.then((posted) => { if (delivery === 'fork') followFork(channelId, posted.id) }, () => {})
         return
       }
-      try {
-        const posted = await api.send(channelId, { content: expanded, attachmentIds: attachments.map((a) => a.id), ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery) })
+      const withFiles = async (content: string, secretOk: boolean) => {
+        const posted = await api.send(channelId, { content, attachmentIds: attachments.map((a) => a.id), ...(flags && { flags }), ...(Object.keys(descriptions).length && { descriptions }), ...(replyTo && reply(replyTo.id, replyPing)), ...deliveryFields(delivery), ...(secretOk && { secret_ok: true }) })
         if (delivery === 'fork') followFork(channelId, posted.id)
         store.confirmSent(posted)
         clear()
+        setGuard(null)
         draftFiles.remove(draftKey, files.map((u) => u.key))
+      }
+      try {
+        await withFiles(expanded, false)
       } catch (e) {
-        onError(e instanceof Error ? e.message : String(e))
+        // Held back as a secret: the box keeps the words and files, and the bar asks.
+        const spans = heldSpans(e)
+        if (spans) setGuard({ text: expanded, spans, resend: withFiles })
+        else onError(e instanceof Error ? e.message : String(e))
       }
     } finally {
       sending.current = false
@@ -1545,10 +1625,17 @@ export function Composer({
   }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault()
+    prepareHaptic('medium')
     pressAt.current = { x: e.clientX, y: e.clientY }
     if (mayRecord()) recorder.press(e)
   }
   // Let go (or locked, sent, dropped): the parts go back where they rest.
+  // A tap as the finger comes onto the lock or the bin, and when it locks, as Discord's.
+  const zoneWas = useRef(rec.zone)
+  useEffect(() => {
+    if (rec.phase === 'holding' && rec.zone !== zoneWas.current && rec.zone !== 'hold') haptic(rec.zone === 'lock' ? 'medium' : 'light')
+    zoneWas.current = rec.zone
+  }, [rec.zone, rec.phase])
   const holding = rec.phase === 'holding'
   useLayoutEffect(() => {
     if (holding) return
@@ -1619,7 +1706,7 @@ export function Composer({
         {replyTo && (
           <div className="footer-line">
             <span>
-              Replying to <strong>{replyTo.author.global_name ?? replyTo.author.username}</strong>
+              Replying to <strong>{shownAuthor(hub, channelId, replyTo.author)}</strong>
             </span>
             {replyTo.author.id !== hub?.me.id && (
               <button className={`reply-ping${replyPing ? ' on' : ''}`} aria-pressed={replyPing} onClick={() => onReplyPing(!replyPing)} title={replyPing ? 'Click to disable pinging the original author.' : 'Click to enable pinging the original author.'}>
@@ -1631,6 +1718,7 @@ export function Composer({
             </button>
           </div>
         )}
+        {guard && <SecretGuard key={guard.text} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
         {command && <SlashForm command={command} channelId={channelId} channels={channels} onCancel={() => setCommand(null)} onResult={onResult} />}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
         {matches.length > 0 && (
@@ -1643,17 +1731,17 @@ export function Composer({
             {matches.map((c, index) => {
               const ours = isVocorum(c)
               // A group's name over its first row, when both groups have rows.
-              const group = grouped && (index === 0 || ours !== isVocorum(matches[index - 1]!))
+              const group = grouped && (index === 0 || appOf(c) !== appOf(matches[index - 1]!))
               return (
                 <Fragment key={c.id}>
-                  {group && <div className="commands-head commands-group" role="presentation">{ours ? 'Vocorum' : (app?.name ?? 'Bot')}</div>}
+                  {group && <div className="commands-head commands-group" role="presentation">{appOf(c)}</div>}
                   <button role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}${ours ? ' vocorum' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
                     {ours ? <span className="command-glyph" aria-hidden="true"><Icon name={c.icon} size={18} /></span> : app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} src={app.src} />}
                     <span className="command-text">
                       <span className="slash-name">/{c.name}</span>
                       {c.description && <span className="command-description">{c.description}</span>}
                     </span>
-                    {!grouped && (ours ? <span className="command-app">Vocorum</span> : app && <span className="command-app">{app.name}</span>)}
+                    {!grouped && (ours ? <span className="command-app">{appOf(c)}</span> : app && <span className="command-app">{app.name}</span>)}
                   </button>
                 </Fragment>
               )
@@ -1918,6 +2006,9 @@ export function Composer({
                 {sendHold.props && <HoldHint on />}
               </button>
               )
+            ) : !takesVoice ? (
+              // No voice notes here: a phone keeps its Send square, waiting for words.
+              desktop ? null : <button className="icon-button send" disabled aria-label="Send"><SendGlyph /></button>
             ) : (
               <button className="icon-button mic" {...held} onPointerDown={pressMic} onClick={(e) => e.detail === 0 && startRecording()} aria-label="Record a voice message" title="Voice message: hold to record, or click">
                 <Icon name="mic" />
@@ -1952,7 +2043,14 @@ export function Composer({
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onPick={(emoji) => {
+      {addingNow && <AttachSheet onEdit={(photo) => { if (!picked.has(photo.id)) togglePhoto(photo); setEditingPhoto(photo.id) }} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
+        // The key before the caret (a selection: the selection), a whole emoji at a time.
+        const { start, end } = caret
+        if (start !== end) return replaceRange(start, end, '')
+        if (!start) return
+        const before = [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text.slice(0, start))].at(-1)?.segment ?? ''
+        replaceRange(start - before.length, start, '')
+      }} onPick={(emoji) => {
         rememberEmoji(emoji)
         // As the picker over the box does: where the caret was, a server emoji as :name: while typing.
         replaceRange(caret.start, caret.end, customName(emoji) ? `:${customName(emoji)}:` : emoji)

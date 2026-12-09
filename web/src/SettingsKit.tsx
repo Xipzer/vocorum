@@ -72,6 +72,45 @@ export function Group({ title, note, action, children }: { title?: string; note?
 }
 
 // One setting: what it is on the left, its control on the right.
+// Discord's role colour choice: the default (no colour), a custom colour (the system picker, and its
+// hex in a field), then Discord's twenty colours in two rows. A click chooses at once. The colours
+// are the person's choice, not the theme's.
+export const ROLE_COLOURS = ['#1abc9c', '#2ecc71', '#3498db', '#9b59b6', '#e91e63', '#f1c40f', '#e67e22', '#e74c3c', '#95a5a6', '#607d8b', '#11806a', '#1f8b4c', '#206694', '#71368a', '#ad1457', '#c27c0e', '#a84300', '#992d22', '#979c9f', '#546e7a']
+export function ColourChoice({ label, value, onChange, disabled }: { label: string; value: string | null; onChange: (color: string | null) => void; disabled?: boolean }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const custom = value !== null && !ROLE_COLOURS.includes(value)
+  const field = typed ?? (value ?? '').replace('#', '')
+  const take = (text: string) => {
+    setTyped(text)
+    const clean = text.replace(/[^0-9a-f]/gi, '').toLowerCase()
+    if (/^[0-9a-f]{6}$/.test(clean)) { onChange(`#${clean}`); setTyped(null) }
+  }
+  return (
+    <div className="colour-choice" role="group" aria-label={label}>
+      <div className="colour-big">
+        <button type="button" className="colour-swatch default" disabled={disabled} aria-pressed={value === null} aria-label="Default colour" title="Default" onClick={() => onChange(null)}>
+          {value === null && <Icon name="tick" size={20} />}
+        </button>
+        <label className={`colour-swatch custom${custom ? ' on' : ''}`} style={custom ? { background: value! } : undefined} title="Custom colour">
+          <input type="color" disabled={disabled} value={value ?? '#99aab5'} aria-label={`${label}: custom`} onChange={(e) => onChange(e.target.value)} />
+          {custom ? <Icon name="tick" size={20} /> : <Icon name="pencil" size={14} className="colour-pen" />}
+        </label>
+      </div>
+      <div className="colour-grid">
+        {ROLE_COLOURS.map((c) => (
+          <button key={c} type="button" className="colour-swatch small" disabled={disabled} style={{ background: c }} aria-pressed={value === c} aria-label={c} title={c} onClick={() => onChange(c)}>
+            {value === c && <Icon name="tick" size={12} />}
+          </button>
+        ))}
+      </div>
+      <label className="colour-hex">
+        <span>#</span>
+        <input type="text" inputMode="text" maxLength={7} disabled={disabled} value={field} aria-label={`${label}: hex`} spellCheck={false} onChange={(e) => take(e.target.value)} onBlur={() => setTyped(null)} />
+      </label>
+    </div>
+  )
+}
+
 export function Item({ label, note, children, stack }: { label: ReactNode; note?: ReactNode; children?: ReactNode; stack?: boolean }) {
   return (
     <div className={`settings-item${stack ? ' stack' : ''}`}>

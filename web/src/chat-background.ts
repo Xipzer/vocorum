@@ -1,27 +1,36 @@
-// The Vocorum theme's chat backdrop, saved on this device: a dot pattern (off by default) and
-// the hue gradient (on by default), drawn above the dots. Only a change from the default sets
-// an attribute on <html>; CSS decides the rest, and /theme.js applies it before the first paint.
+// The chat's backdrop, on every theme and saved on this device: a dot pattern and the hue gradient
+// (drawn above the dots). Until he chooses, the Vocorum theme shows its gradient and no dots, and
+// every other theme shows neither. A choice holds in every theme. Only a choice sets an attribute
+// on <html> (data-dots=on, data-gradient=on|off); CSS decides the rest, and /theme.js applies it
+// before the first paint.
 
 export type ChatBackground = { dots: boolean; gradient: boolean }
 
+/** What the theme shows when he has not chosen: the gradient is Vocorum's own. */
+const themeGradient = () => !document.documentElement.dataset['theme']
+
 export function savedChatBackground(): ChatBackground {
-  return { dots: localStorage.getItem('chatDots') === 'on', gradient: localStorage.getItem('chatGradient') !== 'off' }
+  const gradient = localStorage.getItem('chatGradient')
+  return { dots: localStorage.getItem('chatDots') === 'on', gradient: gradient === 'on' || (gradient !== 'off' && themeGradient()) }
 }
 
-export function applyChatBackground(value: ChatBackground) {
+function apply() {
   const root = document.documentElement
-  if (value.dots) root.dataset['dots'] = 'on'
+  if (localStorage.getItem('chatDots') === 'on') root.dataset['dots'] = 'on'
   else delete root.dataset['dots']
-  if (value.gradient) delete root.dataset['gradient']
-  else root.dataset['gradient'] = 'off'
+  const gradient = localStorage.getItem('chatGradient')
+  if (gradient === 'on' || gradient === 'off') root.dataset['gradient'] = gradient
+  else delete root.dataset['gradient']
 }
 
-export function saveChatBackground(value: ChatBackground) {
-  if (value.dots) localStorage.setItem('chatDots', 'on')
-  else localStorage.removeItem('chatDots')
-  if (value.gradient) localStorage.removeItem('chatGradient')
-  else localStorage.setItem('chatGradient', 'off')
-  applyChatBackground(value)
+/** A switch he moved: kept as his choice, whatever the theme's own would be. */
+export function saveChatBackground(value: ChatBackground, was: ChatBackground) {
+  if (value.dots !== was.dots) {
+    if (value.dots) localStorage.setItem('chatDots', 'on')
+    else localStorage.removeItem('chatDots')
+  }
+  if (value.gradient !== was.gradient) localStorage.setItem('chatGradient', value.gradient ? 'on' : 'off')
+  apply()
 }
 
-applyChatBackground(savedChatBackground())
+apply()

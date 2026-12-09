@@ -14,6 +14,7 @@
 .tip.right {
   transform: translate(12px, -50%);
   white-space: pre;
+  max-width: none;
 }
 .tip.right::after {
   left: -5px;

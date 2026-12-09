@@ -72,7 +72,7 @@ function SecretRow({ secret, machines, onChanged }: { secret: SecretInfo; machin
                 Cancel
               </button>
               <button
-                className="button small primary"
+                className="button small success"
                 onClick={() =>
                   void feedback.run(async () => {
                     onChanged(await confirmed<SecretInfo>(secret.name, 'change', { ...(value && { value }), machines: allowed }))
@@ -125,7 +125,7 @@ function AddSecret({ machines, onAdded }: { machines: string[]; onAdded: () => v
         <input className="settings-input" type="password" autoComplete="off" placeholder="Value" aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)} />
         <Machines all={machines} picked={allowed} onChange={setAllowed} />
         <div className="settings-actions">
-          <button className="button small primary" disabled={!NAME.test(clean) || !value} onClick={add}>
+          <button className="button small success" disabled={!NAME.test(clean) || !value} onClick={add}>
             Add
           </button>
         </div>

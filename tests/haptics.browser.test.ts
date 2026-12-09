@@ -1,0 +1,91 @@
+// Taps felt in the hand go to the app's own haptics where it has them ("haptics" in its info),
+// since iOS's WebKit ignores navigator.vibrate: a long press, the send choices, the voice note's
+// lock, a swipe past its point. Elsewhere navigator.vibrate.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+
+const webDir = path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const chrome = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map((d) => path.join(cache, d, 'chrome-linux64/chrome')).find((f) => fs.existsSync(f)) : undefined)
+const ready = Boolean(chrome && fs.existsSync(path.join(webDir, 'index.html')))
+
+let t: Awaited<ReturnType<typeof startTestHub>>
+let owner: Awaited<ReturnType<typeof pairedDevice>>
+let browser: Browser
+let general = ''
+
+beforeAll(async () => {
+  if (!ready) return
+  t = await startTestHub({ extensions: [] }); await t.hub.stop(); t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir, extensions: [] }); await t.hub.start()
+  owner = await pairedDevice(t.hub); browser = await chromium.launch({ executablePath: chrome })
+  general = (await owner.json('/client/state')).channels.find((c: { name: string }) => c.name === 'general').id
+  for (let i = 0; i < 3; i++) await owner.json(`/client/channels/${general}/messages`, { method: 'POST', json: { content: `Note ${i}` } })
+}, 60_000)
+afterAll(async () => { if (ready) { await browser.close(); await t.cleanup() } })
+
+// The app's bridge, standing in for the Rust side: events from the hub's own socket, and every
+// haptic command written down.
+const shell = `(() => {
+  globalThis.__name = (f) => f
+  const callbacks = new Map(); let next = 1
+  window.__taps = []; window.__buzz = []
+  navigator.vibrate = (p) => { window.__buzz.push(p); return true }
+  window.__TAURI_INTERNALS__ = {
+    transformCallback: (cb) => { const id = next++; callbacks.set(id, cb); return id },
+    unregisterCallback: (id) => callbacks.delete(id),
+    invoke: async (cmd, args) => {
+      if (cmd === 'haptic' || cmd === 'haptic_prepare') { window.__taps.push(cmd + ':' + args.kind); return null }
+      if (cmd === 'events_subscribe') {
+        const id = args.channel.id; let i = 0
+        const ws = new WebSocket('ws://' + location.host + '/client/events')
+        ws.onmessage = (m) => callbacks.get(id)?.({ index: i++, message: JSON.parse(m.data) })
+        return null
+      }
+      return null
+    },
+  }
+})()`
+
+async function open(features: string[]): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  await context.addInitScript(shell)
+  await context.route('**/app/info', (route) => route.fulfill({ json: { version: '0.2.60', platform: 'ios', paired: true, signedOut: false, origin: owner.origin, device: 'phone', pendingLink: null, features } }))
+  const page = await context.newPage(); page.setDefaultTimeout(10_000)
+  await visit(page, `${owner.origin}/#/c/${general}`)
+  await page.locator('.message', { hasText: 'Note 2' }).waitFor()
+  return page
+}
+const hold = async (page: Page, selector: string) => {
+  const r = (await page.locator(selector).last().boundingBox())!
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 40, y: r.y + r.height / 2 }] })
+  await page.waitForTimeout(700)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
+test.skipIf(!ready)('in the app with haptics: a long press on a message taps through the app, not navigator.vibrate', async () => {
+  const page = await open(['haptics'])
+  try {
+    await hold(page, '.message')
+    await page.locator('.sheet-layer').waitFor()
+    expect(await page.evaluate(() => (window as unknown as { __taps: string[] }).__taps)).toEqual(['haptic_prepare:medium', 'haptic:medium'])
+    expect(await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz)).toEqual([])
+  } finally { await page.context().close() }
+}, 60_000)
+
+test.skipIf(!ready)('without the app haptics: the same long press uses navigator.vibrate', async () => {
+  const page = await open([])
+  try {
+    await hold(page, '.message')
+    await page.locator('.sheet-layer').waitFor()
+    expect(await page.evaluate(() => (window as unknown as { __taps: string[] }).__taps)).toEqual([])
+    expect(await page.evaluate(() => (window as unknown as { __buzz: unknown[] }).__buzz.length)).toBe(1)
+  } finally { await page.context().close() }
+}, 60_000)

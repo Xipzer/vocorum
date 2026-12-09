@@ -22,8 +22,9 @@ const GROUP_MARK: Record<string, string> = { 'Smileys & Emotion': '😀', 'Peopl
 let cache: Groups | null = null
 const load = async () => (cache ??= (await import('./emoji-data.ts')).EMOJI_GROUPS)
 
-// A grid row's height (.emoji-grid in styles/32-emoji-picker.css), on every layout.
-const ROW = 48
+// A grid row's height, read from the grid's own style as it is measured (48 on a computer, 41 on
+// a phone, as Discord's: styles/32-emoji-picker.css). One picker is open at a time.
+let ROW = 48
 // Cells are drawn up to this many rows past the view.
 const EDGE = 12
 // Images come this many rows a frame.
@@ -63,10 +64,10 @@ export function EmojiPicker({ anchor, guildId, onPick, onClose }: { anchor: DOMR
 
 /** Discord's iPhone picker opened from the message box: in the keyboard's place, under the box
  *  (the + sheet's drawer, AttachSheet), the search, the emoji and the categories along its foot. */
-export function EmojiDrawer({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) => void }) {
+export function EmojiDrawer({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void }) {
   return (
     <div className="emoji-picker emoji-drawer">
-      <Emoji guildId={guildId} onPick={onPick} />
+      <Emoji guildId={guildId} onPick={onPick} onDelete={onDelete} />
     </div>
   )
 }
@@ -92,7 +93,7 @@ const Grid = memo(function Grid({ emoji, cols, from, to, lit, unlit, pick, hover
   )
 })
 
-function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) => void }) {
+function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji: string) => void; onDelete?: () => void }) {
   const [groups, setGroups] = useState<Groups | null>(cache)
   const [server, setServer] = useState<Item[]>([])
   const guild = useStore((d) => d.state?.guilds?.find((g) => g.id === guildId) ?? d.state?.guild)
@@ -134,7 +135,9 @@ function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) 
     const el = scroll.current
     const grid = el?.querySelector('.emoji-grid')
     if (!el || !grid) return
-    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length
+    const style = getComputedStyle(grid)
+    const cols = style.gridTemplateColumns.split(' ').length
+    ROW = parseFloat(style.gridAutoRows) || 48
     const rows = Math.ceil(el.clientHeight / ROW)
     setSize((s) => (s.cols === cols && s.rows === rows ? s : { cols, rows }))
   }
@@ -426,6 +429,12 @@ function Emoji({ guildId, onPick }: { guildId?: string; onPick: (emoji: string) 
               {g.mark}
             </button>
           ))}
+          {/* Opened from the box (EmojiDrawer): Discord's delete key at the rail's end, the keyboard being down. */}
+          {onDelete && (
+            <button className="emoji-rail-item emoji-delete" aria-label="Delete" title="Delete" onClick={onDelete}>
+              <Icon name="backspace" size={22} />
+            </button>
+          )}
         </nav>
         <div
           ref={scroll}

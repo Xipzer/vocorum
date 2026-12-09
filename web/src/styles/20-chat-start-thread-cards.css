@@ -25,6 +25,13 @@
   font: 400 14px/20px var(--font);
   color: var(--text-muted);
 }
+/* Discord's "Edit Channel" under the welcome: a small button, its pencil before the words. */
+.channel-start .start-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
 /* A hub no machine has connected to yet: its owner's first steps, under the start of a channel. */
 .channel-start .start-steps {
   max-width: 440px;

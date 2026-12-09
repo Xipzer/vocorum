@@ -142,13 +142,13 @@ test.skipIf(!ready)('every dialog has a role and a name, keeps Tab inside, close
       back: () => page.locator('.user-panel-me'),
     },
     {
-      name: 'Modify attachment',
+      name: 'Modify Attachment',
       open: async () => {
         await page.locator('.composer input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') })
-        await page.getByRole('button', { name: 'Modify attachment' }).click()
+        await page.getByRole('button', { name: 'Modify Attachment' }).click()
       },
-      back: () => page.getByRole('button', { name: 'Modify attachment' }),
-      after: () => page.getByRole('button', { name: 'Remove attachment' }).click(),
+      back: () => page.getByRole('button', { name: 'Modify Attachment' }),
+      after: () => page.getByRole('button', { name: 'Remove Attachment' }).click(),
     },
     { name: 'Keyboard shortcuts', open: async () => (await box(page).focus(), await page.keyboard.press('Control+/')), back: () => box(page) },
     { name: 'Quick switcher', open: async () => (await box(page).focus(), await page.keyboard.press('Control+k')), back: () => box(page) },

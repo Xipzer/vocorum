@@ -7,5 +7,6 @@ try {
   }
   if (localStorage.getItem('accent') === 'pink') root.dataset.accent = 'pink'
   if (localStorage.getItem('chatDots') === 'on') root.dataset.dots = 'on'
-  if (localStorage.getItem('chatGradient') === 'off') root.dataset.gradient = 'off'
+  var chatGradient = localStorage.getItem('chatGradient')
+  if (chatGradient === 'on' || chatGradient === 'off') root.dataset.gradient = chatGradient
 } catch (e) {}

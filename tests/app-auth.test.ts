@@ -234,6 +234,36 @@ test('an app approves a request only with its approval key, signed for that requ
   expect((await app(`/client/requests/${fourth.id}/approve`, { token: winToken, json: { challengeId: w.challengeId, keyId: winPaired.keyId, signature: rsaSig } })).status).toBe(200)
   expect(await t.hub.twin.prisma.user.findFirst({ where: { username: 'dee' } })).not.toBeNull()
 
+  // Windows Hello through webauthn.dll: a P-256 key that signs WebAuthn assertions only.
+  const passkey = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' })
+  const pj = passkey.publicKey.export({ format: 'jwk' })
+  const point = Buffer.concat([Buffer.from([4]), Buffer.from(pj.x!, 'base64url'), Buffer.from(pj.y!, 'base64url')]).toString('base64url')
+  const wa = deviceKey()
+  const waPaired = await (await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('win app'), publicKey: wa.raw, approvalKey: { kind: 'webauthn-es256', publicKey: point } } })).json()
+  const waToken = (await (await signIn(waPaired.keyId, wa.privateKey)).json()).token
+  const assertion = (challenge: string, requestId: string, { rp = 'vocorum.app', flags = 0x05, type = 'webauthn.get' } = {}) => {
+    const message = Buffer.from(`${APP_APPROVE_PREFIX}\n${challenge}\n${requestId}\n${waPaired.keyId}`)
+    const clientDataJSON = Buffer.from(JSON.stringify({ type, challenge: crypto.createHash('sha256').update(message).digest('base64url'), origin: 'vocorum.app' }))
+    const authenticatorData = Buffer.concat([crypto.createHash('sha256').update(rp).digest(), Buffer.from([flags]), Buffer.alloc(4)])
+    const signature = crypto.sign('sha256', Buffer.concat([authenticatorData, crypto.createHash('sha256').update(clientDataJSON).digest()]), { key: passkey.privateKey, dsaEncoding: 'der' })
+    return { keyId: waPaired.keyId, authenticatorData: authenticatorData.toString('base64url'), clientDataJSON: clientDataJSON.toString('base64url'), signature: signature.toString('base64url') }
+  }
+  const fifth = await request('eve')
+  const approveWa = async (body: (c: string) => Record<string, unknown>) => {
+    const opts = await (await app(`/client/requests/${fifth.id}/approve/options`, { token: waToken, json: {} })).json()
+    return (await app(`/client/requests/${fifth.id}/approve`, { token: waToken, json: { challengeId: opts.challengeId, ...body(opts.challenge) } })).status
+  }
+  // Without the person verified, for another relying party or request, or a plain signature: refused.
+  expect(await approveWa((c) => assertion(c, fifth.id, { flags: 0x01 }))).toBe(403)
+  expect(await approveWa((c) => assertion(c, fifth.id, { rp: 'example.com' }))).toBe(403)
+  expect(await approveWa((c) => assertion(c, fifth.id, { type: 'webauthn.create' }))).toBe(403)
+  expect(await approveWa((c) => assertion(c, 'another'))).toBe(403)
+  expect(await approveWa((c) => ({ keyId: waPaired.keyId, signature: crypto.sign('sha256', Buffer.from(`${APP_APPROVE_PREFIX}\n${c}\n${fifth.id}\n${waPaired.keyId}`), { key: passkey.privateKey, dsaEncoding: 'der' }).toString('base64url') }))).toBe(403)
+  expect(await t.hub.twin.prisma.user.findFirst({ where: { username: 'eve' } })).toBeNull()
+  expect(await approveWa((c) => assertion(c, fifth.id))).toBe(200)
+  expect(await t.hub.twin.prisma.user.findFirst({ where: { username: 'eve' } })).not.toBeNull()
+  expect((await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('win app'), publicKey: deviceKey().raw, approvalKey: { kind: 'webauthn-es256', publicKey: 'short' } } })).status).toBe(400)
+
   // An app paired without an approval key (Linux) cannot approve.
   const plain = deviceKey()
   const paired = await (await app('/client/auth/app/register', { json: { code: await t.hub.store.createPairing('linux app'), publicKey: plain.raw } })).json()

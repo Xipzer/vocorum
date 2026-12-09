@@ -222,12 +222,15 @@ fn mime(path: &str) -> &'static str {
 // "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
 // "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites"];
+// "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor (photos.rs).
+// "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand; "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
+const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan"];
 #[cfg(not(target_os = "ios"))]
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
 // "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
-const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites"];
+// "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand (pairing.rs).
+const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced"];
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
 /// there is none; "0.2.57-preview; macos" from a preview). Sent when the event socket opens (events.rs).
@@ -272,6 +275,8 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "origin": hub.as_ref().map(|h| h.config.origin()),
     "device": hub.as_ref().map(|h| h.config.device_name.clone()),
     "pendingLink": pending,
+    // The hub's short name while the app pairs from a handed-over link, else null (NativeLogin.tsx).
+    "pairing": state.pairing.lock().ok().and_then(|p| p.clone()),
     "update": update,
     "ui": { "running": state.bundles.running(), "ready": state.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.

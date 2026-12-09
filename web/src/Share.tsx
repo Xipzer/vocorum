@@ -108,7 +108,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
               <li key={`${i}${f.name}`} className="share-file" aria-label={f.name}>
                 {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
                 <span title={f.name}>{f.name}</span>
-                <button type="button" className="icon-button" aria-label={`Remove ${f.name}`} title="Remove attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+                <button type="button" className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
                   <Icon name="close" size={14} />
                 </button>
               </li>

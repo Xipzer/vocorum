@@ -4,6 +4,8 @@ import { afterAll, afterEach, beforeAll, expect } from 'vitest'
 
 // Hubs in tests never fetch a link preview from the internet (link-previews.ts).
 process.env['VOCORUM_PREVIEW_FETCH'] = 'off'
+// Nor do they read this machine's systemd units: a test that wants services names its own stand-in.
+process.env['VOCORUM_SYSTEMCTL'] ??= '/bin/false'
 
 let take: (() => string[]) | undefined
 

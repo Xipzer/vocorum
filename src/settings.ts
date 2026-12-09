@@ -62,6 +62,7 @@ export class Settings {
     if (pathname === '/client/me/avatar' && method === 'PUT') return this.setImage('avatar', v.userId, await readBody(req, IMAGE_LIMIT), v)
     if (pathname === '/client/me/avatar' && method === 'DELETE') return this.setImage('avatar', v.userId, null, v)
     if (pathname === '/client/devices' && method === 'GET') return this.devices(v)
+    if ((params = match('/client/machines/:machine/color', pathname)) && method === 'PUT') return this.machineColor(decodeURIComponent(params['machine']!), await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'PATCH') return this.renameDevice(params['id']!, await readJson(req), v)
     if ((params = match('/client/devices/:id', pathname)) && method === 'DELETE') return this.revokeDevice(params['id']!, v)
     if ((params = match('/client/guilds/:id', pathname)) && method === 'PATCH') return this.patchGuild(await this.guild(v, params['id']!, P.MANAGE_GUILD), await readJson(req))
@@ -152,6 +153,22 @@ export class Settings {
     // Others are told only when what they see of the person changed (name, colour): a status
     // or privacy choice must not be told apart from closing the app by an extra event.
     return this.userChanged(v, before)
+  }
+
+  // A machine's name colour (the hub owner's choice): kept on the Discord bot the machine is, so its
+  // messages and its row in the member list take it wherever no role colours that bot. { color: 0xRRGGBB | null }
+  private async machineColor(machine: string, body: Record<string, unknown>, v: Viewer) {
+    if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sets machine colours')
+    const color = body['color']
+    if (color !== null && (!Number.isInteger(color) || (color as number) < 0 || (color as number) > 0xffffff)) throw new HttpError(400, 'color must be 0xRRGGBB as a number, or null')
+    const bots = await this.hub.mirror.machineBots()
+    const bot = Object.entries(bots).find(([name]) => name.toLowerCase() === machine.toLowerCase())?.[1]
+    if (!bot) throw new HttpError(404, 'This machine has no Discord bot to colour')
+    await this.hub.store.setProfileColor(bot.discord_user_id, color as number | null)
+    const name = Object.keys(bots).find((n) => n.toLowerCase() === machine.toLowerCase())!
+    const update = { machine: name, ...bot, color: color as number | null }
+    this.hub.events.send('MACHINE_BOTS_UPDATE', update, { shape: async (userId) => ((await this.hub.visibleMachines(userId)).has(name.toLowerCase()) ? update : null) })
+    return update
   }
 
   private async userChanged(v: Viewer, before?: string) {

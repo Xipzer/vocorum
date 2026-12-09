@@ -322,18 +322,7 @@ html[data-kb] .attach-sheet {
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
-/* Discord's: ten across on an upright phone, the emoji about 30pt. Rows stay the picker's 48px (it
-   draws only the rows near the view by that height). */
-.attach-sheet.content .emoji-drawer .emoji-grid {
-  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-}
-.attach-sheet.content .emoji-drawer .emoji-cell {
-  font-size: 30px;
-}
-.attach-sheet.content .emoji-drawer .emoji-cell img.emoji {
-  width: 30px;
-  height: 30px;
-}
+/* The grid's sizes: styles/32-emoji-picker.css (a phone's, as Discord's). */
 .attach-sheet.content .emoji-drawer .emoji-rail {
   --attach-down: inherit;
   position: absolute;
@@ -380,37 +369,15 @@ html[data-kb] .attach-sheet {
   display: none;
 }
 
-/* A photo held in the grid, popped up (AttachSheet Peek): over everything, the page dimmed and blurred. */
-.attach-peek {
-  position: fixed;
-  inset: 0;
-  z-index: 120;
-}
-.attach-peek-shade {
-  position: absolute;
-  inset: 0;
-  background: rgb(0 0 0 / 0.55);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-.attach-peek-card {
-  position: absolute;
-  overflow: hidden;
-  border-radius: 14px;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
-  will-change: transform;
-}
-.attach-peek-card img {
+/* A photo held in the grid: its sheet's picture (AttachSheet), whole, its corners the sheet's. */
+.attach-held {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: center / cover no-repeat;
+  max-height: 42vh;
+  object-fit: contain;
+  border-radius: 12px;
   -webkit-touch-callout: none;
   user-select: none;
-}
-.attach-peek-card.on {
-  box-shadow: 0 0 0 3px var(--accent), 0 16px 48px rgb(0 0 0 / 0.5);
 }
 
 /* A touch tablet (an iPad), as Discord's: the drawer from the screen's left edge to its right, under

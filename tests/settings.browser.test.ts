@@ -318,6 +318,80 @@ test.skipIf(!ready)('settings: search keeps the sections whose name or settings 
   await user.waitFor({ state: 'detached' })
 })
 
+test.skipIf(!ready)('settings search lights the matched words in the nav and in the open section, in the theme’s highlight', async () => {
+  await openSettings(page)
+  const user = dialog(page, 'User settings')
+  const search = user.getByRole('searchbox', { name: 'Search settings' })
+  // What the highlight covers, by where it is: the nav or the section.
+  const lit = () => page.evaluate(() => {
+    const h = CSS.highlights.get('settings-search')
+    return h ? [...h].map((r) => `${(r as Range).startContainer.parentElement!.closest('.settings-nav') ? 'nav' : 'section'}:${r.toString()}`) : []
+  })
+  await search.fill('appear')
+  await expect.poll(lit).toContain('nav:Appear')
+  await search.press('Enter')
+  await user.locator('.settings-head').getByRole('heading', { name: 'Appearance' }).waitFor()
+  await search.fill('theme')
+  await expect.poll(async () => (await lit()).filter((x) => x.startsWith('section:')).length).toBeGreaterThan(0)
+  expect((await lit()).every((x) => /:theme$/i.test(x))).toBe(true)
+  // The highlight's colour is settings' own: nothing outside the settings layer is given one (a
+  // rule for every element makes the browser work a highlight style out for each).
+  const paint = (where: string) => page.evaluate((s) => getComputedStyle(document.querySelector(s)!, '::highlight(settings-search)').backgroundColor, where)
+  expect(await paint('.settings-layer .settings-content')).not.toBe('rgba(0, 0, 0, 0)')
+  expect(await paint('.sidebar')).toBe('rgba(0, 0, 0, 0)')
+  fs.mkdirSync(shots, { recursive: true })
+  for (const theme of ['vocorum', 'og']) {
+    await page.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+    await page.waitForTimeout(150)
+    await page.screenshot({ path: path.join(shots, `settings-search-lit-${theme}.png`) })
+  }
+  await page.evaluate(() => delete document.documentElement.dataset['theme'])
+  // Cleared, nothing is lit.
+  await search.fill('')
+  await expect.poll(lit).toEqual([])
+  await page.keyboard.press('Escape')
+  await user.waitFor({ state: 'detached' })
+})
+
+test.skipIf(!ready)('settings nav: the open page’s sections are nested under it, and the beam slides to the one clicked or scrolled to', async () => {
+  await openSettings(page)
+  const user = dialog(page, 'User settings')
+  await user.locator('.settings-nav-item', { hasText: /^Appearance$/ }).click()
+  const sub = user.locator('.settings-subnav')
+  await sub.waitFor()
+  // Its rows are the page's own headings, in order, right under the page's row.
+  const names = await user.locator('.settings-content .settings-heading').allInnerTexts()
+  await expect.poll(() => sub.locator('.settings-subnav-item').allInnerTexts()).toEqual(names)
+  expect(names.length).toBeGreaterThan(1)
+  expect(await sub.evaluate((el) => el.previousElementSibling?.getAttribute('aria-current'))).toBe('page')
+  const current = () => sub.locator('[aria-current="location"]').innerText()
+  expect(await current()).toBe(names[0])
+  // Measured on Discord: rows 28 high at a 36 pitch, the beam 2 by 20 beside the current row, under the page's icon.
+  const geometry = () => sub.evaluate((el) => {
+    const beam = el.querySelector('.settings-beam')!.getBoundingClientRect()
+    const rows = [...el.querySelectorAll('.settings-subnav-item')].map((r) => r.getBoundingClientRect())
+    const now = el.querySelector('[aria-current="location"]')!.getBoundingClientRect()
+    const icon = el.previousElementSibling!.querySelector('svg')!.getBoundingClientRect()
+    return { beam: [Math.round(beam.width), Math.round(beam.height)], row: Math.round(rows[0]!.height), pitch: Math.round(rows[1]!.top - rows[0]!.top), centred: Math.abs(beam.top + beam.height / 2 - (now.top + now.height / 2)) < 1, underIcon: Math.abs(beam.left + beam.width / 2 - (icon.left + icon.width / 2)) < 1 }
+  })
+  expect(await geometry()).toEqual({ beam: [2, 20], row: 28, pitch: 36, centred: true, underIcon: true })
+  // A click takes the beam there and scrolls the page to that section.
+  const last = names.length - 1
+  await sub.locator('.settings-subnav-item').nth(last).click()
+  expect(await current()).toBe(names[last])
+  await expect.poll(async () => (await geometry()).centred).toBe(true)
+  await expect.poll(() => user.locator('.settings-body').evaluate((b) => b.scrollTop)).toBeGreaterThan(0)
+  // Scrolled back to the top by hand, the beam follows to the first.
+  await user.locator('.settings-body').hover()
+  await page.mouse.wheel(0, -20_000)
+  await expect.poll(current).toBe(names[0])
+  // Another page: its own sections, the beam at its first.
+  await user.locator('.settings-nav-item', { hasText: /^Accessibility$/ }).click()
+  await expect.poll(() => user.locator('.settings-subnav').count().then((n) => (n ? user.locator('.settings-subnav').evaluate((el) => el.previousElementSibling?.textContent) : 'Accessibility'))).toBe('Accessibility')
+  await page.keyboard.press('Escape')
+  await user.waitFor({ state: 'detached' })
+})
+
 test.skipIf(!ready)('settings: Esc in the search field clears a query first, then closes', async () => {
   await openSettings(page)
   const user = dialog(page, 'User settings')
@@ -455,7 +529,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   // An invite: a new person with a pairing code.
   await openServerSettings(page)
   await dialog(page).getByRole('button', { name: 'Members', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Invite a person' }).click()
+  await dialog(page).locator('.settings-content').getByRole('button', { name: 'Invite a person' }).click()
   await dialog(page).getByRole('textbox', { name: 'Username' }).fill('sam')
   await dialog(page).getByRole('button', { name: 'Create invite' }).click()
   const code = dialog(page).getByLabel('Pairing code')

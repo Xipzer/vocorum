@@ -208,12 +208,71 @@ impl Hub {
     let options: Options = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/requests/{request_id}/approve/options"), headers, body).await?).await?)
       .map_err(|e| HubError::Other(e.to_string()))?;
     let message = format!("vocorum-app-approve\n{}\n{}\n{}", options.challenge, request_id, self.config.key_id);
-    let signature = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
+    let mut signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
       .await
       .map_err(|e| HubError::Other(e.to_string()))?
       .map_err(HubError::Other)?;
-    let (headers, body) = json(serde_json::json!({ "challengeId": options.challenge_id, "keyId": self.config.key_id, "signature": B64.encode(signature) }));
+    signed.insert("challengeId".into(), options.challenge_id.into());
+    signed.insert("keyId".into(), self.config.key_id.clone().into());
+    let (headers, body) = json(serde_json::Value::Object(signed));
     read(self.send(reqwest::Method::POST, &format!("/client/requests/{request_id}/approve"), headers, body).await?).await
+  }
+
+  /// Seeing or changing a secret in the hub's vault (docs/secrets-vault.md): a fresh confirmation with
+  /// this device's approval key, signed as an approval with the hub's `purpose` in place of a request id.
+  /// `action` is reveal (POST .../reveal) or change (PUT /client/secrets/<name>); `body` carries the
+  /// rest of the change (value, machines). Returns the hub's answer.
+  pub async fn confirm_secret(&self, name: &str, action: &str, body: serde_json::Value) -> Result<serde_json::Value, HubError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Confirm {
+      challenge_id: String,
+      challenge: String,
+      purpose: String,
+    }
+    let Some(tag) = self.config.approval_tag.clone() else {
+      return Err(HubError::Other("This device can't confirm with its own key. Use a passkey in a browser instead.".into()));
+    };
+    if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+      return Err(HubError::Other("Bad secret name".into()));
+    }
+    let (method, path) = match action {
+      "reveal" => (reqwest::Method::POST, format!("/client/secrets/{name}/reveal")),
+      "change" => (reqwest::Method::PUT, format!("/client/secrets/{name}")),
+      _ => return Err(HubError::Other("action must be reveal or change".into())),
+    };
+    let json = |v: serde_json::Value| {
+      let mut headers = reqwest::header::HeaderMap::new();
+      headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
+      (headers, v.to_string().into_bytes())
+    };
+    let read = |response: reqwest::Response| async move {
+      let status = response.status();
+      let body: serde_json::Value = response.json().await.map_err(unreachable)?;
+      if status.is_success() {
+        Ok(body)
+      } else {
+        Err(HubError::Other(body.get("error").and_then(|e| e.as_str()).unwrap_or("The hub refused it").to_string()))
+      }
+    };
+    let (headers, payload) = json(serde_json::json!({ "action": action }));
+    let confirm: Confirm = serde_json::from_value(read(self.send(reqwest::Method::POST, &format!("/client/secrets/{name}/confirm"), headers, payload).await?).await?)
+      .map_err(|e| HubError::Other(e.to_string()))?;
+    let message = format!("vocorum-app-approve\n{}\n{}\n{}", confirm.challenge, confirm.purpose, self.config.key_id);
+    let signed = tokio::task::spawn_blocking(move || crate::approval::sign(&tag, message.as_bytes()))
+      .await
+      .map_err(|e| HubError::Other(e.to_string()))?
+      .map_err(HubError::Other)?;
+    let mut out = match body {
+      serde_json::Value::Object(map) => map,
+      serde_json::Value::Null => serde_json::Map::new(),
+      _ => return Err(HubError::Other("body must be an object".into())),
+    };
+    out.insert("challengeId".into(), confirm.challenge_id.into());
+    out.insert("keyId".into(), self.config.key_id.clone().into());
+    out.extend(signed);
+    let (headers, payload) = json(serde_json::Value::Object(out));
+    read(self.send(method, &path, headers, payload).await?).await
   }
 
   pub async fn forget_token(&self) -> Option<String> {
@@ -289,6 +348,7 @@ impl Hub {
 
 // --- Pairing
 
+#[derive(Clone)]
 pub struct PairLink {
   pub name: String,
   pub address: String,
@@ -298,26 +358,42 @@ pub struct PairLink {
   pub code: String,
 }
 
+fn host_name_ok(name: &str) -> bool {
+  !name.is_empty() && name.len() <= 253 && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// A pairing link: `vocorum://pair?h=&a=&p=&hp=&fp=&c=`, or the hub's setup address that its QR code
+/// holds, `http://<address>:<httpPort>/?code=&h=&p=&fp=` (the address may then be a name; `pair`
+/// looks it up).
 pub fn parse_link(text: &str) -> Result<PairLink, String> {
-  let bad = || "That isn't a Vocorum pairing link. On the hub machine, run `vocorum pair <device> --app` and paste the link it prints.".to_string();
+  let bad = || "That isn't a Vocorum pairing link. On a signed-in device, open Settings, Devices, Add a device.".to_string();
   let url = url::Url::parse(text.trim()).map_err(|_| bad())?;
-  if url.scheme() != "vocorum" || url.host_str() != Some("pair") {
-    return Err(bad());
-  }
   let get = |key: &str| url.query_pairs().find(|(k, _)| k == key).map(|(_, v)| v.into_owned());
-  let name = get("h").ok_or_else(bad)?.to_ascii_lowercase();
-  if name.is_empty() || name.len() > 253 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+  let setup = matches!(url.scheme(), "http" | "https");
+  if !setup && (url.scheme() != "vocorum" || url.host_str() != Some("pair")) {
     return Err(bad());
   }
-  let address = get("a").ok_or_else(bad)?;
-  address.parse::<IpAddr>().map_err(|_| bad())?;
+  let name = get("h").ok_or_else(bad)?.to_ascii_lowercase();
+  if !host_name_ok(&name) {
+    return Err(bad());
+  }
+  let (address, http_port) = if setup {
+    let host = url.host_str().ok_or_else(bad)?.trim_start_matches('[').trim_end_matches(']').to_string();
+    if host.parse::<IpAddr>().is_err() && !host_name_ok(&host) {
+      return Err(bad());
+    }
+    (host, url.port_or_known_default().ok_or_else(bad)?)
+  } else {
+    let address = get("a").ok_or_else(bad)?;
+    address.parse::<IpAddr>().map_err(|_| bad())?;
+    (address, get("hp").and_then(|p| p.parse::<u16>().ok()).ok_or_else(bad)?)
+  };
   let port = get("p").and_then(|p| p.parse::<u16>().ok()).ok_or_else(bad)?;
-  let http_port = get("hp").and_then(|p| p.parse::<u16>().ok()).ok_or_else(bad)?;
   let fingerprint = get("fp").ok_or_else(bad)?.replace(':', "").to_ascii_lowercase();
   if fingerprint.len() != 64 || !fingerprint.chars().all(|c| c.is_ascii_hexdigit()) {
     return Err(bad());
   }
-  let code = get("c").ok_or_else(bad)?.trim().to_ascii_uppercase();
+  let code = get(if setup { "code" } else { "c" }).ok_or_else(bad)?.replace([' ', '-'], "").to_ascii_uppercase();
   if code.is_empty() || code.len() > 64 {
     return Err(bad());
   }
@@ -343,7 +419,7 @@ async fn fetch_ca(link: &PairLink) -> Result<Vec<u8>, String> {
     .get(format!("http://{host}:{}/vocorum-ca.crt", link.http_port))
     .send()
     .await
-    .map_err(|_| "Can't reach the hub. Check this device is on the hub's network.".to_string())?;
+    .map_err(|_| "HUB_UNREACHABLE: can't reach the hub. Check the hub computer is on and this device is on its network.".to_string())?;
   if !response.status().is_success() {
     return Err(format!("The hub's enrolment page answered {}", response.status()));
   }
@@ -352,12 +428,14 @@ async fn fetch_ca(link: &PairLink) -> Result<Vec<u8>, String> {
     return Err("The hub's CA is too large".into());
   }
   if hex(&Sha256::digest(&der)) != link.fingerprint {
-    return Err("The hub's certificate doesn't match the pairing link, so pairing stopped. Someone may be intercepting the connection. Make a new link on the hub and try again.".into());
+    return Err("CERT_MISMATCH: the hub's certificate doesn't match the pairing link, so pairing stopped. Someone may be intercepting the connection. Make a new link on the hub and try again.".into());
   }
   Ok(der.to_vec())
 }
 
-pub async fn pair(dir: &Path, link: &PairLink) -> Result<HubConfig, String> {
+/// Pairs this app with the hub in `link`; `device` is the name the device gives itself (the hub keeps
+/// its own when it has one for the code).
+pub async fn pair(dir: &Path, link: &PairLink, device: Option<String>) -> Result<HubConfig, String> {
   #[derive(Deserialize)]
   struct Device {
     id: String,
@@ -369,6 +447,13 @@ pub async fn pair(dir: &Path, link: &PairLink) -> Result<HubConfig, String> {
     device: Device,
     key_id: String,
   }
+  // A setup address may carry a name: the hub is then reached at what it resolves to.
+  let mut link = link.clone();
+  if link.address.parse::<IpAddr>().is_err() {
+    let found = tokio::net::lookup_host((link.address.as_str(), link.http_port)).await.ok().and_then(|mut a| a.next());
+    link.address = found.map(|a| a.ip().to_string()).ok_or("HUB_UNREACHABLE: the hub's name could not be found on this network.")?;
+  }
+  let link = &link;
   let ca = fetch_ca(link).await?;
   let mut seed = [0u8; 32];
   getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
@@ -396,7 +481,7 @@ pub async fn pair(dir: &Path, link: &PairLink) -> Result<HubConfig, String> {
     tokio::task::spawn_blocking(move || crate::approval::create(&tag)).await.map_err(|e| e.to_string())?
   };
   let approval = match approval {
-    Ok(public) => Some(public),
+    Ok(created) => Some(created),
     Err(error) => {
       eprintln!("[vocorum] pairing without an approval key: {error}");
       None
@@ -405,15 +490,18 @@ pub async fn pair(dir: &Path, link: &PairLink) -> Result<HubConfig, String> {
   let registered = hub
     .post_json::<Registered>(
       "/client/auth/app/register",
-      &serde_json::json!({ "code": link.code, "publicKey": B64.encode(key.verifying_key().to_bytes()), "approvalKey": approval.as_ref().map(|k| B64.encode(k)) }),
+      &serde_json::json!({ "code": link.code, "publicKey": B64.encode(key.verifying_key().to_bytes()), "approvalKey": approval.as_ref().map(|k| k.key.clone()), "name": device }),
     )
     .await
-    .map_err(|e| e.message());
+    .map_err(|e| match e {
+      HubError::Unreachable(m) => format!("HUB_UNREACHABLE: {m}"),
+      other => format!("BAD_CODE: {}", other.message()),
+    });
   let registered = match registered {
     Ok(r) => r,
     Err(error) => {
-      if approval.is_some() {
-        crate::approval::delete(&tag);
+      if let Some(created) = &approval {
+        crate::approval::delete(&created.tag);
       }
       return Err(error);
     }
@@ -422,7 +510,7 @@ pub async fn pair(dir: &Path, link: &PairLink) -> Result<HubConfig, String> {
     return Err("The hub sent back a bad key id".into());
   }
   secrets::put(dir, &registered.key_id, &seed)?;
-  let config = HubConfig { key_id: registered.key_id, device_id: registered.device.id, device_name: registered.device.name, approval_tag: approval.map(|_| tag), ..draft };
+  let config = HubConfig { key_id: registered.key_id, device_id: registered.device.id, device_name: registered.device.name, approval_tag: approval.map(|k| k.tag), ..draft };
   config.save(dir)?;
   Ok(config)
 }

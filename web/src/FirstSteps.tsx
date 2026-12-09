@@ -29,7 +29,7 @@ export function FirstSteps() {
   useEffect(() => void api.discordCopy().then((d) => setCopyOn(d.hub), () => setCopyOn(null)), [])
   const switchCopy = (on: boolean) => {
     setCopyOn(on)
-    void api.setDiscordCopy(on).then((d) => setCopyOn(d.hub), () => setCopyOn(!on))
+    void api.setDiscordCopy('hub', on).then((d) => setCopyOn(d.hub), () => setCopyOn(!on))
   }
   return (
     <div className="welcome-steps">

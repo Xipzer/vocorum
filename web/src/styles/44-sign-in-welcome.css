@@ -24,8 +24,15 @@
   color: var(--text-muted);
 }
 .login-card .button.wide {
-  height: 44px;
-  font: 500 16px/20px var(--font);
+  height: var(--button-h-md);
+  font: var(--fw-button) var(--fs-body) / var(--lh-small) var(--font);
+}
+/* Discord's phone buttons: 40 tall, a 14 semibold label. */
+@media (max-width: 767px) {
+  .login-card .button.wide {
+    height: var(--button-h-touch);
+    font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
+  }
 }
 .login-label {
   display: block;

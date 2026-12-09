@@ -104,3 +104,27 @@
   bottom: 0;
 }
 
+
+/* The pill's words: in full on a computer and a tablet; on a phone Discord's short "NEW" and an
+   arrow the way the unread lies (NAV0252). Read out in full everywhere. */
+.list-pill .pill-short {
+  display: none;
+  align-items: center;
+  gap: 4px;
+}
+.list-pill .pill-short .up {
+  rotate: 180deg;
+}
+@media (max-width: 767px) {
+  .list-pill .pill-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .list-pill .pill-short {
+    display: inline-flex;
+  }
+}

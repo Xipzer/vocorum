@@ -92,6 +92,34 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.context().close()
 }, 60_000)
 
+test.skipIf(!ready)('a finger from the left edge takes a section off as Back does: it follows the finger, short of a third it springs back (SET0088)', async () => {
+  const p = await open('no-preference')
+  await p.locator('.settings-phone-row', { hasText: 'Appearance' }).first().tap()
+  await p.locator(page).waitFor()
+  await p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).length === 0)
+  const cdp = await p.context().newCDPSession(p)
+  const drag = async (to: number, lift = true) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y: 420 }] })
+    for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 8 + ((to - 8) * i) / 10, y: 420 }] }); await p.waitForTimeout(30) }
+    if (lift) { await p.waitForTimeout(150); await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }) }
+  }
+  // Mid-way: the page where the finger is, the list rising beneath it.
+  await drag(108, false)
+  expect(Math.abs((await left(p, page)) - 100)).toBeLessThanOrEqual(2)
+  expect(await left(p, list)).toBeLessThan(0)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  // Short of a third: back where it was, still the section.
+  await expect.poll(() => left(p, page)).toBe(0)
+  await p.waitForFunction(() => document.querySelector('.settings-layer')!.getAnimations({ subtree: true }).length === 0)
+  await p.locator(page).getByRole('heading', { name: 'Appearance' }).waitFor()
+  // Past a third: the list.
+  await drag(260)
+  await p.locator(page).waitFor({ state: 'detached' })
+  expect(await left(p, list)).toBe(0)
+  await p.locator('.settings-phone-list').waitFor()
+  await p.context().close()
+}, 60_000)
+
 test.skipIf(!ready)('with reduced motion the section and the list change places at once', async () => {
   const p = await open('reduce')
   await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()

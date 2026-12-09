@@ -10,7 +10,7 @@ import { useLaunchedSites, type LaunchedSite } from './workspace-items.ts'
 import { profileSheet, type ProfileOf } from './Profile.tsx'
 import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
-import { api, call, type Bookmark, type Channel, type HubRequest, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
+import { api, call, type Bookmark, type Channel, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar, machineIcon } from './Avatar.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { useLayer } from './layers.ts'
@@ -19,10 +19,10 @@ import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
-import { authorName, DM_GUILD, dmName, isDm, machineOf, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
+import { authorName, DM_GUILD, dmName, isDm, machineOf, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
-import { nameColor, peopleIn, rolesOf } from './scope.ts'
+import { authorColor, machineBotId, messageAuthorColor, nameColor, peopleIn, rolesOf } from './scope.ts'
 import { can, P } from './perms.ts'
 import { clock, displayName, plain, sessionLine, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
@@ -47,6 +47,7 @@ export function when(iso: string) {
 }
 
 // "#project › session" for a result's channel.
+
 export function useWhere() {
   const state = useStore((d) => d.state)
   return (channel: FoundChannel) => {
@@ -267,6 +268,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
   const list = useStore((d) => d.messages[channelId]?.list)
   const pinnedKey = (list ?? []).filter((m) => m.pinned).map((m) => m.id).join(',')
   const desk = useDesk()
+  const state = useStore((d) => d.state)
   useEffect(() => {
     api.pins(channelId).then((r) => setPins(r.messages), (e: Error) => setError(e.message))
   }, [channelId, pinnedKey])
@@ -278,8 +280,8 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
         {pins?.map((m) => (
           <div key={m.id} className="pin">
             <div className="result-head">
-              <Avatar id={m.author.id} name={m.author.global_name ?? m.author.username} size="inline" />
-              <b>{m.author.global_name ?? m.author.username}</b>
+              <Avatar id={m.author.id} name={shownAuthor(state, channelId, m.author)} size="inline" />
+              <b style={{ color: messageAuthorColor(state, store.channel(channelId), m.author) }}>{shownAuthor(state, channelId, m.author)}</b>
               <span className="num">{when(m.timestamp)}</span>
               <span className="pin-actions">
                 <button className="icon-button" onClick={() => onJump(channelId, m.id)} aria-label="Jump to message" title="Jump">
@@ -403,7 +405,8 @@ function mentionMenu(m: Mention, unread: boolean, at: SheetAt, jump: () => void,
 // can dismiss mentions, an × that takes it out for good, as the Mentions page's rows.
 function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; unread: boolean; onJump: Jump; showServer?: boolean; onDismiss?: (gone: Mention[]) => void }) {
   const where = useWhere()
-  const users = useStore((d) => d.state?.users)
+  const state = useStore((d) => d.state)
+  const users = state?.users
   const guilds = store.guilds()
   const name = (id: string) => {
     const u = users?.find((x) => x.id === id)
@@ -419,7 +422,7 @@ function MentionRow({ m, unread, onJump, showServer, onDismiss }: { m: Mention; 
         <span className="ov-main">
           <i className={`st ${unread ? 'waiting' : 'idle'}`} />
           <span className="ov-title">
-            {m.message.author.global_name ?? m.message.author.username}
+            <span className="ov-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{shownAuthor(state, m.channel.id, m.message.author)}</span>
             <span className="ov-age title-age num">{when(m.message.timestamp)}</span>
             <span className="ov-where">{[server, where(m.channel)].filter(Boolean).join(' · ')}</span>
           </span>
@@ -454,7 +457,8 @@ const fullText = (m: Message, name: (id: string) => string | null) => m.content.
 // are counted on the line. Opened, it shows the whole text, and the repeats with their times.
 function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; unread: (m: Mention) => boolean; asking?: boolean; onJump: Jump; onDismiss?: (gone: Mention[]) => void }) {
   const [open, setOpen] = useState(false)
-  const users = useStore((d) => d.state?.users)
+  const state = useStore((d) => d.state)
+  const users = state?.users
   const name = (id: string) => {
     const u = users?.find((x) => x.id === id)
     return u ? (u.global_name ?? u.username) : null
@@ -471,7 +475,7 @@ function MentionLine({ fold, unread, asking, onJump, onDismiss }: { fold: Fold; 
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       <button className="cm-main" aria-expanded={open} onClick={() => setOpen(!open)}>
         <i className={`cm-dot${fresh ? ' on' : ''}`} aria-label={failed ? 'Failed' : fresh ? 'Unread' : undefined} />
-        <b className="cm-author">{m.message.author.global_name ?? m.message.author.username}</b>
+        <b className="cm-author" style={{ color: messageAuthorColor(state, store.channel(m.channel.id), m.message.author) }}>{shownAuthor(state, m.channel.id, m.message.author)}</b>
         <span className="cm-text">{firstLine(m.message.content, name) || summary(m.message, name)}</span>
       </button>
       {/* The right column: how many times and when; on hover (always on touch) the actions in its place. */}
@@ -788,7 +792,8 @@ function UnreadChat({ channel, onJump }: { channel: Channel; onJump: Jump }) {
   const where = useWhere()
   const seen = useStore((d) => d.seen[channel.id])
   const last = useLast(channel.id)
-  const users = useStore((d) => d.state?.users)
+  const state = useStore((d) => d.state)
+  const users = state?.users
   const name = (id: string) => {
     const u = users?.find((x) => x.id === id)
     return u ? (u.global_name ?? u.username) : null
@@ -824,7 +829,7 @@ function UnreadChat({ channel, onJump }: { channel: Channel; onJump: Jump }) {
         <div key={m.id} className="cm-row unread aged">
           <button className="cm-main" onClick={() => onJump(channel.id, m.id)}>
             <i className="cm-dot on" />
-            <b className="cm-author">{m.author.global_name ?? m.author.username}</b>
+            <b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
             <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
             <span className="cm-text">{firstLine(m.content, name) || summary(m, name)}</span>
           </button>
@@ -876,6 +881,23 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   const [tab, setTab] = useState<'you' | 'unreads'>('you')
   const chats = useUnreadChats()
   const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((list ?? []).filter(unread).map((m) => m.channel.id))]
+  // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
+  // chat on Unreads; the newest unread mention (its chat read up to it) on For you.
+  const top = useRef<() => void>(() => {})
+  top.current = () => {
+    if (tab === 'unreads') return chats[0] && store.markSeen(chats[0].id)
+    const m = list?.find(unread)
+    if (m) store.markSeen(m.channel.id, m.message.id)
+  }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return
+      e.preventDefault()
+      top.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   return (
     <Panel
       title="Inbox"
@@ -969,6 +991,8 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
 function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump }) {
   const where = useWhere()
   const [error, setError] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const reminders = useStore((d) => d.reminders !== null)
   const text = summary(b.message)
   const state = useStore((d) => d.state)
   // A bot is named as the chat names it: by its machine.
@@ -987,9 +1011,20 @@ function BookmarkRow({ bookmark: b, onJump }: { bookmark: Bookmark; onJump: Jump
         </span>
         {error && <span className="reminder-error">{error}</span>}
       </button>
+      {/* Remind me: a reminder about this message, as the message's own menu makes. */}
+      {reminders && (
+        <button className="icon-button reminder-cancel" onClick={(e) => setSheet(remindSheet(below(e.currentTarget), { channelId: b.channel.id, messageId: b.message.id }, setError, (r) => {
+          // Its row above reads the message's words at once: the bookmark has them, the chat may not be loaded.
+          store.upsertReminder({ ...r, message: r.message ?? { content: b.message.content, author: { id: b.message.author.id, username: b.message.author.username, global_name: b.message.author.global_name ?? null } } })
+          store.notice(`Reminder set for ${remindTime(r.at)}.`)
+        }))} aria-label="Remind me" title="Remind me">
+          <Icon name="clock" size={16} />
+        </button>
+      )}
       <button className="icon-button reminder-cancel" onClick={() => void store.toggleBookmark(b.channel.id, b.message.id).catch((e: Error) => setError(e.message))} aria-label="Remove bookmark" title="Remove bookmark">
         <Icon name="close" size={16} />
       </button>
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
     </div>
   )
 }
@@ -2036,12 +2071,16 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
       </button>
     )
   }
-  // The shared bot shows as one member per machine, each with its own Discord picture.
+  // The shared bot shows as one member per machine, each with its own Discord picture. A machine
+  // is the Discord bot its agent posts as there (machine_bots): that bot is not listed again.
   type Row = { key: string; user: (typeof state.users)[number]; machine?: { machine: string; online: boolean; activity?: string | null } }
-  const rows: Row[] = peopleIn(state, all.find((c) => c.id === channelId)).flatMap((u) => {
+  const people = peopleIn(state, all.find((c) => c.id === channelId))
+  const expanded: Row[] = people.flatMap((u) => {
     const machines = u.bot ? presence[u.id]?.machines : undefined
     return machines?.length ? machines.map((m) => ({ key: `${u.id}:${m.machine}`, user: u, machine: m })) : [{ key: u.id, user: u }]
   })
+  const shownAsMachine = new Set(expanded.flatMap((r) => (r.machine ? [machineBotId(state, r.machine.machine)] : [])).filter(Boolean))
+  const rows = expanded.filter((r) => r.machine || !shownAsMachine.has(r.user.id))
   const isOn = (r: Row) => (r.machine ? r.machine.online : !['offline', 'invisible'].includes(status(r.user.id)))
   const render = (r: Row) => {
     if (!r.machine) return row(r.user)
@@ -2054,7 +2093,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
         </span>
         <span className="member-name">
           <span className="member-line">
-            <b>{machineName(r.machine.machine)}</b>
+            <b style={{ color: authorColor(state, here, u.id, r.machine.machine) }}>{machineName(r.machine.machine)}</b>
             <span className="bot-tag">BOT</span>
           </span>
           {isTyping(u.id) ? <span className="member-note">working here</span> : r.machine.activity && <span className="member-note">{r.machine.activity}</span>}

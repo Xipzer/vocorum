@@ -1,6 +1,7 @@
 // Vocorum's own slash commands: listed under "Vocorum" above the bot's, each opening a small card
 // over the message box (theme, status, pins, inbox, settings) or doing its one thing (search opens
-// Search here, mark-read reads the chat). A command with nothing to act on (services, with no
+// Search here, mark-read reads the chat; mute, notifications, remind and threads open cards;
+// members, scheduled and shortcuts open their page). A command with nothing to act on (services, with no
 // services) is left out. FOLD_SHOTS takes the list and two cards in both themes, desktop and phone.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -30,7 +31,7 @@ test.skipIf(!behaviour)('the list: Vocorum commands under their own heading, abo
   const p = await chat()
   await box(p).fill('/')
   await list(p).getByRole('option').first().waitFor()
-  expect(await names(p)).toEqual(['/theme', '/status', '/pins', '/inbox', '/settings', '/search', '/add-device', '/mark-read'])
+  expect(await names(p)).toEqual(['/theme', '/status', '/pins', '/inbox', '/settings', '/search', '/add-device', '/mark-read', '/threads', '/mute', '/notifications', '/remind', '/members', '/scheduled', '/shortcuts'])
   expect(await list(p).locator('.slash-item').first().getAttribute('class')).toContain('vocorum')
   // One heading level: each group's name, no "Commands" over them, and no app name on its rows.
   expect(await list(p).locator('.commands-head').allInnerTexts()).toEqual(['Vocorum', 'Workstation'])
@@ -126,5 +127,98 @@ for (const theme of ['vocorum', 'og'] as const)
       await box(p).press('Enter')
       await p.locator('.vcard .vcard-row').first().waitFor()
       await still(p, `slash-pins-${size}-${theme}`)
+      for (const name of ['mute', 'notifications', 'remind']) {
+        await p.locator('.vcard').getByRole('button', { name: 'Close' }).click()
+        await box(p).fill(`/${name}`)
+        await box(p).press('Enter')
+        await p.locator('.vcard .vcard-choice').first().waitFor()
+        await still(p, `slash-${name}-${size}-${theme}`)
+      }
+      await p.locator('.vcard').getByRole('button', { name: 'Close' }).click()
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await box(p).fill('/threads')
+      await box(p).press('Enter')
+      await p.locator('.vcard .vcard-row').first().waitFor()
+      await still(p, `slash-threads-${size}-${theme}`)
+      await p.locator('.vcard').getByRole('button', { name: 'Close' }).click()
+      const other = f.demo.website.id
+      await p.route(`**/client/channels/${f.demo.thread.id}/links`, (r) => r.fulfill({ json: { links: [{ id: other, kind: 'out', count: 1, last: other, messageId: other, messageChannelId: f.demo.thread.id }] } }))
+      await f.go(p, `#/c/${f.demo.thread.id}`)
+      await box(p).fill('/links')
+      await box(p).press('Enter')
+      await p.locator('.vcard .vcard-row').first().waitFor()
+      await still(p, `slash-links-${size}-${theme}`)
       await p.context().close()
     }, 90_000)
+
+test.skipIf(!behaviour)('/mute mutes this chat and says until when, then offers Unmute; /notifications sets its level', async () => {
+  const p = await chat()
+  const card = p.locator('.vcard')
+  await box(p).fill('/mute')
+  await box(p).press('Enter')
+  await card.getByRole('radio', { name: 'For 1 hour' }).click()
+  await p.getByText(/^Muted until \d{2}:\d{2}/).waitFor()
+  await expect.poll(() => p.evaluate((id) => fetch('/client/state').then((r) => r.json()).then((s) => s.notifications?.settings?.[id]?.muted_until ?? null), f.demo.website.id)).toBeGreaterThan(Date.now())
+  await box(p).fill('/mute')
+  await box(p).press('Enter')
+  await card.getByRole('button', { name: 'Unmute' }).click()
+  await p.getByText('Unmuted').waitFor()
+  await box(p).fill('/notifications')
+  await box(p).press('Enter')
+  expect(await card.getByRole('radio', { checked: true }).innerText()).toMatch(/^Default \(/)
+  await card.getByRole('radio', { name: 'Nothing' }).click()
+  await expect.poll(() => card.getByRole('radio', { checked: true }).innerText()).toBe('Nothing')
+  await expect.poll(() => p.evaluate((id) => fetch('/client/state').then((r) => r.json()).then((s) => s.notifications?.settings?.[id]?.level ?? null), f.demo.website.id)).toBe('nothing')
+  await card.getByRole('radio', { name: /^Default/ }).click()
+  await expect.poll(() => p.evaluate((id) => fetch('/client/state').then((r) => r.json()).then((s) => s.notifications?.settings?.[id]?.level ?? null), f.demo.website.id)).toBe(null)
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('/remind sets a reminder; /threads lists threads and opens one; /members, /scheduled and /shortcuts open their page', async () => {
+  const p = await chat()
+  const card = p.locator('.vcard')
+  await box(p).fill('/remind')
+  await box(p).press('Enter')
+  await card.getByRole('radio', { name: /^In 1 hour/ }).click()
+  await p.getByText(/^Reminder set for /).waitFor()
+  // Threads: the kimaki channel has the demo's thread.
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await box(p).fill('/threads')
+  await box(p).press('Enter')
+  const row = card.locator('.vcard-row').first()
+  await row.waitFor()
+  const name = await row.locator('.vcard-text').innerText()
+  await row.click()
+  await expect.poll(() => p.locator('.chat-header, .split-header').allInnerTexts().then((t) => t.join(' '))).toContain(name)
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  await box(p).fill('/members')
+  await box(p).press('Enter')
+  await p.locator('.side-panel .member').first().waitFor()
+  await box(p).fill('/scheduled')
+  await box(p).press('Enter')
+  await p.locator('.side-panel', { hasText: /Scheduled/ }).first().waitFor()
+  await box(p).fill('/shortcuts')
+  await box(p).press('Enter')
+  await p.getByRole('dialog', { name: /Keyboard Shortcuts/i }).waitFor()
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('/links in a thread lists its linked sessions with how each is doing; a tap opens one', async () => {
+  const p = await chat()
+  // The hub's links for the demo thread: one session, in the kimaki channel's other thread or itself.
+  const other = f.demo.website.id
+  await p.route(`**/client/channels/${f.demo.thread.id}/links`, (r) => r.fulfill({ json: { links: [{ id: other, kind: 'out', count: 1, last: other, messageId: other, messageChannelId: f.demo.thread.id }] } }))
+  // Outside a thread it is not offered.
+  await box(p).fill('/')
+  await list(p).getByRole('option').first().waitFor()
+  expect(await names(p)).not.toContain('/links')
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  await box(p).fill('/links')
+  await box(p).press('Enter')
+  const row = p.locator('.vcard .vcard-row').first()
+  await row.waitFor()
+  expect(await row.locator('.vcard-text').innerText()).toBe('website')
+  await row.click()
+  await p.locator('.chat-header', { hasText: 'website' }).first().waitFor()
+  await p.context().close()
+}, 60_000)

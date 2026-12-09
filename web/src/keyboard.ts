@@ -355,6 +355,21 @@ export function installKeyboardDock() {
     apply()
   }
   settle = apply
+  // Coming back: what the keyboard left is measured again (no field focused: nothing is docked).
+  const resumed = installResume(() => {
+    if (!isField(document.activeElement)) {
+      baseline = Math.max(baseline, vv.height)
+      innerBaseline = Math.max(innerBaseline, window.innerHeight)
+      // No field has the focus, so no keyboard is up, whatever the app said last (its word may
+      // not have come while the app was away): the box comes down to where it rests.
+      if (keyboardOverlay() && px('--kb-height') > 0) {
+        root.style.setProperty('--kb-height', '0px')
+        root.dataset['kb'] = 'closed'
+      }
+    }
+    apply()
+    follow()
+  })
   document.addEventListener('focusin', onFocusIn)
   document.addEventListener('focusout', onFocusOut)
   vv.addEventListener('resize', onResize)
@@ -365,6 +380,44 @@ export function installKeyboardDock() {
     vv.removeEventListener('resize', onResize)
     vv.removeEventListener('scroll', apply)
     window.clearInterval(poll)
+    resumed()
     settle = () => {}
+  }
+}
+
+// Coming back to the app (another app was in front, the iPad's Smart Keyboard attached or taken
+// off, the screen turned meanwhile): every height and place the keyboard left is measured again.
+// On his iPad the box, the chat's header and the user panel were gone after a switch from
+// Discord: what holds the app's frame had kept a keyboard's height or been scrolled for it.
+// The app's frame never scrolls itself (only the lists in it do): the page, the app, a chat and
+// the channel list are put back at their origin, and kept there.
+const FRAMES = 'html, body, .app, .app > .chat, .app > section, .app > .sidebar, .chat > .footer'
+export function installResume(settle: () => void) {
+  const pin = (el: Element) => { if (el.scrollTop || (el.scrollLeft && !el.matches('.app'))) { el.scrollTop = 0; if (!el.matches('.app')) el.scrollLeft = 0 } }
+  const all = () => {
+    if (window.scrollY || window.scrollX) window.scrollTo(0, 0)
+    for (const el of document.querySelectorAll(FRAMES)) pin(el)
+  }
+  const back = () => {
+    if (document.visibilityState !== 'visible') return
+    settle()
+    all()
+    // Again once the app has laid its view out for the screen it came back to.
+    requestAnimationFrame(() => { settle(); all() })
+    window.setTimeout(() => { settle(); all() }, 300)
+  }
+  // WebKit scrolls even a frame that does not scroll to bring a focused box into view.
+  const scrolled = (e: Event) => { const el = e.target; if (el instanceof Element && el.matches(FRAMES)) pin(el) }
+  document.addEventListener('visibilitychange', back)
+  window.addEventListener('pageshow', back)
+  window.addEventListener('focus', back)
+  window.addEventListener('orientationchange', back)
+  document.addEventListener('scroll', scrolled, { capture: true, passive: true })
+  return () => {
+    document.removeEventListener('visibilitychange', back)
+    window.removeEventListener('pageshow', back)
+    window.removeEventListener('focus', back)
+    window.removeEventListener('orientationchange', back)
+    document.removeEventListener('scroll', scrolled, { capture: true })
   }
 }

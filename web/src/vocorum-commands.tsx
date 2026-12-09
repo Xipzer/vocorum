@@ -10,7 +10,10 @@ import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { AddDevice } from './SettingsPeople.tsx'
 import { STATUS_TEXT } from './Status.tsx'
-import { authorName, machineOf, snowflakeGt, store, useLasts, useStore } from './store.ts'
+import { FOREVER, LEVEL_TEXT, MUTE_FOR, effective, forever } from './notify.ts'
+import { remindOptions, remindTime } from './remind.ts'
+import { authorName, machineOf, snowflakeGt, store, THREAD_TYPES, useLasts, useLinkedSessions, useStore } from './store.ts'
+import { toReminder, type NotifyLevel } from './api.ts'
 import { clock, summary } from './text.ts'
 
 /** `args`: what was typed after the command's name ("/add-device iPad" gives "iPad"), or ''. */
@@ -18,6 +21,10 @@ type Ctx = { channelId: string; close: () => void; args: string }
 export type VocorumCommand = Command & {
   vocorum: true
   icon: IconName
+  /** The app it is listed under, when not Vocorum's own: an edition's assistant names itself. */
+  app?: string
+  /** Acts on the app, not on the chat the box is in: offered in a box that has no chat too. */
+  anywhere?: boolean
   /** Offered here: a command that has nothing to act on is left out of the list. */
   offered?: (channelId: string) => boolean
   /** Its card; none: it runs at once (a page opens, or the action is done and said). */
@@ -191,16 +198,148 @@ function SettingsCard({ close }: Ctx) {
   )
 }
 
+// The chat a command acts on, as the hub knows it.
+const chatOf = (channelId: string) => store.channel(channelId)
+
+const MUTES: Array<{ id: string; label: string; ms: number }> = [...Object.entries(MUTE_FOR).map(([d, ms]) => ({ id: d, label: `For ${d}`, ms })), { id: 'forever', label: 'Until I turn it back on', ms: FOREVER }]
+const untilText = (t: number) => (forever(t) ? 'until you turn it back on' : `until ${clock(new Date(t).toISOString())}`)
+function MuteCard({ channelId, close }: Ctx) {
+  const state = useStore((d) => d.state)
+  const chat = chatOf(channelId)
+  if (!state || !chat) return null
+  const muted = effective(state, chat).mutedUntil
+  const set = (until: number | null, said: string) =>
+    void store.setNotification(channelId, { muted_until: until }).then(() => (close(), store.notice(said)), store.say)
+  if (muted) {
+    return (
+      <>
+        <p className="vcard-line">{`Muted ${untilText(muted)}.`}</p>
+        <div className="vcard-actions">
+          <button type="button" className="button success" onClick={() => set(null, 'Unmuted')}>
+            Unmute
+          </button>
+        </div>
+      </>
+    )
+  }
+  return <Choices label="Mute for" value={'' as string} options={MUTES.map((m) => ({ id: m.id, label: m.label }))} onPick={(id) => { const m = MUTES.find((x) => x.id === id)!; set(Date.now() + m.ms, `Muted ${untilText(Date.now() + m.ms)}`) }} />
+}
+
+function NotificationsCard({ channelId }: Ctx) {
+  const state = useStore((d) => d.state)
+  const chat = chatOf(channelId)
+  if (!state || !chat) return null
+  const own = state.notifications?.settings[channelId]?.level ?? null
+  // What it follows when it has no level of its own: the level above it.
+  const above = effective(state, { ...chat, id: '__none__' } as typeof chat).level
+  const set = (level: NotifyLevel | null) => void store.setNotification(channelId, { level }).catch(store.say)
+  return (
+    <Choices
+      label="Notifications"
+      value={own ?? 'default'}
+      options={[{ id: 'default', label: `Default (${LEVEL_TEXT[above]})` }, ...(Object.entries(LEVEL_TEXT) as Array<[NotifyLevel, string]>).map(([id, label]) => ({ id, label }))]}
+      onPick={(id) => set(id === 'default' ? null : (id as NotifyLevel))}
+    />
+  )
+}
+
+function RemindCard({ channelId, close }: Ctx) {
+  // The times as the card opened: a later render does not move them.
+  const [options] = useState(() => remindOptions())
+  const set = (at: number) =>
+    void api.remind({ channel_id: channelId, at }).then(
+      (s) => {
+        const r = toReminder(s)
+        store.upsertReminder(r)
+        close()
+        store.notice(`Reminder set for ${remindTime(r.at)}.`)
+      },
+      store.say,
+    )
+  return <Choices label="Remind me" value={'' as string} options={options.map((o) => ({ id: o.label, label: `${o.label} · ${remindTime(o.at).replace(/^Tomorrow /, '')}` }))} onPick={(id) => set(options.find((o) => o.label === id)!.at)} />
+}
+
+// A thread's own channel: in a thread, its parent's threads.
+const threadHome = (channelId: string) => {
+  const chat = chatOf(channelId)
+  return chat && THREAD_TYPES.has(chat.type) && chat.parent_id ? chat.parent_id : channelId
+}
+function ThreadsCard({ channelId, close }: Ctx) {
+  const home = threadHome(channelId)
+  const threads = useStore((d) => d.state?.threads) ?? []
+  const lasts = useLasts()
+  const open = threads.filter((t) => t.parent_id === home && !t.thread_metadata?.archived).sort((a, b) => (snowflakeGt(lasts[a.id] ?? a.id, lasts[b.id] ?? b.id) ? -1 : 1))
+  return (
+    <>
+      {open.length ? (
+        <ul className="vcard-list">
+          {open.slice(0, 5).map((t) => (
+            <li key={t.id}>
+              <button type="button" className="vcard-row" onClick={() => (close(), sessionActions.openThread?.(t.id))}>
+                <Icon name="thread" size={16} />
+                <span className="vcard-text">{t.name}</span>
+                {lasts[t.id] && <span className="vcard-meta num">{clock(new Date(Number((BigInt(lasts[t.id]!) >> 22n) + 1420070400000n)).toISOString())}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="vcard-line">No active threads here.</p>
+      )}
+      <div className="vcard-actions">
+        <button type="button" className="button" onClick={() => (close(), sessionActions.threads?.(home))}>
+          Open Threads
+        </button>
+      </div>
+    </>
+  )
+}
+
+const STATE_WORDS: Record<string, string> = { busy: 'Working', waiting: 'Waiting for you', failed: 'Failed', done: 'Done', idle: 'Idle' }
+function LinksCard({ channelId, close }: Ctx) {
+  const links = useStore((d) => d.linked[channelId])
+  const sessions = useLinkedSessions(channelId)
+  useEffect(() => void store.loadLinks(channelId).catch(store.say), [channelId])
+  if (!links) return <p className="vcard-line">Loading…</p>
+  return (
+    <>
+      {links.length ? (
+        <ul className="vcard-list">
+          {links.slice(0, 5).map((l) => {
+            const state = sessions[l.id]?.state
+            return (
+              <li key={l.id}>
+                <button type="button" className="vcard-row" onClick={() => (close(), (location.hash = `#/c/${l.id}`))}>
+                  <i className={`st ${state ?? 'idle'}`} />
+                  <span className="vcard-text">{chatOf(l.id)?.name ?? 'A thread you cannot see'}</span>
+                  {state && <span className="vcard-meta">{STATE_WORDS[state]}</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="vcard-line">No sessions are linked to this thread.</p>
+      )}
+      <div className="vcard-actions">
+        <button type="button" className="button" onClick={() => (close(), sessionActions.links?.(channelId))}>
+          Open Linked Sessions
+        </button>
+      </div>
+    </>
+  )
+}
+
 export const VOCORUM_COMMANDS: VocorumCommand[] = [
-  define({ name: 'theme', description: 'Switch between the Vocorum and OG themes and pick the accent', icon: 'palette', Card: ThemeCard }),
-  define({ name: 'status', description: 'Set yourself online, idle, do not disturb or invisible', icon: 'user', Card: StatusCard }),
-  define({ name: 'services', description: 'What runs on the hub machine and what needs attention', icon: 'server', offered: () => Boolean(store.data.services?.length), Card: ServicesCard }),
+  define({ name: 'theme', anywhere: true, description: 'Switch between the Vocorum and OG themes and pick the accent', icon: 'palette', Card: ThemeCard }),
+  define({ name: 'status', anywhere: true, description: 'Set yourself online, idle, do not disturb or invisible', icon: 'user', Card: StatusCard }),
+  define({ name: 'services', anywhere: true, description: 'What runs on the hub machine and what needs attention', icon: 'server', offered: () => Boolean(store.data.services?.length), Card: ServicesCard }),
   define({ name: 'pins', description: 'Pinned messages in this chat', icon: 'pin', Card: PinsCard }),
-  define({ name: 'inbox', description: 'Sessions that need you and unread chats', icon: 'bell', Card: InboxCard }),
-  define({ name: 'settings', description: 'Open a settings page', icon: 'gear', Card: SettingsCard }),
+  define({ name: 'inbox', anywhere: true, description: 'Sessions that need you and unread chats', icon: 'bell', Card: InboxCard }),
+  define({ name: 'settings', anywhere: true, description: 'Open a settings page', icon: 'gear', Card: SettingsCard }),
   define({ name: 'search', description: 'Search the messages in this chat', icon: 'search', run: ({ channelId }) => sessionActions.search?.(channelId) }),
   // "/add-device Kitchen iPad" names it; with nothing typed the new device names itself.
-  define({ name: 'add-device', description: 'Add your phone, tablet or another computer with a QR code or a code', icon: 'phone', Card: ({ args, close }) => <AddDevice inline={{ name: args.trim().slice(0, 64), onClose: close }} /> }),
+  define({ name: 'add-device', anywhere: true, description: 'Add your phone, tablet or another computer with a QR code or a code', icon: 'phone', Card: ({ args, close }) => <AddDevice inline={{ name: args.trim().slice(0, 64), onClose: close }} /> }),
   define({
     name: 'mark-read',
     description: 'Mark everything in this chat as read',
@@ -210,9 +349,18 @@ export const VOCORUM_COMMANDS: VocorumCommand[] = [
       store.notice('Marked as read')
     },
   }),
+  define({ name: 'threads', description: 'Active threads here, newest first', icon: 'thread', offered: (id) => chatOf(id)?.type !== 1 && chatOf(id)?.type !== 3, Card: ThreadsCard }),
+  define({ name: 'mute', description: 'Mute this chat for a while, or unmute it', icon: 'silent', Card: MuteCard }),
+  define({ name: 'notifications', description: 'What notifies you in this chat', icon: 'bell', Card: NotificationsCard }),
+  define({ name: 'remind', description: 'Remind me of this chat later', icon: 'clock', offered: () => store.data.reminders !== null, Card: RemindCard }),
+  define({ name: 'members', description: 'Who is in this chat', icon: 'members', run: ({ channelId }) => sessionActions.members?.(channelId) }),
+  define({ name: 'scheduled', description: 'Messages scheduled to post here', icon: 'clock', offered: () => store.data.reminders !== null, run: ({ channelId }) => sessionActions.scheduled?.(channelId) }),
+  define({ name: 'links', description: 'Sessions linked to this thread and how each is doing', icon: 'link', offered: (id) => THREAD_TYPES.has(chatOf(id)?.type ?? -1), Card: LinksCard }),
+  define({ name: 'shortcuts', anywhere: true, description: 'Keyboard shortcuts', icon: 'keyboard', run: () => sessionActions.shortcuts?.() }),
 ]
 
-export const vocorumCommandsFor = (channelId: string) => VOCORUM_COMMANDS.filter((c) => !c.offered || c.offered(channelId))
+/** `chat`: false for a box that sends somewhere of its own (no pins, members or threads to act on). */
+export const vocorumCommandsFor = (channelId: string, chat = true) => VOCORUM_COMMANDS.filter((c) => (chat || c.anywhere) && (!c.offered || c.offered(channelId)))
 
 /** The card a chosen Vocorum command opens over the message box. */
 export function CommandCard({ command, channelId, args = '', onClose }: { command: VocorumCommand; channelId: string; args?: string; onClose: () => void }) {

@@ -36,6 +36,12 @@ test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker 
   // The button is the keyboard's now; the + is still a +.
   expect(await p.getByRole('button', { name: 'Keyboard' }).getAttribute('aria-expanded')).toBe('true')
   expect(await p.getByRole('button', { name: 'Add to message' }).getAttribute('aria-expanded')).toBe('false')
+  // Discord's phone grid: ten across, a 43.5pt pitch, rows of 41, the emoji 33pt; its delete key
+  // at the rail's end.
+  await drawer.locator('.emoji-cell').nth(10).waitFor()
+  const grid = await drawer.locator('.emoji-cell').evaluateAll((all) => { const r = all.slice(0, 11).map((e) => e.getBoundingClientRect()); return { perRow: r.filter((x) => x.y === r[0]!.y).length, pitch: Math.round((r[1]!.x - r[0]!.x) * 2) / 2, row: Math.round(r[10]!.y - r[0]!.y) } })
+  expect(grid).toEqual({ perRow: 10, pitch: 43.5, row: 41 })
+  expect(await drawer.getByRole('button', { name: 'Delete' }).count()).toBe(1)
   // A pick goes into the box at the caret; the box does not take the focus (the keyboard stays down).
   const first = drawer.locator('.emoji-cell').first()
   const glyph = await first.getAttribute('aria-label')
@@ -44,6 +50,11 @@ test.skipIf(!behaviour)('phone: the box\'s emoji button opens Discord\'s picker 
   expect((await box.inputValue()).startsWith('Nice ')).toBe(true)
   expect(await box.evaluate((el) => document.activeElement === el)).toBe(false)
   expect(glyph).toBeTruthy()
+  // Delete takes the emoji back out, whole.
+  await drawer.getByRole('button', { name: 'Delete' }).tap()
+  await expect.poll(() => box.inputValue()).toBe('Nice ')
+  await drawer.getByRole('button', { name: 'Delete' }).tap()
+  await expect.poll(() => box.inputValue()).toBe('Nice')
   // + swaps to the + sheet in place: the same drawer, now the bar; the emoji button is back.
   const sheet = p.locator('.attach-sheet')
   const same = await sheet.elementHandle()

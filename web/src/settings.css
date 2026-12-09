@@ -20,6 +20,15 @@
   --set-gap: 40px;
   --set-switch: 48px;
   --set-knob: 16px;
+  /* The nav's nested sections, measured on Discord's desktop settings (7 Dec captures, 1x): rows
+     28 high and 8 apart (a 36 pitch), a 2px rail under the page's icon, the beam 2 by 20. */
+  --set-sub-row: 28px;
+  --set-sub-gap: 8px;
+  --settings-beam-w: 2px;
+  --set-beam-h: 20px;
+  /* The text starts under the page's own: its 8 inset, 20 icon and 8 gap. */
+  --settings-sub-indent: 36px;
+  --set-beam-ms: calc(var(--fast) * 1.25);
 }
 /* Discord's settings card closes in ~100 ms; Shell sets data-leaving through leave(). */
 .settings-layer[data-leaving] {
@@ -140,6 +149,60 @@
 }
 .settings-nav-item.red {
   color: var(--danger-text);
+}
+/* The open page's sections, nested under it as Discord's: a rail under the page's icon, and a
+   beam on it beside the section in view, which slides from one to the next. */
+.settings-subnav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--set-sub-gap);
+  margin-bottom: var(--set-sub-gap);
+}
+.settings-subnav::before,
+.settings-beam {
+  content: '';
+  position: absolute;
+  left: calc(var(--settings-sub-indent) / 2 - var(--settings-beam-w) / 2);
+  width: var(--settings-beam-w);
+  border-radius: var(--settings-beam-w);
+}
+.settings-subnav::before {
+  top: calc((var(--set-sub-row) - var(--set-beam-h)) / 2);
+  bottom: calc((var(--set-sub-row) - var(--set-beam-h)) / 2);
+  background: var(--line-strong);
+}
+.settings-beam {
+  top: calc((var(--set-sub-row) - var(--set-beam-h)) / 2);
+  height: var(--set-beam-h);
+  background: var(--text-strong);
+  transform: translateY(calc(var(--at, 0) * (var(--set-sub-row) + var(--set-sub-gap))));
+  transition: transform var(--set-beam-ms) var(--ease-out);
+}
+.settings-subnav-item {
+  display: flex;
+  align-items: center;
+  height: var(--set-sub-row);
+  padding: 0 var(--set-sub-gap) 0 var(--settings-sub-indent);
+  border-radius: var(--r-control);
+  font: var(--settings-label-font);
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+  transition: color var(--fast);
+}
+.settings-subnav-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .settings-subnav-item:hover {
+    color: var(--text);
+  }
+}
+.settings-subnav-item[aria-current='location'] {
+  color: var(--text-strong);
 }
 @media (hover: hover) {
   .settings-nav-item.red:hover {
@@ -1051,6 +1114,9 @@ select.settings-input {
   visibility: hidden;
   animation: settings-list-under var(--nav) var(--nav-ease);
 }
+.settings-push.list.still {
+  animation: none;
+}
 .settings-push.list.back {
   animation: settings-list-back var(--nav) var(--nav-ease);
 }
@@ -1711,7 +1777,7 @@ select.settings-input {
 /* Settings, Secrets */
 .settings-secret .settings-item-text code,
 .settings-secret-value code {
-  font: 13px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--mono);
   word-break: break-all;
 }
 .settings-secret-value {
@@ -1836,4 +1902,123 @@ select.settings-input {
   padding: 0 8px;
   color: var(--text-muted);
   font: 500 var(--body) / var(--body-line) var(--font);
+}
+/* Discord's role colour choice: two big swatches (default, custom), twenty small ones in two rows of
+   ten, and the hex. The swatches are the person's colours; the frame and the tick follow the theme. */
+.colour-choice {
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-areas: 'big grid' 'hex hex';
+  gap: 8px 12px;
+  align-items: start;
+}
+.colour-big {
+  grid-area: big;
+  display: flex;
+  gap: 12px;
+}
+.colour-grid {
+  grid-area: grid;
+  display: grid;
+  grid-template-columns: repeat(10, 20px);
+  gap: 10px;
+}
+.colour-swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 66px;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+}
+.colour-swatch.default {
+  background: #99aab5;
+}
+.colour-swatch.custom {
+  background: var(--bg-4);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-muted);
+  overflow: hidden;
+}
+.colour-swatch.custom.on {
+  color: #fff;
+}
+.colour-swatch.custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.colour-swatch.custom .colour-pen {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.colour-swatch.small {
+  width: 20px;
+  height: 20px;
+}
+.colour-swatch:disabled {
+  cursor: default;
+  opacity: var(--disabled-opacity);
+}
+.colour-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.colour-hex {
+  grid-area: hex;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  background: var(--bg-1);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--text-muted);
+  font: 400 14px/16px var(--font);
+}
+.colour-hex input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: none;
+  color: var(--text-strong);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.colour-hex:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (max-width: 767px) {
+  .colour-choice {
+    grid-template-columns: 1fr;
+    grid-template-areas: 'big' 'grid' 'hex';
+  }
+  .colour-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .colour-swatch.small {
+    width: auto;
+    aspect-ratio: 1;
+    height: auto;
+  }
+}
+
+/* Settings search: the matched words, in the theme's highlight. Under the settings layer only: a
+   bare ::highlight() rule applies to every element on the page, and the browser then works out a
+   highlight style for each one it styles (rows scrolled into the channel list and the chat paid
+   for it: the main thread a sixth busier, three times the frames lost flicking the list). */
+.settings-layer ::highlight(settings-search) {
+  background-color: var(--highlight-bg, rgb(var(--accent-rgb) / 0.2));
+  color: var(--text-strong);
 }

@@ -146,7 +146,7 @@ export type HubState = {
   voice_states?: VoiceState[]
   machine_icons?: Record<string, MachineIcon>
   // Each machine's own Discord bot (its Kimaki on Discord), by machine.
-  machine_bots?: Record<string, { discord_user_id: string; name: string }>
+  machine_bots?: Record<string, { discord_user_id: string; name: string; color?: number | null }>
   notifications?: NotificationState
   device: { id: string; name: string }
   me: { id: string }
@@ -172,6 +172,8 @@ export type HubState = {
   machines: string[]
   // Several people on one hub: who runs it, roles and members per guild, and this person's privacy.
   hub_owner?: boolean
+  /** The hub makes link previews for messages sent in Vocorum (feature link-previews). */
+  link_previews?: boolean
   admin_guild_id?: string
   roles?: Record<string, Role[]>
   members?: Record<string, GuildMember[]>
@@ -323,9 +325,9 @@ export const api = {
   messagesAfter: (channelId: string, after: string) =>
     call<{ messages: Message[]; hasMore: boolean }>(`/client/channels/${channelId}/messages?limit=100&after=${after}`),
   dismissReply: (channelId: string, id: string) => call(`/client/channels/${channelId}/private-replies/${id}`, { method: 'DELETE' }),
-  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number }) =>
+  send: (channelId: string, body: { content: string; nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[]; descriptions?: Record<string, string>; message_reference?: { message_id: string }; allowed_mentions?: { replied_user: boolean }; voice?: boolean; flags?: number; secret_ok?: boolean }) =>
     call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: body }),
-  edit: (channelId: string, messageId: string, content: string) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content } }),
+  edit: (channelId: string, messageId: string, content: string, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, ...(secretOk && { secret_ok: true }) } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
   // Discord's message forward (message_reference type 1); the hub adds the snapshot.
   forward: (channelId: string, from: { channel_id: string; message_id: string }) =>
@@ -408,8 +410,14 @@ export const api = {
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string) =>
     call<{ choices: Array<{ name: string; value: string | number }> }>('/client/autocomplete', { method: 'POST', json: { channelId, name, options, focused } }),
   me: () => call<Me>('/client/me'),
+  /** The hub owner's colour for a machine's name (null: none). */
+  machineColor: (machine: string, color: number | null) => call<{ machine: string; discord_user_id: string; name: string; color: number | null }>(`/client/machines/${encodeURIComponent(machine)}/color`, { method: 'PUT', json: { color } }),
   patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => call<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
+  setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
+  // The Discord copy switch (docs/discord-copy.md): the hub's and each channel's own setting.
+  discordCopy: () => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy'),
+  setDiscordCopy: (scope: string, copy: boolean | null) => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy', { method: 'PUT', json: { scope, copy } }),
   devices: () => call<{ devices: DeviceInfo[] }>('/client/devices'),
   renameDevice: (id: string, name: string) => call<{ devices: DeviceInfo[] }>(`/client/devices/${id}`, { method: 'PATCH', json: { name } }),
   revokeDevice: (id: string) => call<{ revoked: string; signed_out: boolean }>(`/client/devices/${id}`, { method: 'DELETE' }),
@@ -436,9 +444,6 @@ export const api = {
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.
   pairDevice: (name = '') => call<{ code: string; expires_at: number; hub: { name: string; short: string } | null; qr: string | null; app_link: string | null }>('/client/devices/pair', { method: 'POST', json: { name } }),
-  // The copy of conversations to Discord (docs/discord-copy.md): one switch for the hub, the owner's.
-  discordCopy: () => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy'),
-  setDiscordCopy: (copy: boolean) => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy', { method: 'PUT', json: { scope: 'hub', copy } }),
   pairingOutcome: (code: string) => call<{ state: 'ready' | 'used' | 'expired'; device: string | null }>('/client/devices/pair/outcome', { method: 'POST', json: { code } }),
   invite: (guildId: string, body: { username: string; global_name?: string } | { user_id: string }) => call<{ user: User; code: string | null; expires_at: number | null }>(`/client/guilds/${guildId}/invites`, { method: 'POST', json: body }),
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),

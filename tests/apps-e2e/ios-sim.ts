@@ -77,6 +77,13 @@ const pageScript = (bigVideoName: string, probeUrl: string) => `
       }
     }
     out.missingThumb = (await fetch('/app/photos/thumb/bm90LWFuLWlk?w=256')).status
+    out.edits = []
+    for (const item of out.recent.filter((i) => i.name?.startsWith('vocorum-test'))) {
+      const r = await fetch('/app/photos/thumb/' + item.id + '?edit=1&w=4096')
+      const blob = await r.blob()
+      const bitmap = r.ok ? await createImageBitmap(blob) : null
+      out.edits.push({ name: item.name, kind: item.kind, status: r.status, type: r.headers.get('content-type'), width: bitmap?.width, height: bitmap?.height, itemWidth: item.width, itemHeight: item.height })
+    }
     out.uploads = []
     for (const item of out.recent.filter((i) => /^vocorum-test/.test(i.name))) {
       const events = []
@@ -160,7 +167,7 @@ try {
     xcrun simctl addmedia "$udid" vocorum-test-png.png vocorum-test-heic.heic vocorum-test-video.mp4
     xcrun simctl install "$udid" ${app}
     xcrun simctl privacy "$udid" grant photos ${BUNDLE}
-    SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch "$udid" ${BUNDLE} --pair "$(cat link)" >/dev/null
+    SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=/tmp/vocorum-ios-sim/stderr.log "$udid" ${BUNDLE} --pair "$(cat link)" >/dev/null
     rm -f link
     echo "$runtime"
   `).trim()
@@ -179,7 +186,10 @@ try {
   const item = (name: string) => (report.recent ?? []).find((i: any) => i.name === name)
   const upload = (name: string) => (report.uploads ?? []).find((u: any) => u.name === name)
   check('the page ran without an error', (report.errors ?? []).length === 0, (report.errors ?? []).join(' | ').slice(0, 300))
-  check('signs in to the hub', report.signedIn === true)
+  // What the app said while pairing from --pair ("[vocorum] pairing failed: ...").
+  const said = report.signedIn === true ? '' : ssh('grep -a "\\[vocorum\\]" /tmp/vocorum-ios-sim/stderr.log 2>/dev/null | tail -3 || true').trim()
+  check('signs in to the hub', report.signedIn === true, said.slice(0, 300))
+  check('lists pairing by code and by the camera', ['pair-code', 'pair-advanced', 'scan'].every((f) => (report.info?.features ?? []).includes(f)), JSON.stringify(report.info?.features))
   check('says it has the photo bridge', (report.info?.features ?? []).includes('photos') && report.info?.platform === 'ios', JSON.stringify(report.info?.features))
   check('the app says its build number', typeof report.info?.build === 'string' && report.info.build.length > 0, String(report.info?.build))
   check('the page fills the screen with the keyboard down', report.screen?.inner === report.screen?.screen && report.screen?.visual === report.screen?.inner, JSON.stringify(report.screen))
@@ -201,6 +211,10 @@ try {
   check('thumbnails are JPEGs with the shorter side asked for', thumbs.length >= 6 && !badThumb, badThumb ? JSON.stringify(badThumb) : `${thumbs.length} thumbnails, ${Math.round(thumbs.reduce((n, t) => n + t.bytes, 0) / thumbs.length / 1024)} KB on average`)
   check('a thumbnail may be kept by the page', thumbs.every((t) => /max-age=\d+/.test(t.cache ?? '')), thumbs[0]?.cache)
   check('a photo that is gone answers 404', report.missingThumb === 404, String(report.missingThumb))
+  const edits: any[] = report.edits ?? []
+  const editPics = edits.filter((e) => e.kind !== 'video')
+  const badEdit = editPics.find((e) => e.status !== 200 || e.type !== 'image/jpeg' || Math.max(e.width, e.height) !== Math.min(4096, Math.max(e.itemWidth, e.itemHeight)))
+  check('a picture for the editor comes whole, up to 4096 px, and a video does not', (report.info?.features ?? []).includes('photos-edit') && editPics.length >= 2 && !badEdit && edits.filter((e) => e.kind === 'video').every((e) => e.status === 404), badEdit ? JSON.stringify(badEdit) : edits.map((e) => `${e.name} ${e.status} ${e.width ?? ''}x${e.height ?? ''}`).join(', '))
   const p = upload('vocorum-test-png.png')
   check('a PNG uploads as it is', p?.att?.filename === 'vocorum-test-png.png' && p.att.content_type === 'image/png' && p.stored.sha === sha(png), p?.error ?? `${p?.att?.filename}, ${p?.att?.content_type}, ${p?.stored?.size} bytes${p?.stored?.sha === sha(png) ? ', same bytes' : `, bytes differ (source ${png.length})`}`)
   const h = upload('vocorum-test-heic.jpg')
