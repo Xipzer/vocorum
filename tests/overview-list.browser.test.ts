@@ -1,5 +1,5 @@
 // The built PWA in headless Chromium: the Overview keeps its one-column list up to a 2000px page,
-// with each section in the grid's machine box. Needs `pnpm build:web` and a Playwright Chromium.
+// on the Dashboard's own ground. Needs `pnpm build:web` and a Playwright Chromium.
 // OH_SHOTS=before|after|nogrid takes the same scenes for a before and after pair; "before" runs
 // against main's build given as OH_WEB (and "nogrid" against a build without the grid).
 
@@ -129,47 +129,26 @@ async function sized(width: number, height: number, phone = false) {
   p.setDefaultTimeout(10_000)
   return p
 }
-test.skipIf(!behaviour)('the Overview keeps its list up to a 2000px page, each section in the grid\'s machine box, rows unchanged', async () => {
-  for (const [width, grid] of [[1440, false], [1920, false], [2560, true]] as const) {
+test.skipIf(!behaviour)('the Dashboard lists sessions on the page ground at every width, no box per section, and keeps growing with the window', async () => {
+  // No separate wide layout and no box round each section; the page scales instead.
+  let previous = 0
+  for (const width of [1440, 1920, 2560, 3840]) {
     const p = await sized(width, 1080)
     try {
       await visit(p, `${origin}/#/overview`)
-      await p.locator('.overview .ov-item').first().waitFor()
-      expect(await p.locator('.overview .ovg').count(), `${width}`).toBe(grid ? 1 : 0)
-      if (grid) continue
-      const machineBox = await p.evaluate(() => {
-        const probe = document.querySelector('.overview .messages')!.appendChild(document.createElement('div'))
-        probe.className = 'ovg-machine'
-        const c = getComputedStyle(probe)
-        const value = [c.backgroundColor, c.borderRadius, c.boxShadow, c.padding].join(' | ')
-        probe.remove()
-        return value
-      })
-      const sections = p.locator('.overview .ov > .ov-section')
+      await p.locator('.overview .db .ov-item').first().waitFor()
+      expect(await p.locator('.overview .ovg').count(), `${width}`).toBe(0)
+      const sections = p.locator('.overview .db .ov > .ov-section')
       expect(await sections.count()).toBe(4)
-      for (const looks of await sections.evaluateAll((all) => all.map((el) => { const c = getComputedStyle(el); return [c.backgroundColor, c.borderRadius, c.boxShadow, c.padding].join(' | ') }))) expect(looks).toBe(machineBox)
-      // The rows inside keep their own padding, type and hover; only their bleed is gone.
-      const item = p.locator('.overview .ov > .ov-section > .ov-item').first()
-      expect(await item.evaluate((el) => { const c = getComputedStyle(el); return [c.padding, c.borderRadius, c.marginLeft, c.marginRight] })).toEqual(['8px 12px 10px', '8px', '0px', '0px'])
-      const section = (await sections.first().boundingBox())!
-      const row = (await item.boundingBox())!
-      expect(row.x).toBe(section.x + 8)
-      expect(row.x + row.width).toBe(section.x + section.width - 8)
+      for (const looks of await sections.evaluateAll((all) => all.map((el) => { const c = getComputedStyle(el); return [c.backgroundColor, c.boxShadow].join(' | ') }))) expect(looks).toBe('rgba(0, 0, 0, 0) | none')
+      const rows = (await p.locator('.overview .db .ov').boundingBox())!.width
+      expect(rows, `${width}`).toBeGreaterThan(previous)
+      previous = rows
     } finally {
       await p.context().close()
     }
   }
-  // The Activity column beside a conversation and the phone's Overview keep their plain list.
-  const huge = await sized(3840, 2160)
-  try {
-    await visit(huge, `${origin}/#/c/${ids['Tidy the README']}`)
-    await huge.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
-    const item = huge.locator('.activity-pane .ov-section').first()
-    await item.waitFor()
-    expect(await item.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none')
-  } finally {
-    await huge.context().close()
-  }
+  // The phone's Dashboard keeps the same plain list.
   const phone = await sized(390, 844, true)
   try {
     await visit(phone, `${origin}/#/overview`)
@@ -180,6 +159,42 @@ test.skipIf(!behaviour)('the Overview keeps its list up to a 2000px page, each s
     await phone.context().close()
   }
 }, 120_000)
+
+test.skipIf(!behaviour)('rows that arrive or leave by themselves never move what is on screen, in any browser engine', async () => {
+  // A window short enough to scroll, the pointer off the list (so the hover hold is not what keeps it).
+  const p = await sized(1440, 420)
+  try {
+    await visit(p, `${origin}/#/overview`)
+    const scroller = p.locator('.overview .messages')
+    const watched = p.locator('.overview .ov-item', { hasText: 'Release notes page' })
+    await watched.waitFor()
+    await p.mouse.move(5, 5)
+    // Scrolled so the rows he reads are below Needs you: what arrives there is above the view.
+    await watched.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    const top = async () => (await watched.boundingBox())!.y
+    const before = await top()
+    // A new question arrives above, in Needs you.
+    const parent = (await bot.channels.fetch(ids['vocorum']!)) as TextChannel
+    const starter = await hub.twin.simulateUserMessage({ channelId: parent.id, userId: hub.options.config.ownerUserId, content: 'Pick the icon size, please' })
+    const asked = await parent.threads.create({ name: 'Pick the icon size', startMessage: starter.id })
+    await asked.send('**Question:** 16 or 20 pixels for the rail icons?')
+    const arrived = p.locator('.overview .ov-item', { hasText: 'Pick the icon size' })
+    await arrived.waitFor()
+    expect(await arrived.getAttribute('class')).toContain('arriving')
+    expect(Math.abs((await top()) - before)).toBeLessThan(1)
+    // At the very end of the page, a row leaving above does not pull the page up under him.
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const end = await top()
+    // The row leaves without the view being taken to it: a click made by the pointer would first
+    // scroll its button into view (it is above the view), and that scroll is the reader's own.
+    await p.locator('.overview .ov-item', { hasText: 'Pick the icon size' }).getByRole('button', { name: 'Dismiss' }).dispatchEvent('click')
+    await arrived.waitFor({ state: 'detached' })
+    await p.mouse.move(5, 5)
+    expect(Math.abs((await top()) - end)).toBeLessThan(1)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
 
 // --- stills
 
@@ -254,17 +269,12 @@ test.skipIf(!ready || !stage || Boolean(process.env['OH_PAIRS']))('stills: the O
   } finally {
     await phone.context().close()
   }
-  // At 3840x2160: the Overview, and a conversation with the Activity column beside it.
+  // At 3840x2160: the Dashboard.
   const huge = await still({ width: 3840, height: 2160 }, false, 1)
   try {
     await overview(huge)
     await snap(huge, 'o5-overview-3840', undefined, 0.5)
     await snap(huge, 'o5b-overview-3840-crop', { x: 330, y: 0, width: 1900, height: 760 }, 1)
-    await visit(huge, `${origin}/#/c/${ids['Tidy the README']}`)
-    await huge.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).click()
-    await huge.locator('.activity-pane .ov-item').first().waitFor()
-    await huge.mouse.move(5, 5)
-    await snap(huge, 'o7-activity-3840', await box(huge.locator('.activity-pane'), 0), 0.75)
   } finally {
     await huge.context().close()
   }

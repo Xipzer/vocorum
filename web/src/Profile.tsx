@@ -1,9 +1,10 @@
 // A member's profile card, as Discord's popout: banner, avatar with presence, name, what
 // they are doing, and the member menu's actions as buttons. A bottom sheet on phones.
 
+import { accentChoices, chosenAccent } from './accent.ts'
 import { useState } from 'react'
 import type { User } from './api.ts'
-import { Avatar, machineIcon } from './Avatar.tsx'
+import { Avatar } from './Avatar.tsx'
 import { E } from './emoji.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions, type SheetAt, type SheetSpec } from './Sheet.tsx'
@@ -23,7 +24,7 @@ export function profileSheet(of: ProfileOf, at: SheetAt, channelId: string | nul
 
 /** What his own card carries on a phone, where tapping himself opens it as Discord's iPhone app
  *  does: his status, custom status, accent colour, settings and sign out, in its own sections. */
-export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string; pick: (value: string) => void } }
+export type SelfCard = { onCustom: () => void; settings: () => void; addDevice?: () => void; signOut?: () => void; accent?: { value: () => string | null; pick: (value: string) => void } }
 
 export function selfSheet(user: User, self: SelfCard): SheetSpec {
   return { title: 'Your profile', groups: [], cardClass: 'profile-sheet self-sheet', card: (finish) => <ProfileCard of={{ user }} channelId={null} finish={finish} self={self} /> }
@@ -73,7 +74,7 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
         </button>
       )}
       <div className="profile-avatar">
-        <Avatar id={user.id} name={name} size="panel" version={user.avatar} src={machine ? machineIcon(state.machine_icons, machine, 'avatar') : null} />
+        <Avatar id={user.id} name={name} size="panel" version={user.avatar} machine={machine} />
         <i className={`presence ${status}`} role="img" aria-label={STATUS_TEXT[status]} />
       </div>
       {self && (
@@ -130,7 +131,7 @@ function ProfileCard({ of, channelId, finish, self }: { of: ProfileOf; channelId
 
 function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => void) => void }) {
   const chosen = useStore((d) => d.state?.user_status?.status ?? 'online')
-  const [accent, setAccent] = useState(() => self.accent?.value() ?? '')
+  const [accent, setAccent] = useState(() => self.accent?.value() ?? null)
   const pick = (status: ChosenStatus) => void store.setUserStatus({ status }).catch(store.say)
   return (
     <>
@@ -151,12 +152,12 @@ function SelfSections({ self, finish }: { self: SelfCard; finish: (run: () => vo
         <>
           <div className="profile-heading">Accent colour</div>
           <div className="profile-group" role="radiogroup" aria-label="Accent colour">
-            {([['cyan', 'Cyber cyan'], ['pink', 'Hyper pink']] as const).map(([value, label]) => {
-              const on = value === 'pink' ? accent === 'pink' : accent !== 'pink'
+            {accentChoices(accent).map((c) => {
+              const on = chosenAccent(accent) === c.id
               return (
-                <button key={value} className="profile-row" role="radio" aria-checked={on} onClick={() => (setAccent(value), self.accent!.pick(value))}>
-                  <i className="swatch" style={{ background: `var(--${value})` }} />
-                  <span className="profile-row-text">{label}</span>
+                <button key={c.id} className="profile-row" role="radio" aria-checked={on} onClick={() => (setAccent(c.value), self.accent!.pick(c.value))}>
+                  <i className="swatch" style={{ background: c.hex }} />
+                  <span className="profile-row-text">{c.name}</span>
                   {on && <i className="profile-row-on" aria-hidden="true" />}
                 </button>
               )

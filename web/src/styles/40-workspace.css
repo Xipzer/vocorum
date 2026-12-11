@@ -290,6 +290,72 @@ svg.flip {
   border: 0;
   background: var(--bg-0);
 }
+/* A PDF drawn by the app (PdfPages.tsx): white pages one under another on the dark ground, the
+   column scrolling; a page opens in the picture viewer. The pager floats at the foot. */
+.pdf-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-pages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 56px;
+}
+.pdf-page {
+  display: block;
+  flex: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-inline);
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--line-card);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.pdf-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.pdf-page:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pdf-pager {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: var(--r-float);
+  background: var(--bg-3);
+  box-shadow: 0 0 0 1px var(--line-raised), var(--shadow-float);
+  font: 500 13px/16px var(--font);
+  color: var(--text);
+}
+.pdf-pager .num {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pdf-pager .up {
+  rotate: -90deg;
+}
+.pdf-pager .down {
+  rotate: 90deg;
+}
+
 .look-audio {
   width: calc(100% - 32px);
   margin: 16px;
@@ -343,7 +409,7 @@ svg.flip {
 }
 .ws-table td {
   padding: 6px 12px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.05);
+  border-bottom: 1px solid rgb(var(--tint-rgb) / 0.05);
   color: var(--text);
   white-space: nowrap;
 }
@@ -363,7 +429,7 @@ svg.flip {
 
 /* The Workspace popover (WorkspacePopover.tsx): floats over the chat, never takes a column.
    Panel and Cover are placed by the script (8px inside the chat, clear of the message box);
-   Full screen is the window. A phone has a bottom sheet. */
+   Full screen is the window under the app's title bar. A phone has a bottom sheet. */
 .workspace-pop {
   position: fixed;
   z-index: 34;
@@ -378,7 +444,7 @@ svg.flip {
   overflow: hidden;
 }
 .workspace-pop.full {
-  inset: 0;
+  inset: var(--window-top, 0px) 0 0;
   z-index: 55;
   border: 0;
   border-radius: 0;

@@ -1,0 +1,145 @@
+/* The Dashboard (Dashboard.tsx). One sentence on top, the machines side by side, and below them
+   plain rows with hairlines, no box per section. Colour only in small marks, no tinted backdrops.
+   One type scale: 24 / 16 / 14 / 12. Colours only from the theme's role tokens. */
+.db { --gap: 24px; padding: 24px 32px 48px; min-width: 0; }
+
+/* One sentence and the numbers that matter. */
+.db-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.db-sentence { margin: 0; max-width: 40ch; font: 600 24px/30px var(--font); letter-spacing: -0.01em; color: var(--text-strong); }
+.db-sentence-sub { display: block; margin-top: 4px; font: 400 16px/22px var(--font); letter-spacing: 0; color: var(--text-muted); }
+.db-tiles { display: flex; gap: 16px; }
+.db-tile { --state: var(--text-strong); display: flex; flex-direction: column; justify-content: center; min-width: 72px; padding: 0 0 0 16px; box-shadow: inset 1px 0 0 var(--line); }
+.db-tile b { font: 600 24px/28px var(--font); color: var(--text-strong); }
+.db-tile span { font: 500 12px/16px var(--font); color: var(--text-muted); white-space: nowrap; }
+/* Colour only where something is wrong: a failed count is red; everything else stays plain. */
+.db-tile.bad b { color: var(--danger-text); }
+.db-tile.idle b { color: var(--text-muted); }
+
+/* The machines: one panel, a cell each, hairlines between . */
+.db-panel { margin-top: 32px; padding-block: 20px; box-shadow: inset 0 1px 0 var(--line), inset 0 -1px 0 var(--line); }
+.db-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.db-machine { --state: var(--ok); display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 24px; }
+.db-machine:first-child { padding-left: 0; }
+.db-machine + .db-machine { box-shadow: inset 1px 0 0 var(--line); }
+.db-machine.warn { --state: var(--warn); }
+.db-machine.bad { --state: var(--danger-text); }
+.db-machine.idle { --state: var(--text-faint); }
+
+.db-machine-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.db-machine-icon { display: grid; place-items: center; width: 10px; height: 10px; flex: none; }
+.db-machine-icon > svg { display: none; }
+.db-machine-icon::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--state); }
+.db-machine-words { display: flex; flex-direction: column; min-width: 0; }
+.db-machine-name { font: 600 16px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-machine-state { font: 400 13px/18px var(--font); color: var(--text-muted); }
+.db-machine.bad .db-failed, .db-machine.bad .db-machine-state { color: var(--danger-text); }
+.db-meters { display: grid; gap: 8px; }
+.db-meter { --state: var(--text-muted); display: grid; grid-template-columns: 56px 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.db-meter.warn { --state: var(--warn); }
+.db-meter.bad { --state: var(--danger-text); }
+.db-meter-value { color: var(--text-strong); font-weight: 600; text-align: right; }
+.db-meter-track, .db-limit-track { position: relative; height: 4px; border-radius: 2px; background: var(--fill-control-hover); overflow: hidden; }
+.db-meter-track i, .db-limit-track i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--state); }
+.db-meter-detail { white-space: nowrap; color: var(--text-faint); }
+.db-spark { width: 100%; height: 20px; overflow: visible; }
+.db-spark-line { fill: none; stroke: var(--state); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.db-spark-fill { fill: none; stroke: none; }
+.db-machine-acts { display: flex; gap: 8px; margin-top: auto; }
+.button.db-small { height: 32px; min-height: 0; padding: 0 12px; font: 500 13px/18px var(--font); }
+.db-machine-acts .button.db-small { background: none; padding: 0 10px 0 0; color: var(--text-muted); }
+@media (hover: hover) { .db-machine-acts .button.db-small:hover:not(:disabled) { background: none; color: var(--text-strong); } }
+.button.db-small[aria-pressed='true'] { color: var(--text-strong); }
+.db-quiet { margin: 0; font: 400 12px/16px var(--font); color: var(--text-faint); }
+
+/* Two columns: agents, and the accounts and the log. */
+.db-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 30%); gap: 48px; margin-top: 32px; }
+.db-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font: 600 14px/20px var(--font); color: var(--text-strong); }
+.db-h > svg { color: var(--text-muted); }
+.db-h .num { color: var(--text-muted); font-weight: 400; }
+
+/* The right column. */
+.db-side { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+.db-accts { list-style: none; margin: 0; padding: 0; }
+.db-acct { --state: var(--ok); padding: 10px 0; }
+.db-acct + .db-acct { box-shadow: 0 -1px 0 var(--line); }
+.db-acct.close { --state: var(--warn); }
+.db-acct.stopped { --state: var(--danger-text); }
+.db-acct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.db-acct-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--text-faint); }
+.db-acct-name { flex: 1; min-width: 0; font: 600 14px/20px var(--font); color: var(--text-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-acct-state { flex: none; font: 500 12px/16px var(--font); color: var(--text-muted); }
+.db-acct-state.close { color: var(--warn); }
+.db-acct-state.stopped { color: var(--danger-text); }
+.db-acct-kind { margin: 0 0 6px 28px; font: 400 12px/16px var(--font); color: var(--text-faint); }
+.db-acct-active { color: var(--text-muted); }
+.db-limit { --state: var(--text-muted); display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; grid-template-areas: 'label track num' '. when when'; align-items: center; column-gap: 10px; margin-left: 28px; font: 400 12px/16px var(--font); color: var(--text-muted); }
+.db-limit + .db-limit { margin-top: 6px; }
+.db-limit.warn { --state: var(--warn); }
+.db-limit.bad { --state: var(--danger-text); }
+.db-limit-label { grid-area: label; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-limit-track { grid-area: track; }
+.db-limit-num { grid-area: num; white-space: nowrap; }
+.db-limit-num b { color: var(--text-strong); font-weight: 600; }
+.db-limit-when { grid-area: when; color: var(--text-faint); }
+.db-acct > .db-quiet { margin-left: 28px; }
+.db-side-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.db-side-foot .link-button { display: inline-flex; align-items: center; gap: 2px; padding: 0; }
+
+/* The log: tabs per machine, the lines in the chat's code block surface. */
+.db-live { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font: 500 12px/16px var(--font); color: var(--text-muted); }
+.db-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.db-tabs { display: flex; gap: 4px; margin: 4px 0 8px; overflow-x: auto; scrollbar-width: none; }
+.db-tab { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-control); font: 500 13px/18px var(--font); color: var(--text-muted); white-space: nowrap; }
+.db-tab[aria-selected='true'] { color: var(--text-strong); box-shadow: inset 0 -2px 0 var(--text-strong); border-radius: 0; }
+@media (hover: hover) { .db-tab:hover { background: var(--fill-hover); } }
+.db-log-body { max-height: 320px; overflow-y: auto; padding: 10px 12px; border-radius: var(--r-control); background: var(--bg-1); box-shadow: inset 0 0 0 1px var(--line); font: 400 12px/18px var(--mono); color: var(--text); }
+.db-log-line { display: grid; grid-template-columns: 8ch minmax(0, 1fr); gap: 10px; }
+.db-log-line .num { color: var(--text-faint); }
+.db-log-line > span:last-child { overflow-wrap: anywhere; }
+.db-log-line.warn > span:last-child { color: var(--warn); }
+.db-log-line.error > span:last-child { color: var(--danger-text); }
+.db-log > .db-quiet { margin-top: 6px; }
+
+@media (max-width: 1100px) {
+  .db-columns { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+}
+@media (max-width: 767px) {
+  .db { --gap: 16px; padding: 16px 16px 32px; }
+  .db-sentence { font: 600 20px/26px var(--font); }
+  .db-sentence-sub { font-size: 14px; line-height: 20px; }
+  .db-tiles { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+  .db-tile { min-width: 0; padding: 8px 10px; }
+  .db-tile b { font-size: 20px; line-height: 24px; }
+  .db-tile span { white-space: normal; font-size: 11px; line-height: 14px; }
+  /* Machines side by side, swiped. */
+  .db-panel { margin-top: 24px; padding-block: 0; box-shadow: none; }
+  .db-machines { display: flex; flex-direction: column; }
+  .db-machine, .db-machine:first-child { padding: 16px 0; }
+  .db-machine + .db-machine { box-shadow: inset 0 1px 0 var(--line); }
+  .db-tile { padding-left: 10px; }
+  .button.db-small { height: 36px; }
+  .db-row-title { white-space: normal; }
+}
+
+/* The terminal under the machines (Terminal.tsx): the switches as settings rows, then the screen
+   on the code block's surface with a red bar while it is live. */
+.tm { margin-top: 24px; }
+.tm-head { display: flex; align-items: center; justify-content: space-between; }
+.tm-gate { display: grid; gap: 12px; max-width: 560px; margin-top: 8px; }
+.tm-gate > .button { justify-self: start; }
+.tm-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; box-shadow: inset 0 -1px 0 var(--line); }
+.tm-switch > span { display: flex; flex-direction: column; gap: 2px; font: 500 14px/20px var(--font); color: var(--text-strong); }
+.tm-switch code { font: 400 12px/16px var(--mono); }
+.tm-problem { margin: 0; font: 400 13px/18px var(--font); color: var(--danger-text); }
+.tm-live { margin-top: 8px; border-radius: var(--r-control); overflow: hidden; box-shadow: inset 0 0 0 1px var(--line); }
+.tm-bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 4px 4px 12px; background: var(--danger); color: #fff; font: 600 13px/18px var(--font); }
+.tm-bar > span { flex: 1; }
+.tm-bar.ended { background: var(--fill-control-hover); color: var(--text-strong); }
+.tm-bar .button { height: 32px; }
+.tm-screen { height: min(60dvh, 560px); padding: 8px; background: var(--code-bg, var(--bg-3)); }
+.tm-history { margin-top: 16px; font: 400 13px/18px var(--font); color: var(--text-muted); }
+.tm-history summary { cursor: pointer; font-weight: 500; color: var(--text); }
+.tm-history ol { list-style: none; margin: 8px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.tm-history li { display: grid; grid-template-columns: 13ch minmax(0, 1fr); gap: 12px; padding: 4px 0; }
+.tm-history li + li { box-shadow: 0 -1px 0 var(--line); }
+.tm-history code { font: 400 12px/18px var(--mono); color: var(--text); overflow-wrap: anywhere; }

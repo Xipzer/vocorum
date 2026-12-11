@@ -12,9 +12,9 @@ import { createPortal } from 'react-dom'
 import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, type Theme, type ThemeInfo } from './themes.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
-import { ACCENT_NAMES, ACCENT_PRESETS, accentHex, saveAccent, savedAccent, themeAccent, type AccentPreset } from './accent.ts'
+import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { resetColumns, useColumns } from './columns.ts'
-import { Avatar } from './Avatar.tsx'
+import { Avatar, avatarSrc } from './Avatar.tsx'
 import { CHAT_FONTS, GROUP_SPACES, saveDisplay, savedDisplay, type Display } from './display.ts'
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
@@ -37,6 +37,7 @@ import { askLogOut } from './LogOut.tsx'
 import { reduceMotionChosen, setReduceMotion } from './motion.ts'
 import { previewInfoHidden, showPreviewInfoAgain } from './preview-info.tsx'
 import { ChannelDiscordCopy, HubDiscordCopy } from './DiscordCopy.tsx'
+import { listen } from './perf.ts'
 
 const IMAGE_LIMIT = 4 * 1024 * 1024
 const LEVELS: Array<{ id: NotifyLevel; label: string; note: string }> = [
@@ -91,7 +92,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     if (field instanceof HTMLInputElement && field.closest('.settings-search') && field.value) setQuery('')
     else close()
   }
-  const modal = useModal(layer, escape, { hold: true })
+  const modal = useModal(layer, escape, { hold: true, layer: scrim })
 
   // Focus into the layer: the current section's nav item, or on phones the page's back button.
   useEffect(() => {
@@ -148,15 +149,15 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     spy()
     const seen = new MutationObserver(() => (read(), spy()))
     seen.observe(root, { childList: true, subtree: true, characterData: true })
-    box.addEventListener('scroll', spy, { passive: true })
-    box.addEventListener('wheel', free, { passive: true })
-    box.addEventListener('touchmove', free, { passive: true })
+    const offSpy = listen(box, 'scroll', spy, { passive: true })
+    const offWheel = listen(box, 'wheel', free, { passive: true })
+    const offTouch = listen(box, 'touchmove', free, { passive: true })
     box.addEventListener('keydown', free)
     return () => {
       seen.disconnect()
-      box.removeEventListener('scroll', spy)
-      box.removeEventListener('wheel', free)
-      box.removeEventListener('touchmove', free)
+      offSpy()
+      offWheel()
+      offTouch()
       box.removeEventListener('keydown', free)
     }
   }, [section, phone, dialog])
@@ -282,14 +283,14 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         for (const a of runs) a.cancel()
       }, () => {})
     }
-    el.addEventListener('touchstart', down, { passive: true })
-    el.addEventListener('touchmove', move, { passive: false })
-    el.addEventListener('touchend', up)
+    const offDown = listen(el, 'touchstart', down, { passive: true })
+    const offMove = listen(el, 'touchmove', move, { passive: false })
+    const offUp = listen(el, 'touchend', up)
     el.addEventListener('touchcancel', up)
     return () => {
-      el.removeEventListener('touchstart', down)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', up)
+      offDown()
+      offMove()
+      offUp()
       el.removeEventListener('touchcancel', up)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -451,7 +452,7 @@ function AccountPage({ state }: { state: HubState }) {
     <Page title="My account">
       <div className="settings-profile">
         <span className="settings-profile-avatar">
-          {me?.avatar ? <img src={`/client/avatars/${state.me.id}?v=${me.avatar}`} alt="" /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
+          {me?.avatar ? <img src={avatarSrc(state.me.id, me.avatar)} alt="" /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
         </span>
         <span className="settings-profile-name">
           <b style={me?.color != null ? { color: hex(me.color) } : undefined}>{name}</b>
@@ -808,7 +809,7 @@ function AppearancePage() {
   // Custom is open while a colour of his own is chosen, or once he clicks its swatch.
   const [customOpen, setCustomOpen] = useState(isCustom)
   // With nothing chosen the ring is on the theme's own colour.
-  const ringed = isCustom ? 'custom' : (accent ?? themeAccent())
+  const ringed = chosenAccent(accent)
   const customHex = isCustom ? accent : accentHex(ringed)
   const typeHex = (text: string) => {
     setHexText(text)
@@ -863,8 +864,8 @@ function AppearancePage() {
       )}
       <Group title="Accent colour" note={accent === null ? 'Used for the selection, focus and highlights. It follows the theme until you pick one; a pick holds in every theme. Saved on this device.' : 'Used for the selection, focus and highlights, in every theme. Saved on this device.'} action={accent !== null ? <button className="button small" onClick={() => (pick(null), setCustomOpen(false))}>Use the theme’s colour</button> : undefined}>
         <div className="accent-swatches" role="radiogroup" aria-label="Accent colour">
-          {(Object.keys(ACCENT_PRESETS) as AccentPreset[]).map((id) => (
-            <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={ACCENT_NAMES[id]} title={ACCENT_NAMES[id]} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': ACCENT_PRESETS[id] } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
+          {ACCENT_SWATCHES.map(({ id, name, hex }) => (
+            <button key={id} type="button" role="radio" aria-checked={ringed === id} aria-label={name} title={name} className={`accent-swatch${ringed === id ? ' on' : ''}`} style={{ '--swatch': hex } as CSSProperties} onClick={() => (pick(id), setCustomOpen(false))} />
           ))}
           <button type="button" role="radio" aria-checked={ringed === 'custom'} aria-label="Custom" title="Custom" className={`accent-swatch custom${ringed === 'custom' ? ' on' : ''}`} style={isCustom ? ({ '--swatch': accent } as CSSProperties) : undefined} onClick={() => (setCustomOpen(true), isCustom || pick(customHex))}>
             <Icon name="pencil" size={14} />

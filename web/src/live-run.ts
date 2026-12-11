@@ -26,8 +26,12 @@ const asking = new Set<string>()
 const leaving = new Map<string, ReturnType<typeof setTimeout>>()
 const LET_GO_MS = 5000
 
+// Told with the state (store.whenTold): not in the middle of a slide, once at its end.
+const tellers = new Map<string, () => void>()
 function tell(threadId: string) {
-  for (const listener of listeners.get(threadId) ?? []) listener()
+  let told = tellers.get(threadId)
+  if (!told) tellers.set(threadId, (told = () => { for (const listener of listeners.get(threadId) ?? []) listener() }))
+  store.whenTold(told)
 }
 
 const watched = (threadId: string) => Boolean(listeners.get(threadId)?.size)

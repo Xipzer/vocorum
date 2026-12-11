@@ -4,6 +4,9 @@
 // restarted, new version) and the threads whose commands name the unit.
 
 import { maskSecrets } from './workspace-board.ts'
+import { HttpError } from './auth.ts'
+import { readJson } from './http.ts'
+import type http from 'node:http'
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -19,6 +22,8 @@ const stand = (cmd: string) => (cmd === 'systemctl' ? (process.env['VOCORUM_SYST
 const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(stand(cmd), args, options)
 const POLL_MS = 15_000
 const UNIT = /^[A-Za-z0-9@._:-]+\.(service|timer)$/
+// An agent's name as a page or a call gives it ("voice").
+const AGENT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const PROPS = ['Id', 'Description', 'LoadState', 'ActiveState', 'SubState', 'Result', 'MainPID', 'NRestarts', 'FragmentPath', 'WorkingDirectory', 'UnitFileState', 'ActiveEnterTimestamp', 'InactiveEnterTimestamp', 'ExecMainStartTimestamp', 'ExecMainExitTimestamp', 'InvocationID', 'Triggers', 'TimersCalendar', 'TimersMonotonic']
 
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
@@ -36,6 +41,9 @@ export type ServiceSummary = {
   version: string | null
   next: string | null
   threads: string[]
+  // The agents (by machine) that ran a unit command on it or wrote its unit file: the machine whose
+  // bot wrote the command, or whose session thread it was run in. Empty for one set up by hand.
+  agents: string[]
   // A service started by a timer names it; the timer names the service it runs.
   timer: string | null
   runs: string | null
@@ -160,6 +168,7 @@ export class Services {
   private polling: Promise<void> | null = null
   private next: Promise<void> | null = null
   private origins = new Map<string, string[]>()
+  private agents = new Map<string, string[]>()
   private originsAt = 0
   readonly available: Promise<boolean>
   private userDir = path.join(os.homedir(), '.config/systemd/user')
@@ -254,6 +263,7 @@ export class Services {
         version: gitHead(u['WorkingDirectory']),
         next: timers.has(unit) ? new Date(timers.get(unit)!).toISOString() : null,
         threads: this.origins.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
+        agents: this.agents.get(unit.replace(/\.(service|timer)$/, '')) ?? [],
         timer: triggeredBy.get(unit) ?? null,
         runs: kind === 'timer' ? (u['Triggers'] || null) : null,
         ...(kind === 'timer' && { schedule: scheduleOf(u) }),
@@ -272,6 +282,8 @@ export class Services {
     for (const unit of removed) {
       this.units.delete(unit)
       await this.hub.store.addServiceEvent({ unit, at: now, kind: 'removed', detail: null })
+      // Who said they set it up goes with it: the owners kept are of listed units only.
+      await this.hub.store.dropServiceOwners(unit)
     }
     if (changed.length || removed.length) await this.hub.store.saveServiceSnapshots([...this.units.values()])
     // Whole, and as what changed: a window that takes the smaller form is sent only that (hub.ts).
@@ -314,12 +326,14 @@ export class Services {
     this.originsAt = Date.now()
     await this.links?.whenReady()
     const map = new Map<string, string[]>()
+    // The machines whose bots wrote the commands, by unit.
+    const authors = new Map<string, Set<string>>()
     // Newest first, in pages of 1000 (up to 20000): only unit names are kept, never the text.
     let cursor: string | undefined
     for (let seen = 0; seen < 20_000; ) {
       const rows = await this.hub.twin.prisma.message.findMany({
         where: { ...(cursor && { id: { lt: cursor } }), OR: [{ content: { contains: 'systemctl --user' } }, { content: { contains: 'systemd-run --user' } }, { content: { contains: 'systemd/user/' } }] },
-        select: { id: true, channelId: true, content: true },
+        select: { id: true, channelId: true, content: true, authorId: true, channel: { select: { guildId: true } } },
         orderBy: { id: 'desc' },
         take: 1000,
       })
@@ -330,6 +344,10 @@ export class Services {
           const list = map.get(name) ?? []
           if (!list.includes(row.channelId) && list.length < 5) list.push(row.channelId)
           map.set(name, list)
+          const by = authors.get(name) ?? new Set<string>()
+          const machine = this.hub.sessions.machineOfAuthor(row.authorId, row.channel.guildId)
+          if (machine) by.add(machine)
+          authors.set(name, by)
         }
       }
       if (rows.length < 1000) break
@@ -352,6 +370,42 @@ export class Services {
       }
     }
     this.origins = map
+    this.agents = await this.agentsOf(map, authors)
+  }
+
+  // Which machines' agents set a unit up: those that said so (POST /hub/services/started-by), the
+  // machine whose bot wrote the command (sessions' one rule), and the machine whose session thread
+  // it was run in.
+  private async agentsOf(origins: Map<string, string[]>, authors: Map<string, Set<string>>) {
+    const said = new Map<string, string[]>()
+    for (const o of await this.hub.store.serviceOwners()) said.set(o.unit.replace(/\.(service|timer)$/, ''), [...(said.get(o.unit.replace(/\.(service|timer)$/, '')) ?? []), o.agent])
+    const out = new Map<string, string[]>()
+    for (const name of new Set([...origins.keys(), ...said.keys()])) {
+      const channels = origins.get(name) ?? []
+      const found = [...(said.get(name) ?? []), ...(authors.get(name) ?? []), ...channels.map((c) => this.hub.sessions.summaryOf(c)?.machine)]
+      out.set(name, [...new Set(found.filter((m): m is string => Boolean(m)))].slice(0, 5))
+    }
+    return out
+  }
+
+  // An agent says it set a unit up (a unit it started itself, with no chat line or transcript to
+  // show it): POST /hub/services/started-by {unit, agent?}, with its machine's hub bot token. The
+  // owner is the named agent (one that runs on that machine, such as "voice"), else the machine.
+  // The unit must be on the list now (404 otherwise); the drawer has it from the next poll.
+  async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
+    if (pathname !== '/hub/services/started-by' || req.method !== 'POST') throw new HttpError(404, 'Not found')
+    const body = await readJson(req)
+    const unit = typeof body['unit'] === 'string' ? (/\.(service|timer)$/.test(body['unit']) ? body['unit'] : `${body['unit']}.service`) : ''
+    if (!UNIT.test(unit) || unit.length > 256) throw new HttpError(400, 'unit must be a user unit name, like web-api.service')
+    const named = body['agent']
+    if (named !== undefined && (typeof named !== 'string' || !AGENT.test(named))) throw new HttpError(400, 'agent must be a short name: letters, digits, - and _, up to 64')
+    // Only a unit on the list: nobody can fill the table with names that are not there.
+    if (!this.units.has(unit)) throw new HttpError(404, 'No such user unit on this machine')
+    const agent = typeof named === 'string' ? named.toLowerCase() : machine
+    await this.hub.store.addServiceOwner(unit, agent, machine)
+    // The next poll (within 15 s) reads the owners again; the call itself costs no scan.
+    this.originsAt = 0
+    return { unit, agent, machine }
   }
 
   // A thread just ran a unit command: look the origins up again on the next poll.

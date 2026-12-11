@@ -4,8 +4,10 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { dropKeyboard } from './viewport.ts'
+import { seize } from './gesture.ts'
+import { listen } from './perf.ts'
 
-type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean }
+type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null }
 const stack: Entry[] = []
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and
@@ -17,17 +19,66 @@ export const layerOpen = () => stack.some((l) => !l.late)
 
 export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean } = {}): Layer {
-  const entry: Entry = { escape, key: options.key, late: Boolean(options.late) }
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null } = {}): Layer {
+  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface }
   stack.push(entry)
   // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
   dropKeyboard()
+  // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
+  if (!entry.late) seize()
+  const uncover = entry.surface ? cover() : undefined
   return {
     top: () => top() === entry,
     close: () => {
       const at = stack.indexOf(entry)
       if (at >= 0) stack.splice(at, 1)
+      uncover?.()
     },
+  }
+}
+
+// --- what is behind a layer, to a finger
+
+// A modal layer (a sheet, a menu, the picture viewer, settings, a dialog) owns every touch while
+// it is the top one. A finger that comes down outside it, where the layer is not under the finger
+// at all (a layer that does not reach there, or lets touches through), presses nothing, scrolls
+// nothing, selects nothing and starts no long press or swipe in what is behind. What is drawn
+// over the layer (a banner, the title bar) is still itself: there the layer is under the finger
+// too. It is settled here for every modal, so one built later has it without code of its own.
+// (Not the inert attribute: it has the whole app styled and laid out again as it changes, 40 to
+// 50 ms on a long list, in the frame the sheet opens. A dialog and settings, which also take the
+// app from the keyboard and from reading, hold it with holdApp.)
+const behind = (e: Event) => {
+  const layer = top()
+  const surface = layer && !layer.late ? layer.surface?.() : null
+  if (!surface || !(e.target instanceof Node) || surface.contains(e.target)) return false
+  const at = 'touches' in e ? (e as TouchEvent).touches[0] : (e as MouseEvent)
+  return !at || !document.elementsFromPoint(at.clientX, at.clientY).some((el) => surface.contains(el))
+}
+const refuse = (e: Event) => {
+  if (!e.isTrusted || (e instanceof PointerEvent && e.pointerType === 'mouse') || !behind(e)) return
+  // Its moves are nobody's either (gesture.ts).
+  if (e.type === 'touchstart') seize()
+  e.stopImmediatePropagation()
+  if (e.cancelable) e.preventDefault()
+}
+let covers = 0
+let uncoverAll: (() => void) | null = null
+function cover(): () => void {
+  if (++covers === 1) {
+    // A touch refused as it starts makes no scroll, no selection, no long press and no click.
+    const offTouch = listen(window, 'touchstart', refuse, { capture: true, passive: false })
+    window.addEventListener('pointerdown', refuse, true)
+    uncoverAll = () => {
+      offTouch()
+      window.removeEventListener('pointerdown', refuse, true)
+    }
+  }
+  let on = true
+  return () => {
+    if (!on) return
+    on = false
+    if (--covers === 0) uncoverAll?.()
   }
 }
 
@@ -117,26 +168,29 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null)
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean } = {}) {
-  const live = useRef({ escape, key: options.key })
-  live.current = { escape, key: options.key }
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null } = {}) {
+  const live = useRef({ escape, key: options.key, surface: options.surface })
+  live.current = { escape, key: options.key, surface: options.surface }
   const layer = useRef<Layer | null>(null)
   const late = Boolean(options.late)
+  const modal = Boolean(options.surface)
   useLayoutEffect(() => {
     if (!open) return
-    const mine = (layer.current = openLayer(() => live.current.escape(), { key: (e) => live.current.key?.(e), late }))
+    const mine = (layer.current = openLayer(() => live.current.escape(), { key: (e) => live.current.key?.(e), late, surface: modal ? () => live.current.surface?.() ?? null : undefined }))
     return () => {
       mine.close()
       layer.current = null
     }
-  }, [open, late])
+  }, [open, late, modal])
   return { top: () => Boolean(layer.current?.top()), /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close() }
 }
 
 /** A modal layer over `root`: on the stack, Tab kept inside, and focus back to what opened it
  *  when it goes. `hold` makes the app behind inert. `release()` does the going early, for a
- *  layer that animates out: from then the keys are no longer its own. */
-export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null } = {}) {
+ *  layer that animates out: from then the keys are no longer its own. `layer`: all that it
+ *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
+ *  outside it, where it is not under the finger, is refused. */
+export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null> } = {}) {
   const [opener] = useState(() => options.opener ?? focusNow())
   const letGo = useRef<(() => void) | null>(null)
   const layer = useLayer(true, escape, {
@@ -144,6 +198,7 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       keepTab(e, root.current)
       options.key?.(e)
     },
+    surface: () => options.layer?.current ?? root.current,
   })
   const hold = Boolean(options.hold)
   useLayoutEffect(() => {

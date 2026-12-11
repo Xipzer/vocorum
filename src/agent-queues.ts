@@ -39,11 +39,13 @@ export type QueueAction = (typeof QUEUE_ACTIONS)[number]
 // What the bot answers to an action: done; started (the item had begun, so nothing was done);
 // gone (it was no longer in the list).
 export const ACTION_RESULTS = ['done', 'started', 'gone'] as const
-export const QUEUE_CAPS = { items: 50, id: 64, text: 160, name: 80, reason: 80, left: 200, threads: 200 } as const
+export const QUEUE_CAPS = { items: 50, parts: 200, id: 64, text: 160, name: 80, reason: 80, left: 200, threads: 200 } as const
 const SWEEP_LIMIT = 4 * JSON_LIMIT
 
 export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string }
-export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string }
+// A part of a merged item: one of the messages that went into it, in order.
+export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
+export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[] }
 export type Sleep = { until: number; reason: string }
 type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean }
 type Hello = { features: Set<string>; at: number; key: string }
@@ -285,30 +287,55 @@ export class AgentQueues {
     if (before && report.seq <= before.seq) throw new HttpError(409, `seq must be above ${before.seq}`)
     const prisma = this.hub.twin.prisma
     const raw = report.items.map((v) => (isObj(v) ? v : bad('items must be objects')))
-    const named = [...new Set(raw.flatMap((v) => (typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? [v['messageId']] : [])))]
+    // A merged item's parts, as kept: the first of each item (at most as many as items), and at most
+    // QUEUE_CAPS.parts in the whole list, in order. Every part is read from the hub's messages, stored
+    // and sent to every reader, so a runaway report is cut here, before anything is looked up.
+    const partsOf = new Map<Record<string, unknown>, Record<string, unknown>[]>()
+    let room: number = QUEUE_CAPS.parts
+    for (const v of raw.slice(0, QUEUE_CAPS.items)) {
+      if (v['parts'] === undefined) continue
+      if (!Array.isArray(v['parts'])) bad('parts must be a list')
+      const kept = (v['parts'] as unknown[]).slice(0, Math.min(QUEUE_CAPS.items, room)).map((p) => (isObj(p) ? p : bad('parts must hold objects')))
+      room -= kept.length
+      partsOf.set(v, kept)
+    }
+    // The messages named by items, and by the kept parts of a merged item.
+    const messageIdsOf = (v: Record<string, unknown>) => [v, ...(partsOf.get(v) ?? [])].flatMap((x) => (typeof x['messageId'] === 'string' && SNOWFLAKE.test(x['messageId']) ? [x['messageId']] : []))
+    const named = [...new Set(raw.flatMap(messageIdsOf))]
     const found = named.length ? await prisma.message.findMany({ where: { channelId: thread, id: { in: named } }, select: { id: true, content: true, authorId: true } }) : []
     const authors = new Map(found.length ? (await prisma.user.findMany({ where: { id: { in: [...new Set(found.map((r) => r.authorId))] } }, select: { id: true, username: true, globalName: true, bot: true } })).map((u) => [u.id, u]) : [])
     const inThread = new Map(found.map((r) => [r.id, r]))
     const ids = new Set<string>()
-    const items = raw.slice(0, QUEUE_CAPS.items).map((v): QueueItem => {
-      const id = itemId(v['id'])
-      if (ids.has(id)) bad('item ids must differ')
-      ids.add(id)
-      const messageId = v['messageId'] === undefined ? undefined : typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? v['messageId'] : bad('messageId must be a message id')
-      const item: QueueItem = { id, queuedAt: when(v['queuedAt'], 'queuedAt') }
-      // A hub message speaks for itself: its author and text come from it, never from the bot. They
-      // ride on the item, so the list reads right even when the device has not loaded that message.
+    // An item, or a part of a merged one: a hub message speaks for itself (its author and text come
+    // from it, never from the bot), riding on the entry so the list reads right even when the device
+    // has not loaded that message; otherwise the bot's `from` and `text`.
+    const entry = (v: Record<string, unknown>, what: string): QueuePart => {
+      const messageId = v['messageId'] === undefined ? undefined : typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? v['messageId'] : bad(`${what}messageId must be a message id`)
+      const out: QueuePart = { id: itemId(v['id']), queuedAt: when(v['queuedAt'], `${what}queuedAt`) }
       const linked = messageId ? inThread.get(messageId) : undefined
       if (linked) {
-        item.messageId = linked.id
+        out.messageId = linked.id
         const author = authors.get(linked.authorId)
-        if (author) item.from = { kind: author.bot ? 'agent' : 'person', name: shown(author.globalName || author.username, QUEUE_CAPS.name, 'from.name'), ...(!author.bot && { userId: author.id }) }
-        item.text = shown(linked.content, QUEUE_CAPS.text, 'text')
+        if (author) out.from = { kind: author.bot ? 'agent' : 'person', name: shown(author.globalName || author.username, QUEUE_CAPS.name, 'from.name'), ...(!author.bot && { userId: author.id }) }
+        out.text = shown(linked.content, QUEUE_CAPS.text, `${what}text`)
       } else if (!messageId) {
-        if (v['from'] !== undefined) item.from = fromOf(v['from'])
-        if (v['text'] !== undefined) item.text = shown(v['text'], QUEUE_CAPS.text, 'text')
+        if (v['from'] !== undefined) out.from = fromOf(v['from'])
+        if (v['text'] !== undefined) out.text = shown(v['text'], QUEUE_CAPS.text, `${what}text`)
       }
+      return out
+    }
+    const items = raw.slice(0, QUEUE_CAPS.items).map((v): QueueItem => {
+      const item: QueueItem = entry(v, '')
+      if (ids.has(item.id)) bad('item ids must differ')
+      ids.add(item.id)
       if (v['undelivered'] !== undefined && v['undelivered'] !== null) item.undelivered = shown(v['undelivered'], QUEUE_CAPS.reason, 'undelivered')
+      // A merged item: the messages that went into it, in order. Their ids differ within the item,
+      // as items' do in the list.
+      const kept = partsOf.get(v)
+      if (kept) {
+        item.parts = kept.map((p) => entry(p, 'parts.'))
+        if (new Set(item.parts.map((p) => p.id)).size !== item.parts.length) bad('part ids must differ')
+      }
       return item
     })
     // Ids beyond the cap still count, and must still differ.
@@ -323,14 +350,16 @@ export class AgentQueues {
       const outcome = OUTCOMES.find((o) => o === v['outcome']) ?? bad(`outcome must be one of ${OUTCOMES.join(', ')}`)
       const fork = v['thread'] === undefined ? undefined : typeof v['thread'] === 'string' && SNOWFLAKE.test(v['thread']) ? v['thread'] : bad('thread must be a thread id')
       const messageId = v['messageId'] === undefined ? undefined : typeof v['messageId'] === 'string' && SNOWFLAKE.test(v['messageId']) ? v['messageId'] : bad('messageId must be a message id')
-      return { id: itemId(v['id']), messageId, outcome, fork }
+      // Delivered as a part of a merged item: which one.
+      const mergedInto = v['mergedInto'] === undefined ? undefined : outcome === 'delivered' ? itemId(v['mergedInto']) : bad('mergedInto only goes with delivered')
+      return { id: itemId(v['id']), messageId, outcome, fork, mergedInto }
     })
     // How each left: kept on its message, the one the bot listed it with or the one it names. Only
     // the machine running the session speaks for its messages.
     const runs = this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase() === machine
     for (const l of runs ? left : []) {
       const messageId = before?.items.find((i) => i.id === l.id)?.messageId ?? l.messageId
-      if (messageId) await this.outcome(thread, messageId, l.outcome, l.outcome === 'delivered' ? l.fork : undefined)
+      if (messageId) await this.outcome(thread, messageId, l.outcome, l.outcome === 'delivered' ? l.fork : undefined, l.mergedInto)
     }
     const row: Row = { seq: report.seq, items, total: raw.length, sleep, reportedAt: Date.now(), ...(report.mergeAuto !== undefined && { mergeAuto: report.mergeAuto }) }
     await this.store(thread, machine, row)
@@ -348,7 +377,7 @@ export class AgentQueues {
 
   // On the message, only one a person sent with a delivery in this thread. A fork's thread only
   // when it is a thread of the same server. Readers are told; bots are not (to them it is no edit).
-  private async outcome(thread: string, messageId: string, outcome: Outcome, fork?: string) {
+  private async outcome(thread: string, messageId: string, outcome: Outcome, fork?: string, mergedInto?: string) {
     const prisma = this.hub.twin.prisma
     const row = await prisma.message.findUnique({ where: { id: messageId } })
     if (!row || row.channelId !== thread) return
@@ -356,7 +385,7 @@ export class AgentQueues {
     if (!isDelivery(extra['delivery'])) return
     const channel = await prisma.channel.findUnique({ where: { id: thread }, select: { guildId: true } })
     const forked = fork && extra['delivery'] === 'fork' ? await prisma.channel.findUnique({ where: { id: fork }, select: { type: true, guildId: true } }) : null
-    const next = { ...extra, delivery_outcome: outcome, ...(forked && THREAD_TYPES.has(forked.type) && forked.guildId === channel?.guildId && { fork_thread: fork }) }
+    const next = { ...extra, delivery_outcome: outcome, ...(forked && THREAD_TYPES.has(forked.type) && forked.guildId === channel?.guildId && { fork_thread: fork }), ...(mergedInto && { delivery_merged: true }) }
     if (JSON.stringify(next) === JSON.stringify(extra)) return
     const saved = await prisma.message.update({ where: { id: messageId }, data: { extra: JSON.stringify(next) } })
     // The whole message: a reader replaces what it holds with it.

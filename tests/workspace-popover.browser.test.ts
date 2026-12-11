@@ -156,6 +156,34 @@ test.skipIf(!behaviour)('desktop: opens only on his click, as a Panel over the c
   await p.context().close()
 }, 90_000)
 
+// The Windows app draws its own title bar over the window's top 32px: Full screen is the window
+// under it (the bound every window layer reads, --window-top), its header and Exit in reach.
+for (const theme of ['vocorum', 'dark'] as const)
+  test.skipIf(!ready)(`desktop app on Windows, ${theme}: Full screen starts under the title bar, its header and Exit in reach`, async () => {
+    const p = await f.page(DESK, theme === 'dark' ? { theme: 'dark' } : {}, { windows: true })
+    await openThread(p)
+    const bar = await rect(p, '.titlebar')
+    await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Workspace', exact: true }).click()
+    await pop(p).locator('.look-doc h1', { hasText: 'Release report' }).waitFor()
+    await pop(p).getByRole('button', { name: 'Full screen' }).click()
+    const exit = pop(p).getByRole('button', { name: 'Exit full screen' })
+    await exit.waitFor()
+    await p.waitForTimeout(300)
+    if (stills) await still(p, `ws-app-full-${theme}`)
+    const box = await rect(p, '.workspace-pop')
+    expect(bar.bottom).toBe(32)
+    expect(box.top).toBe(bar.bottom)
+    expect(box.bottom).toBe(900)
+    // Nothing of its header is under the title bar: a click on Exit reaches Exit.
+    const head = await rect(p, '.workspace-pop .panel-head')
+    expect(head.top).toBeGreaterThanOrEqual(bar.bottom)
+    const hit = await exit.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) })
+    expect(hit).toBe(true)
+    await exit.click()
+    await expect.poll(() => exit.count()).toBe(0)
+    await p.context().close()
+  }, 60_000)
+
 test.skipIf(!behaviour)('desktop: the left edge resizes the Panel, kept per kind; files open from the chat; Activity stays at 3840', async () => {
   const p = await f.page(BIG)
   await openThread(p)
@@ -164,21 +192,17 @@ test.skipIf(!behaviour)('desktop: the left edge resizes the Panel, kept per kind
   await p.locator(`#m-${sent.pdf!.id}`).getByRole('button', { name: 'Open in Workspace' }).click()
   await pop(p).locator('.wsp-body.look-pdf').waitFor()
   await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=release-notes.pdf@1`)
-  // A hub from before PDFs were shown sends the file as a download: the place says so and offers
-  // the download, never an empty box. This hub, asked to show it, sends a PDF: it is there and the words are not.
-  const cannot = pop(p).getByText('This PDF cannot be shown here.')
+  // The app draws the pages itself (PdfPages, pdf.js), so a hub from before PDFs were shown in place,
+  // which sends the file as a download, shows it too, and the browser and the apps alike.
   const file = '**/attachments/*/release-notes.pdf*'
   const again = async () => { await pop(p).getByRole('button', { name: 'Close', exact: true }).click(); await p.locator(`#m-${sent.pdf!.id}`).getByRole('button', { name: 'Open in Workspace' }).click(); await pop(p).locator('.wsp-body.look-pdf').waitFor() }
+  const drawn = () => pop(p).locator('.pdf-page img').evaluateAll((all) => all.filter((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0).length)
+  await expect.poll(drawn, { timeout: 15_000 }).toBe(1)
   await p.route(file, async (r) => { const got = await r.fetch(); await r.fulfill({ response: got, headers: { ...got.headers(), 'content-type': 'application/octet-stream', 'content-disposition': "attachment; filename*=UTF-8''release-notes.pdf" } }) })
   await again()
-  await cannot.waitFor()
-  expect(await pop(p).locator('object.look-pdf').count()).toBe(0)
-  expect(await pop(p).getByRole('link', { name: 'Download release-notes.pdf' }).getAttribute('download')).toBe('release-notes.pdf')
+  await expect.poll(drawn, { timeout: 15_000 }).toBe(1)
+  expect(await pop(p).getByText('This PDF could not be shown.').count()).toBe(0)
   await p.unroute(file)
-  await again()
-  await pop(p).locator('object.look-pdf').waitFor()
-  expect(await pop(p).locator('object.look-pdf').getAttribute('data')).toMatch(/[?&]inline=1$/)
-  expect(await cannot.count()).toBe(0)
   const box = await rect(p, '.workspace-pop')
   expect(Math.round(box.width)).toBe(960)
   const edge = await rect(p, '.wsp-resize')
@@ -197,13 +221,10 @@ test.skipIf(!behaviour)('desktop: the left edge resizes the Panel, kept per kind
   await p.locator(`#m-${sent.hero1!.id} .media-cell`).hover()
   await p.locator(`#m-${sent.hero1!.id}`).getByRole('button', { name: 'Open in Workspace' }).click()
   await expect.poll(() => hashOf(p)).toBe(`#/c/${work.id}?w=hero.png@1`)
-  // Activity, where open, is not pushed: Cover reaches over it.
-  await p.locator('.app > .chat .chat-header').getByRole('button', { name: 'Activity' }).click()
-  await p.locator('.app > .activity-pane').waitFor()
-  const activity = await rect(p, '.app > .activity-pane')
+  // Cover reaches over the chat and leaves it where it is.
   const chatNow = await rect(p, '.app > .chat')
   await pop(p).getByRole('button', { name: 'Cover the chat' }).click()
-  await expect.poll(async () => Math.round((await rect(p, '.workspace-pop')).right)).toBe(Math.round(activity.right - 8))
+  await expect.poll(async () => Math.round((await rect(p, '.workspace-pop')).right)).toBe(Math.round(chatNow.right - 8))
   expect(await rect(p, '.app > .chat')).toEqual(chatNow)
   await p.context().close()
 }, 90_000)

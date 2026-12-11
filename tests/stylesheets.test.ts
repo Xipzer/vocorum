@@ -21,9 +21,24 @@ test('every stylesheet under web/src is imported once, from the one list', () =>
   expect(fs.readFileSync(path.join(dir, 'main.tsx'), 'utf8')).toContain("import './stylesheets.ts'")
 })
 
+// The one exception: the terminal's screen (terminal-widget.ts) is loaded only when a terminal
+// opens, and brings xterm's own sheet with it. Every rule there is scoped to .xterm and carries no
+// colour of ours (its colours come from our tokens in code), so its place in the order cannot
+// change anything else, and it follows xterm's version instead of a copy we would keep in step.
+const LAZY_SHEETS: Record<string, string> = { 'terminal-widget.ts': "import '@xterm/xterm/css/xterm.css'" }
+
 test('no component imports a stylesheet itself', () => {
-  const importsCss = (file: string) => /(^|\n)\s*import\s[^\n]*\.css['"]|import\(\s*['"][^'"]+\.css['"]/.test(fs.readFileSync(path.join(dir, file), 'utf8'))
+  const importsCss = (file: string) => {
+    let text = fs.readFileSync(path.join(dir, file), 'utf8')
+    if (LAZY_SHEETS[file]) text = text.replace(LAZY_SHEETS[file]!, '')
+    return /(^|\n)\s*import\s[^\n]*\.css['"]|import\(\s*['"][^'"]+\.css['"]/.test(text)
+  }
   expect(files.filter((f) => /\.tsx?$/.test(f) && f !== 'stylesheets.ts').filter(importsCss)).toEqual([])
+})
+
+test('the lazy terminal sheet is only reached through a lazy import', () => {
+  const eager = files.filter((f) => /\.tsx?$/.test(f) && f !== 'terminal-widget.ts').filter((f) => /^\s*import\s(?!type\s)[^\n]*['"]\.\/terminal-widget(\.ts)?['"]/m.test(fs.readFileSync(path.join(dir, f), 'utf8')))
+  expect(eager).toEqual([])
 })
 
 test('the base loads first in its numbered order, and the themes last', () => {
@@ -81,4 +96,39 @@ test('no rule styles or restyles the whole page', () => {
     }
   }
   expect(wide).toEqual([])
+})
+
+// Motion that never ends is held still while the window is not in use (styles/52-accessibility.css,
+// web/src/still.ts): every endless animation reads --ambient for its play state, after the shorthand
+// that would otherwise reset it.
+test('every endless animation is held still with the window', () => {
+  const loose: string[] = []
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, body] of css.matchAll(/\{([^{}]*)\}/g)) {
+      const at = body!.search(/animation:\s*[^;]*\binfinite\b/)
+      if (at < 0) continue
+      if (!/animation-play-state:\s*var\(--ambient\b/.test(body!.slice(at))) loose.push(`${file}: ${body!.trim().slice(0, 80)}`)
+    }
+  }
+  expect(loose).toEqual([])
+})
+
+// A layer fixed to the window starts at --window-top, the one bound under the desktop app's
+// title bar (0 in a browser): pinned to the window's own top it would sit behind the title bar,
+// its header and buttons out of reach (the Workspace's full screen, Dec 2026). A rule that pins
+// a fixed element's top to 0 (inset: 0 or top: 0) on any class that is fixed somewhere names
+// the bound instead.
+test('every layer fixed to the window starts under the title bar', () => {
+  const rules: Array<{ file: string; selectors: string[]; body: string }> = []
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const [, prelude, body] of css.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) rules.push({ file, selectors: prelude!.split(',').map((s) => s.trim()), body: body! })
+  }
+  const last = (selector: string) => selector.split(/[\s>~+]+/).at(-1)!
+  const classes = (compound: string) => [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]!)
+  const fixed = new Set(rules.filter((r) => /position:\s*fixed/.test(r.body)).flatMap((r) => r.selectors.flatMap((s) => classes(last(s)))))
+  const atTop = rules.filter((r) => /(^|;|\s)(inset:\s*0(px)?\s*;|inset:\s*0(px)?\s*$|top:\s*0(px)?\s*(;|$))/m.test(r.body))
+  const wrong = atTop.filter((r) => r.selectors.some((s) => classes(last(s)).some((c) => fixed.has(c)) && !/absolute|sticky/.test(r.body)))
+  expect(wrong.map((r) => `${r.file}: ${r.selectors.join(', ')}`)).toEqual([])
 })

@@ -66,12 +66,28 @@
   --voice-pill-line: var(--group-line);
   --voice-key: var(--group-line);
   --danger-text: #ff8a96;
+  /* A send the hub refused: its row's tint (FailedSend, 57-select-messages.css). */
+  --send-failed-tint: color-mix(in srgb, var(--danger) 8%, transparent);
   --text: #e3e3e9;
   --text-strong: #ffffff;
   --text-muted: #a3a3ae;
   --text-faint: #8e8e9a;
   /* Channel list rows at rest: 4.9:1 on --bg-1, the step Discord's channel names keep on its list. */
   --text-quiet: #7c7c88;
+  /* Role tokens a theme's phone block may set (theme-*.css): what the phone's list, full-screen
+     pages, popover menus and messages draw with. By default each is what those parts drew before. */
+  /* A phone's channel list is a raised panel beside the rail, as Discord's iPhone app: a step lighter
+     than the ground, with a hairline on its top and left and a round top-left corner. */
+  --list-panel: var(--bg-2);
+  --list-panel-line: var(--line-card);
+  --list-selected: var(--fill-selected);
+  --list-text: var(--text-quiet);
+  --category-text: var(--text-quiet);
+  --page-bg: var(--bg-1);
+  --menu-rule: var(--line-raised);
+  --message-text: var(--text);
+  /* How far in from the message box's edges a list docked above it stands (08-composer.css). */
+  --box-dock-inset: 8px;
   --pink: #ff2e88;
   --cyan: #00d2ff;
   --accent: var(--cyan);
@@ -90,6 +106,49 @@
   --button-ring: inset 0 0 0 1px rgb(255 255 255 / 0.08);
   --warn: #e5a50a;
   --danger: #ff4d5e;
+  /* An overlay's colour over any surface, drawn at an alpha or mixed in: white lightens a dark theme. */
+  --tint-rgb: 255 255 255;
+  /* A code block's hovered copy button, one solid step up; a hidden spoiler's bar and its hover. */
+  --raised-hover: #23232a;
+  --spoiler-bg: var(--bg-4);
+  --spoiler-bg-hover: #23232a;
+  /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */
+  --scrim: rgb(0 0 0 / 0.72);
+  --on-scrim: var(--text-strong);
+  /* Controls. A switch's knob when off; the well of an unticked radio or checkbox; a plain button hovered
+     and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
+  --switch-knob: #ffffff;
+  --radio-well: rgb(0 0 0 / 0.15);
+  --button-fill-hover: rgb(255 255 255 / 0.14);
+  --button-fill-press: rgb(255 255 255 / 0.18);
+  --emoji-rail-filter: grayscale(1);
+  --emoji-rail-opacity: 0.6;
+  --avatar-bg: var(--bg-4);
+  /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), and the backing
+     of a text file's preview. */
+  --warn-text: var(--warn);
+  --text-file-bg: #050507;
+  /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and
+     attributes, and a diff's added and removed lines with their tints. */
+  --code-kw: #5ee3ff;
+  --code-lit: #f0a35e;
+  --code-str: #9fd49a;
+  --code-num: #f0b45b;
+  --code-com: #6b6f7a;
+  --code-fn: #8ab4ff;
+  --code-type: #e8c88a;
+  --code-prop: #c9d1e0;
+  --code-tag: #ff8a9a;
+  --code-attr: #e8c88a;
+  --code-add: #8fd48f;
+  --code-add-bg: rgb(63 182 139 / 0.1);
+  --code-del: #ff8a8a;
+  --code-del-bg: rgb(255 77 94 / 0.1);
+  /* A step line's colour by what the step does: writing, reading, the web, another agent. */
+  --step-write: #3fb68b;
+  --step-read: #8ab4ff;
+  --step-web: #e5a50a;
+  --step-agent: #ff7ab8;
   --emoji-font: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', Twemoji;
   --font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, var(--emoji-font), sans-serif;
   --font-glyph: 'Inter Glyph', var(--font);
@@ -97,6 +156,24 @@
   /* One radius scale: inline bits 4, controls and cards 8, floating surfaces 12
      (so an 8px item sits concentric in a 12px menu with 4px padding), sheets 20. */
   --r-inline: 4px;
+  /* A mention pill in a message: a faint accent tint at rest, the solid accent on hover. Every theme sets all four. */
+  --mention-bg: rgb(var(--accent-rgb) / 0.14);
+  --mention-text: var(--accent);
+  --mention-hover-bg: rgb(var(--accent-rgb) / 0.9);
+  --mention-hover-text: var(--accent-ink);
+  /* A channel or thread pill's glyph, Discord's: a 1em square with 4px after it. */
+  --mention-glyph: 1em;
+  --mention-glyph-gap: 4px;
+  /* The app commands glyph in a "used" line's pill (measured on Discord's desktop app, 11 Dec). */
+  --command-glyph: 10px;
+  --command-glyph-gap: 2px;
+  /* A reply only he can see: the accent at 5% behind the row, as Discord's (measured 11 Dec). */
+  --private-reply-bg: rgb(var(--accent-rgb) / 0.05);
+  /* A code block in a message is 1280 wide at most, as Discord's (measured on two of its blocks in a
+     2070 wide lane); its copy button's box is the block's own colour with the accent at 9%, 18% on hover. */
+  --code-block-max: 1280px;
+  --code-tool-bg: color-mix(in srgb, var(--code-bg, var(--bg-3)) 91%, var(--accent));
+  --code-tool-hover: color-mix(in srgb, var(--code-bg, var(--bg-3)) 82%, var(--accent));
   --r-control: 8px;
   --r-field: var(--r-control);
   --r-card: var(--r-control);
@@ -113,6 +190,12 @@
   /* One card padding: callouts, code, files, embeds. */
   --card-pad: 10px 12px;
   --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  /* The ring that counts down to a retry (HubUnreachable.tsx): its box, and its room to the title under it. */
+  --retry-ring: 44px;
+  --retry-ring-gap: 16px;
+  /* A document's page (a PDF's, PdfPages.tsx): white in every theme, as a printed page is. Set here
+     only, never per theme; pdf.ts fills its canvas from it, so the page and its drawing cannot differ. */
+  --paper: #ffffff;
   /* Discord's channel and server headers: 49 (--custom-channel-header-height). */
   --header: 49px;
   --sidebar: 264px;
@@ -163,6 +246,12 @@
   --sheet-row-h: 56px;
   /* Popouts (Threads, Pinned, Inbox, a profile card): 12 corners. */
   --popout-r: var(--r-float);
+  /* Discord's More Active Threads popout (measured on its desktop app, 11 Dec): as wide as its
+     rows up to 400; a 14/18 title 6 under the padding; 34 rows 2 apart; a 16 picture before the name. */
+  --threads-popout-max: 400px;
+  --threads-popout-title-pad: 6px 8px 0;
+  --threads-popout-gap: 2px;
+  --threads-popout-pic: 16px;
   /* Tooltips: 32 tall, 8 12 inside (our 1px rule is part of that), 14/16 medium. */
   --tooltip-h: 32px;
   --tooltip-pad: 7px 11px;
@@ -200,9 +289,22 @@
   --fast: 120ms;
   --move: 220ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  /* Phones: the list and a conversation push and pop as iOS's navigation stack does. */
-  --nav: 350ms;
-  --nav-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Phones: the list and a conversation push and pop, as Discord's iPhone app does. Measured 9 Dec
+     from its films (a push at 120 fps fits within 0.5%, a pop within 0.8%): 180 ms, slow out of the
+     start and into the end, so the first frame barely moves (ours took 350 ms on a curve that went
+     40% of the way in its first frame: the jump at the tap). */
+  --nav: 180ms;
+  --nav-ease: cubic-bezier(0.25, 0, 0.3, 1);
+  /* Phones: every bottom sheet and drawer (action sheets, the + and emoji drawers, the box riding
+     over them) comes and goes on one motion. Measured from Discord's iPhone + drawer (three films at
+     60 and 120 fps, 5-6 Dec): 440 ms on this curve fits every frame within 1.1%, and it never passes
+     its height. Script-driven moves read the same values (sheetMotion in motion.ts). */
+  --sheet-move: 440ms;
+  /* Going, measured from Discord's + drawer closed by a tap (9 Dec, 120 fps): the same 440 ms on a
+     curve that leaves faster (fits within 0.3%). */
+  --sheet-out: 440ms;
+  --sheet-out-ease: cubic-bezier(0.3, 0.8, 0.28, 1);
+  --sheet-ease: cubic-bezier(0.3, 0.5, 0.1, 1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;
@@ -234,6 +336,8 @@
   --highlight-time: 2000ms;
   --highlight-motion: highlight-jump;
   --image-in: 200ms;
+  /* A row that arrives on a live list (the Dashboard) fades in where it lands. */
+  --row-in: 200ms;
   --pill-grow: 200ms;
   /* Measured on Discord's rail: the hover pill is at its 20px about 200 ms after the pointer
      arrives and gone about 100 ms after it leaves. */
@@ -246,6 +350,23 @@
   -webkit-text-size-adjust: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* The terminal's 16 colours (Terminal.tsx): black, red, green, yellow, blue, magenta, cyan, white, then bright. */
+  --ansi-0: #1c1c22;
+  --ansi-1: #f2555a;
+  --ansi-2: #3ccf8e;
+  --ansi-3: #e8b44c;
+  --ansi-4: #5b8def;
+  --ansi-5: #c678dd;
+  --ansi-6: #22d3ee;
+  --ansi-7: #c8c9d0;
+  --ansi-8: #5c5d66;
+  --ansi-9: #ff7a7e;
+  --ansi-10: #6ee7b7;
+  --ansi-11: #f5d07a;
+  --ansi-12: #8ab4ff;
+  --ansi-13: #dba6f0;
+  --ansi-14: #67e8f9;
+  --ansi-15: #f4f4f6;
 }
 :root[data-accent='pink'] {
   --accent: var(--pink);
@@ -267,11 +388,17 @@
     --hit: 44px;
     --control: 44px;
     --control-pad: 16px;
+    /* Discord's iPhone list panel (1943/001): 24pt top-left corner. */
+    --list-panel-r: 24px;
+    --box-dock-inset: 0px;
     /* Discord's iPhone emoji grid (2130/007, on 440pt): rows of 41 with a 33pt emoji, ten across
        at a 43.5pt pitch, which needs the grid 14pt wider each side than the sheet's own inset. */
     --emoji-cell-row: 41px;
     --emoji-glyph: 33px;
     --emoji-grid-bleed: 14px;
+    /* Discord's iPhone menu beside a held server icon (2130/009): 220pt wide, 16pt corners. */
+    --pop-menu-w: 220px;
+    --pop-menu-r: 16px;
     /* Discord's iPhone app: 16/21.5 body, 14 semibold button labels, an 18 bold header title over
        a 12 sub-line. */
     --lh-body: 21px;
@@ -306,6 +433,7 @@
     --fold-turn: 0ms;
     --highlight-motion: highlight-calm;
     --image-in: 0ms;
+    --row-in: 0ms;
     --pill-grow: 0ms;
     --pill-shrink: 0ms;
     --tick-in: 0ms;

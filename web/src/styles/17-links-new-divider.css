@@ -1,36 +1,9 @@
 /* Links to hub channels and session IDs: the thread's name, opens in place */
 .channel-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 3px;
-  max-width: min(100%, 320px);
-  vertical-align: bottom;
-  padding: 0 4px;
-  border-radius: var(--r-inline);
-  background: rgb(var(--accent-rgb) / 0.1);
   text-decoration: none;
 }
-.channel-chip svg {
-  flex: none;
-  align-self: center;
-}
-/* A pill and the mark after it share a line; the pill leaves room for the mark. */
-.chip-glue {
-  white-space: nowrap;
-}
-.chip-glue > .channel-chip {
-  max-width: min(calc(100% - 2ch), 320px);
-}
-.channel-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .channel-chip:hover {
-    background: rgb(var(--accent-rgb) / 0.18);
-  }
-}
+/* A pill and the mark after it: the pill is a run of text, as Discord's, so it wraps like text and
+   the mark stays on its last line by itself (no break before a full stop). */
 .markdown a {
   -webkit-touch-callout: none;
 }

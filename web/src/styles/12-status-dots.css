@@ -73,5 +73,12 @@
     -webkit-user-select: text;
     user-select: text;
   }
+  /* Where a long press means something (usePress marks it data-press: a message's sheet, a row's
+     menu), it is not also a selection: one gesture for one touch (gesture.ts). A field in there
+     keeps its own text. A message's words are copied from its sheet (Copy Text), as Discord's. */
+  :where([data-press] :is(.markdown, .step-reasoning, .text-file-body)) {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 

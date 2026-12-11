@@ -3,9 +3,19 @@
 @media (min-width: 768px) {
   /* One 49px header row (border included, Discord's) across list, chat and side panel; one surface. */
   .side-title,
-  .chat-header,
   .panel-head {
     height: var(--header);
+  }
+  /* What starts at the top of the screen keeps the room of an iPad's status bar above what it
+     shows (0 on a computer): the chat's header is its row under that room, which its own padding
+     keeps (04-chat-header.css), and a panel that is a column of the app keeps it as the list
+     does (.side-main). Given the flat 49px too, the header ended under the clock with its title
+     pushed out of it and the messages showing beneath, while the list's title ended lower. */
+  .chat-header {
+    height: calc(var(--header) + env(safe-area-inset-top));
+  }
+  .app > .side-panel:not(.popout, .members-panel) {
+    padding-top: env(safe-area-inset-top);
   }
   .side-panel {
     background: var(--bg-2);
@@ -133,10 +143,10 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
     display: none;
   }
   .app:has(> .chat > .chat-header) > .members-panel {
-    padding-top: var(--header);
+    padding-top: calc(var(--header) + env(safe-area-inset-top));
   }
   .app:has(> .chat > .chat-header) > .members-panel::before {
-    top: var(--header);
+    top: calc(var(--header) + env(safe-area-inset-top));
   }
   .app:has(> .members-panel) > .chat > .chat-header {
     margin-right: -264px;
@@ -356,7 +366,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   border-color: var(--composer-rule);
 }
 .system-light {
-  --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), #fff 5%);
+  --ring: color-mix(in srgb, var(--backdrop, var(--bg-1)), rgb(var(--tint-rgb)) 5%);
   background: var(--ring);
 }
 @media (min-width: 768px) {

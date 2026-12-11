@@ -88,8 +88,10 @@
   --code-bg: #353748;
   --code-line: #494a59;
   --quote-bar: #595a63;
-  --mention-bg: rgb(88 101 242 / 0.239);
+  --mention-bg: rgb(var(--accent-rgb) / 0.24);
   --mention-text: #cdd7ff;
+  --mention-hover-bg: var(--accent);
+  --mention-hover-text: var(--accent-ink);
   --needs-bg: rgb(248 163 0 / 0.0784);
   --needs-bar: #fcb529;
   --mentioned-bg: rgb(248 163 0 / 0.0784);
@@ -111,4 +113,67 @@
   --scrollbar: #767780;
   --scrollbar-active: #7d7e87;
   --radio-ring: #c5c6ca;
+  /* The terminal's 16 colours (Terminal.tsx): black, red, green, yellow, blue, magenta, cyan, white, then bright. */
+  --ansi-0: #2b2d31;
+  --ansi-1: #f23f43;
+  --ansi-2: #23a55a;
+  --ansi-3: #f0b232;
+  --ansi-4: #5865f2;
+  --ansi-5: #c27ae0;
+  --ansi-6: #1abc9c;
+  --ansi-7: #dbdee1;
+  --ansi-8: #6d6f78;
+  --ansi-9: #ff6b6e;
+  --ansi-10: #57d685;
+  --ansi-11: #ffd166;
+  --ansi-12: #8c9eff;
+  --ansi-13: #e0a3ff;
+  --ansi-14: #5ee8d0;
+  --ansi-15: #f2f3f5;
+  /* An overlay's colour over any surface, drawn at an alpha or mixed in: white lightens a dark theme. */
+  --tint-rgb: 255 255 255;
+  /* A code block's hovered copy button, one solid step up; a hidden spoiler's bar and its hover. */
+  --raised-hover: #23232a;
+  --spoiler-bg: var(--bg-4);
+  --spoiler-bg-hover: #23232a;
+  /* The dim behind a dialog, a sheet and Settings, and words drawn on it (the quick switcher's title). */
+  --scrim: rgb(0 0 0 / 0.72);
+  --on-scrim: var(--text-strong);
+  /* The shadow under floating surfaces: menus, popouts, tooltips. */
+  --shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 28px 64px -16px rgb(0 0 0 / 0.8);
+  /* Controls. A switch's knob when off; the well of an unticked radio or checkbox; a plain button hovered
+     and pressed; the emoji picker's category icons at rest; the disc behind a letter avatar. */
+  --switch-knob: #ffffff;
+  --radio-well: rgb(0 0 0 / 0.15);
+  --button-fill-hover: rgb(255 255 255 / 0.14);
+  --button-fill-press: rgb(255 255 255 / 0.18);
+  --emoji-rail-filter: grayscale(1);
+  --emoji-rail-opacity: 0.6;
+  --avatar-bg: var(--bg-4);
+  /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), the ink on a
+     green count badge, and the backing of a text file's preview. */
+  --warn-text: var(--warn);
+  --ok-ink: #0a0a0d;
+  --text-file-bg: #050507;
+  /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and
+     attributes, and a diff's added and removed lines with their tints. */
+  --code-kw: #5ee3ff;
+  --code-lit: #f0a35e;
+  --code-str: #9fd49a;
+  --code-num: #f0b45b;
+  --code-com: #6b6f7a;
+  --code-fn: #8ab4ff;
+  --code-type: #e8c88a;
+  --code-prop: #c9d1e0;
+  --code-tag: #ff8a9a;
+  --code-attr: #e8c88a;
+  --code-add: #8fd48f;
+  --code-add-bg: rgb(63 182 139 / 0.1);
+  --code-del: #ff8a8a;
+  --code-del-bg: rgb(255 77 94 / 0.1);
+  /* A step line's colour by what the step does: writing, reading, the web, another agent. */
+  --step-write: #3fb68b;
+  --step-read: #8ab4ff;
+  --step-web: #e5a50a;
+  --step-agent: #ff7ab8;
 }

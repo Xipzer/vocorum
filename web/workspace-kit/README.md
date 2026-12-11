@@ -153,6 +153,20 @@ or `vk.briefing(element, spec)`. The JSON is the `briefing` skill's; what the pe
 the agent gets are in [docs/briefing.md](../../docs/briefing.md). The model is `/kit/v2/briefing.js`
 (`src/briefing.ts` with its types taken out: do not edit it by hand).
 
+### Pictures (v2)
+
+Every picture a page draws opens in the kit's viewer on a tap or click, and zooms INTO its own
+pixels so a dense screenshot can be read: two fingers or the wheel (a trackpad's pinch too) zoom
+about the point under them, a double tap or double click goes to full size and back, a finger or
+the mouse moves it, a swipe steps to the next or (downwards) closes, Escape or a tap beside it
+closes; `+`, `-` and `0` zoom from the keyboard. Pictures in a link or button are left alone, as is
+anything under `data-vk-no-zoom`, and so are small ones (under 160 px). `vk.viewer([{src, caption}],
+index)` opens it from a script. The gestures are the app's own viewer's (`web/src/pinch.ts`); the
+viewer is `web/src/kit-viewer.ts`, served as `/kit/v2/viewer.js` and `pinch.js` with their
+types taken out (`node scripts/kit-shared.mjs`; `tests/kit-viewer.browser.test.ts` fails while they
+differ). v1 is served immutable and keeps drawing as it did: pages that want the viewer use v2.
+Carry pictures at full resolution: the viewer can only show what is there.
+
 ### Talking to the agent
 
 ```js

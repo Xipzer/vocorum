@@ -166,12 +166,13 @@ test.skipIf(!ready)('a rejected voice upload survives a reload and retries the o
     const p = await context.newPage(); await pair(p); await visit(p, `${origin}/#/c/${demo.website.id}`)
     await p.route('**/client/uploads', r => r.fulfill({status:400,body:'Bad multipart body'}))
     await p.getByRole('button',{name:'Record a voice message'}).click(); await p.locator('.recording-label').waitFor(); await timerAt(p, 1); await p.keyboard.press('Enter')
-    await p.getByText('Unsent voice note',{exact:true}).waitFor(); await p.reload()
-    const local = p.getByRole('link',{name:'Save audio'}); await local.waitFor()
+    // Refused: the note stays in the chat, failed, with the hub's reason, and is there again after a reload.
+    const failed = p.locator('.message.unsent'); await failed.getByText('Message failed to send').waitFor(); await p.reload()
+    const local = failed.getByRole('button',{name:'Save audio'}); await local.waitFor()
     const download = p.waitForEvent('download'); await local.click()
     expect(fs.statSync((await (await download).path())!).size).toBeGreaterThan(1024)
-    await p.unroute('**/client/uploads'); await p.getByRole('button',{name:'Retry',exact:true}).click()
-    await voiceNotes(p).last().waitFor(SLOW); await local.waitFor({state:'detached'}); await p.reload(); await voiceNotes(p).last().waitFor(); expect(await local.count()).toBe(0)
+    await p.unroute('**/client/uploads'); await failed.getByRole('button',{name:'Retry',exact:true}).click()
+    await voiceNotes(p).last().waitFor(SLOW); await failed.waitFor({state:'detached'}); await p.reload(); await voiceNotes(p).last().waitFor(); expect(await failed.count()).toBe(0)
   } finally { await context.close() }
 })
 
@@ -747,3 +748,199 @@ test.skipIf(!ready)('phone: typed text shows the Send square in place of the mic
     await mic.waitFor()
   } finally { await context.close() }
 })
+
+// --- A voice note is never lost (docs/never-lost.md): the app's part.
+
+// Each step here waits for what it needs to have happened, with room for a machine running every
+// other browser test beside it; none waits a set time for the app.
+const LONG = { timeout: 90_000 }
+
+// VOICE_OLDER=1 with VOICE_TEST_WEB: that build is from before this (a note the hub did not answer
+// waited in the message box as unsent, for Retry), for its stills beside this tree's.
+const older = process.env['VOICE_OLDER'] === '1'
+
+// A paired page on #website, the sends of voice notes it makes (as posted) and its uploads.
+// `hears`: whether the hub's live events reach the page (false: as when the hub is away).
+async function noteSender(viewport = { width: 1280, height: 800 }) {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block', viewport })
+  const line = { hears: true }
+  await context.routeWebSocket('**/client/events', (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((m) => server.send(m))
+    server.onMessage((m) => { if (line.hears) ws.send(m) })
+  })
+  await context.addInitScript(watchMedia)
+  const p = await context.newPage()
+  await pair(p)
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
+  const sends: Array<{ nonce?: string; enforce_nonce?: boolean; attachmentIds?: string[] }> = [], uploads: string[] = []
+  p.on('request', (r) => {
+    const at = new URL(r.url()).pathname
+    if (r.method() === 'POST' && at === `/client/channels/${demo.website.id}/messages`) sends.push(r.postDataJSON())
+    if (r.method() === 'POST' && at === '/client/uploads') uploads.push(at)
+  })
+  // A note is sent only with something in it: on a starved machine the encoder can be behind the
+  // clock, so the recording ends when it has heard enough, not after a time.
+  const record = async () => {
+    const before = await p.evaluate(() => window.mediaWatch.heard())
+    await p.getByRole('button', { name: 'Record a voice message' }).click()
+    await p.locator('.recording-label').waitFor(LONG)
+    await p.waitForFunction((n) => window.mediaWatch.heard() >= n + 4096, before, LONG)
+    await p.keyboard.press('Enter')
+  }
+  // The hub's messages in #website sent under this nonce, and how many recordings the device keeps.
+  const posted = (nonce: string) => p.evaluate(async ([id, n]) => ((await (await fetch(`/client/channels/${id}/messages?limit=50`)).json()) as { messages: Array<{ nonce?: string }> }).messages.filter((m) => m.nonce === n).length, [demo.website.id, nonce] as const)
+  const kept = () => p.evaluate(() => new Promise<number>((done, fail) => {
+    const open = indexedDB.open('vocorum-voice-drafts')
+    open.onerror = () => fail(open.error)
+    open.onsuccess = () => { const count = open.result.transaction('drafts').objectStore('drafts').count(); count.onsuccess = () => done(count.result) }
+  }))
+  return { context, p, line, sends, uploads, record, posted, kept, box: p.getByRole('group', { name: 'Voice recording' }), waiting: p.locator('.message.waiting'), failed: p.locator('.message.unsent') }
+}
+
+test.skipIf(!ready || older)('a note whose file the hub lost goes up again from this device and is sent, by itself', async () => {
+  const { context, p, sends, uploads, record, posted, kept, box, waiting, failed } = await noteSender()
+  try {
+    // What a machine going down left on 11 Dec: the upload was answered, and the file is empty.
+    let emptied = 0
+    await p.route('**/client/uploads', async (route) => {
+      const response = await route.fetch(), file = (await response.json()) as { id: string; filename: string }
+      if (!emptied++) fs.writeFileSync(path.join(t.paths.attachments, file.id, file.filename), '')
+      await route.fulfill({ response, json: file })
+    })
+    await record()
+    await expect.poll(() => sends.length, LONG).toBe(2)
+    await expect.poll(kept, LONG).toBe(0)
+    // Refused once (file-gone), uploaded again, sent again under the same nonce with the new file.
+    expect(uploads.length).toBe(2)
+    expect(sends[0]!.nonce).toBeTruthy()
+    expect(sends[1]).toMatchObject({ nonce: sends[0]!.nonce, enforce_nonce: true })
+    expect(sends[1]!.attachmentIds).not.toEqual(sends[0]!.attachmentIds)
+    expect(await posted(sends[0]!.nonce!)).toBe(1)
+    expect([await box.count(), await waiting.count(), await failed.count()]).toEqual([0, 0, 0])
+  } finally { await context.close() }
+}, 300_000)
+
+test.skipIf(!ready || older)('the answer to a send is lost: the hub\'s own word that it has the note ends it, with no second send', async () => {
+  const { context, p, sends, record, posted, kept, box, waiting, failed } = await noteSender()
+  try {
+    await p.route(`**/client/channels/${demo.website.id}/messages`, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await route.fetch()
+      // The hub's live event for it reaches the page first: its copy takes the sending row's place.
+      await p.locator('.message.sending').waitFor({ state: 'detached', ...LONG })
+      await route.abort('connectionreset')
+    })
+    const lost = p.waitForEvent('requestfailed', { predicate: (r) => r.method() === 'POST' && r.url().endsWith(`/channels/${demo.website.id}/messages`), ...LONG })
+    await record()
+    await lost
+    await expect.poll(kept, LONG).toBe(0)
+    expect(sends.length).toBe(1)
+    expect(await posted(sends[0]!.nonce!)).toBe(1)
+    expect([await box.count(), await waiting.count(), await failed.count()]).toEqual([0, 0, 0])
+  } finally { await context.close() }
+}, 300_000)
+
+test.skipIf(!ready)('the hub is away: the note waits in the chat as a message, the next can be recorded, and both go by themselves, each once', async () => {
+  for (const view of ['desktop', 'phone'] as const) {
+    const { context, p, line, sends, uploads, record, posted, kept, box, waiting, failed } = await noteSender(view === 'phone' ? { width: 390, height: 800 } : undefined)
+    try {
+      // The hub posts the first send, and neither its answer nor its live event arrives; after that it cannot be reached.
+      let hub: 'answer lost' | 'down' | 'up' = 'answer lost'
+      await p.route(`**/client/channels/${demo.website.id}/messages`, async (route) => {
+        if (route.request().method() !== 'POST' || hub === 'up') return route.fallback()
+        if (hub === 'answer lost') { hub = 'down'; await route.fetch() }
+        await route.abort('connectionreset')
+      })
+      line.hears = false
+      await record()
+      if (older) {
+        await box.getByText('Unsent voice note', { exact: true }).waitFor(LONG)
+      } else {
+        // In the chat, as the message it is: dimmed, a clock and "Waiting to send", nothing red, no notice, nothing in the box.
+        await waiting.locator('.send-waiting').getByText('Waiting to send', { exact: true }).waitFor(LONG)
+        expect(await waiting.locator('.voice-message').count()).toBe(1)
+        expect([await box.count(), await failed.count(), await p.locator('.snackbar').count()]).toEqual([0, 0, 0])
+      }
+      // Stills of the note waiting, in both themes, when NEVER_LOST_SHOTS names a folder.
+      if (process.env['NEVER_LOST_SHOTS']) {
+        for (const theme of ['', '-dark']) {
+          await p.evaluate((dark) => { if (dark) document.documentElement.dataset['theme'] = 'dark'; else delete document.documentElement.dataset['theme'] }, Boolean(theme))
+          await p.screenshot({ path: path.join(process.env['NEVER_LOST_SHOTS'], `${older ? 'before' : 'after'}-voice-waiting-${view}${theme}.png`), animations: 'disabled' })
+        }
+      }
+      if (older) continue
+      expect(await kept()).toBe(1)
+      // What can be done with it: beside its line on a wide screen, in the row's sheet on a phone.
+      if (view === 'phone') {
+        expect(await waiting.getByRole('button', { name: 'Retry', exact: true }).isVisible()).toBe(false)
+        await waiting.locator('.send-waiting-text').click()
+        const sheet = p.locator('.sheet-layer')
+        for (const label of ['Retry', 'Save audio', 'Delete']) await sheet.getByText(label, { exact: true }).waitFor()
+        if (process.env['NEVER_LOST_SHOTS']) await p.screenshot({ path: path.join(process.env['NEVER_LOST_SHOTS'], 'after-voice-waiting-sheet-phone.png'), animations: 'disabled' })
+        await p.keyboard.press('Escape')
+        await sheet.waitFor({ state: 'detached' })
+      } else {
+        for (const name of ['Retry', 'Save audio', 'Delete']) expect(await waiting.getByRole('button', { name, exact: true }).count()).toBe(1)
+      }
+      // The box is free: a second note is recorded while the first waits, and waits after it.
+      await record()
+      await expect.poll(() => waiting.count(), LONG).toBe(2)
+      expect(await kept()).toBe(2)
+      // The hub is back: nobody presses anything.
+      hub = 'up'
+      line.hears = true
+      await expect.poll(kept, LONG).toBe(0)
+      await expect.poll(() => waiting.count()).toBe(0)
+      expect(await failed.count()).toBe(0)
+      // Each note was one upload and is one message, however often it was sent; the first went first.
+      const nonces = [...new Set(sends.map((s) => s.nonce!))]
+      expect(nonces.length).toBe(2)
+      expect(sends.every((s) => s.enforce_nonce === true)).toBe(true)
+      expect(sends.filter((s) => s.nonce === nonces[0]).length).toBeGreaterThan(1)
+      expect(uploads.length).toBe(2)
+      for (const nonce of nonces) expect(await posted(nonce)).toBe(1)
+      const order = await p.evaluate(async ([id, ns]) => ((await (await fetch(`/client/channels/${id}/messages?limit=50`)).json()) as { messages: Array<{ id: string; nonce?: string }> }).messages.filter((m) => ns.includes(m.nonce ?? '')).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).map((m) => m.nonce), [demo.website.id, nonces] as const)
+      expect(order).toEqual(nonces)
+    } finally { await context.close() }
+  }
+}, 480_000)
+
+test.skipIf(!ready || older)('a note that waits goes at the app\'s next start, whichever chat is open; one the hub refused stays, failed, until Retry', async () => {
+  const { context, p, line, sends, record, posted, kept, waiting, failed } = await noteSender()
+  try {
+    let hub: 'down' | 'up' = 'down'
+    await p.route(`**/client/channels/${demo.website.id}/messages`, (route) => (route.request().method() !== 'POST' || hub === 'up' ? route.fallback() : route.abort('connectionreset')))
+    line.hears = false
+    await record()
+    await waiting.getByText('Waiting to send', { exact: true }).waitFor(LONG)
+    const nonce = sends[0]!.nonce!
+    // A reload shows it again, waiting, where it was sent.
+    await p.reload()
+    await waiting.getByText('Waiting to send', { exact: true }).waitFor(LONG)
+    // He goes elsewhere and the app starts again there, with the hub back.
+    await visit(p, `${origin}/#/c/${demo.thread.id}`)
+    hub = 'up'
+    line.hears = true
+    await p.reload()
+    await expect.poll(kept, LONG).toBe(0)
+    expect(await posted(nonce)).toBe(1)
+    // A send the hub refuses is not sent again by itself: it stays, failed and red, with the reason.
+    await p.unroute(`**/client/channels/${demo.website.id}/messages`)
+    await visit(p, `${origin}/#/c/${demo.website.id}`)
+    await p.route(`**/client/channels/${demo.website.id}/messages`, (route) => (route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 403, json: { message: 'You cannot send here' } })))
+    const tries = sends.length
+    await record()
+    await failed.getByText('You cannot send here').waitFor(LONG)
+    expect(await waiting.count()).toBe(0)
+    // Longer than the first wait before a resend (1 s): none comes. (A slow machine cannot fail this.)
+    await p.waitForTimeout(2500)
+    expect(sends.length).toBe(tries + 1)
+    await p.unroute(`**/client/channels/${demo.website.id}/messages`)
+    await failed.getByRole('button', { name: 'Retry', exact: true }).click()
+    await failed.waitFor({ state: 'detached', ...LONG })
+    await expect.poll(kept, LONG).toBe(0)
+    expect(sends.at(-1)!.nonce).toBe(sends.at(-2)!.nonce)
+    expect(await posted(sends.at(-1)!.nonce!)).toBe(1)
+  } finally { await context.close() }
+}, 300_000)

@@ -329,7 +329,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
         }),
     )
     await p.locator('.user-panel-me').click()
-    await p.locator('.menu-pop').getByRole('button', { name: 'Hyper pink' }).click()
+    await p.locator('.menu-pop').getByRole('button', { name: 'Pink' }).click()
     await p.locator('.menu-pop').getByRole('button', { name: 'Log Out' }).click()
     await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
@@ -494,15 +494,21 @@ test.skipIf(!ready)('a role shown separately heads its own group of the member l
     await list.locator('.member').first().waitFor()
     // Sections in Discord's order: the role, then everyone else who is online, then offline.
     const sections = (await list.locator('.panel-section').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
-    expect(sections[0]).toBe('Captains 1')
-    expect(sections[1]).toMatch(/^Online \d+$/)
-    expect(sections.at(-1)).toMatch(/^Offline \d+$/)
+    expect(sections[0]).toBe('Captains — 1')
+    expect(sections[1]).toMatch(/^Online — \d+$/)
+    expect(sections.at(-1)).toMatch(/^Offline — \d+$/)
+    if (process.env['HEAD_SHOTS']) for (const theme of ['vocorum', 'og']) {
+      await p.evaluate((t) => { if (t === 'og') document.documentElement.dataset['theme'] = 'og'; else delete document.documentElement.dataset['theme'] }, theme)
+      await p.waitForTimeout(200)
+      await p.locator('.members-panel').screenshot({ path: `${process.env['HEAD_SHOTS']}/members-heads-${theme}.png` })
+    }
+    await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
     // Each row with the heading it sits under: the owner under the role, Kit (never online) under Offline.
     const under = await list.evaluate((el) => {
       const out: Record<string, string> = {}
       let section = ''
       for (const child of el.children) {
-        if (child.classList.contains('panel-section')) section = child.firstChild?.textContent?.trim() ?? ''
+        if (child.classList.contains('panel-section')) section = child.firstChild?.textContent?.replace(/\s*—\s*$/, '').trim() ?? ''
         else if (child.classList.contains('member')) out[child.querySelector('.member-line b')?.textContent ?? ''] = section
       }
       return out
@@ -520,7 +526,7 @@ test.skipIf(!ready)('a role shown separately heads its own group of the member l
     await card.waitFor({ state: 'detached' })
     // No longer shown separately: back under Online.
     await owner.json(`/client/guilds/${guild}/roles/${captains}`, { method: 'PATCH', json: { hoist: false } })
-    await expect.poll(async () => (await list.locator('.panel-section').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())[0]).toMatch(/^Online \d+$/)
+    await expect.poll(async () => (await list.locator('.panel-section').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())[0]).toMatch(/^Online — \d+$/)
   } finally {
     await p.context().close()
   }

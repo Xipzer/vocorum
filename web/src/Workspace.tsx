@@ -10,13 +10,13 @@ import { Icon } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { bytes, Lightbox } from './Media.tsx'
+import { PdfPages } from './PdfPages.tsx'
 import { drawn } from './perf.ts'
 import { useStable } from './stable.ts'
 import { byId, machineName, snowflakeGt, store, useAgentName, useLinkedSessions, useLinkedThreads, useStore } from './store.ts'
 import { displayName, plain } from './text.ts'
 import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
 import { Switch } from './SettingsKit.tsx'
-import { native } from './native.ts'
 import { isPhone } from './viewport.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
@@ -301,31 +301,6 @@ export function useText(url: string | null) {
   return text
 }
 
-// The address that asks the hub for a PDF to show in place; any other link to the file downloads it.
-const inPlace = (url: string) => `${url}${url.includes('?') ? '&' : '?'}inline=1`
-
-// Whether a PDF can be shown in place: the browser has a PDF viewer, the page may embed one (the
-// apps allow no embedded documents) and the hub sends the file as a PDF to show (a hub from before
-// that, or a file that only calls itself a PDF, is sent as a download). A download draws nothing in
-// an embed, with no error to catch, so its headers are asked first.
-function usePdfShown(url: string | null): 'yes' | 'no' | null {
-  const [shown, setShown] = useState<'yes' | 'no' | null>(null)
-  useEffect(() => {
-    setShown(null)
-    if (!url) return
-    if (native || (navigator as { pdfViewerEnabled?: boolean }).pdfViewerEnabled === false) return setShown('no')
-    let live = true
-    void fetch(url, { method: 'HEAD', credentials: 'same-origin' }).then(
-      (r) => live && setShown(r.ok && (r.headers.get('content-type') ?? '').startsWith('application/pdf') && !(r.headers.get('content-disposition') ?? '').startsWith('attachment') ? 'yes' : 'no'),
-      () => live && setShown('no'),
-    )
-    return () => {
-      live = false
-    }
-  }, [url])
-  return shown
-}
-
 function parseCsv(text: string, sep: string) {
   const rows: string[][] = []
   let row: string[] = []
@@ -414,7 +389,6 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
   const [viewer, setViewer] = useState<number | null>(null)
   const textKinds: Kind[] = ['markdown', 'table', 'code']
   const text = useText(textKinds.includes(output.kind) ? url : null)
-  const pdf = usePdfShown(output.kind === 'pdf' ? inPlace(url) : null)
   const ext = attachment.filename.split('.').pop()?.toLowerCase() ?? ''
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
   const prev = v > 0 ? output.versions[v - 1]! : null
@@ -472,16 +446,8 @@ export function useLook({ output, v, ctx, onV, onJump }: { output: Output; v: nu
           ))}
         {output.kind === 'video' && <video className="look-media" src={url} controls preload="metadata" />}
         {output.kind === 'audio' && <audio className="look-audio" src={url} controls preload="metadata" />}
-        {output.kind === 'pdf' && pdf === 'yes' && <object className="look-pdf" data={inPlace(url)} type="application/pdf" aria-label={output.name} />}
-        {output.kind === 'pdf' && pdf === 'no' && (
-          <div className="look-nopdf">
-            <Icon name="file" size={28} />
-            <p>This PDF cannot be shown here.</p>
-            <a className="button medium success" href={url} download={attachment.filename}>
-              Download {attachment.filename}
-            </a>
-          </div>
-        )}
+        {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
+        {output.kind === 'pdf' && <PdfPages key={url} url={url} name={output.name} download={attachment.filename} />}
         {output.kind === 'file' && (
           <a className="look-file" href={url} download={attachment.filename}>
             <Icon name="file" size={28} />

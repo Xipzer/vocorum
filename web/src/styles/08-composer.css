@@ -113,7 +113,7 @@
   z-index: -1;
   border-radius: 50%;
   background: rgb(var(--busy-rgb) / 0.22);
-  animation: breathe-ring 2.4s ease-in-out infinite;
+  animation: breathe-ring 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running);
 }
 @keyframes breathe-ring {
   50% {
@@ -144,7 +144,7 @@
   border-radius: 50%;
   background: var(--busy);
   opacity: 0.4;
-  animation: working-dot 1.2s ease-in-out infinite;
+  animation: working-dot 1.2s ease-in-out infinite; animation-play-state: var(--ambient, running);
 }
 .working-dots i:nth-child(2) { animation-delay: 0.15s; }
 .working-dots i:nth-child(3) { animation-delay: 0.3s; }
@@ -205,12 +205,15 @@
     border: 1px solid var(--line-card);
     border-radius: var(--r-control);
   }
-  /* Discord's composer: the + and the last icon are centred 28px from the box's edges,
-     and the text starts on the message column (--gutter from the chat's edge). */
+  /* Discord's composer: the + and the last icon are centred 28px from the box's edges, and the
+     text starts on the message column (--gutter from the chat's edge). One inset all round: the
+     first and last buttons sit as far from the box's sides as from its top and bottom (the row
+     centres a 32px button in the 48px first line: 8px, plus the box's 4px padding and its rule),
+     in every state, on every platform. */
   .composer {
     min-height: calc(var(--dock-h) - 10px);
     gap: 0;
-    padding: 0 3px;
+    padding: 0 4px;
   }
   .composer .icon-button {
     width: 32px;
@@ -224,7 +227,9 @@
   /* A long draft, as Discord's (measured on his 1:1 capture): the box grows upward to half the
      window and then scrolls as one. + and the icons stay on the first line; the scrollbar is
      Discord's thin one, a 4px thumb in a shade darker than the box, no arrows, at the box's right
-     edge. Its room is always kept, so nothing moves when it comes. */
+     edge. No room is kept for it at rest: where scroll bars lie over the content (a Mac, an iPad)
+     a kept room was never there, and the last button sat 4px from the edge. Where a bar takes
+     room (Windows, Linux), the row gives it that room only while a long draft scrolls. */
   .footer {
     display: flex;
     flex-direction: column;
@@ -235,24 +240,16 @@
     align-items: flex-start;
     overflow-y: auto;
     overscroll-behavior: contain;
-    margin-right: -4px;
-    padding-right: 0;
-    scrollbar-gutter: stable;
+    /* The scroller reaches the box's rule on both sides, so its bar is at the box's edge, and its
+       padding gives the buttons the same inset on both sides: the row is symmetric in itself,
+       whatever measures it (the box, or the row). */
+    margin-inline: -4px;
+    padding-inline: 8px;
     scrollbar-width: auto;
     scrollbar-color: auto;
   }
   .composer::-webkit-scrollbar {
     width: 7px;
-  }
-  /* A touch tablet (an iPad): its scroll bars lie over the content and take no room, so the box
-     keeps no room for one and Send is as far in from the right edge as + from the left, as on
-     Discord's iPad (with the room given back on the right, Send sat 5pt from the edge). */
-  @media (pointer: coarse) {
-    .composer {
-      margin-right: 0;
-      padding-right: 3px;
-      scrollbar-gutter: auto;
-    }
   }
   .composer::-webkit-scrollbar-track {
     background: transparent;
@@ -301,10 +298,12 @@
     display: none;
   }
 }
+/* Docked above the message box: its edges are the box's, less --box-dock-inset (Discord's desktop
+   list stands 8pt in; on a phone none, so it lines up with the box and the bars above it). */
 .palette {
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: var(--box-dock-inset);
+  right: var(--box-dock-inset);
   bottom: calc(100% + 8px);
   background: var(--sheet);
   border-radius: var(--r-float);

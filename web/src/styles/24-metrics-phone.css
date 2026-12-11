@@ -159,3 +159,52 @@
     inset: calc((18px - var(--hit)) / 2) 0;
   }
 }
+
+/* A phone's parts read their role tokens (01-tokens-base.css), so a theme sets the phone's colours
+   with tokens alone in its phone block, never with selectors of its own. */
+@media (max-width: 767px) {
+  /* Raised: it starts under the status bar (not behind it, as the rail does), its top-left corner
+     round, a hairline along its top and left. */
+  .sidebar .side-main {
+    margin-top: env(safe-area-inset-top);
+    padding-top: 0;
+    border: solid var(--list-panel-line);
+    border-width: 1px 0 0 1px;
+    border-top-left-radius: var(--list-panel-r);
+    background: var(--list-panel);
+    --fill-selected: var(--list-selected);
+    --text-quiet: var(--list-text);
+  }
+  .sidebar .category-name {
+    color: var(--category-text);
+  }
+  .side-panel {
+    background: var(--page-bg);
+  }
+  .menu-pop {
+    --line-raised: var(--menu-rule);
+  }
+  .chat .message {
+    --text: var(--message-text);
+    color: var(--text);
+  }
+}
+
+/* The header's "● 3 Online" (Chat.tsx OnlineHere): a phone's, as Discord's iPhone app; a wider
+   header shows the channel's actions instead. */
+.chat-sub.sub-online {
+  display: none;
+}
+@media (max-width: 767px) {
+  .chat-sub.sub-online {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .chat-sub.sub-online .presence {
+    position: static;
+    width: 8px;
+    height: 8px;
+    box-shadow: none;
+  }
+}

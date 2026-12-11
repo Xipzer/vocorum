@@ -39,8 +39,9 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  keeps the name a file was uploaded under, so a rename or a spoiler toggle uploads the kept File
  *  again under the new name; a library item is uploaded at Send, under the name it has by then.
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
- *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it. */
-export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean }
+ *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
+ *  `retryAt`: while it waits, when its timer tries again by itself (ms since 1970). */
+export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean; retryAt?: number }
 /** What a reload finds of it. No bytes: too big to keep, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
@@ -163,7 +164,7 @@ export function createDraftFiles(deps: {
     if (!u) return
     halt(key)
     clearTimeout(timers.get(key)?.timer)
-    patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, progress: u.library ? 0 : undefined })
+    patch(draft, key, { attachment: undefined, error: undefined, waiting: undefined, retryAt: undefined, progress: u.library ? 0 : undefined })
     const release = deps.hold?.()
     const sent = reporter(draft, key, () => jobs.get(key) === job)
     const job: Promise<Attachment | null> = (u.library ? fromLibrary(draft, key, u.library, uploadName(u)) : deps.upload(u.file!, uploadName(u), sent)).then(
@@ -181,9 +182,10 @@ export function createDraftFiles(deps: {
         if (deps.unreached?.(e)) {
           // Not failed: it waits, and goes again when the hub can be reached. A send waiting on
           // this upload waits on the next one.
-          patch(draft, key, { waiting: true, progress: undefined })
           const tries = timers.get(key)?.tries ?? 0
-          timers.set(key, { tries: tries + 1, timer: setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, AGAIN_MS[Math.min(tries, AGAIN_MS.length - 1)]) })
+          const wait = AGAIN_MS[Math.min(tries, AGAIN_MS.length - 1)]!
+          patch(draft, key, { waiting: true, retryAt: Date.now() + wait, progress: undefined })
+          timers.set(key, { tries: tries + 1, timer: setTimeout(() => { if (list(draft).find((x) => x.key === key)?.waiting) start(draft, key) }, wait) })
           return new Promise<Promise<Attachment | null>>((resolve) => later.set(key, resolve)).then((next) => next)
         }
         timers.delete(key)
@@ -318,7 +320,7 @@ export function createDraftFiles(deps: {
     /** A send the hub refused: its files go back into the box they were sent from, already up. */
     putBack(draft: string, files: DraftFile[]) {
       const here = new Set(list(draft).map((u) => u.key))
-      const back = files.filter((u) => !here.has(u.key)).map((u) => ({ ...u, waiting: undefined, progress: undefined, ...(u.file && visual(u.file.type) && { preview: URL.createObjectURL(u.file) }) }))
+      const back = files.filter((u) => !here.has(u.key)).map((u) => ({ ...u, waiting: undefined, retryAt: undefined, progress: undefined, ...(u.file && visual(u.file.type) && { preview: URL.createObjectURL(u.file) }) }))
       for (const u of back) if (u.attachment) jobs.set(u.key, Promise.resolve(u.attachment))
       if (back.length) set(draft, [...back, ...list(draft)])
     },

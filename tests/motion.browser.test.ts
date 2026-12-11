@@ -300,14 +300,17 @@ test.skipIf(!ready)('the owner\'s message shows the moment it is sent, and the h
     await expect.poll(() => copies.count()).toBe(1)
     expect(await box.inputValue()).toBe('Sent at once: a note from the owner')
 
-    // A send the hub refuses goes away again and gives the text back.
+    // A send the hub refuses stays, failed, with Retry and Delete (outbox.browser.test.ts); Delete
+    // takes it away.
     fail = true
     await box.fill('Never arrives: the hub refuses this one')
     await box.press('Enter')
+    const failed = list(page).locator('.message.unsent', { hasText: 'Never arrives' })
+    await failed.locator('.send-failed').waitFor()
     await expect.poll(() => list(page).locator('.message.sending').count()).toBe(0)
-    await expect.poll(() => box.inputValue()).toBe('Never arrives: the hub refuses this one')
-    expect(await list(page).locator('.message', { hasText: 'Never arrives' }).count()).toBe(0)
-    await box.fill('')
+    expect(await box.inputValue()).toBe('')
+    await failed.getByRole('button', { name: 'Delete' }).click()
+    await expect.poll(() => list(page).locator('.message', { hasText: 'Never arrives' }).count()).toBe(0)
   } finally {
     release()
     await page.unroute('**/client/channels/*/messages')

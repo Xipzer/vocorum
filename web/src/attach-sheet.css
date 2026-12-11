@@ -5,8 +5,9 @@
    corners, the camera first; a ticked photo carries a 24pt disc 6pt inside its top right
    corner. The actions are a 68pt bar with 16pt corners that floats over the grid, each action
    68pt wide: a 24pt glyph over a 12pt label. Without the grid the sheet is the bar alone. */
-/* Its motion: the iPhone keyboard's 250ms on the app's sheet curve, or in the app the keyboard's
-   own clock. Where the keyboard lies over the page, in its place (`swap`) it has the keyboard's
+/* Its motion: the sheets' own (--sheet-move, --sheet-out, --sheet-ease: Discord's + drawer, measured),
+   or the keyboard's clock where the app's shell moves the window with the keyboard. Where the
+   keyboard lies over the page, in its place (`swap`) it has the keyboard's
    room at once and rises inside it, and when the keyboard comes back (`yielding`) it keeps the
    room and slides away under it. Otherwise (`lift`) it rises from below the screen, its room
    growing by a negative margin, so with no keyboard it lifts the box and in the app it takes the
@@ -14,8 +15,8 @@
    The room is a transition, so a turn taken halfway carries on from where it is. */
 .attach-sheet {
   --attach-h: calc(24px + 68px + max(16px, env(safe-area-inset-bottom) - 9px));
-  --attach-move: 250ms;
-  --attach-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --attach-move: var(--sheet-move);
+  --attach-ease: var(--sheet-ease);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -47,10 +48,17 @@
 .attach-sheet.held::after {
   transition: none;
 }
-/* In the app, whose shell moves the window with the keyboard, the sheet keeps the keyboard's clock. */
-html[data-kb] .attach-sheet {
+/* Going, on the sheets' way out. */
+.attach-sheet.leaving {
+  --attach-move: var(--sheet-out);
+  --attach-ease: var(--sheet-out-ease);
+}
+/* In the app, whose shell moves the window with the keyboard, the sheet keeps the keyboard's clock.
+   Where the keyboard lies over the page instead (data-kb-overlay) the box carries the sheet on the
+   sheets' own motion (keyboard.ts), and so does a drag's settling. */
+html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   --attach-move: var(--kb-duration, 250ms);
-  --attach-ease: var(--kb-curve, cubic-bezier(0.32, 0.72, 0, 1));
+  --attach-ease: var(--kb-curve, var(--sheet-ease));
 }
 /* Below the screen, with no room: the box where it rests with no sheet. Where the keyboard lies
    over the page (the iPhone app's overlay, `over`) the sheet stays like this for as long as it is
@@ -139,7 +147,7 @@ html[data-kb] .attach-sheet {
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--composer-fill), #fff 6%);
+  background: color-mix(in srgb, var(--composer-fill), rgb(var(--tint-rgb)) 6%);
 }
 .attach-tile img {
   display: block;
@@ -223,7 +231,7 @@ html[data-kb] .attach-sheet {
   margin-bottom: max(16px, env(safe-area-inset-bottom) - 9px);
   padding: 0 7px;
   border-radius: 16px;
-  background: color-mix(in srgb, var(--composer-fill), #fff 3%);
+  background: color-mix(in srgb, var(--composer-fill), rgb(var(--tint-rgb)) 3%);
 }
 .attach-bar button {
   flex: none;
@@ -397,7 +405,7 @@ html[data-kb] .attach-sheet {
 @media (max-width: 767px) {
   .composer .attach > svg {
     /* Turns as the sheet comes and goes, on its clock. */
-    transition: transform 250ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: transform var(--sheet-move) var(--sheet-ease);
   }
   .composer .attach.on > svg {
     transform: rotate(45deg) scale(1.1);
@@ -431,7 +439,7 @@ html[data-kb] .attach-sheet {
 @media (max-width: 767px) {
   .chat > .messages,
   .chat .messages {
-    transition: opacity 250ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition: opacity var(--sheet-move) var(--sheet-ease);
   }
   .chat:has(.footer > .attach-sheet:not(.leaving):not(.yielding)) .messages {
     opacity: 0.7;

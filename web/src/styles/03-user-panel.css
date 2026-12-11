@@ -64,7 +64,7 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  background: var(--bg-4);
+  background: var(--avatar-bg);
   color: var(--text-strong);
   font-weight: var(--fw-semibold);
   overflow: hidden;

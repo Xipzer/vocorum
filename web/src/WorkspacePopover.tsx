@@ -1,8 +1,8 @@
 // The Workspace: one of the thread's files at a time, in a popover over the chat. It never
-// takes a column: the chat, the channel list and Activity stay where they are under it.
+// takes a column: the chat and the channel list stay where they are under it.
 // Desktop sizes: Panel (anchored to the chat's right edge, clear of the message box, its left
-// edge dragged to resize, the width kept per kind on this device), Cover (over the chat and
-// Activity) and Full screen (the window; Escape steps back down). A phone has a bottom sheet at
+// edge dragged to resize, the width kept per kind on this device), Cover (over the chat)
+// and Full screen (the window; Escape steps back down). A phone has a bottom sheet at
 // 40%, 90% or the full height. It opens only from his click: the header's Workspace button or
 // "Open in Workspace" on a file. The address holds the item (`?w=<item>@<v>`).
 // What it lists: the pages and documents the thread's agent published (workspace-items.ts),
@@ -15,7 +15,7 @@ import { Icon, type IconName } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes } from './Media.tsx'
-import { drawn } from './perf.ts'
+import { drawn, listen } from './perf.ts'
 import { below, Sheet, type SheetSpec } from './Sheet.tsx'
 import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
@@ -79,7 +79,7 @@ function useAddress() {
   return value
 }
 
-// Where the chat, the message box and Activity are, followed as the window and they change.
+// Where the chat and the message box are, followed as the window and they change.
 type Room = { chat: DOMRect; top: number; box: number; cover: { left: number; right: number; top: number; bottom: number } }
 function useRoom(on: boolean) {
   const [room, setRoom] = useState<Room | null>(null)
@@ -94,8 +94,7 @@ function useRoom(on: boolean) {
       // The message box and the line above it: the Panel stops above both.
       const parts = [...chat.querySelectorAll<HTMLElement>(':scope .footer, :scope .footer > .status-line')].map((el) => el.getBoundingClientRect()).filter((b) => b.height > 0)
       const box = parts.length ? Math.min(...parts.map((b) => b.top)) : r.bottom
-      const activity = document.querySelector<HTMLElement>('.app > .activity-pane')?.getBoundingClientRect()
-      const next = { chat: r, top, box, cover: { left: r.left, top, bottom: r.bottom, right: Math.max(r.right, activity?.right ?? 0) } }
+      const next = { chat: r, top, box, cover: { left: r.left, top, bottom: r.bottom, right: r.right } }
       // Drawn again only when something moved.
       setRoom((was) => (was && JSON.stringify(was) === JSON.stringify(next) ? was : next))
     }
@@ -107,7 +106,7 @@ function useRoom(on: boolean) {
       const footer = chat.querySelector('.footer')
       if (footer) watch.observe(footer)
     }
-    // A new chat, a footer that comes or goes, Activity opening: read again.
+    // A new chat, or a footer that comes or goes: read again.
     const shape = new MutationObserver(read)
     const app = document.querySelector('.app')
     if (app) shape.observe(app, { childList: true })
@@ -289,14 +288,14 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
       if (to === 'close') onClose()
       else setSheetH(to)
     }
-    el.addEventListener('touchstart', start, { passive: true })
-    el.addEventListener('touchmove', move, { passive: false })
-    el.addEventListener('touchend', end)
+    const offStart = listen(el, 'touchstart', start, { passive: true })
+    const offMove = listen(el, 'touchmove', move, { passive: false })
+    const offEnd = listen(el, 'touchend', end)
     el.addEventListener('touchcancel', end)
     return () => {
-      el.removeEventListener('touchstart', start)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', end)
+      offStart()
+      offMove()
+      offEnd()
       el.removeEventListener('touchcancel', end)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

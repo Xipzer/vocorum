@@ -19,7 +19,7 @@ const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cach
   .map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((s) => fs.existsSync(s)) : undefined)
 
 type Seen = { phase: string; busy: string[]; live: number; bytes: number; events: string[] }
-type Rig = { mount: () => void; unmount: () => void; start: () => void; send: () => void; cancel: () => void; other: { start: () => void; cancel: () => void }; hold: () => void; open: () => void; unplug: () => void; read: () => Seen }
+type Rig = { mount: () => void; unmount: () => void; start: () => void; send: () => void; cancel: () => void; other: { start: () => void; cancel: () => void }; hold: () => void; open: () => void; unplug: () => void; read: () => Seen; finger: () => void; view: () => { phase: string; held: boolean; zone: string } }
 declare global {
   interface Window { rig: Rig }
 }
@@ -69,6 +69,17 @@ window.rig = {
   hold() { gate = new Promise((done) => { open = () => { gate = null; done() } }) },
   open: () => open(),
   unplug() { for (const stream of streams) for (const track of stream.getTracks()) { track.stop(); track.dispatchEvent(new Event('ended')) } },
+  // A mic a finger holds (CDP touches), its moves and lift to the recorder.
+  finger() {
+    const mic = document.createElement('div')
+    mic.id = 'mic'
+    mic.style.cssText = 'position:fixed;left:300px;top:500px;width:44px;height:44px;touch-action:none;background:#888'
+    mic.addEventListener('pointerdown', (e) => recorder.press(e))
+    mic.addEventListener('pointermove', (e) => recorder.move(e))
+    mic.addEventListener('pointerup', (e) => recorder.lift(e))
+    document.body.append(mic)
+  },
+  view: () => { const v = recorder.read(); return { phase: v.phase, held: v.held, zone: v.zone } },
   read: () => ({ phase: recorder.read().phase, busy: [...busy], live: streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length, bytes, events: [...events] }),
 }
 `
@@ -156,3 +167,24 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
   expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: ['recording'], live: 1 })
   expect(await page.evaluate(() => { window.rig.other.cancel(); return window.rig.read() })).toMatchObject(FREE)
 }, 60_000)
+
+test.skipIf(!executablePath)('a held finger has the lock and the bin from the hold itself, before the microphone opens, and the slide counts from its first point (item 39)', async () => {
+  await page.evaluate(() => { window.rig.mount(); window.rig.finger(); window.rig.hold() })
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  await touch('touchStart', 322, 522)
+  // Under the hold time: a tap so far, nothing shown.
+  expect(await page.evaluate(() => window.rig.view())).toMatchObject({ phase: 'starting', held: false })
+  // Held: the microphone still opening, the hold is shown.
+  await expect.poll(() => page.evaluate(() => window.rig.view()), WAIT).toMatchObject({ phase: 'starting', held: true, zone: 'hold' })
+  // Up onto the lock while it opens, and let go there: it records hands-free once it has opened.
+  for (const y of [510, 490, 470, 440]) await touch('touchMove', 322, y)
+  // Moves reach the page with its next frame.
+  await expect.poll(() => page.evaluate(() => window.rig.view()), WAIT).toMatchObject({ held: true, zone: 'lock' })
+  await touch('touchEnd', 322, 440)
+  await page.evaluate(() => window.rig.open())
+  await reaches('locked')
+  await page.evaluate(() => window.rig.cancel())
+  await reaches('idle')
+  await page.evaluate(() => { document.getElementById('mic')?.remove(); window.rig.unmount() })
+})

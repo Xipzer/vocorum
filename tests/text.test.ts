@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { topicText } from '../web/src/text.ts'
 
 test("a project channel's topic reads as its folder, not as the bot's tags", () => {
@@ -31,6 +31,29 @@ test('a one-line preview keeps list markers: typed numbers and bullets, items ru
   expect(plain('> 3. quoted')).toBe('3. quoted')
   expect(plain('## Plan\n-# small print\n> quote\n**bold** 2 * 3')).toBe('Plan small print quote bold 2 * 3')
   expect(plain('*just italic*')).toBe('just italic')
+})
+
+test('a page in a window that is not shown still tells the app it loaded', async () => {
+  const { atNextFrame } = await import('../web/src/fresh.ts')
+  vi.useFakeTimers()
+  try {
+    // A hidden window: frames never come. The app waits 20 s for the page's word before it gives the interface up.
+    let told = 0
+    atNextFrame(() => told++, () => {}, (cb, ms) => setTimeout(cb, ms))
+    vi.advanceTimersByTime(900)
+    expect(told).toBe(0)
+    vi.advanceTimersByTime(200)
+    expect(told).toBe(1)
+    // On screen the frame comes first, and the second does not tell it again.
+    let frames: (() => void)[] = []
+    told = 0
+    atNextFrame(() => told++, (cb) => frames.push(cb), (cb, ms) => setTimeout(cb, ms))
+    frames[0]!()
+    vi.advanceTimersByTime(2000)
+    expect(told).toBe(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('a page moves to a newer build only when that costs the person nothing', async () => {

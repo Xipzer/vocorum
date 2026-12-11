@@ -74,5 +74,36 @@
 
 /* A message on its way to the hub: dimmed, as on Discord, and not yet something to act on. */
 .message.sending { opacity: 0.5; pointer-events: none; }
+/* A send the hub refused (FailedSend in Chat.tsx): one red mark, which opens what can be done.
+   A computer says why beside it on one line that never wraps: the reason is cut short before the
+   actions are, at any width. */
+.send-failed { min-width: 0; }
+.send-failed-mark { border: 0; padding: 0; cursor: pointer; position: relative; }
+.send-failed-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.send-failed-why { color: var(--text-muted); }
+.send-failed-act { flex: none; margin-left: 4px; color: var(--danger-text); font-weight: var(--fw-semibold); text-decoration: none; }
+@media (min-width: 768px) {
+  .message.unsent { background: var(--send-failed-tint); }
+}
+/* A phone, as Discord's: the message as it is, its words dimmed as one on its way is, and the mark
+   alone beside it at the row's end, a finger's size to touch. No line of words: the reason and
+   the actions are in the sheet the mark, or a tap on the row, opens. */
+@media (max-width: 767px) {
+  .message.unsent { padding-right: var(--hit); }
+  .message.unsent :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
+  .message.unsent .send-failed { position: absolute; right: calc((var(--hit) - 16px) / 2); top: 50%; margin: -8px 0 0; }
+  .send-failed-text, .send-failed-act { display: none; }
+  .send-failed-mark::after { content: ''; position: absolute; inset: calc((16px - var(--hit)) / 2); }
+}
+/* A row kept on this device until the hub can be reached (SendState in Chat.tsx): dimmed as one on
+   its way, and under it a clock and "Waiting to send", calm, never red. What can be done with it
+   stands beside the line on a wide screen; on a phone it is in the row's sheet (a tap). */
+.message.waiting :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
+.send-waiting { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; color: var(--text-muted); font-size: 12px; line-height: 16px; }
+.send-waiting-act { margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
+.send-waiting-act:hover { color: var(--text); }
+@media (max-width: 767px) {
+  .send-waiting-act { display: none; }
+}
 /* A voice note on its way plays from the recording on this device. */
 .message.sending .voice-message { pointer-events: auto; }

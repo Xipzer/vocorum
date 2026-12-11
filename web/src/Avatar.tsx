@@ -1,17 +1,79 @@
 // A user's picture from the hub (/client/avatars/:id), or their initial when there is none.
-// `version` is the user's avatar hash: a new one refetches. Without one (pictures set
-// before the hub kept hashes) it still tries, and falls back to the initial on a 404.
+// One source for every surface: the picture's version is the user's avatar hash as the hub's
+// state has it now (a new one refetches), so a picture set once, here or brought over from
+// Discord, shows the same in the member list, messages, the user panel, profiles, mentions and
+// DMs. `version` is only for a user the state does not list. Without a hash (pictures set before
+// the hub kept hashes) it still tries, and falls back to the initial on a 404; the hub saying the
+// user changed (their picture arrived) asks again.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { dmName, dmUser, useStore } from './store.ts'
-import type { Channel } from './api.ts'
+import { dmName, dmUser, userById, useStore } from './store.ts'
+import type { Channel, HubState } from './api.ts'
+import { machineBotId } from './scope.ts'
 
-// Pictures that 404'd, so they show initials without asking again. Cleared on reconnect:
-// a request that failed while the hub restarted deserves another go.
-const missing = new Set<string>()
+// Pictures the hub said are not there (404), or that would not load however often they were asked
+// for, by user, so they show initials without asking again. Cleared on reconnect (a request that
+// failed while the hub restarted deserves another go), and for one user when the hub says that
+// user changed.
+const missing = new Map<string, Set<string>>()
+const asked = new Map<string, number>()
+const missingListeners = new Set<() => void>()
+const tell = () => {
+  for (const l of missingListeners) l()
+}
 export function forgetMissingImages() {
   missing.clear()
+  blips.clear()
+  tell()
 }
+/** The hub says this user changed: a picture that was not there may be now. */
+export function forgetPicture(id: string) {
+  if (!missing.has(id)) return
+  for (const src of missing.get(id)!) blips.delete(src)
+  missing.delete(id)
+  asked.set(id, (asked.get(id) ?? 0) + 1)
+  tell()
+}
+
+// A picture that would not load is not yet a picture that is not there: only the hub's 404 says
+// that. Anything else (the hub restarting under a deploy, a proxy's 502, a dropped request, a
+// window waking from sleep) left the letter in its place everywhere that picture shows, the user
+// panel and every message of his, until the app reconnected, which a short blip never makes it do.
+// So a failure is asked about once: a 404 is remembered as no picture; anything else tries again a
+// little later, every place at once, waiting longer each time. Both have an end. The check takes
+// the answer's status and lets its body go: left unread, the request stayed open for as long as
+// the page lived. And the tries are these four: a picture that still will not load after them is
+// remembered as a 404 is, until the app reconnects or the hub says the user changed.
+const AGAIN_MS = [2_000, 5_000, 15_000, 60_000]
+const settling = new Set<string>()
+const blips = new Map<string, number>()
+async function settle(id: string, src: string) {
+  if (settling.has(src)) return
+  settling.add(src)
+  let gone = false
+  try {
+    const answer = await fetch(src, { cache: 'no-store', credentials: 'same-origin' })
+    gone = answer.status === 404
+    void answer.body?.cancel().catch(() => {})
+  } catch {}
+  const n = blips.get(src) ?? 0
+  if (gone || n >= AGAIN_MS.length) {
+    settling.delete(src)
+    missing.set(id, (missing.get(id) ?? new Set()).add(src))
+    return tell()
+  }
+  blips.set(src, n + 1)
+  window.setTimeout(() => {
+    settling.delete(src)
+    asked.set(id, (asked.get(id) ?? 0) + 1)
+    tell()
+  }, AGAIN_MS[n])
+}
+const useAsked = (id: string) =>
+  useSyncExternalStore(
+    (l) => (missingListeners.add(l), () => missingListeners.delete(l)),
+    () => `${asked.get(id) ?? 0}:${missing.get(id)?.size ?? 0}`,
+  )
 
 // Pictures an edition has for a user itself (on this device only), used before the hub's.
 const known = new Map<string, string>()
@@ -28,9 +90,28 @@ const useKnownPicture = (id: string) =>
     () => known.get(id) ?? null,
   )
 
-export function Avatar({ id, name, size, version, src: override }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; src?: string | null }) {
+/** The hub's address of a user's picture at a version (the user's avatar hash). */
+export const avatarSrc = (id: string, version: string | null | undefined) => `/client/avatars/${id}${version ? `?v=${version}` : ''}`
+
+/** A machine's picture wherever it shows (its messages, the member list, a profile, a DM): its
+ *  own icon, else the picture of its own Discord bot (machine_bots), else none. */
+export function machinePicture(state: HubState | null | undefined, machine: string | null | undefined): string | null {
+  if (!state || !machine) return null
+  const icon = machineIcon(state.machine_icons, machine, 'avatar')
+  if (icon) return icon
+  const ownId = machineBotId(state, machine)
+  const own = ownId ? userById(state.users, ownId) : undefined
+  return own?.avatar ? avatarSrc(own.id, own.avatar) : null
+}
+
+/** `machine`: a bot's picture as that machine (machinePicture), where it has one. */
+export function Avatar({ id, name, size, version, src: given, machine }: { id: string; name: string; size: 'inline' | 'panel'; version?: string | null; src?: string | null; machine?: string | null }) {
+  const pictured = useStore((d) => machinePicture(d.state, machine))
+  const override = given ?? pictured
   const mine = useKnownPicture(id)
-  const src = override ?? mine ?? `/client/avatars/${id}${version ? `?v=${version}` : ''}`
+  const listed = useStore((d) => (d.state ? userById(d.state.users, id)?.avatar : undefined))
+  const again = useAsked(id)
+  const src = override ?? mine ?? avatarSrc(id, listed !== undefined ? listed : version)
   const [failed, setFailed] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -44,8 +125,10 @@ export function Avatar({ id, name, size, version, src: override }: { id: string;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online])
-  if (failed === src || missing.has(src)) return <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
-  const url = retry > 1 ? `${src}${src.includes('?') ? '&' : '?'}r=${retry}` : src
+  if (failed === `${src}#${again}` || missing.get(id)?.has(src)) return <span className={`avatar ${size}`}>{name.slice(0, 1).toUpperCase()}</span>
+  // Asked again (back online, or the hub said the user changed): past the browser's memory of it.
+  const n = retry + (asked.get(id) ?? 0)
+  const url = n > 1 || asked.has(id) ? `${src}${src.includes('?') ? '&' : '?'}r=${n}` : src
   return (
     <img
       className={`avatar ${size}${loaded ? '' : ' loading'}`}
@@ -53,10 +136,13 @@ export function Avatar({ id, name, size, version, src: override }: { id: string;
       alt=""
       decoding="async"
       loading={size === 'inline' ? 'lazy' : 'eager'}
-      onLoad={() => setLoaded(true)}
+      onLoad={() => {
+        blips.delete(src)
+        setLoaded(true)
+      }}
       onError={() => {
-        missing.add(src)
-        setFailed(src)
+        setFailed(`${src}#${again}`)
+        void settle(id, src)
       }}
     />
   )
@@ -76,6 +162,6 @@ export function DmAvatar({ channel, size }: { channel: Channel; size: 'inline' |
   const me = state?.me.id ?? ''
   const user = dmUser(channel, me)
   const name = dmName(channel, me)
-  if (channel.machine) return <Avatar id={user?.id ?? channel.id} name={name} size={size} src={machineIcon(state?.machine_icons, channel.machine, 'avatar') ?? undefined} version={user?.avatar} />
+  if (channel.machine) return <Avatar id={user?.id ?? channel.id} name={name} size={size} machine={channel.machine} version={user?.avatar} />
   return <Avatar id={user?.id ?? channel.id} name={name} size={size} version={user?.avatar} />
 }

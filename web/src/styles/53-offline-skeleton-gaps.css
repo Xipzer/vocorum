@@ -16,7 +16,7 @@
    text bars and now and then an attachment block, in a flat grey that breathes gently. */
 .history-skeleton { padding-bottom: 16px; }
 .skeleton-message { position: relative; display: flex; flex-direction: column; gap: 8px; margin-top: 16px; padding: 2px 16px 2px var(--gutter); max-width: none; }
-.skeleton-message > i { display: block; background: var(--skeleton, rgb(255 255 255 / 0.06)); }
+.skeleton-message > i { display: block; background: var(--skeleton, rgb(var(--tint-rgb) / 0.06)); }
 .skeleton-avatar { position: absolute; left: 16px; top: 2px; width: 40px; height: 40px; border-radius: 50%; }
 .skeleton-bar { height: 14px; max-width: 480px; border-radius: 7px; }
 .skeleton-bar.name { height: 16px; border-radius: 8px; margin-top: 2px; }
@@ -24,7 +24,7 @@
 /* The whole skeleton breathes as one: each bar with its own animation was sixteen layers to make
    and fade while the chat was opening. Nothing else is in it, so it looks the same. */
 @media (prefers-reduced-motion: no-preference) {
-  .history-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; }
+  .history-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
   @keyframes skeleton-breathe { 50% { opacity: 0.55; } }
 }
 /* Discord's gap after a wake: the messages between two loaded stretches, loaded on request. */
@@ -74,3 +74,140 @@ html:has(.settings-layer:not(.phone, .dialog)) .offline-notice:not(.share-again)
   color: var(--accent-ink);
 }
 
+/* "Can't reach the hub" at launch (HubUnreachable.tsx): the sign-in card, as one layer over the
+   window, so that when the hub answers it can fade into the app drawn under it with nothing moving. */
+.hub-unreachable {
+  position: fixed;
+  inset: var(--window-top, 0px) 0 0;
+  z-index: 900;
+  height: auto;
+}
+.login-card .login-head p.retry-status {
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+/* The ring over the title: a thin track, the time to the next try on it in the accent, the seconds
+   in its middle. Each second's stretch is one short animation from where the second starts to
+   where it ends (the circle is made again each second, with both ends given), so the ring follows
+   the clock that makes the try and never runs on by itself. With reduced motion, or while the
+   window is not the one in use, it steps once a second instead. */
+.retry-ring {
+  position: relative;
+  display: block;
+  width: var(--retry-ring);
+  height: var(--retry-ring);
+  margin: 0 auto var(--retry-ring-gap);
+}
+.retry-ring svg {
+  position: absolute;
+  inset: 0;
+}
+/* The ring's parts turn about their own box, whatever size the ring is drawn at: its line starts
+   at the top (a circle's starts at its right). */
+.retry-ring :is(.left, .whole, .turn) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.retry-ring :is(.left, .whole) {
+  transform: rotate(-90deg);
+}
+.retry-ring circle,
+.retry-ring path {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke: var(--accent);
+}
+.retry-ring .track {
+  stroke: var(--line-raised);
+}
+.retry-ring .left {
+  stroke-dashoffset: var(--from);
+}
+.retry-ring .num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: var(--fw-semibold) var(--fs-small) / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+/* A try is out: a short arc, a sixth of the ring, turns. */
+.retry-ring .turn {
+  stroke-dasharray: 17 83;
+}
+/* The hub answered: the words, which no longer hold, go, and the card's frame with them; the ring
+   completes and a tick is drawn in it; then the whole layer fades into the app under it. A little over half a second together; with reduced
+   motion the times are 0 and it is gone at once. */
+.retry-ring .tick {
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+}
+.hub-unreachable.back {
+  pointer-events: none;
+  animation: hub-card-out var(--move) var(--ease-out) calc(var(--move) + var(--fast)) both;
+}
+.hub-unreachable.back :is(h1, p, .button) {
+  animation: hub-card-out var(--fast) linear both;
+}
+.hub-unreachable.back .login-card {
+  animation: hub-frame-out var(--fast) linear both;
+}
+@keyframes hub-frame-out {
+  to {
+    background-color: transparent;
+    border-color: transparent;
+  }
+}
+@keyframes hub-card-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .retry-ring .left {
+    animation: retry-drain 1s linear both;
+  }
+  html[data-still] .retry-ring .left {
+    animation: none;
+  }
+  .retry-ring .turn {
+    animation: retry-turn 0.8s linear infinite; animation-play-state: var(--ambient, running);
+  }
+  .retry-ring .whole {
+    animation: retry-whole var(--move) var(--ease-out) both;
+  }
+  .retry-ring .tick {
+    animation: retry-tick var(--move) var(--ease-out) var(--fast) both;
+  }
+  @keyframes retry-drain {
+    from {
+      stroke-dashoffset: var(--from);
+    }
+    to {
+      stroke-dashoffset: var(--to);
+    }
+  }
+  @keyframes retry-turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @keyframes retry-whole {
+    from {
+      stroke-dashoffset: 100;
+    }
+  }
+  @keyframes retry-tick {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+/* The Reduce motion switch (52-accessibility.css) shortens every animation to nothing, which would
+   leave the ring at each second's end: it steps from the second's start instead, as above. */
+html[data-motion='reduce'] .retry-ring :is(.left, .turn, .whole, .tick) {
+  animation: none;
+}

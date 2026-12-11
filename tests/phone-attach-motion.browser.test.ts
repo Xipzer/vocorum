@@ -175,7 +175,8 @@ test.skipIf(!ready)('with the keyboard up, the sheet takes its place and gives i
     // And by the X, the same.
     await plus(page).tap()
     await sheet(page).waitFor()
-    await page.waitForTimeout(300)
+    // Once it has come to rest (--sheet-move, 440 ms).
+    await page.waitForTimeout(600)
     seen = await track(page, () => plus(page).tap())
     await sheet(page).waitFor({ state: 'detached' })
     expect(seen.every((y) => y >= above && y <= low)).toBe(true)
@@ -205,7 +206,7 @@ test.skipIf(!ready)('with no keyboard, the box rides up on the sheet and down wi
     expect(at.slice(1).every((y, i) => y <= at[i]!)).toBe(true)
     // The page itself never scrolls while the sheet is below the screen.
     expect(await page.evaluate(() => [document.scrollingElement!.scrollTop, document.scrollingElement!.scrollHeight <= innerHeight])).toEqual([0, true])
-    expect(await plus(page).evaluate((el) => getComputedStyle(el.querySelector('svg')!).transitionDuration)).toBe('0.25s')
+    expect(await plus(page).evaluate((el) => getComputedStyle(el.querySelector('svg')!).transitionDuration)).toBe('0.44s')
     // Going (Escape here), the box comes down the same way and the sheet goes once it has.
     seen = await track(page, () => page.keyboard.press('Escape'))
     await sheet(page).waitFor({ state: 'detached' })

@@ -122,7 +122,8 @@ export const forever = (until: number) => until > Date.now() + 365 * 24 * HOUR
 const mutedUntil = (t: number) => `Muted ${forever(t) ? 'until you turn it back on' : `until ${new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`}`
 
 // A place people set notifications for, in the word the menus use.
-const kindOf = (c: Channel) => (c.type === -1 ? 'server' : c.type === 4 ? 'category' : THREAD_TYPES.has(c.type) ? 'thread' : 'channel')
+// A direct message is a conversation, in Discord's words (Mute Conversation).
+const kindOf = (c: Channel) => (c.type === -1 ? 'server' : c.type === 4 ? 'category' : THREAD_TYPES.has(c.type) ? 'thread' : c.type === 1 || c.type === 3 ? 'conversation' : 'channel')
 const MUTES: Array<[string, number]> = [...Object.entries(MUTE_FOR).map(([d, ms]): [string, number] => [`For ${d}`, ms]), ['Until I turn it back on', FOREVER]]
 
 type Setter = (body: { level?: NotifyLevel | null; muted_until?: number | null }) => void

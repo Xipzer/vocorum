@@ -578,7 +578,8 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
     expect(Math.round(footerBox.x - chatBox.x)).toBe(8)
     expect(Math.round(chatBox.x + chatBox.width - footerBox.x - footerBox.width)).toBe(8)
     // Inside: the panel's content starts and ends 14px from its outer edge. The composer's + and
-    // last icon are centred 28px from its edges, as in Discord (17px to a 22px glyph), the same on both sides.
+    // last icon are centred 29px from its edges (18px to a 22px glyph), the same on both sides and
+    // as far as from its top and bottom (his item 41: one inset all round; Discord's sides are 28).
     const inset = async (outer: string, first: string, last: string) => {
       const o = (await page.locator(outer).boundingBox())!
       const a = (await page.locator(first).first().boundingBox())!
@@ -586,7 +587,7 @@ test.skipIf(!ready)('columns: drag the channel list wider, fold it by dragging p
       return [Math.round(a.x - o.x), Math.round(o.x + o.width - b.x - b.width)]
     }
     expect(await inset('.user-panel', '.user-panel .avatar', '.user-panel > .services-button > svg')).toEqual([14, 14])
-    expect(await inset('.footer', '.composer .attach svg', '.composer .mic svg')).toEqual([17, 17])
+    expect(await inset('.footer', '.composer .attach svg', '.composer .mic svg')).toEqual([18, 18])
   }
   await drag(96)
   expect(await width()).toBe(start + 96)
@@ -1517,11 +1518,11 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
   }
   try {
     await command('accounts')
-    const receipt = screen.locator('.private-reply', { hasText: '/accounts' })
+    const receipt = screen.locator('.private-reply', { has: screen.locator('.used-command', { hasText: /^accounts$/ }) })
     await receipt.getByText('Only you can see this').waitFor()
     expect(await hub.twin.prisma.message.count({ where: { channelId, content: { contains: 'Accounts are refreshed' } } })).toBe(0)
     await command('model')
-    const prompt = screen.locator('.message', { has: screen.locator('.used-command', { hasText: '/model' }) })
+    const prompt = screen.locator('.message', { has: screen.locator('.used-command', { hasText: /^model$/ }) })
     const next = prompt.getByRole('button', { name: 'Select a model' })
     await next.waitFor()
     const row = await prompt.getAttribute('id')
@@ -2049,12 +2050,12 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
   await page.keyboard.press('Escape')
 }, 60_000)
 
-test.skipIf(!ready)('one chat at a time: switching channels with a thread\'s Services panel open leaves no stale chat behind', async () => {
+test.skipIf(!ready)('one chat at a time: switching channels with the Services panel open on a thread leaves no stale chat behind', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const rows = page.locator('.sidebar .channel')
   await rows.filter({ hasText: 'Fix footer on short turns' }).click()
   await page.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
-  await page.locator('.chat-header button[aria-label^="Services"]').click()
+  await page.locator('.user-panel > .services-button').click()
   await page.locator('.side-panel').first().waitFor()
   await rows.filter({ hasText: '#general' }).click()
   await page.locator('.chat-title', { hasText: 'general' }).waitFor()

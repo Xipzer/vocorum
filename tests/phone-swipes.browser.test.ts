@@ -201,7 +201,7 @@ test.skipIf(!ready)('swipe left: the member list follows the finger in from the 
   await f.to([40, Y], { steps: 4, ms: 400 })
   await f.lift()
   // It settles on the same curve as a chat pushed over the list.
-  expect(await page.evaluate((sel) => document.querySelector(sel)!.getAnimations().map((a) => [a.effect!.getComputedTiming().duration, a.effect!.getComputedTiming().easing]), members)).toEqual([[350, 'cubic-bezier(0.32, 0.72, 0, 1)']])
+  expect(await page.evaluate((sel) => document.querySelector(sel)!.getAnimations().map((a) => [a.effect!.getComputedTiming().duration, a.effect!.getComputedTiming().easing]), members)).toEqual([[180, 'cubic-bezier(0.25, 0, 0.3, 1)']])
   await settled(page)
   expect((await box(page, members))!.x).toBe(0)
   // At rest neither wears anything from the swipe.
@@ -250,6 +250,38 @@ test.skipIf(!ready)('swipe right still goes back to the list, and neither swipe 
   await page.context().close()
 })
 
+test.skipIf(!ready)('a flick back: the chat leaves at the finger\'s speed and slows into place, one motion with no step (item 40b)', async () => {
+  const page = await phone()
+  // The flick in the page itself, on its own clock: 6 px every 4 ms (1.5 px/ms) from the left edge,
+  // let go, then where the chat is at every frame until it has gone.
+  const rows = await page.evaluate(async (y) => {
+    const chat = () => document.querySelector('.app > .chat')!
+    const target = document.elementFromPoint(30, y)!
+    const send = (type: string, x: number) => {
+      const t = new Touch({ identifier: 1, target, clientX: x, clientY: y })
+      const on = type === 'touchend' ? [] : [t]
+      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: on, targetTouches: on, changedTouches: [t] }))
+    }
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    send('touchstart', 30)
+    let x = 30
+    for (let i = 0; i < 20; i++) { await wait(4); x += 6; send('touchmove', x) }
+    const leftAt = chat().getBoundingClientRect().x
+    send('touchend', x)
+    const seen: number[] = [leftAt]
+    const t0 = performance.now()
+    await new Promise<void>((done) => { const tick = () => { seen.push(chat().getBoundingClientRect().x); if (performance.now() - t0 < 400 && seen.at(-1)! < innerWidth - 1) requestAnimationFrame(tick); else done() }; requestAnimationFrame(tick) })
+    return seen
+  }, Y)
+  // Off it goes, every frame further than the last, and the first frames as fast as the finger
+  // (1.5 px/ms is 25 px a frame): no frames standing still after the let-go.
+  const steps = rows.slice(1).map((x, i) => x - rows[i]!)
+  expect(steps.slice(0, 3).every((d) => d >= 12), `first steps ${steps.slice(0, 3).map(Math.round)}`).toBe(true)
+  expect(steps.slice(0, -1).every((d) => d > 0), `steps ${steps.map(Math.round)}`).toBe(true)
+  await page.locator('.sidebar.open').waitFor()
+  await page.context().close()
+})
+
 test.skipIf(!ready)('reduced motion: nothing follows the finger, the list just opens and closes', async () => {
   const page = await phone(true)
   const f = await finger(page, [320, Y])
@@ -294,7 +326,7 @@ async function frames(page: Page, act: () => Promise<unknown>) {
 test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off, as iOS and the swipe do', async () => {
   const page = await phone()
   const w = 390
-  // Back: the chat slides off to the right over the list, which rises from 30% to the left.
+  // Back: the chat slides off to the right over the list, which stays where it is, as Discord's.
   await slides(page)
   await page.locator('.chat-header .menu').tap()
   await rest(page)
@@ -303,12 +335,12 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   expect(mid.length, 'points with the chat on its way out').toBeGreaterThan(3)
   for (const { list, chat, top } of mid) {
     expect(top).toBe('chat')
-    // The list moves a third as far, from -30% to 0.
-    expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+    // The list beneath stays still (Discord's films, 9 Dec): only the chat moves.
+    expect(Math.abs(list)).toBeLessThanOrEqual(2)
   }
   expect([Math.round((await box(page, '.sidebar'))!.x), Math.round((await box(page, '.app > .chat'))!.x)]).toEqual([0, 0])
-  expect(pop.duration).toBeGreaterThan(250)
-  expect(pop.duration).toBeLessThan(700)
+  expect(pop.duration).toBeGreaterThan(120)
+  expect(pop.duration).toBeLessThan(500)
   await page.screenshot({ path: path.join(shots, 'nav-popped.png') })
   // A row: the chat comes in from the right and the list drifts left beneath it.
   await page.locator('.sidebar .channel', { hasText: 'swipes' }).first().tap()
@@ -319,10 +351,10 @@ test.skipIf(!ready)('a row pushes its chat in over the list and Back pops it off
   expect(coming.length, 'points with the chat on its way in').toBeGreaterThan(3)
   for (const { list, chat, top } of coming) {
     expect(top).toBe('chat')
-    expect(Math.abs(list - (chat / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+    expect(Math.abs(list)).toBeLessThanOrEqual(2)
   }
-  expect(push.duration).toBeGreaterThan(250)
-  expect(push.duration).toBeLessThan(700)
+  expect(push.duration).toBeGreaterThan(120)
+  expect(push.duration).toBeLessThan(500)
   expect(await page.evaluate(() => [document.querySelector('.sidebar.open'), document.documentElement.dataset['stack'], getComputedStyle(document.querySelector('.app > .chat')!).transform])).toEqual([null, undefined, 'none'])
   // A swipe back let go half way finishes on the same curve, from where it was.
   const f = await finger(page, [40, Y])
@@ -431,7 +463,7 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   const sliding = pushed.points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < w - 20)
   expect(sliding.length, 'points with Search on its way in').toBeGreaterThan(3)
   // The chat beneath drifts a third as far the other way.
-  for (const { panelX, chat } of sliding) expect(Math.abs(chat - (panelX! / w - 1) * 0.3 * w)).toBeLessThanOrEqual(2)
+  for (const { chat } of sliding) expect(Math.abs(chat)).toBeLessThanOrEqual(2)
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   expect(await still()).toEqual([null, null, 0])
@@ -442,6 +474,7 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   expect(await page.evaluate(() => { const s = document.querySelector<HTMLElement>('.app > .chat')!; return [s.style.boxShadow, getComputedStyle(s).filter, getComputedStyle(s).transform] })).toEqual(['', 'none', 'none'])
   // Threads is a modal: up from the bottom, the chat stays put.
   await page.locator('.chat-header .chat-title').tap()
+  await page.getByRole('button', { name: 'More options' }).tap()
   await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().waitFor()
   await rest(page)
   await slides(page)
@@ -465,8 +498,8 @@ test.skipIf(!ready)('swipe right on a panel with Back: it follows the finger off
   const f = await finger(page, [60, 600])
   await f.to([260, 600])
   await expect.poll(async () => Math.round((await box(page, '.side-panel'))?.x ?? -1)).toBe(200)
-  // The chat comes up from beneath, as it does under the list.
-  expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(Math.round((200 / 390 - 1) * 0.3 * 390))
+  // The chat beneath stays still, as it does under the list.
+  expect(Math.round((await box(page, '.app > .chat'))!.x)).toBe(0)
   await page.screenshot({ path: path.join(shots, 'swipe-panel-mid.png') })
   await f.lift()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
@@ -488,7 +521,7 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   const f = await finger(page, [340, 500])
   await f.to([140, 500])
   await expect.poll(async () => Math.round((await box(page, '.app > .chat'))!.x)).toBe(190)
-  expect(Math.round((await box(page, '.sidebar'))!.x)).toBe(Math.round((190 / 390 - 1) * 0.3 * 390))
+  expect(Math.round((await box(page, '.sidebar'))!.x)).toBe(0)
   await page.screenshot({ path: path.join(shots, 'swipe-list-mid.png') })
   // Let go: the slide sets off with the page as it was; the list is said gone only once the
   // slide is over (said at once, the page was drawn again first and the slide's first frame
@@ -514,7 +547,7 @@ test.skipIf(!ready)('swipe left on the list brings the chat back in from the rig
   await page.context().close()
 })
 
-test.skipIf(!ready)('a panel opened from the list (Scheduled from the user panel) pushes over the list, which drifts beneath it, and a swipe takes it off', async () => {
+test.skipIf(!ready)('a panel opened from the list (Scheduled from the user panel) pushes over the list, which lies still beneath it, and a swipe takes it off', async () => {
   const page = await phone()
   await page.locator('.chat-header .menu').tap()
   await page.locator('.sidebar.open').waitFor()
@@ -526,7 +559,7 @@ test.skipIf(!ready)('a panel opened from the list (Scheduled from the user panel
   expect([Math.round((await box(page, '.side-panel'))!.x), Math.round((await box(page, '.sidebar'))!.x)]).toEqual([0, 0])
   const mid = slideOf(await slides(page), 'panel').points.filter((r) => r.panelX !== null && r.panelX > 20 && r.panelX < 370)
   expect(mid.length, 'points with the panel on its way in').toBeGreaterThan(3)
-  for (const { panelX, list } of mid) expect(Math.abs(list - (panelX! / 390 - 1) * 0.3 * 390)).toBeLessThanOrEqual(2)
+  for (const { list } of mid) expect(Math.abs(list)).toBeLessThanOrEqual(2)
   // A swipe right takes it off again, back to the list.
   await drag(page, [60, 600], [300, 600])
   await page.locator('.side-panel').waitFor({ state: 'detached' })
@@ -539,6 +572,7 @@ test.skipIf(!ready)('Threads on a phone follows its header down: far enough and 
   const page = await phone()
   const open = async () => {
     await page.locator('.chat-header .chat-title').tap()
+    await page.getByRole('button', { name: 'More options' }).tap()
     await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().waitFor()
     await rest(page)
     await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
@@ -639,6 +673,47 @@ test.skipIf(!ready)('viewer: a zoomed picture pans instead of closing', async ()
   await page.waitForTimeout(300)
   expect(await page.locator('.lightbox').count()).toBe(1)
   expect(await page.locator('.lightbox-stage').evaluate((el) => getComputedStyle(el).translate)).toBe('none')
+  await page.context().close()
+})
+
+test.skipIf(!ready)('viewer: two fingers zoom the picture and not the page; one finger then moves it, not closes it; pinched in below its fit it springs back', async () => {
+  const page = await viewer()
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: string, pts: [number, number][]) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) })
+  // The viewer refuses the page's own zoom.
+  expect(await page.locator('.lightbox').evaluate((el) => getComputedStyle(el).touchAction)).toBe('pan-x pan-y')
+  const pic = page.locator('.lightbox-stage img')
+  const before = (await pic.boundingBox())!
+  const cx = before.x + before.width / 2, cy = before.y + before.height / 2
+  await touch('touchStart', [[cx - 30, cy], [cx + 30, cy]])
+  await page.waitForTimeout(150)
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [[cx - 30 - i * 15, cy], [cx + 30 + i * 15, cy]])
+  await touch('touchEnd', [])
+  await page.waitForTimeout(350)
+  const zoomed = (await pic.boundingBox())!
+  expect(zoomed.width / before.width).toBeCloseTo(4, 1)
+  // The point between the fingers stayed between them.
+  expect(Math.abs(zoomed.x + zoomed.width / 2 - cx)).toBeLessThan(2)
+  expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1)
+  // Held for a while, a pinch is still not a long press: no picture menu.
+  expect(await page.locator('.sheet-layer').count()).toBe(0)
+  // One finger moves the zoomed picture (no swipe to the next, no throw); the viewer stays. Down,
+  // it stays within its own edges: a picture no taller than the screen stays centred.
+  await touch('touchStart', [[cx, cy]])
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [[cx + i * 30, cy + i * 30]])
+  await touch('touchEnd', [])
+  await page.waitForTimeout(350)
+  expect(await page.locator('.lightbox').count()).toBe(1)
+  const moved = (await pic.boundingBox())!
+  expect(Math.abs(moved.x - zoomed.x - 180)).toBeLessThan(2)
+  if (moved.height <= 844) expect(Math.round(moved.y + moved.height / 2)).toBe(422)
+  // Pinched in past its fit, it comes back to it.
+  await touch('touchStart', [[cx - 150, cy], [cx + 150, cy]])
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [[cx - 150 + i * 24, cy], [cx + 150 - i * 24, cy]])
+  await touch('touchEnd', [])
+  await page.waitForTimeout(400)
+  const back = (await pic.boundingBox())!
+  expect([Math.round(back.width), Math.round(back.x)]).toEqual([Math.round(before.width), Math.round(before.x)])
   await page.context().close()
 })
 

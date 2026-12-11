@@ -198,7 +198,7 @@
     right: 0;
     margin: 0;
     text-align: center;
-    color: var(--text-strong);
+    color: var(--on-scrim);
     font: var(--fw-semibold) var(--fs-body) / 20px var(--font);
   }
 }

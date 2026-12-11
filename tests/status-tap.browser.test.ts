@@ -150,6 +150,7 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.side-panel .panel-back').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   await page.locator('.chat-header .chat-title').tap()
+  await page.getByRole('button', { name: 'More options' }).tap()
   await page.locator('.sheet-layer button', { hasText: 'Threads' }).first().tap()
   await page.locator('.side-panel', { hasText: 'Thread 15' }).waitFor()
   await probe(page, '.side-panel', 'threads')

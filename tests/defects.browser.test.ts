@@ -190,7 +190,8 @@ test.skipIf(!ready)('a hub that is slow to answer at launch shows "can\'t reach 
   await shot(p, 'launch-slow-hub-390.png')
   release()
   await p.locator('.sidebar').first().waitFor({ timeout: 10_000 })
-  expect(await p.getByText("Can't reach the hub").count()).toBe(0)
+  // The card fades into the page under it (HubUnreachable.tsx): gone within a second.
+  await p.getByText("Can't reach the hub").waitFor({ state: 'detached', timeout: 1_000 })
   await p.close()
 }, 30_000)
 

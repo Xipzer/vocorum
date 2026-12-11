@@ -159,6 +159,7 @@ test.skipIf(!ready)('phone: a sheet, a panel and settings take the keyboard down
   // The chat's sheet.
   await type(page)
   await page.locator('.chat-header .chat-title').tap()
+  await page.getByRole('button', { name: 'More options' }).tap()
   await page.locator('.sheet').first().waitFor()
   expect(await field(page), 'a sheet').toBe(null)
   // A panel chosen from it, with the box holding the focus again as the sheet goes.

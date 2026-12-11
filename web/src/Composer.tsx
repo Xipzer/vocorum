@@ -13,12 +13,14 @@ import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
-import { Avatar, machineIcon } from './Avatar.tsx'
+import { Avatar } from './Avatar.tsx'
 import { matchCommands } from './command-match.ts'
-import { loadFiles, loadVoice, saveFiles, saveVoice, type VoiceDraft } from './voiceDraft.ts'
+import { loadFiles, saveFiles, voiceKey as voiceKeyOf, type VoiceDraft } from './voiceDraft.ts'
+import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, newVoice, onVoiceOutcome, useVoiceNote } from './voice-outbox.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
+import { sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
@@ -36,10 +38,11 @@ import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardUp, settleKeyboard, softKeyboardUp } from './keyboard.ts'
 import { useLayer } from './layers.ts'
-import { levelByte, waveformOf } from './waveform.ts'
+import { levelByte } from './waveform.ts'
 import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
+import { listen } from './perf.ts'
 
 type Upload = DraftFile
 
@@ -50,6 +53,25 @@ const quiet = (text: string) => (SILENT_PREFIX.test(text) ? { body: text.replace
 
 const reply = (id: string, ping: boolean) => ({ message_reference: { message_id: id }, allowed_mentions: { replied_user: ping } })
 const extension = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? '').toUpperCase()
+
+// While a file waits for the hub, its timer's next try counted down: a file that only goes when
+// the connection returns has no time to show (draft.ts sets retryAt with the timer itself).
+function RetryIn({ at, short }: { at?: number; short?: boolean }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!at) return
+    setNow(Date.now())
+    const tick = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(tick)
+  }, [at])
+  if (!at) return null
+  const s = Math.ceil((at - now) / 1000)
+  return (
+    <span className="upload-retry-in num" role="timer" aria-live="off">
+      {s > 0 ? (short ? `${s}s` : `Trying again in ${s}s`) : short ? '…' : 'Trying again…'}
+    </span>
+  )
+}
 
 function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
   const busy = uploading(upload)
@@ -63,6 +85,7 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
           <div className="upload-waiting" role="status">
             <Icon name="clock" size={24} />
             <span>Waiting for connection</span>
+            <RetryIn at={upload.retryAt} />
             <button className="button" onClick={onRetry}>
               Retry
             </button>
@@ -193,6 +216,7 @@ function UploadThumb({ upload, leaving, onOpen, onRetry, onRemove }: { upload: U
           <span className="upload-thumb-mark">
             <Icon name="clock" size={20} />
             <span className="upload-thumb-retry">Waiting</span>
+            <RetryIn at={upload.retryAt} short />
           </span>
         ) : upload.spoiler ? (
           <span className="upload-thumb-mark" aria-label="Spoiler">
@@ -679,20 +703,6 @@ function Padlock({ open }: { open: boolean }) {
   )
 }
 
-// Discord voice message waveform: up to 256 loudness bytes, base64 (waveform.ts).
-async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: string }> {
-  const context = new AudioContext()
-  try {
-    const audio = await context.decodeAudioData(await blob.arrayBuffer())
-    const bytes = waveformOf(audio.getChannelData(0), audio.sampleRate)
-    return { durationSecs: Math.round(audio.duration * 100) / 100, waveform: btoa(String.fromCharCode(...bytes)) }
-  } finally {
-    void context.close()
-  }
-}
-
-/** How long the + sheet takes to come and go: the iPhone keyboard's own 250ms (attach-sheet.css). */
-const ATTACH_MOVE = 250
 
 const voiceFile = (audio: Blob) => `voice-message.${audio.type.includes('mp4') ? 'm4a' : audio.type.includes('ogg') ? 'ogg' : 'webm'}`
 
@@ -786,60 +796,34 @@ export function Composer({
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const hub = useStore((d) => d.state)
-  const voiceKey = `${hub?.guild.id}:${hub?.me.id}:${channelId}`
-  const [draft, setDraft] = useState<VoiceDraft>(), [voiceBusy, setVoiceBusy] = useState(false)
-  // The note on its way shows in the chat, sending: the box does not show it as well.
-  const [voiceShown, setVoiceShown] = useState(false)
-  const voiceSending = useRef(false)
-  useEffect(() => { let live = true; void loadVoice(voiceKey).then(d => { if (live) setDraft(d) }, () => {}); return () => { live = false } }, [voiceKey])
-  const retained = draft?.key === voiceKey ? draft : undefined
+  const voiceKey = voiceKeyOf(hub?.guild.id, hub?.me.id, channelId)
+  // The chat's kept voice note and its sending live in voice-outbox.ts: the box shows them.
+  // A note he sent is a row in the chat from then on; the box keeps only a recording that was never
+  // sent (the microphone cut it short) or one for an agent's page.
+  const { draft: retained, sending: voiceBusy } = useVoiceNote(voiceKey)
   const [saveUrl, setSaveUrl] = useState('')
   useEffect(() => { if (!retained) { setSaveUrl(''); return }; const url = URL.createObjectURL(retained.blob); setSaveUrl(url); return () => URL.revokeObjectURL(url) }, [retained])
   // What the recorder is doing, for screen readers, once the recording bar has gone.
   const [said, setSaid] = useState('')
   const replyNow = useRef(replyTo)
   replyNow.current = replyTo
-  const deliverVoice = async (d: VoiceDraft) => {
-    if (voiceSending.current) return
-    voiceSending.current = true; setVoiceBusy(true); setDraft(d); setSaid('Sending the voice message.')
-    let durable = false
-    let local: string | undefined, url = ''
-    try {
-      await saveVoice(d.key,d).then(() => { durable = true }, () => {})
-      const meta = await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' }))
-      // As a typed message: the note shows in the chat at once, sending, played from this device,
-      // while the hub converts it; the hub's message takes its place. The way it goes shows on it too.
-      if (target) {
-        if (!d.attachment) {
-          d.attachment = (await api.upload(d.blob, d.name, meta)).id
-          await saveVoice(d.key, d).catch(() => {})
-        }
-        await target.send('', [d.attachment])
-        await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
-        return
-      }
-      url = URL.createObjectURL(d.blob)
-      const replied = d.reply ? store.data.messages[channelId]?.list.find((m) => m.id === d.reply) : undefined
-      local = store.sendLocal(channelId, '', replied, d.ping ?? true, undefined, d.delivery, { url, duration_secs: meta.durationSecs || undefined, waveform: meta.waveform || undefined })
-      setVoiceShown(Boolean(local))
-      if (!d.attachment) {
-        d.attachment = (await api.upload(d.blob,d.name,meta)).id
-        await saveVoice(d.key,d).catch(() => {})
-      }
-      // The way it was sent with, kept with the note: a retry goes the same way.
-      const posted = await api.send(channelId,{ content:'', attachmentIds:[d.attachment], voice:true, ...(d.reply && reply(d.reply, d.ping ?? true)), ...deliveryFields(d.delivery) })
-      if (d.delivery === 'fork') followFork(channelId, posted.id)
-      store.confirmSent(posted, local)
-      await saveVoice(d.key).catch(() => {}); setDraft(undefined); setSaid('Voice message sent.')
-      // The reply it answered is done; one chosen since belongs to the next message.
-      if (d.reply && replyNow.current?.id === d.reply) onCancelReply()
-    } catch {
-      // Not sent: the row goes, and the note waits in the box with Retry.
-      if (local) store.dropLocal(channelId, local)
-      setSaid(''); onError(durable ? 'Voice note not confirmed. Your recording is saved on this device.' : 'Keep this window open. Save a copy of your recording before closing.')
-    }
-    finally { voiceSending.current = false; setVoiceBusy(false); setVoiceShown(false); if (url) URL.revokeObjectURL(url) }
+  const deliverVoice = (d: VoiceDraft) => {
+    setSaid('Sending the voice message.')
+    void sendVoice(d, { via: target?.send })
   }
+  // How a send ended, pressed for or by itself. A note in the chat says how it stands on its own row:
+  // no notice, unless this device could not keep the recording.
+  useEffect(() => onVoiceOutcome(channelId, (o) => {
+    if (o.kind === 'sent') {
+      setSaid('Voice message sent.')
+      // The reply it answered is done; one chosen since belongs to the next message.
+      if (o.draft.reply && replyNow.current?.id === o.draft.reply) onCancelReply()
+      return
+    }
+    setSaid(o.waiting ? 'Voice message waiting to send.' : 'Voice message not sent.')
+    if (!o.durable) onError('Keep this window open. Save a copy of your recording before closing.')
+    else if (!o.inChat) onError('Voice note not confirmed. Your recording is saved on this device.')
+  }), [channelId])
   // Voice notes, as Discord's. Touch: hold the mic to record and release to send; slide up
   // onto the lock to keep recording hands-free, or onto the bin to drop it. A quick tap only
   // shows how. A mouse click, the keyboard or the + menu start recording locked on: then
@@ -862,16 +846,14 @@ export function Composer({
     onNote: (audio) => {
       const delivery = deliveryNow(voiceWay.current)
       voiceWay.current = undefined
-      void deliverVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...(delivery && { delivery }) })
+      deliverVoice(newVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reply: replyTo?.id, ping: replyPing, ...(delivery && { delivery }) }))
     },
     // Not a send: kept as the unsent note, for the person to send, save or discard.
     onLost: (audio, reason) => {
       const delivery = deliveryNow(voiceWay.current)
       voiceWay.current = undefined
-      const kept: VoiceDraft = { key: voiceKey, blob: audio, name: voiceFile(audio), reason, ...(delivery && { delivery }) }
-      setDraft(kept)
       setSaid(`Recording stopped. ${reason} It is kept as an unsent voice note.`)
-      void saveVoice(kept.key, kept).catch(() => {})
+      void keepVoice(newVoice({ key: voiceKey, blob: audio, name: voiceFile(audio), reason, ...(delivery && { delivery }) })).catch(() => {})
     },
     onDiscard: () => setSaid('Recording discarded.'),
     onTap: () => {
@@ -885,13 +867,14 @@ export function Composer({
     bin: () => trash.current?.getBoundingClientRect(),
     onEnter: (e) => { voiceWay.current = choice && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey ? 'fork' : e.altKey ? 'queue' : undefined },
   })
-  const recording = rec.phase === 'holding' || rec.phase === 'locked'
+  // A finger holding counts from the hold itself, before the microphone has opened (recorder.ts).
+  const recording = rec.held || rec.phase === 'holding' || rec.phase === 'locked'
   // Not while a note waits to be sent or is on its way.
   const takesVoice = !target || Boolean(target.voice)
   const mayRecord = () => {
     if (!takesVoice) return false
     if (retained && !voiceBusy) onError('Retry or discard the unsent voice note first.')
-    if (retained || voiceSending.current) return false
+    if (retained || voiceBusy) return false
     setTip('')
     return true
   }
@@ -957,10 +940,10 @@ export function Composer({
     mark()
     const watch = new ResizeObserver(mark)
     watch.observe(row)
-    row.addEventListener('scroll', mark, { passive: true })
+    const offMark = listen(row, 'scroll', mark, { passive: true })
     // A thumbnail going away shrinks for a moment: the ends are looked at again when it is gone.
     row.addEventListener('animationend', mark)
-    return () => { watch.disconnect(); row.removeEventListener('scroll', mark); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
+    return () => { watch.disconnect(); offMark(); row.removeEventListener('animationend', mark); markEnds.current = () => {} }
   }, [thumbs.length > 0])
   useLayoutEffect(() => markEnds.current(), [thumbs])
   // A thumbnail removed shrinks away where it was, out of the row's flow, and the ones after it
@@ -1003,8 +986,8 @@ export function Composer({
     const row = rowEnd.current
     if (!row) return
     const keep = () => { rowScroll.current = row.scrollLeft }
-    row.addEventListener('scroll', keep, { passive: true })
-    return () => row.removeEventListener('scroll', keep)
+    const offKeep = listen(row, 'scroll', keep, { passive: true })
+    return () => offKeep()
   }, [thumbs.length > 0])
   // A file the owner adds past the row's right end is brought into view: the row glides to its
   // end. Files that come back with a chat or a reload leave it where it starts.
@@ -1025,7 +1008,8 @@ export function Composer({
     setCommand(null)
   }, [draftKey])
   useEffect(() => writeDraft(draftKey, text), [draftKey, text])
-  // A send the hub refused: its words come back into the box, ahead of what is typed since.
+  // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
+  // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent) => {
     setText((t) => (t ? `${content}\n${t}` : content))
     // Held back as a secret: the words stay in the box and the bar asks what to do with them.
@@ -1168,7 +1152,7 @@ export function Composer({
     if (!hub) return null
     const user = hub.users.find((u) => u.id === hub.bot.id)
     const machine = machineOf(hub, hub.channels.find((c) => c.id === channelId) ?? hub.threads.find((c) => c.id === channelId))
-    return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, src: machineIcon(hub.machine_icons, machine, 'avatar') }
+    return { id: hub.bot.id, name: authorName(hub.machine_bots, user ?? { bot: true, username: 'Bot' }, machine), avatar: user?.avatar, machine }
   })()
 
   const token = tokenAt(text, caret.start)
@@ -1457,9 +1441,10 @@ export function Composer({
   }
   useEffect(() => {
     if (adding?.phase === 'leaving') {
-      // On the keyboard's clock in the app (attach-sheet.css), else the sheet's own.
-      const shell = keyboardShell() && parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-duration'))
-      const id = window.setTimeout(() => setAdding(null), (shell || ATTACH_MOVE) + 30)
+      // On the keyboard's clock where the app's shell moves the window (attach-sheet.css), else the
+      // sheets' own: where the keyboard lies over the page the box carries the sheet down on it.
+      const shell = keyboardShell() && !keyboardOverlay() && parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-duration'))
+      const id = window.setTimeout(() => setAdding(null), (shell || sheetMotion().out) + 30)
       return () => window.clearTimeout(id)
     }
     if (adding?.phase !== 'yielding') return
@@ -1609,7 +1594,7 @@ export function Composer({
   const lockPart = useRef<HTMLSpanElement>(null)
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const from = pressAt.current
-    if (!from || recorder.read().phase !== 'holding') return
+    if (!from || !recorder.read().held) return
     const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
     const bin = trash.current?.getBoundingClientRect()
     const reach = bin ? Math.max(1, from.x - (bin.left + bin.width / 2)) : 200
@@ -1633,10 +1618,10 @@ export function Composer({
   // A tap as the finger comes onto the lock or the bin, and when it locks, as Discord's.
   const zoneWas = useRef(rec.zone)
   useEffect(() => {
-    if (rec.phase === 'holding' && rec.zone !== zoneWas.current && rec.zone !== 'hold') haptic(rec.zone === 'lock' ? 'medium' : 'light')
+    if (rec.held && rec.zone !== zoneWas.current && rec.zone !== 'hold') haptic(rec.zone === 'lock' ? 'medium' : 'light')
     zoneWas.current = rec.zone
-  }, [rec.zone, rec.phase])
-  const holding = rec.phase === 'holding'
+  }, [rec.zone, rec.held])
+  const holding = rec.held
   useLayoutEffect(() => {
     if (holding) return
     pressAt.current = null
@@ -1660,7 +1645,7 @@ export function Composer({
       at,
       title: 'Discard this recording?',
       confirm: true,
-      groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => void saveVoice(voiceKey).then(() => setDraft(undefined), () => onError('Could not discard the draft.')) }]],
+      groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => void dropVoice(voiceKey).catch(() => onError('Could not discard the draft.')) }]],
     })
   const heard = !recording ? said : rec.phase === 'locked' ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
 
@@ -1689,14 +1674,14 @@ export function Composer({
         </ul>
       )}
       <div className="composer-box">
-        {retained && !voiceShown && (
+        {retained && (
           <div className="footer-line" role="group" aria-label="Voice recording">
             <span>{voiceBusy ? 'Sending voice note…' : 'Unsent voice note'}</span>
             {!voiceBusy && (
               <>
                 {retained.reason && <span>{retained.reason}</span>}
                 {/* A note the microphone cut short was never sent: it takes the reply as it stands now, and keeps its way. */}
-                <button className="button" onClick={() => void deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
+                <button className="button" onClick={() => deliverVoice(retained.reason ? { key: retained.key, blob: retained.blob, name: retained.name, nonce: retained.nonce, reply: replyTo?.id, ping: replyPing, ...(retained.delivery && { delivery: retained.delivery }) } : retained)}>Retry</button>
                 {saveUrl && <a className="button" href={saveUrl} download={retained.name}>Save audio</a>}
                 <button className="button soft-danger" onClick={(e) => discardVoice(below(e.currentTarget, 'start'))}>Discard</button>
               </>
@@ -1736,7 +1721,7 @@ export function Composer({
                 <Fragment key={c.id}>
                   {group && <div className="commands-head commands-group" role="presentation">{appOf(c)}</div>}
                   <button role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}${ours ? ' vocorum' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
-                    {ours ? <span className="command-glyph" aria-hidden="true"><Icon name={c.icon} size={18} /></span> : app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} src={app.src} />}
+                    {ours ? <span className="command-glyph" aria-hidden="true"><Icon name={c.icon} size={18} /></span> : app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} machine={app.machine} />}
                     <span className="command-text">
                       <span className="slash-name">/{c.name}</span>
                       {c.description && <span className="command-description">{c.description}</span>}
@@ -2014,7 +1999,7 @@ export function Composer({
                 <Icon name="mic" />
               </button>
             )}
-            {rec.phase === 'holding' && (
+            {rec.held && (
               <>
                 <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Discard' : 'Release to Send'}</span>
                 <span ref={lockPart} className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>

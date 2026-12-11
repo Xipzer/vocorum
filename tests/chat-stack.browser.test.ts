@@ -121,6 +121,110 @@ test.skipIf(!ready)('a link or notification: Back returns to the chat before, th
   await page.context().close()
 })
 
+test.skipIf(!ready)('a row on the list: the chat it opens is the one that slides in, not the one left (item 31)', async () => {
+  const page = await phone(a)
+  await page.locator('.chat-header .menu').first().tap()
+  await page.locator('.sidebar.open').waitFor()
+  await settled(page)
+  await page.waitForTimeout(300)
+  // Per frame: where the chat on the page is, and which one it is.
+  await page.evaluate(() => {
+    const w = window as unknown as { rows: Array<[number, string]> }
+    w.rows = []
+    const t0 = performance.now()
+    const tick = () => {
+      const c = document.querySelector('.app > .chat')
+      w.rows.push([c ? Math.round(c.getBoundingClientRect().x) : -1, c?.querySelector('.chat-title')?.textContent ?? ''])
+      if (performance.now() - t0 < 800) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  await page.locator('.sidebar .channel', { hasText: 'stack-b' }).first().tap()
+  await page.waitForTimeout(900)
+  const rows = await page.evaluate(() => (window as unknown as { rows: Array<[number, string]> }).rows)
+  const sliding = rows.filter(([x]) => x > 20 && x < 380)
+  expect(sliding.length, 'frames of the chat on its way in').toBeGreaterThanOrEqual(3)
+  expect(sliding.every(([, name]) => name.includes('stack-b')), 'only B slides').toBe(true)
+  await settled(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a finger down on a row asks for its chat before the tap ends, so it is ready to slide in (item 40)', async () => {
+  const page = await phone(a)
+  await page.locator('.chat-header .menu').first().tap()
+  await page.locator('.sidebar.open').waitFor()
+  await settled(page)
+  const row = (await page.locator('.sidebar .channel', { hasText: 'hop-3' }).first().boundingBox())!
+  const asked = page.waitForRequest((r) => r.url().includes(`/client/channels/${more[3]}/messages`))
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: row.x + 40, y: row.y + row.height / 2 }] })
+  await asked
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.locator('.app > .chat .message', { hasText: 'Hop 3' }).waitFor()
+  await settled(page)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('a chat not in memory slides in with its messages, not its skeleton, when the hub takes a moment', async () => {
+  const page = await phone(a)
+  await page.locator('.chat-header .menu').first().tap()
+  await page.locator('.sidebar.open').waitFor()
+  await settled(page)
+  // The hub answers this chat's messages 180 ms late, as his iPhone's hub does a chat not in memory.
+  await page.route(`**/client/channels/${more[5]}/messages*`, async (route) => { await new Promise((r) => setTimeout(r, 180)); await route.continue() })
+  // Every frame from the tap: is the chat moving yet, and what does it show.
+  await page.evaluate(() => {
+    const w = window as unknown as { seen: Array<{ moving: boolean; rows: number; skeleton: boolean }> }
+    w.seen = []
+    const tick = () => {
+      const chat = document.querySelector('.app > .chat')
+      const x = chat?.getBoundingClientRect().x ?? innerWidth
+      w.seen.push({ moving: x > 1 && x < innerWidth - 1, rows: chat?.querySelectorAll('.message').length ?? 0, skeleton: Boolean(chat?.querySelector('.history-skeleton')) })
+      if (w.seen.length < 120) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  await page.locator('.sidebar .channel', { hasText: 'hop-5' }).first().tap()
+  await page.locator('.app > .chat .message', { hasText: 'Hop 5' }).waitFor()
+  await settled(page)
+  const seen = await page.evaluate(() => (window as unknown as { seen: Array<{ moving: boolean; rows: number; skeleton: boolean }> }).seen)
+  const sliding = seen.filter((f) => f.moving)
+  expect(sliding.length, 'frames of the slide').toBeGreaterThan(3)
+  expect(sliding.filter((f) => f.skeleton || !f.rows).length, 'frames of the slide showing no messages').toBe(0)
+  await page.context().close()
+})
+
+test.skipIf(!ready)('the copy of the chat left beneath a push looks as the chat did, read back to the middle, from only the rows in view', async () => {
+  const page = await phone(a)
+  // Read back to the middle of A: rows above and below the screen.
+  await page.locator('.chat-history').evaluate((el) => { el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2) })
+  await page.waitForTimeout(300)
+  expect(await page.locator('.chat-history').evaluate((el) => el.scrollTop > 100 && el.scrollTop < el.scrollHeight - el.clientHeight - 100)).toBe(true)
+  const before = await page.screenshot()
+  // The push to B, held at its first frame: B still off the screen, the copy of A where A was.
+  await page.evaluate(async (b) => {
+    location.hash = `#/c/${b}`
+    await new Promise((r) => setTimeout(r, 0))
+    for (const x of document.getAnimations()) { x.pause(); x.currentTime = 0 }
+  }, b)
+  await page.waitForTimeout(100)
+  const held = await page.screenshot()
+  // Compared left of the screen's last tenth, where B's edge and its shadow wait to come in. Rules
+  // that hang on the page's root (the backdrop, the rows' spacing) once missed the copy: 12% apart.
+  const sharp = (await import('sharp')).default
+  const [x, y] = await Promise.all([before, held].map((s) => sharp(s).raw().toBuffer({ resolveWithObject: true })))
+  const { width, height, channels } = x!.info
+  let off = 0
+  for (let r = 0; r < height; r++) for (let c = 0; c < Math.floor(width * 0.9); c++) {
+    const i = (r * width + c) * channels
+    if (Math.abs(x!.data[i]! - y!.data[i]!) + Math.abs(x!.data[i + 1]! - y!.data[i + 1]!) + Math.abs(x!.data[i + 2]! - y!.data[i + 2]!) > 24) off++
+  }
+  expect(off / (width * 0.9 * height), 'pixels that differ between A and its copy').toBeLessThan(0.002)
+  await page.evaluate(() => { for (const x of document.getAnimations()) { try { x.finish() } catch { x.play() } } })
+  await settled(page)
+  await page.context().close()
+})
+
 test.skipIf(!ready)('what the hub sends while a chat pushes over another is drawn once the slide is over, not in the middle of it', async () => {
   const page = await phone(a)
   // Start the push to B and, in the same task, have a new message for B arrive from the hub.
@@ -160,7 +264,7 @@ test.skipIf(!ready)('a thread from its channel, a session from Overview, a menti
   await back(page)
   await atList(page)
   // Overview from the list, a session from it, Back, Back.
-  await page.locator('.rail [aria-label^="Overview"]').tap()
+  await page.locator('.rail [aria-label^="Dashboard"]').tap()
   await page.waitForFunction(() => location.hash === '#/overview' && !document.querySelector('.sidebar.open'))
   await settled(page)
   await page.locator('.ov-main', { hasText: 'Fix footer on short turns' }).first().tap()

@@ -8,6 +8,7 @@ import { installEmojiCopy } from './emoji.tsx'
 import { keepFresh } from './fresh.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
+import { installStill } from './still.ts'
 import { installHubFresh, native } from './native.ts'
 import { markDesktop } from './viewport.ts'
 import { markNavScroll } from './nav-scroll.ts'
@@ -20,6 +21,7 @@ import { UpdateCheck } from './UpdateCheck.tsx'
 installKeyboardDock()
 installKeyboardOverlay()
 installStatusTap()
+installStill()
 installHubFresh()
 markDesktop()
 markNavScroll()

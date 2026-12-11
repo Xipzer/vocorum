@@ -29,7 +29,7 @@
 .bb-step-mark > i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgb(var(--accent-rgb) / 0.18); }
 .bb-step-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bb-step-label { font: 600 14px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
-.bb-step-label.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; }
+.bb-step-label.shimmer { background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-strong) 50%, var(--text-muted) 100%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: bb-shimmer 1.6s linear infinite; animation-play-state: var(--ambient, running); }
 @keyframes bb-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .bb-step-label.shimmer { animation: none; color: var(--text-strong); background: none; } }
 
@@ -38,7 +38,7 @@
 .bb-status dt { font: 600 11px/16px var(--font); letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-muted); }
 .bb-status dd { margin: 0; font: 600 14px/20px var(--font); color: var(--text-strong); overflow-wrap: anywhere; }
 .bb-status [data-tone='ok'] dd { color: var(--ok); }
-.bb-status [data-tone='warn'] dd { color: var(--warn); }
+.bb-status [data-tone='warn'] dd { color: var(--warn-text); }
 .bb-status [data-tone='bad'] dd { color: var(--danger-text); }
 .bb-status [data-tone='info'] dd { color: var(--accent); }
 .bb-status [data-tone='muted'] dd { color: var(--text-muted); }
@@ -53,7 +53,7 @@
 .bb-files > .ws-meta { padding: 0 0 6px; }
 .bb-file { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px; margin: 0 -6px; border-radius: var(--r-inline); text-align: start; color: var(--text); }
 .bb-file:hover { background: var(--fill-selected); }
-.bb-change { width: 18px; flex: none; font: 700 12px/16px var(--mono); text-align: center; color: var(--warn); }
+.bb-change { width: 18px; flex: none; font: 700 12px/16px var(--mono); text-align: center; color: var(--warn-text); }
 .bb-change[data-change='A'] { color: var(--ok); }
 .bb-change[data-change='D'] { color: var(--danger-text); }
 .bb-change[data-change='R'] { color: var(--accent); }

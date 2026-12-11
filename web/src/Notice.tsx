@@ -4,14 +4,17 @@
 // up or aside to dismiss. A newer one replaces it.
 
 import { useEffect, useRef, useState } from 'react'
-import { Avatar, machineIcon } from './Avatar.tsx'
+import { createPortal } from 'react-dom'
+import { Avatar } from './Avatar.tsx'
 import type { HubState, Message } from './api.ts'
 import { SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { emojify } from './emoji.tsx'
 import { Icon } from './icons.tsx'
-import { effective } from './notify.ts'
+import { bellSheet, effective } from './notify.ts'
+import { Sheet, usePress, type SheetSpec } from './Sheet.tsx'
 import { authorName, dmName, isDm, machineOf, mentionsUser, onIncoming, rolesHere, store, THREAD_TYPES } from './store.ts'
 import { plain } from './text.ts'
+import { handling } from './perf.ts'
 
 const SHOWN_MS = 5000
 
@@ -48,11 +51,17 @@ export function Notice({ state, current, onOpen }: { state: HubState; current: s
       }),
     [],
   )
-  if (!shown) return null
-  return <Card key={shown.key} state={state} message={shown.message} onOpen={onOpen} onClose={() => setShown(null)} />
+  // A long press on the banner: that place's notification settings, as Discord's (NAV0217).
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  return (
+    <>
+      {shown && <Card key={shown.key} state={state} message={shown.message} onOpen={onOpen} onClose={() => setShown(null)} onSheet={setSheet} />}
+      {sheet && createPortal(<Sheet spec={sheet} onClose={() => setSheet(null)} />, document.body)}
+    </>
+  )
 }
 
-function Card({ state, message, onOpen, onClose }: { state: HubState; message: Message; onOpen: (channelId: string, messageId: string) => void; onClose: () => void }) {
+function Card({ state, message, onOpen, onClose, onSheet }: { state: HubState; message: Message; onOpen: (channelId: string, messageId: string) => void; onClose: () => void; onSheet: (spec: SheetSpec) => void }) {
   const [paused, setPaused] = useState(false)
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
@@ -93,6 +102,13 @@ function Card({ state, message, onOpen, onClose }: { state: HubState; message: M
     onClose()
     onOpen(message.channel_id, message.id)
   }
+  // Held: the place's notification settings, through the one long press (its haptic, and the
+  // release that ends it opens nothing); the banner goes as the sheet comes.
+  const press = usePress((at) => {
+    onClose()
+    onSheet(bellSheet(state, channel, at, (said) => store.notice(said), onSheet))
+  })
+  const dragged = useRef(false)
   return (
     <div
       className={`notice${paused ? ' paused' : ''}`}
@@ -102,27 +118,37 @@ function Card({ state, message, onOpen, onClose }: { state: HubState; message: M
       onPointerEnter={(e) => e.pointerType === 'mouse' && setPaused(true)}
       onPointerLeave={(e) => e.pointerType === 'mouse' && setPaused(false)}
       onPointerDown={(e) => {
+        press.onPointerDown(e)
         start.current = { x: e.clientX, y: e.clientY }
+        dragged.current = false
         setPaused(true)
       }}
-      onPointerMove={(e) => start.current && e.buttons && setDrag({ x: e.clientX - start.current.x, y: e.clientY - start.current.y })}
+      onPointerMove={handling('pointermove', (e) => {
+        press.onPointerMove(e)
+        start.current && e.buttons && setDrag({ x: e.clientX - start.current.x, y: e.clientY - start.current.y })
+      })}
       onPointerUp={() => {
+        press.onPointerUp()
         const moved = drag && (Math.abs(drag.x) > 60 || drag.y < -30)
-        const tapped = !drag || (Math.abs(drag.x) < 6 && Math.abs(drag.y) < 6)
+        dragged.current = Boolean(drag && (Math.abs(drag.x) >= 6 || Math.abs(drag.y) >= 6))
         start.current = null
         setDrag(null)
         setPaused(false)
         if (moved) onClose()
-        else if (tapped) open()
       }}
+      // A tap opens it: a click, so the release of a long press (swallowed) opens nothing.
+      onClick={() => { if (!dragged.current) open() }}
+      onClickCapture={press.onClickCapture}
+      onContextMenu={press.onContextMenu}
       onPointerCancel={() => {
+        press.onPointerCancel()
         start.current = null
         setDrag(null)
         setPaused(false)
       }}
     >
       <span className="notice-avatar">
-        <Avatar id={message.author.id} name={name} size="panel" version={state.users.find((u) => u.id === message.author.id)?.avatar} src={machine ? machineIcon(state.machine_icons, machine, 'avatar') : null} />
+        <Avatar id={message.author.id} name={name} size="panel" version={state.users.find((u) => u.id === message.author.id)?.avatar} machine={machine} />
       </span>
       <span className="notice-body">
         <span className="notice-head">

@@ -169,6 +169,7 @@ async function openPanel(p: Page, channel: string) {
 async function openPanelOnPhone(p: Page, channel: string) {
   await visit(p, `${origin}/#/c/${channel}`)
   await p.locator('.chat-header .chat-title').tap()
+  await p.getByRole('button', { name: 'More options' }).tap()
   await p.locator('.sheet-item', { hasText: 'Threads' }).tap()
   await panel(p).locator('.thread-row').first().waitFor()
   await p.waitForTimeout(400)

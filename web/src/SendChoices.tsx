@@ -11,6 +11,7 @@ import { isMac } from './columns.ts'
 import { Icon } from './icons.tsx'
 import { waysFor, type Way } from './SendWay.tsx'
 import { haptic } from './haptics.ts'
+import { longPress } from './gesture.ts'
 
 /** A computer with a mouse: no send button, the ways in the box (as the composer's own rule). */
 export { DESKTOP as DESK } from './viewport.ts'
@@ -35,7 +36,7 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
   const [over, setOver] = useState<Way | null>(null)
   const fired = useRef(false)
   const menu = useRef<HTMLDivElement>(null)
-  const press = useRef<{ id: number; x: number; y: number; timer: number; heard: number; end: () => void } | null>(null)
+  const press = useRef<{ id: number; x: number; y: number; heard: number; end: () => void } | null>(null)
   const picked = useRef(pick)
   picked.current = pick
   // The row under the finger: its height, and some way left of it, so a thumb that drifts
@@ -99,18 +100,20 @@ export function useHoldWays(on: boolean, busy: boolean, pick: (way: Way) => void
     for (const [target, type, fn] of listen) target.addEventListener(type, fn, { capture: true, passive: true })
     // No word from the finger for this long: whatever ended the touch was not heard.
     const watchdog = window.setInterval(() => { if (press.current && performance.now() - press.current.heard > HOLD_IDLE_MS) stop() }, 1000)
-    const timer = window.setTimeout(() => {
+    // The app's one wait for a hold (gesture.ts): the touch is the hold's from when it fires, and
+    // the wait ends when another gesture has it first (a second finger, a move).
+    const waited = longPress(() => {
       if (!press.current) return
       fired.current = true
       press.current.heard = performance.now()
       haptic('medium')
       learnt()
       setOpen(rect)
-    }, HOLD_MS)
+    }, { ms: HOLD_MS, lost: () => stop() })
     press.current = {
-      id, x: e.clientX, y: e.clientY, timer, heard: performance.now(),
+      id, x: e.clientX, y: e.clientY, heard: performance.now(),
       end: () => {
-        window.clearTimeout(timer)
+        waited()
         window.clearInterval(watchdog)
         for (const [target, type, fn] of listen) target.removeEventListener(type, fn, { capture: true })
       },

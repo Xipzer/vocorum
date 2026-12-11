@@ -839,17 +839,3 @@ th[aria-sort='ascending'] > .vk-sort::after { border-top-width: 0; border-top-co
 @media (min-width: 600px) {
   .vk-brief-review { display: none; }
 }
-.vk-lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgb(0 0 0 / 0.88);
-  cursor: zoom-out;
-}
-.vk-lightbox figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 100%; max-height: 100%; }
-.vk-lightbox img { max-width: 100%; max-height: calc(100vh - 64px); border-radius: var(--vk-r-control); object-fit: contain; }
-/* The picture's own scrim is black in every theme, so its caption stays white. */
-.vk-lightbox figcaption { color: #ffffff; font-size: 13px; text-align: center; }

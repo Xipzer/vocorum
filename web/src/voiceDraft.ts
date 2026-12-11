@@ -2,8 +2,16 @@
 import type { Delivery } from './busy-contract.ts'
 import type { KeptFile } from './draft.ts'
 
-/** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send. */
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery }
+/** `reason`: the microphone cut the recording short, so it was never sent. `delivery`: queue or fork, as chosen when it was recorded; none is an interrupt or a plain send.
+ *  `nonce`: the recording's own, given when it is made and sent with its message, so sending it again makes one message.
+ *  `wanted`: he sent it and the hub has not answered yet: it goes again by itself (voice-outbox.ts) until the hub has it or refuses it.
+ *  `failed`: the hub refused it, and why: it is not sent again until he says so. `meta`: its length and waveform, worked out once. */
+export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string } }
+/** The message box's kept recording, never sent: one a chat, a person and a hub. */
+export const voiceKey = (guildId: string | undefined, userId: string | undefined, channelId: string) => `${guildId}:${userId}:${channelId}`
+/** A note he sent, kept until the hub has it: its own entry, so a chat can hold several and its box is free for the next. */
+export const sentKey = (boxKey: string, nonce: string) => `${boxKey}:${nonce}`
+export const voiceChannel = (key: string) => key.split(':')[2] ?? ''
 const memory = new Map<string, VoiceDraft>()
 let opened: Promise<IDBDatabase> | undefined
 function database() {
@@ -25,6 +33,18 @@ export async function loadVoice(key: string) {
     const r = db.transaction('drafts').objectStore('drafts').get(key)
     r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error)
   })
+}
+/** Every recording this device keeps, as its storage has them now (another window may have sent one). */
+export async function listVoice(): Promise<VoiceDraft[]> {
+  try {
+    const db = await database()
+    return await new Promise<VoiceDraft[]>((resolve, reject) => {
+      const r = db.transaction('drafts').objectStore('drafts').getAll()
+      r.onsuccess = () => resolve(r.result as VoiceDraft[]); r.onerror = () => reject(r.error)
+    })
+  } catch {
+    return [...memory.values()]
+  }
 }
 export async function saveVoice(key: string, d?: VoiceDraft) {
   if (d) memory.set(key,d); else memory.delete(key)

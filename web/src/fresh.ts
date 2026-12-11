@@ -98,9 +98,23 @@ export function keepFresh(onReconnect: (check: () => void) => void) {
   onReconnect(() => void check())
 }
 
-// Tells the desktop shell this page's own code ran and drew, once the app has put something on screen.
+/** Runs `fn` once: at the next frame, or after a second when no frame comes (a window that is not shown gets none). */
+export function atNextFrame(fn: () => void, frame: (cb: () => void) => unknown = (cb) => requestAnimationFrame(cb), timer: (cb: () => void, ms: number) => unknown = (cb, ms) => window.setTimeout(cb, ms)) {
+  let done = false
+  const once = () => {
+    if (done) return
+    done = true
+    fn()
+  }
+  frame(once)
+  timer(once, 1000)
+}
+
+// Tells the desktop shell this page's own code ran and mounted. On screen that is after a frame; in a
+// window that is not shown (the app started in the background) the second stands in: the shell takes
+// silence for a page that never started and goes back to the interface before.
 function drawn() {
   const root = document.getElementById('root')
-  const wait = () => (root && root.childElementCount > 0 ? requestAnimationFrame(() => void invoke('ui_loaded').catch(() => {})) : requestAnimationFrame(wait))
-  requestAnimationFrame(wait)
+  const wait = () => (root && root.childElementCount > 0 ? atNextFrame(() => void invoke('ui_loaded').catch(() => {})) : atNextFrame(wait))
+  atNextFrame(wait)
 }

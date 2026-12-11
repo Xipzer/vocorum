@@ -359,6 +359,18 @@ test('reactions, thread rename and archive, own message edit and delete', async 
   expect((await phone.fetch(`/client/channels/${general}/messages/${botMessage.id}`, { method: 'DELETE' })).status).toBe(204)
 })
 
+test('a thread whose id is its parent\'s "started a thread" notice shows only its own messages (item 35)', async () => {
+  // As mirrored from Discord: the parent's type 18 notice and the thread share one id.
+  const prisma = t.hub.twin.prisma
+  const notice = await prisma.message.create({ data: { id: '1000000000000000035', channelId: general, authorId: t.config.ownerUserId, content: 'eval run', type: 18, timestamp: new Date() } })
+  await t.hub.twin.mirrorChannel({ id: notice.id, guildId: t.config.guildId, type: 11, name: 'an eval', parentId: general })
+  await prisma.message.create({ data: { id: '1000000000000000036', channelId: notice.id, authorId: t.config.ownerUserId, content: 'inside', type: 0, timestamp: new Date() } })
+  const { messages } = await phone.json(`/client/channels/${notice.id}/messages`)
+  expect(messages.map((m: { content: string }) => m.content)).toEqual(['inside'])
+  // Nor is the notice to be had through the thread.
+  expect((await phone.fetch(`/client/channels/${notice.id}/messages/${notice.id}`, { method: 'PATCH', json: { content: 'x' } })).status).toBe(404)
+})
+
 test('revoking a bot disconnects it and its REST access', async () => {
   const closed = new Promise<number>((resolve) => {
     const gatewayClients = (t.hub.twin as unknown as { server: { gateway: { clients: Array<{ ws: WebSocket; token: string | null }> } } }).server.gateway.clients

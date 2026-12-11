@@ -11,21 +11,25 @@ import { api, connectEvents, signedIn, type Channel, type Guild, type HubState, 
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
-import { ActivityPane, Overview } from './Overview.tsx'
-import { extensions, type RailEntry } from './extensions.tsx'
+import { Overview } from './Overview.tsx'
+import { useScrollAnchor } from './scroll-anchor.ts'
+import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
 import { can, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
-import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut } from './Panels.tsx'
-import { below, beside, Sheet, sessionActions, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { ChannelPage, ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
 import { signOut } from './signout.ts'
-import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, sessionCounts } from './store.ts'
+import { forgetMessages } from './message-cache.ts'
+import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, sessionCounts, userById } from './store.ts'
 import { alertActions, bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
 import { setPlace, type PlaceMark } from './TitleBar.tsx'
+import { HubUnreachable } from './HubUnreachable.tsx'
+import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge } from './HubUpdate.tsx'
 import { deviceName, loginError } from './login.ts'
@@ -43,6 +47,7 @@ import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
 import { PHONE, dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
+import { fingerSpeed, navFrame, navTiming } from './nav-motion.ts'
 import { LoadingMark } from './components.tsx'
 import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns, type ColumnId } from './columns.ts'
 
@@ -58,15 +63,14 @@ import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
 import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
-import { saveActivityColumn, useActivityColumn } from './activity-column.ts'
-import { drawn, rendered } from './perf.ts'
+import { drawn, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
+import { useAgentBusy } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
 import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
-import { haptic } from './haptics.ts'
-import { saveAccent, savedAccent, themeAccent } from './accent.ts'
-import { savedTheme } from './themes.ts'
+import { haptic, prepareHaptic } from './haptics.ts'
+import { accentChoices, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -174,8 +178,20 @@ function Login({ onDone }: { onDone: () => void }) {
 
 // Markdown and keyboard listeners depend on this callback. Navigation does not
 // capture the current route, so a background activity update need not replace it.
+// A route asked for here is taken at once, in the same render as whatever the same tap changes
+// (the list closing): the browser's hashchange comes a task later and then finds it taken. Taken
+// from that event, a row tapped on a phone closed the list a render before its chat came, so the
+// slide set off on the chat being left and the new one, drawn in its place, snapped in (Xipz,
+// item 31). Back, links and the address bar still arrive by the event.
+const takeRoute: { current: (() => void) | null } = { current: null }
+// The longest a tapped chat waits for its first messages before it slides in anyway. On his iPhone
+// a chat not in memory took about 400 ms from the hub (chat-open in Mac performance's push table,
+// 9 Dec), and the finger down on the row has asked for it some 100 ms before the tap; a wait past
+// this reads as the tap not taken.
+const OPEN_WAIT_MS = 250
 function navigate(next: string) {
   location.hash = next === 'overview' || next === 'inbox' ? `#/${next}` : next.startsWith('x:') ? `#/x/${next.slice(2)}` : `#/c/${next}`
+  takeRoute.current?.()
 }
 
 // Runs as the route changes, before anything renders for the new one (the chat stack's copy).
@@ -185,13 +201,20 @@ function useRoute(): [string | null, (id: string) => void] {
   const read = () => (location.hash === '#/overview' ? 'overview' : location.hash === '#/inbox' ? 'inbox' : /^#\/x\/[\w-]+$/.test(location.hash) ? `x:${location.hash.slice(4)}` : (/^#\/c\/(\d+)/.exec(location.hash)?.[1] ?? null))
   const [id, setId] = useState(read)
   useEffect(() => {
+    let taken = read()
     const onHash = () => {
       const next = read()
+      if (next === taken) return
+      taken = next
       beforeRoute.current?.(next)
       setId(next)
     }
+    takeRoute.current = onHash
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    return () => {
+      takeRoute.current = null
+      window.removeEventListener('hashchange', onHash)
+    }
   }, [])
   return [id, navigate]
 }
@@ -227,7 +250,7 @@ function UserPanel({ state }: { state: HubState }) {
   const [customOpen, setCustomOpen] = useState(false)
   // Phones: his own profile as a sheet, as Discord's iPhone app opens it, in place of the menu.
   const [self, setSelf] = useState<SheetSpec | null>(null)
-  const [accent, setAccent] = useState(() => savedAccent() ?? themeAccent())
+  const [accent, setAccent] = useState(savedAccent)
   const me = state.users.find((u) => u.id === state.me.id)
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state, usePresence(state.me.id))
@@ -263,13 +286,18 @@ function UserPanel({ state }: { state: HubState }) {
     document.addEventListener('pointerdown', away, true)
     return () => document.removeEventListener('pointerdown', away, true)
   }, [open])
-  // A long press on himself: his status at once, as Discord's (NAV0197). A tap is as before.
-  const statusPress = usePress(() => setStatusSheet({
+  // A long press on himself, as Discord's You Bar: on his avatar, straight into Settings (NAV0200);
+  // anywhere else on the bar, his status at once (NAV0197). A tap is as before.
+  const statusPress = usePress((at) => {
+    const face = trigger.current?.querySelector('.member-avatar')?.getBoundingClientRect()
+    if (face && at.x >= face.left && at.x <= face.right && at.y >= face.top && at.y <= face.bottom) return void sessionActions.settings?.()
+    setStatusSheet({
     title: 'Set Status',
     groups: [[
       ...(['online', 'idle', 'dnd', 'invisible'] as const).map((s) => ({ label: STATUS_TEXT[s], radio: true, checked: (state.user_status?.status ?? 'online') === s, run: () => void store.setUserStatus({ status: s }).catch(store.say) })),
     ], [{ label: liveCustom(state.user_status?.custom_status)?.text ?? 'Set Custom Status', icon: 'smile' as const, run: () => setCustomOpen(true) }]],
-  }))
+    })
+  })
   const [statusSheet, setStatusSheet] = useState<SheetSpec | null>(null)
   const pick = (value: string) => {
     setAccent(value)
@@ -283,10 +311,10 @@ function UserPanel({ state }: { state: HubState }) {
           settings: () => sessionActions.settings?.(),
           addDevice: () => sessionActions.settings?.('devices'),
           signOut: signedIn.local ? undefined : () => void signOut(),
-          accent: savedTheme() === 'vocorum' ? { value: () => savedAccent() ?? themeAccent(), pick } : undefined,
+          accent: { value: savedAccent, pick },
         }))
         setOpen(!open)
-        setAccent(savedAccent() ?? themeAccent())
+        setAccent(savedAccent())
       }} aria-expanded={open} aria-label="Settings" title="Settings">
         <span className="member-avatar">
           <Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} />
@@ -305,17 +333,12 @@ function UserPanel({ state }: { state: HubState }) {
       {open && (
         <div className="menu-pop" role="menu">
           <StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />
-          {savedTheme() === 'vocorum' && (
-            <>
-              <div className="menu-label">Accent colour</div>
-              <button className={`menu-item${accent === 'cyan' ? ' on' : ''}`} onClick={() => pick('cyan')}>
-                <i className="swatch" style={{ background: 'var(--cyan)' }} /> Cyber cyan
-              </button>
-              <button className={`menu-item${accent === 'pink' ? ' on' : ''}`} onClick={() => pick('pink')}>
-                <i className="swatch" style={{ background: 'var(--pink)' }} /> Hyper pink
-              </button>
-            </>
-          )}
+          <div className="menu-label">Accent colour</div>
+          {accentChoices(accent).map((c) => (
+            <button key={c.id} className={`menu-item${chosenAccent(accent) === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
+              <i className="swatch" style={{ background: c.hex }} /> {c.name}
+            </button>
+          ))}
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User Settings
           </button>
@@ -434,18 +457,11 @@ function ServicesButton() {
     <button className="icon-button services-button" onClick={() => sessionActions.services?.()} aria-label={label} title="Services">
       <Icon name="server" />
       <CountBadge count={failed} />
-      <CountBadge count={healthy} quiet className="healthy" />
+      <CountBadge count={healthy} quiet />
     </button>
   )
 }
 
-// Phones: the list and a conversation move as iOS's navigation stack does. At 0 the conversation
-// fills the screen; at 1 it has gone off to the right and the list, 30% to the left and dimmed
-// beneath it until then, is back in place. A tap, Back and the end of a swipe all run through here.
-const navFrame = (p: number) => ({
-  list: { transform: `translateX(${(p - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * p})` },
-  page: { transform: `translateX(${p * 100}%)` },
-})
 // What a finger moves gets a layer of its own for as long as it is moved: the compositor then only
 // slides what is already drawn. Without one, each move of the finger has the whole chat (or the
 // list) drawn again before it can be shown where it now is, which is what made a swipe stutter
@@ -478,7 +494,7 @@ function navStop(): number | null {
 // first frame came after that and was most of the way there: on the iPhone a let-go moved
 // 150 to 250 pt in one frame. The slide holds its last frame until the page has caught up
 // (the next slide asked for to the same place lets it go, or a second passes).
-function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void) {
+function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTMLElement; under: HTMLElement }, then?: () => void, velocity = 0) {
   if (navRun?.to === to && !end) {
     if (navRun.held) navStop()
     return
@@ -488,15 +504,19 @@ function navSlide(from: number, to: number, end?: () => void, pair?: { top: HTML
   const list = pair?.under ?? document.querySelector<HTMLElement>('.sidebar')
   const page = pair?.top ?? document.querySelector<HTMLElement>('.app > .chat')
   const style = getComputedStyle(root)
-  // The end of a swipe has less of the way to go and takes less time, never under half.
-  const ms = navMs() * Math.max(0.5, Math.abs(to - from))
+  // The end of a swipe has less of the way to go and takes less time, never under half, and sets
+  // off at the finger's speed (navTiming).
+  const { duration: ms, easing } = navTiming(navMs(), getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', from, to, velocity)
   if (!list || !page || !(ms > 0) || from === to) {
     end?.()
     return void then?.()
   }
-  const timing = { duration: ms, easing: style.getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'both' as const }
+  const timing = { duration: ms, easing, fill: 'both' as const }
   const [a, b] = [navFrame(from), navFrame(to)]
   const run: NonNullable<typeof navRun> = { from, to, end, then, anims: [list.animate([a.list, b.list], timing), page.animate([a.page, b.page], timing)] }
+  // Taken over from a finger: it runs from the let-go, not from its first frame drawn, which would
+  // hold the chat still for a frame where the finger left it before it set off (item 40b).
+  if (velocity) for (const x of run.anims) x.startTime = document.timeline.currentTime
   // What the hub sends meanwhile is told to the page once the slide is over (store.hold).
   run.release = store.hold()
   navRun = run
@@ -532,7 +552,7 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
     let dx = 0
     let on = false
     let base = 0
-    let fling = { x: 0, t: 0, v: 0 }
+    const fling = fingerSpeed()
     let past = false
     const root = document.documentElement
     const parts = () => [document.querySelector<HTMLElement>('.sidebar.open'), document.querySelector<HTMLElement>('.app > .chat')] as const
@@ -546,20 +566,22 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       dx = 0
       past = false
       on = false
-      fling = { x: start?.x ?? 0, t: Date.now(), v: 0 }
+      fling.start(start?.x ?? 0, e.timeStamp)
     }
     const move = (e: TouchEvent) => {
       if (!start) return
       const cx = e.touches[0]!.clientX
       const x = cx - start.x
       const y = e.touches[0]!.clientY - start.y
-      const now = Date.now()
-      if (now > fling.t) fling = { x: cx, t: now, v: (cx - fling.x) / (now - fling.t) }
+      fling.add(cx, e.timeStamp)
       if (!on) {
         if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
         if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
         if (x > 0) return void (start = null)
         on = true
+        // The tap as the swipe passes its point: the engine is woken now that this is a swipe,
+        // not at every finger down (a tap, a scroll and a long press are not one).
+        prepareHaptic('light')
         base = (1 - (navStop() ?? 1)) * window.innerWidth
       }
       dx = Math.min(-1, x - base)
@@ -577,10 +599,11 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
       list.style.filter = navFrame(p).list.filter
       chat.style.transform = navFrame(p).page.transform
     }
-    const up = () => {
+    const up = (e: TouchEvent) => {
       if (!start || !on) return void (start = null)
       start = null
-      const done = -dx > window.innerWidth * 0.3 || (Date.now() - fling.t < 100 && fling.v < -0.5)
+      const speed = fling.at(e.timeStamp)
+      const done = -dx > window.innerWidth * 0.3 || speed < -0.5
       const [list, chat] = parts()
       const clear = () => {
         for (const el of [list, chat]) if (el) el.style.transform = el.style.filter = ''
@@ -588,16 +611,16 @@ function useListSwipe(enabled: boolean, onClose: () => void) {
         delete root.dataset['stack']
       }
       if (motion() === 'auto') return void (done && onClose())
-      navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear, undefined, done ? onClose : undefined)
+      navSlide(Math.max(0, 1 + dx / window.innerWidth), done ? 0 : 1, clear, undefined, done ? onClose : undefined, speed / window.innerWidth)
     }
-    document.addEventListener('touchstart', down, { passive: true })
-    document.addEventListener('touchmove', move, { passive: false })
-    document.addEventListener('touchend', up)
+    const offDown = listen(document, 'touchstart', down, { passive: true })
+    const offMove = listen(document, 'touchmove', move, { passive: false })
+    const offUp = listen(document, 'touchend', up)
     document.addEventListener('touchcancel', up)
     return () => {
-      document.removeEventListener('touchstart', down)
-      document.removeEventListener('touchmove', move)
-      document.removeEventListener('touchend', up)
+      offDown()
+      offMove()
+      offUp()
       document.removeEventListener('touchcancel', up)
     }
   }, [enabled, onClose])
@@ -621,7 +644,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
     let base = 0
     let dx = 0
     let still = false
-    let fling = { x: 0, t: 0, v: 0 }
+    const fling = fingerSpeed()
     let past = false
     const root = document.documentElement
     const nav = () => document.querySelector<HTMLElement>('.sidebar')
@@ -657,7 +680,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       if (e.touches.length !== 1 || skip(e.target) || (at && !at.matches('.members-panel') && !pushed) || (listed && !pushed)) return void (start = null)
       past = false
       start = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }
-      fling = { x: start.x, t: start.t, v: 0 }
+      fling.start(start.x, e.timeStamp)
       side = at instanceof HTMLElement ? at : null
       mode = pushed ? 'panel' : side ? 'close' : null
       dx = 0
@@ -667,8 +690,7 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
       const cx = e.touches[0]!.clientX
       const x = cx - start.x
       const y = e.touches[0]!.clientY - start.y
-      const now = Date.now()
-      if (now > fling.t) fling = { x: cx, t: now, v: (cx - fling.x) / (now - fling.t) }
+      fling.add(cx, e.timeStamp)
       if (!mode || ((mode === 'close' || mode === 'panel') && !dx)) {
         if (Math.abs(y) > 10 && Math.abs(y) > Math.abs(x)) return void (start = null)
         if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return
@@ -676,6 +698,9 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         // With the sideways scroller free, a swipe right on the chat is its own scroll (nav-scroll.ts).
         if (!mode && x > 0 && navScrolls() && !root.hasAttribute('data-nav-held')) return void (start = null)
         mode ??= x > 0 ? 'back' : 'members'
+        // The tap as the swipe passes its point is played mid-flight: the engine is woken now that
+        // this is a swipe (back, the members, a panel or the list closing), as a sheet's drag does.
+        prepareHaptic('light')
         still = motion() === 'auto'
         // A push still on its way in: the finger takes it from here.
         base = mode === 'back' ? (navStop() ?? 0) * window.innerWidth : 0
@@ -700,8 +725,8 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         side!.style.boxShadow = '-12px 0 32px rgb(0 0 0 / 0.6)'
         if (below) {
           below.style.transition = 'none'
-          below.style.transform = `translateX(${(Math.min(1, dx / window.innerWidth) - 1) * 30}%)`
-          below.style.filter = `brightness(${0.55 + 0.45 * Math.min(1, dx / window.innerWidth)})`
+          below.style.transform = navFrame(Math.min(1, dx / window.innerWidth)).list.transform
+          below.style.filter = navFrame(Math.min(1, dx / window.innerWidth)).list.filter
         }
         return
       }
@@ -713,15 +738,15 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         lift(el, top)
         el.style.transition = top.style.transition = 'none'
         el.style.zIndex = '0'
-        el.style.transform = `translateX(${(dx / window.innerWidth - 1) * 30}%)`
-        el.style.filter = `brightness(${0.55 + 0.45 * Math.min(1, dx / window.innerWidth)})`
+        el.style.transform = navFrame(dx / window.innerWidth).list.transform
+        el.style.filter = navFrame(Math.min(1, dx / window.innerWidth)).list.filter
         top.style.transform = `translateX(${dx}px)`
         top.classList.add('swiping')
       }
     }
-    const up = () => {
+    const up = (e: TouchEvent) => {
       const was = mode
-      const speed = Date.now() - fling.t < 100 ? fling.v : 0
+      const speed = fling.at(e.timeStamp)
       mode = null
       start = null
       if (!was || !dx) return
@@ -733,10 +758,10 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
         // The rest of the way on the navigation curve, from where the finger let go.
         const p = Math.min(1, dx / window.innerWidth)
         const to = done ? 1 : 0
-        const timing = { duration: navMs() * Math.max(0.5, Math.abs(to - p)), easing: getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', fill: 'forwards' as const }
+        const timing = { ...navTiming(navMs(), getComputedStyle(root).getPropertyValue('--nav-ease').trim() || 'ease-out', p, to, speed / window.innerWidth), fill: 'forwards' as const }
         const below = under()
         const moves = [el.animate([{ transform: `translateX(${p * 100}%)` }, { transform: `translateX(${to * 100}%)` }], timing)]
-        if (below) moves.push(below.animate([{ transform: `translateX(${(p - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * p})` }, { transform: `translateX(${(to - 1) * 30}%)`, filter: `brightness(${0.55 + 0.45 * to})` }], timing))
+        if (below) moves.push(below.animate([navFrame(p).list, navFrame(to).list], timing))
         void Promise.all(moves.map((m) => m.finished)).then(() => {
           // A shut panel stays off screen until it is gone; one let back keeps its place.
           if (done) shut?.()
@@ -788,18 +813,18 @@ function usePhoneSwipes(enabled: boolean, listed: boolean, onOpen: () => void, p
           }
           clear()
           prior.remove()
-        }, { top, under: prior })
-        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear, undefined, done ? onOpen : undefined)
+        }, { top, under: prior }, undefined, speed / window.innerWidth)
+        navSlide(Math.min(1, dx / window.innerWidth), done ? 1 : 0, clear, undefined, done ? onOpen : undefined, speed / window.innerWidth)
       }
     }
-    document.addEventListener('touchstart', down, { passive: true })
-    document.addEventListener('touchmove', move, { passive: false })
-    document.addEventListener('touchend', up)
+    const offDown = listen(document, 'touchstart', down, { passive: true })
+    const offMove = listen(document, 'touchmove', move, { passive: false })
+    const offUp = listen(document, 'touchend', up)
     document.addEventListener('touchcancel', up)
     return () => {
-      document.removeEventListener('touchstart', down)
-      document.removeEventListener('touchmove', move)
-      document.removeEventListener('touchend', up)
+      offDown()
+      offMove()
+      offUp()
       document.removeEventListener('touchcancel', up)
     }
   }, [enabled, listed, onOpen, pull])
@@ -836,7 +861,10 @@ function threadMark(state: SessionSummary['state'] | undefined, unread: boolean,
 const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, muted, favourite, mentions, onOpen, onSheet }: { thread: Channel; title: string; current: boolean; unread: boolean; muted: boolean; favourite: boolean; mentions: number; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   // Its own session: one changes with every message of its agent, and only this row shows it.
   const session = useSession(thread.id)
-  const state = session?.state
+  // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
+  // summary's own busy also covers a message still unanswered, which is not an agent at work.
+  const working = useAgentBusy(thread.id)
+  const state = working ? 'busy' : session?.state === 'busy' ? 'idle' : session?.state
   const retrying = waitsToRetry(session)
   const mark = threadMark(state, unread, retrying)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
@@ -913,8 +941,8 @@ function usePeek(enabled: boolean, anchor: () => Element | null | undefined) {
   useEffect(() => {
     if (!at) return
     const scrolled = (e: Event) => e.target instanceof Node && e.target.contains(anchor() ?? null) && close()
-    window.addEventListener('scroll', scrolled, true)
-    return () => window.removeEventListener('scroll', scrolled, true)
+    const offScrolled = listen(window, 'scroll', scrolled, true)
+    return () => offScrolled()
   }, [at, close])
   useLayer(Boolean(at), close, { late: true })
   return { at, close, hover: { onPointerEnter: enter, onPointerLeave: leave } }
@@ -1004,17 +1032,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
           <div className="linked" aria-label="Linked sessions">
             {shown.map((link) => {
               const thread = threads?.find((t) => t.id === link.id)
-              const state = states[link.id]
-              const isUnread = Boolean(thread && unread(thread))
-              const mark = threadMark(state, isUnread)
-              return (
-                <button key={link.id} {...mark} className={`channel linked-row${isUnread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
-                  {state === 'busy' && <MarkHalo/>}
-                  <Icon name="link" size={14} />
-                  <span className="channel-name"><E>{thread ? title(thread) : 'A thread not on this hub'}</E></span>
-                  {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
-                </button>
-              )
+              return <LinkedRow key={link.id} link={link} name={thread ? title(thread) : 'A thread not on this hub'} unread={Boolean(thread && unread(thread))} summary={states[link.id]} onOpen={onOpen} />
             })}
             {rest.length > 0 && (
               <button className="channel linked-row more-links" onClick={() => sessionActions.links?.(threadId)}>
@@ -1041,7 +1059,8 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
               )
             })}
             {rest.length > 0 && (
-              <button className="threads-popout-all" onClick={() => { peek.close(); sessionActions.links?.(threadId) }}>
+              <button className="threads-popout-row threads-popout-all" onClick={() => { peek.close(); sessionActions.links?.(threadId) }}>
+                <Icon name="link" size={16} />
                 {rest.length} more linked
               </button>
             )}
@@ -1049,6 +1068,21 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
           document.body,
         )}
     </div>
+  )
+}
+
+// One linked session under the open thread, marked as its own row would be (working as the chat says it).
+function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
+  const working = useAgentBusy(link.id)
+  const state = working ? 'busy' : summary === 'busy' ? 'idle' : summary
+  const mark = threadMark(state, unread)
+  return (
+    <button {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
+      {state === 'busy' && <MarkHalo/>}
+      <Icon name="link" size={14} />
+      <span className="channel-name"><E>{name}</E></span>
+      {(!state || state === 'idle' || state === 'done') && <span className="meta">{SHORT_KIND[link.kind]}</span>}
+    </button>
   )
 }
 
@@ -1060,17 +1094,27 @@ function PressButton({ onPress, ...props }: React.ButtonHTMLAttributes<HTMLButto
 const STATE_LABEL: Record<string, string> = { waiting: 'waiting for you', failed: 'failed', busy: 'working', done: 'done', idle: 'idle' }
 
 
+// The server's picture (or its initials) at the head of a sheet about one of its channels, as Discord's.
+function GuildBadge({ channel }: { channel: Channel }) {
+  const guild = store.guilds().find((g) => g.id === (channel.guild_id ?? store.data.state?.guild.id))
+  if (!guild) return null
+  return <span className={`rail-guild sheet-guild${guild.icon ? ' has-icon' : ''}`} data-long={(!guild.icon && [...initials(guild.name)].length > 2) || undefined}>{guild.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : initials(guild.name)}</span>
+}
+
 function ProjectRow({ channel, current, unread, muted, threads, mentions, favourite, drag, onOpen, onSheet }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; favourite: boolean; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   const press = usePress((at) =>
     onSheet({
       at,
       title: `#${channel.name}`,
       subtitle: topicText(channel.topic) || undefined,
+      badge: <GuildBadge channel={channel} />,
       groups: [
         [{ label: 'Mark all as read', icon: 'eye', run: () => store.markAllSeen([channel.id, ...threads.map((t) => t.id)]) }],
         [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) }],
         store.data.state ? alertActions(store.data.state, channel, at, onSheet, (text) => store.notice(text)) : [],
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
+        // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
+        channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
         [{ label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) }],
         [
           { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${channel.id}`) },
@@ -1125,7 +1169,14 @@ function initials(name: string) {
 }
 
 // Servers down the left, like Discord: initials, a white pip for unread, red for mentions.
-function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpen }: { guilds: Guild[]; current: string; route: string | null; scheduled: boolean; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void }) {
+// A server in the rail: a tap opens it; a long press (a phone) or a right click asks for its menu.
+function RailServer({ onPress, ...rest }: React.ComponentProps<'button'> & { onPress: (el: HTMLElement, at: { x: number; y: number }) => void }) {
+  const self = useRef<HTMLButtonElement>(null)
+  const press = usePress((at) => self.current && onPress(self.current, at))
+  return <button ref={self} {...rest} {...press} />
+}
+
+function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpen, onPress }: { guilds: Guild[]; current: string; route: string | null; scheduled: boolean; railPick: string | null; onGuild: (id: string) => void; onOpen: (id: string) => void; onPress: (id: string, el: HTMLElement, at: { x: number; y: number }) => void }) {
   const state = useStore((d) => d.state)!
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -1147,11 +1198,11 @@ function GuildRail({ guilds, current, route, scheduled, railPick, onGuild, onOpe
         return (
           <Fragment key={g.id}>
           {admin && <i className="rail-line" aria-hidden />}
-          <button className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
+          <RailServer onPress={(el, at) => onPress(g.id, el, at)} className={`rail-item${g.id === open ? ' active' : ''}${unread ? ' unread' : ''}${admin ? ' admin' : ''}`} onClick={() => onGuild(g.id)} title={admin ? `${g.name}: only you and your admin agent` : g.name} aria-label={`${g.name}${count ? `, ${count} mentions` : ''}`} aria-current={g.id === open}>
             <i className="rail-pip"><i /></i>
             <span className={`rail-guild${g.icon ? ' has-icon' : ''}`} data-long={(!g.icon && [...initials(g.name)].length > 2) || undefined}>{g.icon ? <img src={`/client/guild-icons/${g.id}?v=${g.icon}`} alt="" /> : initials(g.name)}</span>
             <CountBadge count={count} className="rail-badge" />
-          </button>
+          </RailServer>
           </Fragment>
         )
       })}
@@ -1204,7 +1255,7 @@ function GlobalRail({ route, scheduled, railPick, onOpen }: { route: string | nu
   const owner = useStore((d) => d.state?.hub_owner === true)
   return (
     <>
-      <RailEntryButton label="Overview" tell={waiting ? `${waiting} need you` : ''} active={route === 'overview' && !scheduled} count={waiting} onClick={() => onOpen('overview')}>
+      <RailEntryButton label="Dashboard" tell={waiting ? `${waiting} need you` : ''} active={route === 'overview' && !scheduled} count={waiting} onClick={() => onOpen('overview')}>
         <Icon name="eye" size={22} />
       </RailEntryButton>
       <RailEntryButton label="Mentions" tell={mentions ? `${mentions} ${mentions === 1 ? 'mention' : 'mentions'}` : ''} active={route === 'inbox' && !scheduled} count={mentions} onClick={() => onOpen('inbox')}>
@@ -1238,10 +1289,25 @@ function RailEntryButton({ label, tell, active, count, quiet, presence, face, on
   )
 }
 
+// A thread's age in Discord's words: "9m ago", "8h ago", "1d ago".
+function briefAgo(at: number | string) {
+  const m = Math.floor((Date.now() - new Date(at).getTime()) / 60_000)
+  return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 60 * 24 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / (60 * 24))}d ago`
+}
+
+// A thread's row in the popout carries the picture of who started it, as Discord's; the thread
+// glyph when the hub doesn't know them.
+function ThreadStarter({ thread }: { thread: Channel }) {
+  const owner = useStore((d) => (thread.owner_id && d.state ? userById(d.state.users, thread.owner_id) : undefined))
+  const machine = useStore((d) => machineOf(d.state, thread))
+  if (!owner) return <Icon name="thread" size={16} />
+  return <Avatar id={owner.id} name={owner.global_name ?? owner.username} size="inline" version={owner.avatar} machine={owner.bot ? machine : null} />
+}
+
 // Hovering "N older", or a text channel with active threads, previews those threads, as
-// Discord's "More Active Threads" popout does, with See all opening the channel's threads.
-// Pointer devices only; Escape, a scroll or a press closes it.
-function OlderThreads({ threads, lasts, title = 'More threads', onOpen, onSeeAll, children }: { threads: Channel[]; lasts: Record<string, string>; title?: string; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
+// Discord's "More Active Threads" popout does, with See All opening the channel's threads.
+// Pointer devices only; Escape, a scroll or a press closes it. `limit`: Discord's popout lists three.
+function OlderThreads({ threads, lasts, title = 'More Threads', limit = 8, onOpen, onSeeAll, children }: { threads: Channel[]; lasts: Record<string, string>; title?: string; limit?: number; onOpen: (id: string) => void; onSeeAll?: () => void; children: ReactNode }) {
   const [at, setAt] = useState<DOMRect | null>(null)
   const timer = useRef(0)
   const wrap = useRef<HTMLDivElement>(null)
@@ -1253,8 +1319,8 @@ function OlderThreads({ threads, lasts, title = 'More threads', onOpen, onSeeAll
   useEffect(() => {
     if (!at) return
     const scrolled = (e: Event) => e.target instanceof Node && wrap.current && e.target.contains(wrap.current) && close()
-    window.addEventListener('scroll', scrolled, true)
-    return () => window.removeEventListener('scroll', scrolled, true)
+    const offScrolled = listen(window, 'scroll', scrolled, true)
+    return () => offScrolled()
   }, [at, close])
   const pop = useRef<HTMLDivElement>(null)
   // Only the pointer on the row or on the popout itself: React also reports an enter when the
@@ -1271,29 +1337,36 @@ function OlderThreads({ threads, lasts, title = 'More threads', onOpen, onSeeAll
     timer.current = window.setTimeout(() => setAt(null), 150)
   }
   useEffect(() => () => clearTimeout(timer.current), [])
-  const list = threads.slice(0, 8)
+  const list = threads.slice(0, limit)
+  // Level with the row, beside the list; never past the window's foot, whatever its rows come to.
+  useLayoutEffect(() => {
+    if (!at || !pop.current) return
+    pop.current.style.top = `${Math.max(8, Math.min(at.top, window.innerHeight - 8 - pop.current.offsetHeight))}px`
+  }, [at, list.length])
   return (
     <div ref={wrap} onMouseEnter={enter} onMouseLeave={leave} onPointerDown={(e) => wrap.current?.contains(e.target as Node) && close()}>
       {children}
       {at &&
         createPortal(
-          <div ref={pop} className="threads-popout" role="dialog" aria-label={title} style={{ left: at.right + 8, top: Math.min(at.top - 8, window.innerHeight - 64 - list.length * 40) }} onMouseEnter={enter} onMouseLeave={leave}>
+          <div ref={pop} className="threads-popout" role="dialog" aria-label={title} style={{ left: (wrap.current?.closest('.sidebar')?.getBoundingClientRect().right ?? at.right) + 8, top: at.top }} onMouseEnter={enter} onMouseLeave={leave}>
             <div className="threads-popout-title">{title}</div>
             {list.map((t) => (
               <button key={t.id} className="threads-popout-row" onClick={() => { close(); onOpen(t.id) }}>
-                <Icon name="thread" size={16} />
+                <ThreadStarter thread={t} />
                 <span className="threads-popout-name">{plain(t.name ?? '')}</span>
-                <span className="threads-popout-age num">{ago(snowflakeTime(lasts[t.id] ?? t.id))}</span>
+                <span className="threads-popout-dot" aria-hidden="true">•</span>
+                <span className="threads-popout-age num">{briefAgo(snowflakeTime(lasts[t.id] ?? t.id))}</span>
               </button>
             ))}
             {onSeeAll && (
-              <button className="threads-popout-all" onClick={() => {
+              <button className="threads-popout-row threads-popout-all" onClick={() => {
                 close()
                 // Focus goes back to the row when what See all opens is closed.
                 wrap.current?.querySelector<HTMLElement>('.channel')?.focus({ preventScroll: true })
                 onSeeAll()
               }}>
-                See all
+                <Icon name="threadCrumb" size={16} />
+                See All
               </button>
             )}
           </div>,
@@ -1382,7 +1455,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
       })
     }
     check()
-    el.addEventListener('scroll', check, { passive: true })
+    const offCheck = listen(el, 'scroll', check, { passive: true })
     const watch = new MutationObserver(() => { dirty = true; check() })
     watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
     window.addEventListener('resize', check)
@@ -1391,7 +1464,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     sized.observe(el)
     return () => {
       cancelAnimationFrame(frame)
-      el.removeEventListener('scroll', check)
+      offCheck()
       watch.disconnect()
       sized.disconnect()
       window.removeEventListener('resize', check)
@@ -1468,6 +1541,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   latestOpen.current = openLatest
   const onOpen = useCallback((id: string) => latestOpen.current(id), [])
   const listRef = useRef<HTMLDivElement>(null)
+  // Threads rise and arrive by themselves: what he is looking at stays where it is.
+  useScrollAnchor(listRef)
   drawn('sidebar')
   const online = useStore((d) => d.online)
   // Of a machine the list shows its name and whether it is up; its session counts change with every turn.
@@ -1573,7 +1648,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     if (!live.length) return node
     const recent = [...live].sort((a, b) => (snowflakeGt(lasts[b.id] ?? b.id, lasts[a.id] ?? a.id) ? 1 : -1))
     return (
-      <OlderThreads title="More active threads" threads={recent} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
+      <OlderThreads title="More Active Threads" limit={3} threads={recent} lasts={lasts} onOpen={onOpen} onSeeAll={onThreads ? () => onThreads(channel.id) : undefined}>
         {node}
       </OlderThreads>
     )
@@ -1641,9 +1716,62 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
 
+  // A server's menu: from the list's title, and from its icon in the rail (a right click; on a
+  // phone "More Options" of what a long press on the icon shows). Settings are the open server's,
+  // so for another server it is opened first.
+  const serverMenu = (gid: string, at: SheetAt, r: DOMRect): SheetSpec => {
+    const within = (c: Channel) => (c.guild_id ?? state.guild.id) === gid
+    const ids = [...state.channels, ...state.threads].filter(within).map((c) => c.id)
+    const cats = state.channels.filter((c) => c.type === 4 && within(c))
+    const muted = Boolean(state.notifications?.hide_muted?.includes(gid))
+    const there = (run: () => void) => { if (gid !== guild) onGuild(gid); run() }
+    return {
+      at,
+      plain: true,
+      title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
+      groups: [
+        [
+          ...(can(P.MANAGE_GUILD, null, gid) ? [{ label: 'Invite people', icon: 'members' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
+          ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
+          // As Discord's server menu, for people who can manage channels.
+          ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
+        ],
+        [
+          { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: gid, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet)), more: () => bellSheet(state, { id: gid, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet) },
+          { label: 'Privacy settings', icon: 'eye', run: () => there(() => sessionActions.settings?.('server-privacy')) },
+          { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
+        ],
+        [
+          { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(cats.map((c) => [c.id, true]))) },
+          { label: 'Copy server ID', icon: 'copy', run: () => void navigator.clipboard?.writeText(gid) },
+        ],
+        [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: muted, run: () => void store.setHideMuted(gid, !muted).catch(store.say) }],
+      ],
+    }
+  }
+  // A long press on a server's icon (a phone), as Discord's: its name over Mark As Read,
+  // Notifications and More Options, beside the icon. A right click: the server's menu.
+  const serverPress = (gid: string, el: HTMLElement, at: { x: number; y: number }) => {
+    const r = el.getBoundingClientRect()
+    if (!isPhone()) return setSheet(serverMenu(gid, at, r))
+    const icon = beside(el.querySelector('.rail-guild') ?? el, 'right')
+    const ids = [...state.channels, ...state.threads].filter((c) => (c.guild_id ?? state.guild.id) === gid).map((c) => c.id)
+    setSheet({
+      at: icon,
+      popover: true,
+      title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
+      groups: [[
+        { label: 'Mark As Read', icon: 'check', run: () => store.markAllSeen(ids) },
+        { label: 'Notifications', icon: 'bell', run: () => setSheet(bellSheet(state, { id: gid, type: -1 } as Channel, icon, (text) => store.notice(text), setSheet)) },
+        { label: 'More Options', icon: 'gear', run: () => setSheet(serverMenu(gid, icon, r)) },
+      ]],
+    })
+  }
+
+
   return (
     <nav className={`sidebar${open ? ' open' : ''}${guilds.length ? ' with-rail' : ''}`} aria-label="Channels">
-      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} scheduled={scheduled} railPick={railPick} onGuild={onGuild} onOpen={onOpen} />}
+      {guilds.length > 0 && <GuildRail guilds={guilds} current={guild} route={current} scheduled={scheduled} railPick={railPick} onGuild={onGuild} onOpen={onOpen} onPress={serverPress} />}
       {guilds.length > 0 && <ColumnHandle id="rail" label="Server list" />}
       <div className="side-main">
       {column?.rail?.Column ? (
@@ -1656,33 +1784,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         <button
           className="side-title"
           aria-haspopup="menu"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            const ids = [...state.channels, ...state.threads].filter(inGuild).map((c) => c.id)
-            setSheet({
-              at: below(e.currentTarget.querySelector('.side-title-pill') ?? e.currentTarget, 'start'),
-              plain: true,
-              title: guildName,
-              groups: [
-                [
-                  ...(can(P.MANAGE_GUILD, null, guild) ? [{ label: 'Invite people', icon: 'members' as const, run: () => sessionActions.settings?.('members') }] : []),
-                  ...(can(P.MANAGE_GUILD, null, guild) || can(P.MANAGE_CHANNELS, null, guild) || can(P.MANAGE_ROLES, null, guild) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => sessionActions.settings?.('server') }] : []),
-                  // As Discord's server menu, for people who can manage channels.
-                  ...(can(P.MANAGE_CHANNELS, null, guild) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: guild, category: true }) }] : []),
-                ],
-                [
-                  { label: 'Notification settings', icon: 'bell', run: () => setSheet(bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet)), more: () => bellSheet(state, { id: guild, type: -1 } as Channel, { x: r.left + 8, y: r.bottom + 8 }, (text) => store.notice(text), setSheet) },
-                  { label: 'Privacy settings', icon: 'eye', run: () => sessionActions.settings?.('server-privacy') },
-                  { label: 'Mark server as read', icon: 'check', run: () => store.markAllSeen(ids) },
-                ],
-                [
-                  { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
-                  { label: 'Copy server ID', icon: 'copy', run: () => void navigator.clipboard?.writeText(guild) },
-                ],
-                [{ label: 'Hide muted channels', icon: 'eyeOff', check: true, checked: hideMuted, run: () => void store.setHideMuted(guild, !hideMuted).catch(store.say) }],
-              ],
-            })
-          }}
+          onClick={(e) => setSheet(serverMenu(guild, below(e.currentTarget.querySelector('.side-title-pill') ?? e.currentTarget, 'start'), e.currentTarget.getBoundingClientRect()))}
         >
           <span className="side-title-pill">
             {guild === state.admin_guild_id && <Icon name="shield" size={16} className="admin-mark" />}
@@ -1830,6 +1932,31 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
 
 // Direct messages in the channel list's place: a finder, then people, newest first, as
 // Discord's DM list (avatar, name, status; bold when unread, a red count for new ones).
+// A direct message in the list: a tap opens it; a long press (a phone) or a right click shows its
+// menu, as Discord's: Profile, Favorite, Mark As Read, Mute Conversation and Close DM. Through the
+// one press (usePress) and sheet every row in the app uses.
+function DmRow({ channel, user, name, favourite, onSheet, ...rest }: React.ComponentProps<'button'> & { channel: Channel; user: User | undefined; name: string; favourite: boolean; onSheet: (spec: SheetSpec) => void }) {
+  const press = usePress((at) => {
+    const state = store.data.state
+    if (!state) return
+    const [mute] = alertActions(state, channel, at, onSheet, (text) => store.notice(text))
+    onSheet({
+      at,
+      title: name,
+      groups: [
+        user && !channel.machine ? [{ label: 'Profile', icon: 'user', run: () => onSheet(profileSheet({ user }, at, channel.id)) }] : [],
+        [
+          { label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(channel.id).catch(store.say) },
+          { label: 'Mark As Read', icon: 'eye', run: () => store.markSeen(channel.id) },
+          ...(mute ? [mute] : []),
+        ],
+        [{ label: 'Close DM', icon: 'close', red: true, run: () => void store.setDmClosed(channel.id, true).catch(store.say) }],
+      ].filter((g) => g.length > 0) as SheetAction[][],
+    })
+  })
+  return <button {...rest} {...press} />
+}
+
 function DmList({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (id: string) => void }) {
   const seen = useStore((d) => d.seen)
   const lasts = useLasts()
@@ -1838,12 +1965,18 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
   const held = useStore((d) => d.held)
   const machines = useStore((d) => d.machines)
   const favourites = useStore((d) => d.favourites)
+  const closed = useStore((d) => d.closedDms)
   const [query, setQuery] = useState('')
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const q = query.trim().toLowerCase()
   const me = state.me.id
+  // A closed DM stays out of the list until a message newer than its closing, or until it is
+  // opened again (then it is open: the closing is undone).
+  const shut = (c: Channel) => closed[c.id] !== undefined && c.id !== current && snowflakeTime(lasts[c.id]) <= closed[c.id]!
+  useEffect(() => { if (current && closed[current] !== undefined) void store.setDmClosed(current, false).catch(() => {}) }, [current, closed])
   const dms = state.channels
     .filter(isDm)
+    .filter((c) => !shut(c))
     .map((c) => ({ c, user: dmUser(c, me), name: dmName(c, me) }))
     .filter(({ user, name }) => !q || `${name} ${user?.username ?? ''}`.toLowerCase().includes(q))
     // Favourites first, in the order they were added, as Discord's (NAV0285); then by the newest message.
@@ -1882,7 +2015,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
             const count = open ? 0 : (mentions[c.id] ?? 0)
             const status = c.machine ? (machines.find((m) => m.name.toLowerCase() === c.machine!.toLowerCase())?.online === false ? 'offline' : 'online') : user ? (presences[user.id]?.status ?? 'offline') : 'offline'
             return (
-              <button key={c.id} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
+              <DmRow key={c.id} channel={c} user={user} name={name} favourite={favourites.includes(c.id)} onSheet={setSheet} data-nav={c.id} className={`channel dm-row${c.id === current ? ' active' : ''}${unread ? ' unread' : ''}`} onClick={() => onOpen(c.id)}>
                 <span className="dm-avatar">
                   <DmAvatar channel={c} size="panel" />
                   <i className={`presence ${status}`} />
@@ -1890,7 +2023,7 @@ function DmList({ state, current, onOpen }: { state: HubState; current: string |
                 <span className="channel-name"><E>{name}</E></span>
                 {(c.machine || user?.bot) && <span className="bot-tag">BOT</span>}
                 {count > 0 && <span className="badge num">{count > 99 ? '99+' : count}</span>}
-              </button>
+              </DmRow>
             )
           })}
         </div>
@@ -1963,6 +2096,17 @@ function OfflineNotice() {
 }
 
 const SCHEDULED_KEY = 'scheduledPanel'
+
+// Services narrowed to what is open: a thread, a bot's direct messages (that bot), or a page that
+// belongs to an agent (its extension says which). Anything else: no narrowing.
+const NO_AGENT = () => null
+function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; channel?: Channel } & Omit<Parameters<typeof ServicesPanel>[0], 'scope'>) {
+  const pageAgent = (page?.useAgent ?? NO_AGENT)()
+  // A machine's direct messages belong to its agent.
+  const agent = page ? pageAgent : channel && isDm(channel) ? (channel.machine ?? null) : null
+  const scope: ServicesScope | undefined = !page && channel && THREAD_TYPES.has(channel.type) ? { thread: channel.id } : agent ? { agent } : undefined
+  return <ServicesPanel {...props} scope={scope} />
+}
 
 function Main() {
   drawn('app')
@@ -2039,6 +2183,7 @@ function Main() {
   // back to it; with nothing left on the stack Back shows the list (chat-stack.ts).
   const route = useRef(current)
   const listed = useRef(drawer)
+  const opening = useRef(0)
   const popping = useRef<{ to: string; over?: HTMLElement; under?: HTMLElement } | null>(null)
   const coming = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -2086,6 +2231,19 @@ function Main() {
       for (const r of [...snapshots.keys()].slice(0, -3)) snapshots.delete(r)
     }, { top: page, under: left })
   }, [current, drawer])
+  // Phones: a finger down on a row asks for its chat's messages, so the chat is ready to slide in
+  // when the tap ends, not loading as it slides (Xipz, item 40: prepared before the slide starts).
+  // A chat already loaded asks for nothing (store.loadMessages).
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || !isPhone()) return
+      const row = (e.target as Element | null)?.closest?.<HTMLElement>('[data-nav]:not([data-voice-channel])')
+      const id = row?.dataset['nav']
+      if (id && /^\d+$/.test(id)) void store.loadMessages(id).catch(() => {})
+    }
+    document.addEventListener('pointerdown', down, { capture: true, passive: true })
+    return () => document.removeEventListener('pointerdown', down, { capture: true })
+  }, [])
   // With chats on the stack the sideways scroller is held still: a swipe back goes to the chat
   // before (usePhoneSwipes, over a copy of it), as without the scroller, not to the list.
   useLayoutEffect(() => {
@@ -2151,19 +2309,18 @@ function Main() {
       else closeDrawer()
     })
   }, [loaded, openDrawer, closeDrawer])
-  // Wide screens: from 2400px an Activity column can stand beside every conversation, opened with
-  // its header button and remembered on this device; width alone opens nothing.
   const wide = useMediaQuery('(min-width: 2400px)')
-  const activityOn = useActivityColumn()
   // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
   // cover the screen at start).
-  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions'; channelId: string; modal?: boolean } | { kind: 'services'; threadId?: string } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
+  const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'services' } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
   const scheduledOpen = panel?.kind === 'scheduled' && !panel.channelId
   useEffect(() => {
     if (isPhone()) return
     if (scheduledOpen) localStorage.setItem(SCHEDULED_KEY, 'on')
     else localStorage.removeItem(SCHEDULED_KEY)
   }, [scheduledOpen])
+  // A channel's own page is about the chat that is open: it goes when another one opens.
+  useEffect(() => setPanel((p) => (p?.kind === 'channel' && p.channelId !== current ? null : p)), [current])
   // Threads, Pinned and Inbox float over the layout as popouts on a desktop (Panels.tsx): the
   // columns of a wide screen stay where they are under them.
   // The Workspace floats too, over the chat (WorkspacePopover.tsx).
@@ -2247,6 +2404,7 @@ function Main() {
   sessionActions.links = (channelId) => setPanel({ kind: 'links', channelId })
   sessionActions.threads = (channelId) => setPanel({ kind: 'threads', channelId })
   sessionActions.members = (channelId) => setPanel({ kind: 'members', channelId })
+  sessionActions.channelPage = (channelId) => setPanel({ kind: 'channel', channelId })
   // A thread opened from its channel sits beside it on desktop (Discord's split view).
   sessionActions.openThread = (id) => {
     if (isPhone() || current === id) setCurrent(id)
@@ -2408,25 +2566,6 @@ function Main() {
   useFocusReporting(current && current !== 'overview' && current !== 'inbox' ? current : null)
   useNotificationClicks((channelId, messageId) => (messageId ? jump(channelId, messageId) : setCurrent(channelId)))
 
-  // Only the first nonempty session snapshot decides the landing page. Keeping
-  // the whole shell subscribed afterwards also rerenders the open conversation.
-  useEffect(() => {
-    if (location.hash) return
-    const decide = () => {
-      if (location.hash) { stop(); return }
-      const sessions = Object.values(store.data.sessions)
-      if (!sessions.length) return
-      stop()
-      if (sessions.some((s) => s.state === 'waiting')) {
-        setCurrent('overview')
-        setDrawer(false)
-      }
-    }
-    const stop = store.subscribe(decide)
-    decide()
-    return () => void stop()
-  }, [setCurrent])
-
   // Every Markdown block reads its text again when this context changes, so it must change
   // only when a name it resolves can. `state` itself is replaced by every presence update;
   // the lookups read it live.
@@ -2511,15 +2650,6 @@ function Main() {
   const overview = current === 'overview'
   const inbox = current === 'inbox'
   const page = current?.startsWith('x:') ? extensions.find((e) => e.id === current.slice(2) && e.Page && (!e.ownerOnly || state.hub_owner === true)) : undefined
-  // The Activity column gives its place to a docked panel, and returns when that closes. Its
-  // button opens it over such a panel, and closes it.
-  const besideActivity = !docked
-  const activityShown = wide && activityOn && !overview && !page && besideActivity
-  const toggleActivity = () => {
-    if (activityShown) return saveActivityColumn(false)
-    saveActivityColumn(true)
-    if (!besideActivity) setPanel(null)
-  }
   const jump = (channelId: string, messageId: string) => {
     setJumpTo({ channelId, messageId, nonce: Date.now() })
     setCurrent(channelId)
@@ -2550,6 +2680,18 @@ function Main() {
     else if (id === DM_GUILD) location.hash = '#/dms'
   }
   const open = (id: string) => {
+    // Phones, from the list: a chat with no messages here yet slides in once they are (or after
+    // OPEN_WAIT_MS), not as an empty skeleton they then land on mid-slide or after it (Xipz: the
+    // chat not in memory shows its skeleton while it slides in). The finger down on the row has
+    // asked for them already. A later tap wins.
+    const turn = ++opening.current
+    if (isPhone() && drawer && id !== current && /^\d+$/.test(id) && !store.data.messages[id]?.list.length) {
+      void store.messagesReady(id, OPEN_WAIT_MS).then(() => turn === opening.current && openNow(id))
+      return
+    }
+    openNow(id)
+  }
+  const openNow = (id: string) => {
     // The chat already open, from the list: no route change follows to say the list was left.
     if (id === current) listed.current = false
     // Tapped on the list while it was still sliding in: a chat opened from the list, as any row is.
@@ -2565,7 +2707,7 @@ function Main() {
   useAppBadge()
 
   // Where you are, for the desktop app's title bar and the browser tab (Discord's "#general | Server").
-  const placeName = overview ? 'Overview' : inbox ? 'Mentions' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
+  const placeName = overview ? 'Dashboard' : inbox ? 'Mentions' : page ? (page.title ?? page.id) : activeGuild === DM_GUILD ? 'Direct messages' : (store.guilds().find((g) => g.id === activeGuild)?.name ?? state.guild.name)
   const here = overview || inbox || page || !channel ? null : isDm(channel) ? `@${dmName(channel, state.me.id)}` : THREAD_TYPES.has(channel.type) ? plain(channel.name ?? '') : `#${channel.name ?? ''}`
   const placeGuild = overview || inbox || page || activeGuild === DM_GUILD ? null : (store.guilds().find((g) => g.id === activeGuild) ?? null)
   const placeMark: PlaceMark | null = overview ? { glyph: 'eye' } : inbox ? { glyph: 'at' } : page ? null : activeGuild === DM_GUILD ? { glyph: 'chat' } : placeGuild?.icon ? { image: `/client/guild-icons/${placeGuild.id}?v=${placeGuild.icon}` } : { initials: initials(placeName) }
@@ -2623,7 +2765,6 @@ function Main() {
               onLinks={() => setPanel({ kind: 'links', channelId: channel.id })}
               onThreads={() => setPanel({ kind: 'threads', channelId: channel.id })}
               onMembers={() => setPanel({ kind: 'members', channelId: channel.id })}
-              onServices={() => setPanel({ kind: 'services', threadId: channel.id })}
             />
           )}
         />
@@ -2642,14 +2783,12 @@ function Main() {
           jumpTo={jumpTo?.channelId === channel.id ? jumpTo : null}
           onJumpStarted={(request) => setJumpTo((pending) => pending === request ? null : pending)}
           onSearch={() => setPanel({ kind: 'search', ...((isPhone() || isDm(channel)) && { channelId: channel.id }) })}
-          open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? (panel.kind === 'services' && panel.threadId !== channel.id ? null : panel.kind) : null}
+          open={panel && !(panel.kind === 'threads' && panel.modal) && (!('channelId' in panel) || panel.channelId === channel.id || panel.kind === 'threads') ? panel.kind : null}
           onPins={() => togglePanel({ kind: 'pins', channelId: channel.id })}
           onLinks={() => togglePanel({ kind: 'links', channelId: channel.id })}
           onThreads={() => togglePanel({ kind: 'threads', channelId: channel.parent_id && state.threads.some((t) => t.id === channel.id) ? channel.parent_id : channel.id })}
           onMembers={() => togglePanel({ kind: 'members', channelId: channel.id })}
-          onServices={() => setPanel((p) => (p?.kind === 'services' && p.threadId === channel.id ? null : { kind: 'services', threadId: channel.id }))}
           onWorkspace={() => { const open = panel?.kind === 'workspace' && panel.channelId === channel.id; if (open) holdBoardShut(channel.id); setBoardLocation(state.me.id, channel.id, !open) }}
-          activity={wide ? { open: activityShown, toggle: toggleActivity } : undefined}
         />
       ) : (
         <section className="chat no-channel">
@@ -2678,9 +2817,10 @@ function Main() {
       <PairLinkHost />
       <Notice state={state} current={current} onOpen={(channelId, messageId) => jump(channelId, messageId)} />
       {panel?.kind === 'services' && (
-        <ServicesPanel
-          key={`s${panel.threadId ?? 'all'}`}
-          threadId={panel.threadId}
+        <ServicesForView
+          key={page ? `x${page.id}` : 'chat'}
+          page={page}
+          channel={channel}
           onClose={() => setPanel(null)}
           onOpen={(id) => {
             setCurrent(id)
@@ -2709,7 +2849,6 @@ function Main() {
               onLinks={() => setPanel({ kind: 'links', channelId: thread.id })}
               onThreads={() => setPanel({ kind: 'threads', channelId: channel.id })}
               onMembers={() => setPanel({ kind: 'members', channelId: thread.id })}
-              onServices={() => setPanel({ kind: 'services', threadId: thread.id })}
             />
           </aside>
         )
@@ -2719,9 +2858,22 @@ function Main() {
       {panel?.kind === 'mentions' && store.channel(panel.channelId) && can(P.READ_MESSAGE_HISTORY, panel.channelId) && <ChatMentions key={panel.channelId} channelId={panel.channelId} onClose={() => setPanel(null)} onJump={jump}/>}
       {panel?.kind === 'threads' && <ThreadsPanel key={`t${panel.channelId}${panel.modal ? 'm' : ''}`} modal={panel.modal} channelId={panel.channelId} onClose={() => setPanel(null)} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} onCreate={() => startThread(panel.channelId)} />}
       {panel?.kind === 'workspace' && channel?.id === panel.channelId && <WorkspacePopover key={`w${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => { holdBoardShut(panel.channelId); setBoardLocation(state.me.id, panel.channelId, false) }} onJump={jump} />}
+      {panel?.kind === 'channel' && (
+        <ChannelPage
+          key={`cp${panel.channelId}`}
+          channelId={panel.channelId}
+          ctx={ctx}
+          onClose={() => setPanel(null)}
+          onJump={(c, m) => { jump(c, m); setPanel(null) }}
+          onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }}
+          onCreate={() => startThread(panel.channelId)}
+          onSearch={() => setPanel({ kind: 'search', channelId: panel.channelId })}
+          // The page goes first: the options open over the chat they are about.
+          onMore={() => { setPanel(null); requestAnimationFrame(() => sessionActions.options?.()) }}
+        />
+      )}
       {panel?.kind === 'members' && <MembersPanel key={`m${panel.channelId}`} channelId={panel.channelId} onClose={() => setPanel(null)} />}
       {panel?.kind === 'pins' && <PinsPanel key={`p${panel.channelId}`} channelId={panel.channelId} ctx={ctx} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} />}
-      {activityShown && <ActivityPane onOpen={open} onClose={() => saveActivityColumn(false)} />}
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
       {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}
@@ -2751,9 +2903,12 @@ export function App() {
   // never pile up behind one that still waits.
   const [slow, setSlow] = useState(false)
   const checking = useRef(false)
+  // A try is out (the first, at launch, too): the card's ring turns instead of counting.
+  const [trying, setTrying] = useState(true)
   const check = async () => {
     if (checking.current) return
     checking.current = true
+    setTrying(true)
     try {
       let status = await api.status()
       if (!status.signedIn && status.open) {
@@ -2761,8 +2916,10 @@ export function App() {
         status = await api.status()
       }
       if (!status.signedIn) {
-        // Signed out, here or by the hub: the app's icon stops showing the last count.
+        // Signed out, here or by the hub: the app's icon stops showing the last count, and the
+        // chats this device kept for the person go (a revoked device keeps nothing of them).
         if ('clearAppBadge' in navigator) void navigator.clearAppBadge().catch(() => {})
+        void forgetMessages()
         return setPhase('login')
       }
       signedIn.local = Boolean(status.local)
@@ -2773,6 +2930,7 @@ export function App() {
       setPhase('error')
     } finally {
       checking.current = false
+      setTrying(false)
     }
   }
   useEffect(() => void check(), [])
@@ -2792,55 +2950,65 @@ export function App() {
       window.removeEventListener('online', again)
     }
   }, [phase])
-  // A hub that is restarting or out of reach: try again on its own every few seconds.
-  useEffect(() => {
-    if (phase !== 'error') return
-    const timer = window.setInterval(() => void check(), 5000)
-    return () => window.clearInterval(timer)
-  }, [phase])
+  // A hub that is restarting or out of reach: try again on its own every few seconds, counted
+  // from the try that failed. The card's ring shows the same clock (retry.ts).
+  const left = useRetry(phase === 'error' && !trying, () => void check())
+  // The card: the hub did not answer, or has not yet for 3 s. When it answers, the card stays one
+  // moment over what comes next (the app, or sign-in), its ring completing, and fades into it.
+  const unreachable = phase === 'error' || (phase === 'loading' && slow)
+  const [back, setBack] = useState(false)
+  const shown = useRef(false)
+  useLayoutEffect(() => {
+    setBack(shown.current && !unreachable)
+    shown.current = unreachable
+  }, [unreachable])
+  const card = (unreachable || back) && (
+    <HubUnreachable
+      state={!unreachable ? 'back' : trying ? 'trying' : 'waiting'}
+      left={left}
+      whole={RETRY_MS / 1000}
+      note={phase !== 'error' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}
+      onTry={() => void check()}
+      onGone={() => setBack(false)}
+    />
+  )
   if (phase === 'loading' && !slow)
     return (
       <div className="splash">
         <LoadingMark />
       </div>
     )
-  if (phase === 'loading' || phase === 'error')
-    return (
-      <div className="login">
-        <div className="login-card" role="alert">
-          <div className="login-head">
-            <h1>Can't reach the hub</h1>
-            <p>{phase === 'loading' || /can't reach the hub/i.test(error) ? 'Check this device is on your network. It tries again by itself.' : error}</p>
-          </div>
-          <button className="button success wide" onClick={() => void check()}>
-            Try again
-          </button>
-        </div>
-      </div>
-    )
+  if (unreachable) return card
   if (noServer)
     return (
-      <div className="login">
-        <div className="login-card" role="status">
-          <div className="login-head">
-            <h1>No servers yet</h1>
-            <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
-          </div>
-          <div className="login-choices">
-            <button className="button success wide" onClick={() => void check()}>
-              Check again
+      <>
+        <div className="login">
+          <div className="login-card" role="status">
+            <div className="login-head">
+              <h1>No servers yet</h1>
+              <p>You're signed in, but no server on this hub has you in it yet. Ask the person who runs the hub to add you. Your servers show here once they do.</p>
+            </div>
+            <div className="login-choices">
+              <button className="button success wide" onClick={() => void check()}>
+                Check again
+              </button>
+              <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
+                Add a device
+              </button>
+            </div>
+            <SettingsHost />
+            <button className="link-button login-help" onClick={() => void signOut()}>
+              Log Out
             </button>
-            <button className="button wide" onClick={() => sessionActions.settings?.('devices')}>
-              Add a device
-            </button>
           </div>
-          <SettingsHost />
-          <button className="link-button login-help" onClick={() => void signOut()}>
-            Log Out
-          </button>
         </div>
-      </div>
+        {card}
+      </>
     )
-  if (phase === 'login') return <Login onDone={() => void check()} />
-  return <Main />
+  return (
+    <>
+      {phase === 'login' ? <Login onDone={() => void check()} /> : <Main />}
+      {card}
+    </>
+  )
 }

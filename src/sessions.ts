@@ -283,10 +283,11 @@ export class Sessions {
     this.aliases = Object.fromEntries(Object.entries(machineBots).map(([machine, bot]) => [bot.name.toLowerCase(), machine]))
     this.byDiscordBot = new Map(Object.entries(machineBots).map(([machine, bot]) => [bot.discord_user_id, machine]))
     // A guild only one machine's hub bot is in: the hub bot's posts there are that machine's.
+    // A machine with no memberships of its own is in the hub's main guild, as everywhere else.
     const inGuild = new Map<string, string[]>()
-    for (const [machine, guilds] of await this.hub.store.botGuilds()) {
-      if (!this.botMachines.includes(machine)) continue
-      for (const guild of guilds) inGuild.set(guild, [...(inGuild.get(guild) ?? []), machine])
+    const memberships = await this.hub.store.botGuilds()
+    for (const machine of this.botMachines) {
+      for (const guild of memberships.get(machine) ?? [this.hub.options.config.guildId]) inGuild.set(guild, [...(inGuild.get(guild) ?? []), machine])
     }
     this.byGuild = new Map([...inGuild].filter(([, machines]) => machines.length === 1).map(([guild, machines]) => [guild, machines[0]!]))
   }
@@ -305,13 +306,19 @@ export class Sessions {
     return name && this.botMachines.some((m) => m.toLowerCase() === name.toLowerCase()) ? name : null
   }
 
-  // The machine whose agent last posted in a thread: its Discord bot, or the
-  // hub bot in a guild only that machine is in.
+  // The machine a bot's message is from: its machine's Discord bot, or the hub bot (which every
+  // hub-minted machine posts as) in a guild only one machine is in. The one rule for session
+  // threads and services.
+  machineOfAuthor(authorId: string, guildId: string | null | undefined): string | null {
+    return this.byDiscordBot.get(authorId) ?? (authorId === this.hub.options.config.botUserId && guildId ? this.byGuild.get(guildId) : undefined) ?? null
+  }
+
+  // The machine whose agent last posted in a thread.
   private machineOfPosts(messages: LiteMessage[], guildId: string | null) {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i]!
       if (!m.bot) continue
-      const machine = this.byDiscordBot.get(m.authorId) ?? (m.authorId === this.hub.options.config.botUserId && guildId ? this.byGuild.get(guildId) : undefined)
+      const machine = this.machineOfAuthor(m.authorId, guildId)
       if (machine) return machine
     }
     return null

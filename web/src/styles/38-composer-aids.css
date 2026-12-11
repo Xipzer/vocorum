@@ -70,7 +70,7 @@
 /* Files dragged in over the window: Discord's notice, over everything and out of the pointer's way. */
 .drop-notice {
   position: fixed;
-  inset: 0;
+  inset: var(--window-top, 0px) 0 0;
   z-index: 300;
   display: grid;
   place-items: center;

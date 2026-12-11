@@ -39,8 +39,11 @@
     "@types/react-dom": "^19.1.0",
     "@types/ws": "^8.5.0",
     "@vitejs/plugin-react": "^5.0.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "discord.js": "^14.25.1",
     "esbuild": "^0.28.1",
+    "pdfjs-dist": "4.10.38",
     "playwright-core": "^1.58.0",
     "playwright-webkit": "npm:playwright-core@1.58.2",
     "react": "^19.3.1",
@@ -58,6 +61,9 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "esbuild"
+    ],
+    "ignoredOptionalDependencies": [
+      "@napi-rs/canvas"
     ],
     "overrides": {
       "discord-api-types": "0.38.49",

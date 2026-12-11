@@ -5,7 +5,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Message } from './api.ts'
-import { deliveryOf, fetchQueue, forkThreadOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueItem, type QueueMerge, type QueueResult, type ThreadQueue } from './busy-contract.ts'
+import { deliveryOf, fetchQueue, forkThreadOf, mergedOf, outcomeOf, readQueueEvent, sendQueueAction, type QueueAction, type QueueItem, type QueueMerge, type QueueResult, type ThreadQueue } from './busy-contract.ts'
 
 const queues = new Map<string, ThreadQueue>()
 const listeners = new Set<() => void>()
@@ -60,7 +60,7 @@ export async function queueAct(threadId: string, itemId: string, action: QueueAc
 
 // What a message sent to wait (or to a fork) says after its time. `null`: nothing.
 export type QueueMark =
-  | { kind: 'queued' | 'starting' | 'removed' | 'dropped' | 'unknown' }
+  | { kind: 'queued' | 'starting' | 'removed' | 'dropped' | 'unknown' | 'merged' }
   | { kind: 'undelivered'; reason: string }
   | { kind: 'fork'; thread: string }
 export function queueMark(message: Message, queue: ThreadQueue | undefined): QueueMark | null {
@@ -71,7 +71,7 @@ export function queueMark(message: Message, queue: ThreadQueue | undefined): Que
   const item = queue?.items.find((i) => i.messageId === message.id)
   if (item) return item.undelivered ? { kind: 'undelivered', reason: item.undelivered } : waiting
   const outcome = outcomeOf(message), fork = forkThreadOf(message)
-  if (outcome === 'delivered') return fork ? { kind: 'fork', thread: fork } : null
+  if (outcome === 'delivered') return fork ? { kind: 'fork', thread: fork } : mergedOf(message) ? { kind: 'merged' } : null
   if (outcome) return { kind: outcome }
   // Not in the list and no outcome. The bot may not have reported since it was sent: until a
   // report that arrived after it says otherwise, it is still waiting; only then is it not known.

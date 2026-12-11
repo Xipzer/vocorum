@@ -83,7 +83,7 @@
 }
 /* The Reactions list: emoji down the left, the people on the right; a dimmed dialog on desktop. */
 .sheet-layer:not(.phone):has(.reactions-sheet) {
-  background: rgb(0 0 0 / 0.72);
+  background: var(--scrim);
   animation: fade var(--fast) var(--ease-out);
 }
 .sheet.reactions-sheet {

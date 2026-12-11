@@ -9,6 +9,8 @@ import type http from 'node:http'
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  // pdf.js's worker (pdf.ts): a module worker must come as JavaScript, never sniffed.
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
@@ -76,7 +78,7 @@ export async function serveStatic(req: http.IncomingMessage, res: http.ServerRes
   fs.createReadStream(file).pipe(res)
 }
 
-const COMPRESSIBLE = new Set(['.js', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt', '.map'])
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.html', '.svg', '.json', '.webmanifest', '.txt', '.map'])
 const compressedCache = new Map<string, Promise<Buffer>>()
 
 function compressedFile(file: string, mtime: number, encoding: 'br' | 'gzip'): Promise<Buffer> {

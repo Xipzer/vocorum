@@ -41,7 +41,9 @@ const LANGS: Record<string, Rule[]> = {
     [/"(?:\\.|[^"\\])*"|'[^']*'/y, 'str'],
     [/\$\{[^}]*\}|\$[\w@#?$!*-]+/y, 'prop'],
     [words('if then else elif fi for in do done case esac while until function return export local readonly set unset source sudo cd echo exit'), 'kw'],
-    [/(?<=^|[\s|;&(])--?[\w-]+/my, 'attr'],
+    // The command word of each command (a line's first word, or the one after a pipe, ";", "&&" or
+    // "$("), as Discord colours a shell line; its flags and arguments stay plain.
+    [/(?<=(?:^|\|\|?|;|&&|\$\(|\b(?:sudo|then|do|else|exec|xargs|time|env|nohup)[ \t])[ \t]*(?:\$[ \t]+)?)(?![\w.-]*=)[A-Za-z_.~/][\w.~/+:@-]*/my, 'fn'],
     NUM,
   ],
   css: [[/\/\*[\s\S]*?\*\//y, 'com'], [/"[^"]*"|'[^']*'/y, 'str'], [/[.#][\w-]+(?=[^{}]*\{)/y, 'type'], [/[\w-]+(?=\s*:)/y, 'prop'], [/#[\da-f]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|ms|s|vh|vw|deg)?\b/iy, 'num'], [/@[\w-]+/y, 'kw']],

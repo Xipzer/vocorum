@@ -99,6 +99,8 @@ html[data-motion='reduce'] {
   --pill-grow: 0ms;
   --pill-shrink: 0ms;
   --tick-in: 0ms;
+  --sheet-move: 0ms;
+  --sheet-out: 0ms;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,
@@ -107,4 +109,23 @@ html[data-motion='reduce'] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* Motion that never ends (the working dots, the busy halos, spinners, the shimmer) is held still
+   while the app's window is not the one in use, as Discord holds its animations. Each frame of
+   such motion makes the screen draw again at its full rate: on his 3440 by 1440 screen beside
+   other work, a few busy agents kept the GPU drawing all day. data-still is set by still.ts; each
+   endless animation reads --ambient (tests/stylesheets.test.ts holds every one to it). */
+html[data-still] {
+  --ambient: paused;
+}
+
+/* A sheet put where it rests at once (settleAtOnce in motion.ts): nothing in it slides there. */
+[data-at-once],
+[data-at-once] *,
+[data-at-once]::before,
+[data-at-once]::after,
+[data-at-once] *::before,
+[data-at-once] *::after {
+  transition: none !important;
 }

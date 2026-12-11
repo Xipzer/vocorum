@@ -116,7 +116,7 @@
   margin-top: 0;
 }
 .container > .separator {
-  background: rgb(255 255 255 / 0.08);
+  background: rgb(var(--tint-rgb) / 0.08);
 }
 .section {
   display: flex;

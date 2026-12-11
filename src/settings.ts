@@ -197,12 +197,15 @@ export class Settings {
     return this.hub.guilds.find((g) => g.id === id)
   }
 
-  // The avatar of a user mirrored from Discord (its Discord avatar bytes).
+  // The avatar of a user mirrored from Discord (its Discord avatar bytes). The user's hash was
+  // set when the user was mirrored, often before the bytes came: the people who see them are told
+  // the user changed, so a window that asked too early and got nothing asks again.
   async setMirroredAvatar(userId: string, data: Buffer) {
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
     if (!(await this.prisma.user.findUnique({ where: { id: userId } }))) throw new HttpError(404, 'Unknown user')
     fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
     fs.writeFileSync(this.mediaFile('avatar', userId), data, { mode: 0o600 })
+    this.hub.events.send('USER_UPDATE', await this.profile(userId), { users: await this.hub.access.peers(userId) })
     return { user_id: userId }
   }
 

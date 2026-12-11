@@ -333,7 +333,7 @@
 }
 .md-h1,
 .md-h2 {
-  color: #8ab4ff;
+  color: var(--code-fn);
 }
 .md-strong {
   font-weight: 700;
@@ -347,8 +347,8 @@
   text-decoration-color: var(--text-faint);
 }
 .md-code {
-  color: #9fd49a;
-  background: rgb(255 255 255 / 0.05);
+  color: var(--code-str);
+  background: rgb(var(--tint-rgb) / 0.05);
   border-radius: 3px;
 }
 .md-link {
@@ -357,7 +357,7 @@
 .md-url {
   color: var(--text-faint);
   text-decoration: underline;
-  text-decoration-color: rgb(255 255 255 / 0.15);
+  text-decoration-color: rgb(var(--tint-rgb) / 0.15);
 }
 .md-bullet {
   color: var(--accent);

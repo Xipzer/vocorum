@@ -1,0 +1,83 @@
+// The chats a device opened lately are kept on it (web/src/message-cache.ts): opened again after
+// the app restarted, a chat shows its messages from its first frame, while the hub is still on
+// its way, and then shows what the hub has in the same place; signed out, nothing is kept.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let kept: ThreadChannel
+let other: ThreadChannel
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  kept = await f.demo.kimaki.threads.create({ name: 'Kept on the device' })
+  for (let i = 0; i < 30; i++) await kept.send(`Kept line ${i}`)
+  other = await f.demo.kimaki.threads.create({ name: 'Somewhere else' })
+  await other.send('Elsewhere.')
+}, 120_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const rows = (p: Page) => p.locator('.chat .messages .message')
+const keptDb = (p: Page) => p.evaluate(() => new Promise<number>((resolve) => {
+  const r = indexedDB.open('vocorum-messages')
+  r.onsuccess = () => {
+    const db = r.result
+    if (!db.objectStoreNames.contains('pages')) { db.close(); return resolve(0) }
+    const c = db.transaction('pages').objectStore('pages').count()
+    c.onsuccess = () => { db.close(); resolve(c.result) }
+    c.onerror = () => { db.close(); resolve(-1) }
+  }
+  r.onerror = () => resolve(-1)
+}))
+
+test.skipIf(!behaviour)('a chat this device opened before shows from its first frame, then what the hub has, and nothing is kept after sign-out', async () => {
+  // A device of its own: this test signs it out at the end.
+  const p = await f.page({ width: 1440, height: 900 })
+  await f.go(p, `#/c/${kept.id}`)
+  await rows(p).filter({ hasText: 'Kept line 29' }).waitFor()
+  // Kept a moment after it shows.
+  await expect.poll(() => keptDb(p), { timeout: 8000 }).toBeGreaterThan(0)
+  await f.go(p, `#/c/${other.id}`)
+  await rows(p).filter({ hasText: 'Elsewhere.' }).waitFor()
+
+  // Meanwhile a message arrives that this device has not seen.
+  await kept.send('Arrived while away')
+  // The app starts again (memory empty) and the hub is slow to answer that chat.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await p.route(`**/client/channels/${kept.id}/messages*`, async (r) => { await held; await r.continue() })
+  await p.reload()
+  await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
+  // Every frame from the moment it is opened: was a kept message on screen, or the skeleton?
+  await p.evaluate(() => {
+    const seen: Array<{ rows: number; skeleton: boolean }> = []
+    ;(window as unknown as { __frames: typeof seen }).__frames = seen
+    const tick = () => { seen.push({ rows: document.querySelectorAll('.chat .messages .message').length, skeleton: Boolean(document.querySelector('.chat .history-skeleton')) }); if (seen.length < 400) requestAnimationFrame(tick) }
+    requestAnimationFrame(tick)
+  })
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, kept.id)
+  await rows(p).filter({ hasText: 'Kept line 29' }).waitFor({ timeout: 3000 })
+  const frames = await p.evaluate(() => (window as unknown as { __frames: Array<{ rows: number; skeleton: boolean }> }).__frames)
+  const opened = frames.findIndex((x) => x.rows > 0)
+  // From the first frame that shows the chat, the kept messages; never a skeleton in its place.
+  expect(opened).toBeGreaterThanOrEqual(0)
+  expect(frames.slice(0, opened).some((x) => x.skeleton)).toBe(false)
+  expect(await rows(p).filter({ hasText: 'Arrived while away' }).count()).toBe(0)
+  // The hub answers: what it has takes its place, the new message included, the kept ones once each.
+  release()
+  await rows(p).filter({ hasText: 'Arrived while away' }).waitFor()
+  expect(await rows(p).filter({ hasText: 'Kept line 29' }).count()).toBe(1)
+  await p.unroute(`**/client/channels/${kept.id}/messages*`)
+
+  // Signed out: the kept chats go with the session. (Its own device: the fold's shared session stays.)
+  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await p.getByRole('button', { name: 'Log Out' }).click()
+  await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
+  await p.getByLabel('Pairing code').waitFor()
+  expect(await keptDb(p)).toBe(0)
+  await p.context().close()
+})

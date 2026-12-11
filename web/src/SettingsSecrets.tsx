@@ -2,10 +2,10 @@
 // see. Names and uses are listed freely; a value is shown or changed only after a fresh passkey
 // (in the app, Face ID, Touch ID or Windows Hello). See docs/secrets-vault.md.
 
-import { startAuthentication } from '@simplewebauthn/browser'
 import { useEffect, useState } from 'react'
 import { api, type SecretInfo } from './api.ts'
-import { confirmSecretInApp, native } from './native.ts'
+import { appCan, confirmSecretInApp, native } from './native.ts'
+import { confirmed as stepUp } from './step-up.ts'
 import { Confirm, Feedback, Group, Item, Page, useFeedback } from './SettingsKit.tsx'
 import { Switch } from './Switch.tsx'
 import { useStore } from './store.ts'
@@ -15,10 +15,10 @@ const ago = (ms: number) => new Date(ms).toLocaleString(undefined, { day: 'numer
 
 // A fresh passkey for one action on one secret, then the call itself.
 async function confirmed<T>(name: string, action: 'reveal' | 'change', body: Record<string, unknown> = {}): Promise<T> {
-  if (native) return (await confirmSecretInApp(name, action, body)) as T
-  const { challengeId, options } = await api.confirmSecret(name, action)
-  const response = await startAuthentication({ optionsJSON: options })
-  return action === 'reveal' ? ((await api.revealSecret(name, { challengeId, response })) as T) : ((await api.changeSecret(name, { challengeId, response, ...body })) as T)
+  // An app from before the general confirm (no `step-up`) still has its own for secrets.
+  if (native && !appCan('step-up')) return (await confirmSecretInApp(name, action, body)) as T
+  const route = `/client/secrets/${name}`
+  return stepUp<T>(`${route}/confirm`, { action }, action === 'reveal' ? { route: `${route}/reveal`, method: 'POST' } : { route, method: 'PUT', body })
 }
 
 function Machines({ all, picked, onChange }: { all: string[]; picked: string[]; onChange: (machines: string[]) => void }) {

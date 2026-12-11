@@ -6,6 +6,7 @@
 // off while dragging and on for snaps, folds and toggles.
 
 import { useEffect, useSyncExternalStore } from 'react'
+import { listen } from './perf.ts'
 
 type Spec = { cssVar: string; min: number; max: number; fallback: number; fold: number }
 export type ColumnId = 'rail' | 'side'
@@ -93,7 +94,7 @@ export function startResize(id: ColumnId, event: React.PointerEvent<HTMLElement>
     })
   }
   const end = () => {
-    handle.removeEventListener('pointermove', move)
+    offMove()
     handle.removeEventListener('pointerup', end)
     handle.removeEventListener('pointercancel', end)
     cancelAnimationFrame(frame)
@@ -104,7 +105,7 @@ export function startResize(id: ColumnId, event: React.PointerEvent<HTMLElement>
     if (raw < spec.fold && !(state[id].collapsed && raw > from)) commit(id, { ...state[id], collapsed: true })
     else commit(id, { width: clamp(id, raw), collapsed: false })
   }
-  handle.addEventListener('pointermove', move)
+  const offMove = listen(handle, 'pointermove', move)
   handle.addEventListener('pointerup', end)
   handle.addEventListener('pointercancel', end)
 }

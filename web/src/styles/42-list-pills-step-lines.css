@@ -46,10 +46,10 @@
   --tool: var(--text-faint);
 }
 .step-line.tool-shell { --tool: var(--accent); }
-.step-line.tool-write { --tool: #3fb68b; }
-.step-line.tool-read { --tool: #8ab4ff; }
-.step-line.tool-web { --tool: #e5a50a; }
-.step-line.tool-agent { --tool: #ff7ab8; }
+.step-line.tool-write { --tool: var(--step-write); }
+.step-line.tool-read { --tool: var(--step-read); }
+.step-line.tool-web { --tool: var(--step-web); }
+.step-line.tool-agent { --tool: var(--step-agent); }
 .step-line.failed .step-glyph { color: var(--danger-text); }
 .step-glyph {
   color: var(--tool);

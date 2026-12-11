@@ -1,8 +1,10 @@
 /* The desktop app's title bar (macOS and Windows; see TitleBar.tsx). One 32px strip in
-   the rail's colour above everything, where you are in the middle; window-covering
-   layers start under it so the window can always be moved and closed. */
+   the rail's colour above everything, where you are in the middle. Every layer that covers
+   the window starts under it, at --window-top (the one bound they all read: 0 in a browser),
+   so the window can always be moved and closed and nothing of a layer sits behind it. */
 html[data-chrome] {
   --chrome: 32px;
+  --window-top: var(--chrome);
 }
 html[data-chrome] #root {
   display: flex;
@@ -82,11 +84,11 @@ html[data-chrome] #root > :not(.titlebar) {
   transition: background var(--fast), color var(--fast);
 }
 .titlebar-controls button:hover {
-  background: rgb(255 255 255 / 0.08);
+  background: rgb(var(--tint-rgb) / 0.08);
   color: var(--text-strong);
 }
 .titlebar-controls button:active {
-  background: rgb(255 255 255 / 0.12);
+  background: rgb(var(--tint-rgb) / 0.12);
 }
 .titlebar-controls button.close:hover {
   background: #c42b1c;
@@ -102,18 +104,5 @@ html[data-chrome] #root > :not(.titlebar) {
   fill: none;
   stroke: currentColor;
   stroke-width: 1;
-}
-html[data-chrome] :is(.overlay, .sheet-layer, .lightbox, .settings-layer) {
-  top: var(--chrome);
-}
-@media (max-width: 1100px) {
-  html[data-chrome] .side-panel {
-    top: var(--chrome);
-  }
-}
-@media (max-width: 767px) {
-  html[data-chrome] .sidebar {
-    top: var(--chrome);
-  }
 }
 

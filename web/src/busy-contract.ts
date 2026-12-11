@@ -19,6 +19,8 @@ const SLEEP = 'sleep'
 const DELIVERY = 'delivery'
 const OUTCOME = 'delivery_outcome'
 const FORK_THREAD = 'fork_thread'
+/** Delivered as a part of a merged turn. */
+const MERGED = 'delivery_merged'
 /** The thread's queue: one read, and an event with the whole list whenever it changes. */
 export const QUEUE_EVENT = 'THREAD_QUEUE'
 const queuePath = (threadId: string) => `/client/threads/${threadId}/queue`
@@ -30,7 +32,11 @@ export type Delivery = 'queue' | 'fork'
 export type QueueOutcome = 'delivered' | 'removed' | 'dropped'
 /** id: the bot's own. messageId: when the item is a message in the hub, which then supplies
  *  its text and author; `from` and `text` (plain, at most 160) only when it is not. */
-export type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }; text?: string; queuedAt: number; undelivered?: string }
+export type QueueFrom = { kind: 'person' | 'agent' | 'routine' | 'button'; name: string; userId?: string }
+/** One of the messages a merged item holds, in order: the same fields as an item's. */
+export type QueuePart = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number }
+/** parts: a merged item's messages, in order. */
+export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text?: string; queuedAt: number; undelivered?: string; parts?: QueuePart[] }
 /** items: the first ones only; total counts them all. vouched: the hub can stand behind the
  *  list now; otherwise it is the last report, as of reportedAt, and why says why when it can.
  *  mergeAuto: whether queued messages merge into one by themselves; null when the machine has not said. */
@@ -80,6 +86,8 @@ export const outcomeOf = (m: Message): QueueOutcome | undefined => {
   return o === 'delivered' || o === 'removed' || o === 'dropped' ? o : undefined
 }
 export const forkThreadOf = (m: Message): string | undefined => text(raw(m)[FORK_THREAD], 32)
+/** It went to the agent as a part of one merged turn. */
+export const mergedOf = (m: Message): boolean => raw(m)[MERGED] === true
 /** The local copy of a message sent this way, shown until the hub's copy arrives. */
 export const withDelivery = (m: Message, delivery: Delivery | undefined): Message => (delivery ? ({ ...m, [DELIVERY]: delivery } as Message) : m)
 
@@ -105,6 +113,25 @@ function readItem(v: unknown): QueueItem | null {
           text: text(o['text'], 160) ?? '',
         }),
     ...(undelivered && { undelivered }),
+    ...(Array.isArray(o['parts']) && { parts: o['parts'].slice(0, 50).map(readPart).filter((p): p is QueuePart => p !== null) }),
+  }
+}
+// A merged item's part: who and what ride on it (the hub reads them from its message when it has one).
+function readPart(v: unknown): QueuePart | null {
+  const o = raw(v)
+  const id = text(o['id'], 64)
+  const queuedAt = time(o['queuedAt'])
+  if (!id || !Number.isFinite(queuedAt)) return null
+  const messageId = text(o['messageId'], 32)
+  const from = raw(o['from'])
+  const kind = from['kind']
+  const userId = text(from['userId'], 32)
+  return {
+    id,
+    queuedAt,
+    ...(messageId && { messageId }),
+    ...((kind === 'person' || kind === 'agent' || kind === 'routine' || kind === 'button') && { from: { kind, name: text(from['name'], 80) ?? '', ...(userId && { userId }) } }),
+    text: text(o['text'], 160) ?? '',
   }
 }
 /** A thread's queue as the hub sends it, in the read or the event; null if it is not one. */

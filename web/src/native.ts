@@ -171,6 +171,76 @@ export function nativeVoiceSocket(query: string): WebSocket {
   return socket as unknown as WebSocket
 }
 
+// Any of the hub's client sockets, held by the app (feature `hub-socket`, apps/desktop sockets.rs),
+// for the same reason as voice above: the page cannot reach the hub itself. The app opens only the
+// paths on its own list. Behaves as the part of WebSocket its callers use; frames go one at a time,
+// in order. Incoming: bytes as ArrayBuffer; a hub text frame arrives parsed, and is handed on as
+// text; the app's own {__socket: 'open'} / {__socket: 'close', code, reason} drive the state.
+export function nativeHubSocket(path: string, query: string): WebSocket {
+  type Sent = string | ArrayBuffer | ArrayBufferView
+  let id: number | null = null
+  const socket = {
+    readyState: 0 as number,
+    binaryType: 'arraybuffer',
+    onopen: null as null | (() => void),
+    onclose: null as null | ((e: { code: number; reason: string }) => void),
+    onmessage: null as null | ((e: { data: string | ArrayBuffer }) => void),
+    send(data: Sent) {
+      if (socket.readyState !== 1) return
+      queue.push(data)
+      void drain()
+    },
+    close() {
+      if (socket.readyState >= 2) return
+      socket.readyState = 3
+      if (id !== null) void invoke('hub_socket_close', { id }).catch(() => {})
+    },
+  }
+  const queue: Sent[] = []
+  let sending = false
+  const drain = async () => {
+    if (sending || id === null) return
+    sending = true
+    const { invoke: raw } = await core()
+    while (queue.length && socket.readyState === 1) {
+      const data = queue.shift()!
+      // Text as {id, text}; bytes as the raw body with the socket's id in a header.
+      if (typeof data === 'string') await raw('hub_socket_send', { id, text: data }).catch(() => {})
+      else await raw('hub_socket_send', data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength), { headers: { 'socket-id': String(id) } }).catch(() => {})
+    }
+    sending = false
+  }
+  void core()
+    .then(async ({ Channel, invoke }) => {
+      const channel = new Channel<unknown>()
+      channel.onmessage = (frame) => {
+        if (socket.readyState === 3) return
+        if (frame instanceof ArrayBuffer) return socket.onmessage?.({ data: frame })
+        if (typeof frame === 'string') return socket.onmessage?.({ data: frame })
+        const control = (frame as { __socket?: string; code?: number; reason?: string }).__socket
+        if (control === 'open') {
+          socket.readyState = 1
+          socket.onopen?.()
+          void drain()
+        } else if (control === 'close') {
+          socket.readyState = 3
+          socket.onclose?.({ code: (frame as { code?: number }).code ?? 1000, reason: (frame as { reason?: string }).reason ?? '' })
+        } else socket.onmessage?.({ data: JSON.stringify(frame) })
+      }
+      id = await invoke<number>('hub_socket_open', { path, query, channel })
+      void drain()
+    })
+    .catch(() => {
+      socket.readyState = 3
+      socket.onclose?.({ code: 1006, reason: 'The app could not open the connection.' })
+    })
+  return socket as unknown as WebSocket
+}
+
+/** A hub client socket: the page's own in a browser, the app's inside the app. */
+export const hubSocket = (path: string, query: string): WebSocket | null =>
+  !native ? new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}?${query}`) : appCan('hub-socket') ? nativeHubSocket(path, query) : null
+
 // Workspace pages (a version's page_url, and the kit) are served by the hub. The app's web view
 // cannot load the hub itself (only the app trusts its CA), so inside the app they load through the
 // app's second scheme (workspace.rs). Call setWorkspaceOrigin once with workspace_origin from the

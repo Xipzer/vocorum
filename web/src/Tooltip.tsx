@@ -5,8 +5,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from './text.ts'
+import { listen } from './perf.ts'
 
-const SCOPE = '.icon-button, .accent-swatch, .silent-mark, .search-field, .rail-item, .message-actions > button, .row-gear, .channel-list .channel[data-nav], .channel-list .linked-row'
+const SCOPE = '.icon-button, .accent-swatch, .silent-mark, .search-field, .rail-item, .message-actions > button, .row-gear, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'
@@ -87,13 +88,13 @@ export function Tooltips() {
     window.addEventListener('pointerdown', hide, true)
     window.addEventListener('focusin', focus)
     window.addEventListener('focusout', hide)
-    window.addEventListener('scroll', hide, true)
+    const offHide = listen(window, 'scroll', hide, true)
     return () => {
       window.removeEventListener('pointerover', over)
       window.removeEventListener('pointerdown', hide, true)
       window.removeEventListener('focusin', focus)
       window.removeEventListener('focusout', hide)
-      window.removeEventListener('scroll', hide, true)
+      offHide()
       clearTimeout(gone)
     }
   }, [])

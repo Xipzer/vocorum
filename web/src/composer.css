@@ -55,7 +55,7 @@
   height: auto;
   max-height: var(--tile-room);
   object-fit: contain;
-  background: var(--bg-5, color-mix(in srgb, var(--bg-4), #fff 6%));
+  background: var(--bg-5, color-mix(in srgb, var(--bg-4), rgb(var(--tint-rgb)) 6%));
   border-radius: var(--r-control);
   transition: filter var(--t-fast), opacity var(--t-fast);
 }
@@ -117,6 +117,17 @@
   font: 400 12px/16px var(--font);
   color: var(--text-muted);
 }
+/* The timer's next try, counted down (Composer.tsx RetryIn); the figures do not jitter. */
+.upload-retry-in {
+  font: 400 12px/14px var(--font);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.upload-thumb-mark .upload-retry-in {
+  font-size: 11px;
+  color: var(--text-strong);
+  opacity: 0.8;
+}
 .upload-waiting .button {
   height: 28px;
   padding: 0 12px;
@@ -156,7 +167,7 @@
   inset: 0 auto 0 0;
   width: 40%;
   background: var(--accent);
-  animation: upload-slide 1.1s var(--ease-out) infinite;
+  animation: upload-slide 1.1s var(--ease-out) infinite; animation-play-state: var(--ambient, running);
 }
 @keyframes upload-slide {
   from {
@@ -522,10 +533,11 @@
     background: var(--composer-fill);
     box-shadow: inset 0 0 0 1px var(--composer-rule);
   }
-  /* Discord's insets: the + and the last icon centred 28-29pt from the box's edges, the text on
+  /* Discord's insets: the + and the last icon centred 29pt from the box's edges (7pt in, as from
+     the box's top and bottom), the text on
      the message column, its last line centred 29pt above the bottom and its first 24pt below the top. */
   .composer {
-    padding: 0 7px 0 6px;
+    padding: 0 7px;
   }
   .composer textarea {
     padding: 6px 4px 11px 0;
@@ -646,7 +658,7 @@
   margin-right: 5px;
   border-radius: 50%;
   background: var(--danger);
-  animation: rec-blink 1.2s ease-in-out infinite;
+  animation: rec-blink 1.2s ease-in-out infinite; animation-play-state: var(--ambient, running);
 }
 @keyframes rec-blink {
   50% {
@@ -883,5 +895,5 @@ html[data-kb-overlay] .chat > .chat-header {
 }
 html[data-kb-overlay] .sheet-layer.phone > .sheet {
   translate: 0 calc(-1 * var(--kb-over, var(--kb-up, 0px)));
-  transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1), translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
 }

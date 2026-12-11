@@ -1,8 +1,8 @@
 /* Modal: centred on desktop, a bottom sheet on phones */
 .overlay {
   position: fixed;
-  inset: 0;
-  background: rgb(0 0 0 / 0.72);
+  inset: var(--window-top, 0px) 0 0;
+  background: var(--scrim);
   display: grid;
   place-items: center;
   /* Over settings (55), under menus (60): a dialog opened from a shortcut while settings is

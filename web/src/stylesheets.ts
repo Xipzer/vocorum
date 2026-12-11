@@ -83,6 +83,7 @@ import './styles/62-search-page.css'
 import './styles/63-preview-info.css'
 import './styles/64-secret-guard.css'
 import './styles/65-job-card.css'
+import './styles/66-dashboard.css'
 // 2. Surfaces.
 import './media.css'
 import './composer.css'
@@ -109,7 +110,8 @@ import './board-requests.css'
 import './resume.css'
 import './rename-thread.css'
 import './calm-lists.css'
-// 4. Themes: Discord's Dark, then its Light, Ash and Onyx.
+// 4. Themes: Discord's Dark, then its Ash, Onyx and Light.
 import './theme-discord-dark.css'
 import './theme-discord-ash.css'
 import './theme-discord-onyx.css'
+import './theme-discord-light.css'

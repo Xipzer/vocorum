@@ -50,7 +50,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
     modal.release()
     leave(overlay.current, onClose, exit)
   }
-  const modal = useModal(card, close, { hold: true })
+  const modal = useModal(card, close, { hold: true, layer: overlay })
   // Back closes it, and it alone when it is over another layer (layers.ts).
   useBackEntry(true, close)
   // Focus starts inside: a field that asked for it, else the first control (a phone gets the

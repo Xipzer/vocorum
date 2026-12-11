@@ -103,13 +103,13 @@
   color: var(--text-strong);
 }
 .spoiler {
-  background: var(--bg-4);
+  background: var(--spoiler-bg);
   color: transparent;
   border-radius: var(--r-inline);
   cursor: pointer;
 }
 .spoiler.shown {
-  background: rgb(255 255 255 / 0.06);
+  background: rgb(var(--tint-rgb) / 0.06);
   color: inherit;
 }
 

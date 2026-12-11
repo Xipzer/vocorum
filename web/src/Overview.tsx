@@ -6,12 +6,14 @@ import { isMac } from './columns.ts'
 import { elapsedRun } from './run-clock.ts'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SessionSummary } from './api.ts'
-import { Icon } from './icons.tsx'
+import { Icon, type IconName } from './icons.tsx'
 import { Empty } from './Panels.tsx'
 import { extensions } from './extensions.tsx'
 import { useStable } from './stable.ts'
 import { byId, nameVersion, snowflakeGt, store, useMachineName, useStore, sessionCounts } from './store.ts'
 import { drawn } from './perf.ts'
+import { DashboardBody } from './Dashboard.tsx'
+import { useScrollAnchor } from './scroll-anchor.ts'
 import { plain } from './text.ts'
 import { failureLine } from './retrying.ts'
 
@@ -35,8 +37,10 @@ function dismiss(session: SessionSummary) {
 
 // Memoised: the Overview is drawn again for every message anywhere, and a row changes only with
 // its own session. So its props must keep their identity (see OverviewBody).
-const Row = memo(function Row({ session, now, onOpen, names, onDismiss }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary) => void }) {
+const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving }: { session: SessionSummary; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (session: SessionSummary) => void; arriving?: boolean }) {
   drawn('overview-row')
+  // Fixed when the row is made: it fades in once, and a later redraw does not cut that short.
+  const [fading] = useState(arriving === true)
   const [chose, setChose] = useState<string | null>(null)
   const machineName = useMachineName()
   const [busy, setBusy] = useState(false)
@@ -60,7 +64,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss }: { sess
     }
   }
   return (
-    <div className="ov-item">
+    <div className={`ov-item${fading ? ' arriving' : ''}`}>
       <button className="ov-main" onClick={() => onOpen(session.id)}>
         <i className={`st ${session.state}`} />
         <span className="ov-title">
@@ -97,108 +101,19 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss }: { sess
   )
 })
 
-const SECTIONS: Array<{ state: SessionSummary['state']; title: string }> = [
-  { state: 'waiting', title: 'Needs you' },
-  { state: 'failed', title: 'Failed' },
-  { state: 'busy', title: 'Running' },
-  { state: 'done', title: 'Done since you looked' },
+const SECTIONS: Array<{ state: SessionSummary['state']; title: string; icon: IconName }> = [
+  { state: 'waiting', title: 'Needs you', icon: 'bell' },
+  { state: 'failed', title: 'Failed', icon: 'warn' },
+  { state: 'busy', title: 'Running', icon: 'bolt' },
+  { state: 'done', title: 'Done since you looked', icon: 'check' },
 ]
+// Finished work is the least urgent: the newest few, the rest one click away.
+const DONE_SHOWN = 4
 
-// Wide (2000px of page and up, so a 1920 screen keeps the list): what needs the reader as a band of cards, then every machine's agents
-// side by side, with extensions' footers and what finished in a rail from 2400px.
-function useWidth() {
-  const ref = useRef<HTMLElement>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, width] as const
-}
-
-const RANK: Record<string, number> = { busy: 0, waiting: 1, failed: 2, done: 3, idle: 4 }
-
-function Grid({ width, groups, list, now, onOpen, names, onDismiss, hold }: { hold: React.HTMLAttributes<HTMLElement>; width: number; groups: Array<{ state: SessionSummary['state']; title: string; items: SessionSummary[] }>; list: SessionSummary[]; now: number; onOpen: (id: string) => void; names: (text: string) => string; onDismiss: (s: SessionSummary) => void }) {
-  const machines = useStore((d) => d.machines)
-  const machineName = useMachineName()
-  const needs = [...groups[0]!.items, ...groups[1]!.items]
-  const done = groups[3]!.items
-  const rail = width >= 2400
-  const footers = extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)
-  const named = [...new Set([...machines.map((m) => m.name), ...list.map((s) => s.machine).filter((m): m is string => Boolean(m))])]
-  return (
-    <div className={`ovg${rail ? ' with-rail' : ''}`} {...hold}>
-      <div>
-        <div className="ovg-band">
-          <h3>Needs you{needs.length > 0 && <> · <span className="num">{needs.length}</span></>}</h3>
-          <div className="ovg-cards">
-            {needs.length === 0 && <div className="ov-empty">Nothing from the agents needs you.</div>}
-            {needs.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />)}
-            {extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
-          </div>
-        </div>
-        <div className="ovg-band">
-          <h3>Agents by machine</h3>
-          <div className="ovg-machines">
-            {named.map((name) => {
-              const m = machines.find((x) => x.name === name)
-              const mine = list.filter((s) => s.machine === name).sort((a, b) => RANK[a.state]! - RANK[b.state]! || b.since.localeCompare(a.since))
-              const shown = mine.slice(0, 8)
-              return (
-                <div key={name} className="ovg-machine">
-                  <div className="ovg-machine-head">
-                    <i className={`dot${m?.online === false ? ' off' : ''}`} />
-                    <b>{machineName(name)}</b>
-                    <span className="ovg-counts num">{m?.online === false ? 'offline' : [m?.running && `${m.running} running`, m?.waiting && `${m.waiting} waiting`, m?.failed && `${m.failed} failed`].filter(Boolean).join(' · ') || 'idle'}</span>
-                  </div>
-                  {shown.length === 0 && <div className="ov-empty">No sessions lately.</div>}
-                  {shown.map((s) => {
-                    const run = elapsedRun(s)
-                    const line = s.state === 'busy' ? s.lastStep : s.state === 'waiting' ? s.ask?.text : s.state === 'failed' ? failureLine(s, s.error) : undefined
-                    return (
-                      <button key={s.id} className={`ovg-row ${s.state}`} onClick={() => onOpen(s.id)}>
-                        <i className={`st ${s.state}`} />
-                        <span className="ovg-row-text">
-                          <span className="ovg-row-title">{names(s.title)}</span>
-                          {line && <span className="ovg-row-line">{names(line)}</span>}
-                        </span>
-                        <span className="ov-age num">{s.state === 'busy' && run !== null ? age(0, run) : age(s.since, now)}</span>
-                      </button>
-                    )
-                  })}
-                  {mine.length > shown.length && <div className="ovg-more num">{mine.length - shown.length} older</div>}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-        {!rail && footers}
-      </div>
-      {rail && (
-        <aside className="ovg-rail">
-          {footers}
-          {done.length > 0 && (
-            <div className="ov-section">
-              <h3>Done since you looked · <span className="num">{done.length}</span></h3>
-              {done.map((session) => <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />)}
-            </div>
-          )}
-        </aside>
-      )}
-    </div>
-  )
-}
-
-// What needs you across the hub, as rows: the Overview page, and on a wide screen the
-// Activity column beside every conversation.
-export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: { onOpen: (id: string) => void; footer?: boolean; width?: number }) {
+// What needs you across the hub, as rows: the Dashboard's sessions (it draws the machines itself).
+export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => void }) {
   drawn('overview')
   const sessions = useStore((d) => d.sessions)
-  const machines = useStore((d) => d.machines)
-  const machineName = useMachineName()
   const seen = useStore((d) => d.seen)
   const users = useStore((d) => d.state?.users)
   // Mentions in a session's text as names. The same function until a name can have changed (the
@@ -245,58 +160,42 @@ export function OverviewBody({ onOpen: openLatest, footer = true, width = 0 }: {
   const running = groups[2]!.items.length
   // Items an extension holds for the person (its Inbox count): the Overview is not empty while there are any.
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
-  if (width >= 2000) return <Grid width={width} groups={groups} list={list} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} hold={hold} />
+  const [allDone, setAllDone] = useState(false)
+  // A row that was not on the page when it was opened fades in where it lands (its room is taken
+  // at once, so nothing under it moves twice). Rows there from the start just show.
+  const read = useStore((d) => d.sessionsRead)
+  const known = useRef<Set<string> | null>(null)
+  const shown = groups.flatMap((g) => g.items.map((s) => `${g.state}:${s.id}`))
+  if (read) known.current ??= new Set(shown)
+  useEffect(() => {
+    for (const key of shown) known.current?.add(key)
+  })
   return (
     <div className="ov" {...hold}>
-      {machines.length > 0 && (
-        <div className="ov-machines">
-          {machines.map((m) => {
-            const inner = (
-              <>
-                <i className={`dot${m.online === false ? ' off' : ''}`} />
-                <b>{machineName(m.name)}</b> {m.online === false ? 'offline' : m.failed ? `${m.failed} failed` : m.running ? `${m.running} running` : m.waiting ? `${m.waiting} waiting` : 'idle'}
-              </>
-            )
-            return <span key={m.name}>{inner}</span>
-          })}
-        </div>
-      )}
       {groups.every((g) => g.items.length === 0) && more === 0 && <Empty icon="check" title="Nothing needs you">{running ? `${running} running.` : undefined}</Empty>}
       {groups.map((group) => (
         <Fragment key={group.state}>
           {group.items.length > 0 && (
-            <div className="ov-section">
+            <div className={`ov-section ${group.state}`}>
               <h3>
+                <Icon name={group.icon} size={16} className="ov-section-icon" />
                 {group.title} · <span className="num">{group.items.length}</span>
               </h3>
-              {group.items.map((session) => (
-                <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} />
+              {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
+                <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
               ))}
+              {group.state === 'done' && group.items.length > DONE_SHOWN && (
+                <button className="link-button ov-more" onClick={() => setAllDone(!allDone)}>
+                  {allDone ? 'Show fewer' : `Show ${group.items.length - DONE_SHOWN} more`}
+                </button>
+              )}
             </div>
           )}
           {group.state === 'waiting' && extensions.map((e) => e.OverviewSection && <e.OverviewSection key={e.id} onOpen={onOpen} />)}
         </Fragment>
       ))}
-      {footer && extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
+      {extensions.map((e) => e.OverviewFooter && <e.OverviewFooter key={e.id} onOpen={onOpen} />)}
     </div>
-  )
-}
-
-// Wide screens (2400px and up): the Overview as a column beside the open conversation.
-export function ActivityPane({ onOpen, onClose }: { onOpen: (id: string) => void; onClose: () => void }) {
-  return (
-    <aside className="side-panel activity-pane" role="complementary" aria-label="Activity">
-      <header className="panel-head">
-        <Icon name="eye" size={20} className="panel-icon" />
-        <button className="panel-title link-title" onClick={() => onOpen('overview')} title="Open the Overview">Activity</button>
-        <button className="icon-button panel-close" onClick={onClose} aria-label="Close Activity" title="Close">
-          <Icon name="close" size={18} />
-        </button>
-      </header>
-      <div className="panel-body">
-        <OverviewBody onOpen={onOpen} />
-      </div>
-    </aside>
   )
 }
 
@@ -305,9 +204,11 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
   const machines = useStore((d) => d.machines)
   const counts = sessionCounts(sessions)
   const active = counts.waiting + counts.busy + counts.failed
-  const [page, width] = useWidth()
+  // Rows arrive and leave by themselves: what he is looking at stays where it is.
+  const scroller = useRef<HTMLDivElement>(null)
+  useScrollAnchor(scroller)
   return (
-    <section ref={page} className="chat overview">
+    <section className="chat overview">
       <header className="chat-header">
         <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
           <Icon name="back" size={22} className="phone-only" />
@@ -316,7 +217,7 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
         <div className="chat-titles">
           <span className="chat-title">
             <Icon name="eye" size={20} className="title-icon" />
-            Overview
+            Dashboard
           </span>
           <span className="chat-sub">
             {machines.length} {machines.length === 1 ? 'machine' : 'machines'} · {active} active {active === 1 ? 'session' : 'sessions'}
@@ -328,8 +229,8 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
           </button>
         </span>
       </header>
-      <div className="messages">
-        <OverviewBody onOpen={onOpen} width={width} />
+      <div className="messages" ref={scroller}>
+        <DashboardBody onOpen={onOpen} />
       </div>
     </section>
   )

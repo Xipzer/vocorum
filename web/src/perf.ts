@@ -160,12 +160,12 @@ export function useClock(now: () => number) {
 // hub events by type, answers to the app's own requests by the shape of their route (no ids),
 // and the script those cost. A move that stutters only when an answer lands says the cause is the
 // work the answer brings, not the move. Names and numbers only, as the rest of the log.
-type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[]; also: string[]; scrolled: number; keyboard: number }
+type Motion = { at: number; what: string; page: string; ms: number; frames: number; frame: number; worst: number; dropped: number; script: number; events: Record<string, number>; fetched: Record<string, number>; inWorst: string[]; also: string[]; scrolled: number; keyboard: number; handled: number }
 type MotionTotal = { n: number; dropped: number; worst: number; janky: number; withAnswer: number; jankyWithAnswer: number }
 const motions: Motion[] = []
 const motionTotals: Record<string, MotionTotal> = {}
 const KEEP_MOTIONS = 200
-let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number } | null = null
+let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number; handled: number } | null = null
 let running = 0
 
 const nameOf = (el: Element | null) => {
@@ -181,6 +181,51 @@ const routeOf = (url: string) => {
   }
 }
 
+// The app's own handlers for a finger, a scroll, a pointer or a wheel: a pan that works on every
+// touch or scroll event does that work inside the frames it is trying to paint, and no hub event
+// or answer shows it. So the app adds those listeners through listen(), and gives React the
+// handlers for them through handling() (tests/move-listeners.test.ts holds every one to it, so a
+// new gesture is timed without anyone remembering). While a move runs their time is summed for
+// it (handled), and one of 4 ms or more is marked so the longest gap can name it. With nothing
+// moving, a handler is called as it is.
+type MoveEvents = { touchstart: TouchEvent; touchmove: TouchEvent; touchend: TouchEvent; scroll: Event; pointermove: PointerEvent; wheel: WheelEvent }
+const timedHandlers = new WeakMap<object, Map<string, unknown>>()
+
+/** The handler, timed while a move runs. The same handler gives the same function back; none gives none. */
+export function handling<F>(type: keyof MoveEvents, fn: F): F {
+  if (typeof fn !== 'function') return fn
+  const call = fn as unknown as (this: unknown, ...args: unknown[]) => unknown
+  let mine = timedHandlers.get(call)
+  if (!mine) timedHandlers.set(call, (mine = new Map()))
+  let timedFn = mine.get(type) as F | undefined
+  if (!timedFn) {
+    timedFn = function (this: unknown, ...args: unknown[]) {
+      if (!moving) return call.apply(this, args)
+      const from = clock()
+      try {
+        return call.apply(this, args)
+      } finally {
+        const ms = clock() - from
+        if (moving) {
+          moving.handled += ms
+          // Marked at its start: a frame's time is when it began, so work done inside the frame
+          // would otherwise fall after it, into the next gap.
+          if (ms >= 4) moving.marks.push([from, `${type} handler ${Math.round(ms)} ms`])
+        }
+      }
+    } as F
+    mine.set(type, timedFn)
+  }
+  return timedFn
+}
+
+/** Adds a listener for a finger, a scroll, a pointer or a wheel, timed as above. Returns what takes it off. */
+export function listen<K extends keyof MoveEvents>(target: EventTarget, type: K, fn: (e: MoveEvents[K]) => void, options?: boolean | AddEventListenerOptions) {
+  const timedFn = handling(type, fn) as EventListener
+  target.addEventListener(type, timedFn, options)
+  return () => target.removeEventListener(type, timedFn, options)
+}
+
 function frame(now: number) {
   if (!moving) return
   moving.frames.push(now)
@@ -191,7 +236,7 @@ function frame(now: number) {
 function startMotion(what: string, ms: number) {
   const now = clock()
   if (!moving) {
-    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9 }
+    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9, handled: 0 }
     requestAnimationFrame(frame)
   } else {
     // Another move while one runs (the keyboard under a drag, a sheet closing during a swipe): the
@@ -236,7 +281,7 @@ function finishMotion() {
   if (dropped > 0 && answered) total.jankyWithAnswer++
   const route = typeof location === 'undefined' ? '' : location.hash
   const page = route.startsWith('#/c/') ? 'chat' : route.replace(/^#\/?/, '').split('/')[0] || 'home'
-  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst, also: m.also, scrolled: m.scrolled, keyboard: m.keyboard })
+  motions.push({ at: Date.now(), what: m.what, page, ms: Math.round(m.frames.at(-1)! - m.frames[0]!), frames: m.frames.length, frame: Math.round(beat * 10) / 10, worst: Math.round(worst), dropped, script: Math.round(m.script), events: m.events, fetched: m.fetched, inWorst, also: m.also, scrolled: m.scrolled, keyboard: m.keyboard, handled: Math.round(m.handled) })
   if (motions.length > KEEP_MOTIONS) motions.splice(0, motions.length - KEEP_MOTIONS)
   dirty = true
 }

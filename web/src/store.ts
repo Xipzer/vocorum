@@ -4,10 +4,11 @@
 import { keepClicked } from './chosen.ts'
 import { useCallback, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
+import { keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
 import { BOARD_UPDATED } from './board-document.ts'
 import { patchLive } from './board-live.ts'
 import { BOARD_AUTO_OPEN, nextTurn } from './board-route.ts'
-import { forgetMissingImages } from './Avatar.tsx'
+import { forgetMissingImages, forgetPicture } from './Avatar.tsx'
 import { forgetRunClocks, sampleRun } from './run-clock.ts'
 import { displayName, machineLabel } from './text.ts'
 import { forkToOpen, receiveQueue } from './queue.ts'
@@ -24,7 +25,7 @@ export type Gap = { after: string; before: string }
 // are in the list behind a gap that stands for what may be missing.
 // `sent`: this person's latest send from this window, by the id of its row: the local one, or
 // the hub's when it had none until then (a file, a voice note). `filling`: the gap being loaded.
-export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true }
+export type ChannelMessages = { list: Message[]; hasMore: boolean; loading: boolean; sent?: string; gaps?: Gap[]; filling?: string; staleFrom?: string; waiting?: Message[]; overdue?: true; kept?: true }
 
 // After a wake: how long other people's live messages wait for the catch-up before they are
 // shown behind a gap, how long one try at the catch-up may take, and how soon a failed one is
@@ -49,8 +50,11 @@ type Data = {
   online: boolean
   seen: Record<string, string>
   sessions: Record<string, SessionSummary>
+  /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
+  sessionsRead: boolean
   machines: MachineSummary[]
   favourites: string[]
+  closedDms: Record<string, number>
   mentions: Record<string, number>
   // Channels marked unread by hand, to the message: they stay unread while open.
   held: Record<string, string>
@@ -197,7 +201,7 @@ class Changes<T> {
 type Seen = Record<string, string>
 
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, machines: [], favourites: [], mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -350,7 +354,9 @@ class Store {
     this.batch(() => {
       this.newest.replace(lasts)
       this.present.replace(presence ?? {})
-      this.set({ state, seen, favourites: state.favourites ?? [], mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
+      this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
+      // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
+      void openMessages(`${state.bot.id}:${state.me.id}`)
     })
     // Every snapshot gets the changes heard since the first load still out was asked, not only
     // the last one: a snapshot landing while another load is out would otherwise take away what
@@ -408,7 +414,7 @@ class Store {
       if (current) sessions[id] = current
       else delete sessions[id]
     }
-    this.set({ sessions, machines: overview.machines })
+    this.set({ sessions, sessionsRead: true, machines: overview.machines })
   }
 
   // A choice shows at once; if the hub does not take it, it is put back and the caller hears why.
@@ -464,6 +470,13 @@ class Store {
     const on = !this.data.favourites.includes(channelId)
     const show = (listed: boolean) => this.set({ favourites: [...this.data.favourites.filter((id) => id !== channelId), ...(listed ? [channelId] : [])] })
     await this.choose(() => show(on), () => show(!on), () => api.favourite(channelId, on))
+  }
+
+  // Close DM (Discord's), or open it again: it leaves his list until a newer message comes.
+  async setDmClosed(channelId: string, closed: boolean) {
+    const was = this.data.closedDms
+    const show = (on: boolean) => { const next = { ...this.data.closedDms }; if (on) next[channelId] = Date.now(); else delete next[channelId]; this.set({ closedDms: next }) }
+    await this.choose(() => show(closed), () => this.set({ closedDms: was }), () => api.closeDm(channelId, closed))
   }
 
   // Join Thread or Leave Thread.
@@ -549,7 +562,18 @@ class Store {
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
   // shows. Discord's way: only the newest page is fetched, and if it does not reach the loaded
   // messages the space between them is a gap the reader loads on request.
-  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}) {
+  async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
+    // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
+    // as a list caught up in place, stale from its newest message, so live ones wait for the
+    // catch-up and the hub's newest page takes the kept page's place without a jump.
+    if (!this.data.messages[channelId] && !older && !refresh) {
+      await messagesRead()
+      const kept = keptPage(channelId)
+      if (kept?.length && !this.data.messages[channelId]) {
+        this.setMessages(channelId, { list: kept, hasMore: true, loading: false, staleFrom: kept.at(-1)!.id, kept: true })
+        return this.loadMessages(channelId, { refresh: true, inPlace: true })
+      }
+    }
     const current = this.data.messages[channelId]
     // A cached list older than the channel's last message (opened mid-import, or missed
     // events while away) is refreshed on open instead of shown stale or empty.
@@ -591,7 +615,7 @@ class Store {
         // The gap that stood in for an overdue catch-up goes: this page says where the hole is, if there is one.
         const known = (now?.gaps ?? []).filter((g) => !(now?.overdue && g.after === now.staleFrom))
         const gaps = [...known.map((g) => ({ after: g.after, before: snowflakeGt(g.before, first) ? first : g.before })), ...(tail && !known.some((g) => g.after === tail) ? [{ after: tail, before: first }] : [])]
-        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined })
+        this.setMessages(channelId, { ...now, list, hasMore: page.hasMore && (now?.hasMore ?? true), loading: false, gaps: openGaps(list, gaps), staleFrom: undefined, waiting: undefined, overdue: undefined, kept: undefined })
       }
       if (!older) {
         this.catchUpOver(channelId)
@@ -607,6 +631,24 @@ class Store {
       this.refreshQueued(channelId)
     }
   }
+
+  /** Settles once a chat has messages to show (asking the hub for them if none are here), or
+   *  failed to get them, or after `ms`, whichever is first. A phone slides a chat in only then
+   *  (App.tsx open), so what slides in is the chat and not its loading skeleton. */
+  messagesReady(channelId: string, ms: number): Promise<void> {
+    if (this.data.messages[channelId]?.list.length) return Promise.resolve()
+    void this.loadMessages(channelId).catch(() => {})
+    // Rows (the hub's page, or a page this device kept, read from disk first), or a load that
+    // ended without any (failed): either way the wait is over.
+    return new Promise<void>((resolve) => {
+      const check = () => { const m = this.data.messages[channelId]; if (m && (m.list.length || !m.loading)) done() }
+      const done = () => { off(); window.clearTimeout(timer); resolve() }
+      const off = this.subscribe(check)
+      const timer = window.setTimeout(done, ms)
+      check()
+    })
+  }
+
 
   private refreshAfter = new Set<string>()
   private refreshQueued(channelId: string) {
@@ -641,6 +683,8 @@ class Store {
 
   private setMessages(channelId: string, value: ChannelMessages) {
     this.set({ messages: { ...this.data.messages, [channelId]: value } })
+    // What an open chat shows, once whole, is kept on the device for the next time it opens.
+    if (!value.loading && !value.staleFrom && !value.filling && this.shown.has(channelId)) keepPage(channelId, value.list)
   }
 
   // The owner's message shows as soon as they press Enter, as on Discord; the hub's copy
@@ -661,9 +705,12 @@ class Store {
     return id
   }
 
-  // The outbox's side (outbox.ts): what still waits to go, and the word that the hub has one.
-  waitingIn?: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments'] }>
-  arrived?: (nonce: string, m: Message) => void
+  // Who sends (outbox.ts for typed messages, voice-outbox.ts for voice notes) says what still waits
+  // to go in a chat, and hears that the hub has one.
+  senders: Array<{
+    waitingIn: (channelId: string) => Array<{ nonce: string; content: string; flags?: number; reply?: { id: string; ping: boolean }; delivery?: Delivery; attachments?: Message['attachments']; voice?: Message['local_voice']; failed?: string; final?: boolean; waiting?: boolean }>
+    arrived: (nonce: string, m: Message) => void
+  }> = []
 
   /** The hub took the message the outbox sent with this nonce: its copy takes the sending row's place. */
   confirmNonce(m: Message, nonce: string) {
@@ -673,19 +720,36 @@ class Store {
     if (page && !page.list.some((r) => r.id === m.id)) this.receiveMessage(m, true)
   }
 
+  /** A send the hub refused (`reason`), or sent again (null): its row stays, marked failed or sending. */
+  failNonce(channelId: string, nonce: string, reason: string | null, final = false) {
+    const page = this.data.messages[channelId]
+    if (!page?.list.some((r) => r.local && r.nonce === nonce)) return
+    this.setMessages(channelId, { ...page, list: page.list.map((r) => (r.local && r.nonce === nonce ? { ...r, local_failed: reason ?? undefined, local_final: (reason !== null && final) || undefined } : r)) })
+  }
+
+  /** A row kept on this device that the hub has not been reached for: it says it is waiting, or (false) is on its way again. */
+  waitNonce(channelId: string, nonce: string, waiting: boolean) {
+    const page = this.data.messages[channelId]
+    if (!page?.list.some((r) => r.local && r.nonce === nonce && Boolean(r.local_waiting) !== waiting)) return
+    this.setMessages(channelId, { ...page, list: page.list.map((r) => (r.local && r.nonce === nonce ? { ...r, local_waiting: waiting || undefined } : r)) })
+  }
+
   /** A send the hub refused: its row goes. */
   dropNonce(channelId: string, nonce: string) {
     const row = this.data.messages[channelId]?.list.find((r) => r.local && r.nonce === nonce)
     if (row) this.dropLocal(channelId, row.id)
   }
 
-  // After a reload the messages still waiting to go show again, sending, under what the hub has.
-  private showWaiting(channelId: string) {
-    for (const o of this.waitingIn?.(channelId) ?? []) {
+  // After a reload the messages still waiting to go show again, sending, under what the hub has;
+  // a sender calls it too when one of its own starts to wait in a chat that is loaded.
+  showWaiting(channelId: string) {
+    for (const o of this.senders.flatMap((s) => s.waitingIn(channelId))) {
       const page = this.data.messages[channelId]
       if (!page || page.list.some((r) => r.nonce === o.nonce)) continue
       const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
-      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, undefined, o.nonce, o.attachments)
+      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
+      if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
+      if (o.waiting) this.waitNonce(channelId, o.nonce, true)
     }
   }
 
@@ -722,7 +786,7 @@ class Store {
       this.setMessages(m.channel_id, { ...page, waiting: mergeById(page.waiting ?? [], [m]) })
       return this.holdBack(m.channel_id)
     }
-    if (local && local.nonce) this.arrived?.(local.nonce, m)
+    if (local && local.nonce) for (const sender of this.senders) sender.arrived(local.nonce, m)
     const merged = mergeById(local ? page.list.filter((row) => row !== local) : page.list, [m])
     // A chat nobody shows keeps only its newest messages, as when it was left: one an agent keeps
     // posting to grew without end, and every message re-sorted the whole list.
@@ -993,7 +1057,17 @@ class Store {
       }
       this.newest.tell()
       this.present.tell()
+      const later = [...this.later]
+      this.later.clear()
+      for (const tell of later) tell()
     }
+  }
+  // Parts kept outside the state (live-run.ts's live runs) tell their listeners through this, so a
+  // slide's hold keeps them for its end too: at once when nothing is held, else once, at the end.
+  private later = new Set<() => void>()
+  whenTold(tell: () => void) {
+    if (this.applying > 0) this.later.add(tell)
+    else tell()
   }
   // A phone's slide between the list and a chat, or one chat over another (App.tsx navSlide): what
   // arrives meanwhile (the new chat's messages, its links and queue, a live update) is applied,
@@ -1225,7 +1299,9 @@ class Store {
         const previous = state.members?.[d.guild_id]?.find((m) => m.user_id === user.id)
         const member: GuildMember = { user_id: user.id, roles: d.roles ?? previous?.roles ?? [], nick: d.nick ?? previous?.nick ?? null, joined_at: d.joined_at ?? previous?.joined_at ?? new Date().toISOString() }
         const members = t === 'GUILD_MEMBER_REMOVE' ? list : [...list, member]
-        const users = t === 'GUILD_MEMBER_REMOVE' || state.users.some((u) => u.id === user.id) ? state.users : [...state.users, user]
+        // The user as the event has them (a new name or picture), as USER_UPDATE does.
+        const users = t === 'GUILD_MEMBER_REMOVE' ? state.users : state.users.some((u) => u.id === user.id) ? state.users.map((u) => (u.id === user.id ? { ...u, ...user } : u)) : [...state.users, user]
+        if (t !== 'GUILD_MEMBER_REMOVE') forgetPicture(user.id)
         this.set({ state: { ...state, users, members: { ...state.members, [d.guild_id]: members } } })
         break
       }
@@ -1242,6 +1318,7 @@ class Store {
       }
       case 'USER_UPDATE': {
         const user = d as User
+        forgetPicture(user.id)
         const state = this.data.state
         if (state) this.set({ state: { ...state, users: state.users.some((u) => u.id === user.id) ? state.users.map((u) => (u.id === user.id ? { ...u, ...user } : u)) : [...state.users, user] } })
         break
@@ -1254,6 +1331,9 @@ class Store {
       }
       case 'FAVOURITES_UPDATE':
         this.set({ favourites: (d as { favourites: string[] }).favourites })
+        break
+      case 'CLOSED_DMS_UPDATE':
+        this.set({ closedDms: (d as { closed_dms: Record<string, number> }).closed_dms })
         break
       case 'SESSION_LINKS': {
         const counts = d as Record<string, number>
@@ -1487,7 +1567,7 @@ export const onIncoming = (listener: (message: Message) => void) => {
   return () => void incoming.delete(listener)
 }
 
-const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
+const REPLAYED = new Set(['MESSAGE_ACK', 'THREAD_CREATE', 'THREAD_UPDATE', 'THREAD_DELETE', 'CHANNEL_CREATE', 'CHANNEL_UPDATE', 'CHANNEL_DELETE', 'CHANNEL_PERMISSIONS_UPDATE', 'GUILD_UPDATE', 'GUILD_ROLE_CREATE', 'GUILD_ROLE_UPDATE', 'GUILD_ROLE_DELETE', 'GUILD_MEMBER_ADD', 'GUILD_MEMBER_UPDATE', 'GUILD_MEMBER_REMOVE', 'MACHINE_ICONS_UPDATE', 'USER_UPDATE', 'OUTPUT_VIEW', 'FAVOURITES_UPDATE', 'CLOSED_DMS_UPDATE', 'SESSION_LINKS', 'NOTIFICATION_SETTINGS_UPDATE', 'USER_SETTINGS_UPDATE', 'PRESENCE_UPDATE', 'VOICE_STATE_UPDATE'])
 
 const sortReminders = (list: Reminder[]) => [...list].sort((a, b) => a.at - b.at)
 // A scheduled message still to post, or one that failed and should be seen.
@@ -1593,6 +1673,13 @@ const indexes = new WeakMap<Channel[], Map<string, Channel>>()
 export function byId(list: Channel[], id: string): Channel | undefined {
   let index = indexes.get(list)
   if (!index) indexes.set(list, (index = new Map(list.map((c) => [c.id, c]))))
+  return index.get(id)
+}
+// A user by id, indexed the same way: every picture on screen asks (Avatar.tsx).
+const userIndexes = new WeakMap<User[], Map<string, User>>()
+export function userById(list: User[], id: string): User | undefined {
+  let index = userIndexes.get(list)
+  if (!index) userIndexes.set(list, (index = new Map(list.map((u) => [u.id, u]))))
   return index.get(id)
 }
 

@@ -9,6 +9,10 @@ import { leave } from './text.ts'
 import { Switch } from './Switch.tsx'
 import { DESKTOP, PHONE, useMediaQuery } from './viewport.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
+import { passDown } from './pass-down.ts'
+import { handling, listen } from './perf.ts'
+import { longPress, SLOP } from './gesture.ts'
+import { settleAtOnce, sheetMotion } from './motion.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
@@ -17,7 +21,7 @@ export type SheetAction = { label: string; icon?: IconName; run: () => void; red
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
-export type SheetSpec = { /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** A card that floats at its anchor on phones too (the emoji picker), not a bottom sheet. */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
+export type SheetSpec = { /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
 export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
@@ -32,16 +36,13 @@ if (typeof window !== 'undefined') {
 }
 
 // Rename lives in the chat header; a sheet elsewhere asks it to start.
-export const sessionActions: { rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
+export const sessionActions: { /** A channel's own page (Panels.tsx ChannelPage). */ channelPage?: (id: string) => void; /** The open chat's options, from its header. */ options?: () => void; rename?: (id: string) => void; pendingRename?: string; links?: (id: string) => void; services?: () => void; settings?: (section?: string) => void; channelSettings?: (channelId: string) => void; openThread?: (id: string) => void; inbox?: () => void; mentions?: (channelId: string) => void; scheduled?: (channelId?: string) => void; search?: (channelId?: string) => void; threads?: (channelId: string) => void; members?: (channelId: string) => void; shortcuts?: () => void } = {}
 
 /** Back (a phone's back gesture or button, the browser's Back) closes what is open, as it closes
  *  a sheet: the layers' one Back entry (layers.ts useBackEntry). */
 export const useBackCloses = (open: boolean, onBack: () => void) => void useBackEntry(open, onBack)
 
 const TOUCH = '(hover: none) and (pointer: coarse)'
-
-// A bottom sheet's way down (13-sheets-menus.css, .sheet-layer.phone[data-leaving]).
-const SHEET_OUT = 240
 
 type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => void, cancel: () => void) => ReactNode }
 
@@ -92,7 +93,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     el.classList.toggle('held', dy !== null)
     el.style.transition = dy === null ? '' : 'none'
     el.style.transform = dy ? `translateY(${dy}px)` : ''
-    if (spec.half) el.style.setProperty('--sheet-dy', `${dy ?? 0}px`)
+    if (spec.half) passDown(el, '--sheet-dy', `${dy ?? 0}px`)
   }
   // A sheet with a half height (spec.half) opens at it and stands there until it is drawn up; one
   // no taller than that half has nothing to draw up. `room`: how far below its whole height it stands.
@@ -104,7 +105,11 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const after = useRef<(() => void) | null>(null)
   const narrow = useMediaQuery(PHONE)
   const touchWide = !useMediaQuery(DESKTOP) && !narrow
-  const isPhone = (narrow || (Boolean(spec.tablet) && touchWide)) && !spec.popover
+  // A touch tablet (an iPad), as Discord's there: what a long press opens (a sheet at a point, not
+  // one dropped from a control) is the phone's sheet, centred and of a fixed width, the page
+  // dimmed behind it. So every long press has that shape there, a new one too.
+  const pressed = Boolean(spec.at && 'x' in spec.at)
+  const isPhone = (narrow || ((Boolean(spec.tablet) || pressed) && touchWide)) && !spec.popover
   // Desktop: the second menu of a `more` item, open beside it while this one stays.
   const [fly, setFly] = useState<{ label: string; spec: SheetSpec; item: HTMLElement; keyed: boolean } | null>(null)
   const flyPanel = useRef<HTMLDivElement>(null)
@@ -136,7 +141,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const el = layer.current
     if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
       onLeaving()
-      leave(el, end, SHEET_OUT, true)
+      leave(el, end, sheetMotion().out, true)
     } else end()
   })
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
@@ -145,6 +150,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // Esc in the second menu goes back to the first; from the first it closes both.
   const modal = useModal(panel, () => (fly && flyPanel.current?.contains(document.activeElement) ? shutFly(true) : close()), {
     opener: picker?.trigger,
+    layer,
     key: (e) => {
       const inFly = Boolean(fly && flyPanel.current?.contains(document.activeElement))
       if (inFly && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); return shutFly(true) }
@@ -171,8 +177,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const el = panel.current
     if (!isPhone || !el) return
     const hold = (e: TouchEvent) => { if (drag.current && drag.current.dy > 0 && e.cancelable) e.preventDefault() }
-    el.addEventListener('touchmove', hold, { passive: false })
-    return () => el.removeEventListener('touchmove', hold)
+    const offHold = listen(el, 'touchmove', hold, { passive: false })
+    return () => offHold()
   }, [isPhone])
 
   // At half height the sheet is laid out whole, once, and stands lower by what does not fit
@@ -187,10 +193,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       if (!room.current) return setHalf(false)
       if (el.style.getPropertyValue('--half-down') === `${room.current}px`) return
       // Where it stands is set at once: only a move between its two heights is slid.
-      el.style.transition = 'none'
-      el.style.setProperty('--half-down', `${room.current}px`)
-      void el.offsetHeight
-      el.style.transition = ''
+      settleAtOnce(el, () => el.style.setProperty('--half-down', `${room.current}px`))
     }
     measure()
     const sized = new ResizeObserver(measure)
@@ -249,8 +252,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       observer.observe(trigger); observer.observe(el)
       window.addEventListener('resize', place)
       const onScroll = (e: Event) => { if (!(e.target instanceof Node) || !el.contains(e.target)) place() }
-      window.addEventListener('scroll', onScroll, true)
-      return () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', onScroll, true); el.style.removeProperty('width'); el.style.removeProperty('max-height') }
+      const offOnScroll = listen(window, 'scroll', onScroll, true)
+      return () => { observer.disconnect(); window.removeEventListener('resize', place); offOnScroll(); el.style.removeProperty('width'); el.style.removeProperty('max-height') }
     }
     const { width, height } = el.getBoundingClientRect()
     const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
@@ -300,7 +303,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears.
       modal.release()
       onLeaving()
-      leave(layer.current, go, SHEET_OUT, true)
+      leave(layer.current, go, sheetMotion().out, true)
     } else go()
   }
   const finish = (run: () => void) => {
@@ -352,7 +355,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   return (
     <div
       ref={layer}
-      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}`}
+      className={`sheet-layer${isPhone ? ' phone' : ''}${isPhone && !narrow ? ' tablet' : ''}${spec.popover && narrow ? ' pop' : ''}`}
       onPointerDown={(e) => {
         if (e.target !== e.currentTarget) return
         // A finger's tap would go on to press whatever the sheet uncovers: that tap ends here.
@@ -366,7 +369,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         // At half height, what would be hidden draws it up: a field taking the focus (the keyboard
         // comes over the lower half), or anything that scrolls it (a key's focus on a row below).
         onFocus={atHalf ? (e) => (e.target as Element).matches('input, textarea') && setHalf(false) : undefined}
-        onScroll={atHalf ? (e) => e.currentTarget.scrollTop > 0 && setHalf(false) : undefined}
+        onScroll={handling('scroll', atHalf ? (e) => e.currentTarget.scrollTop > 0 && setHalf(false) : undefined)}
         className={`sheet${atHalf ? ` half${spec.half?.from ? '' : ' grip'}` : ''}${spec.plain && !isPhone ? ' plain' : ''}${spec.confirm ? ' confirm' : ''}${picker ? ' choice-sheet' : ''}${spec.card ? ` ${spec.cardClass ?? 'profile-sheet'}` : ''}`}
         role={picker || spec.card ? 'dialog' : 'menu'} aria-modal={picker || spec.card ? true : undefined} aria-label={picker || spec.card ? spec.title : undefined} tabIndex={picker || spec.card ? -1 : undefined}
         style={isPhone ? (shown ? { '--half-rise': `${shown * 100}dvh` } as React.CSSProperties : undefined) : (pos ?? { visibility: 'hidden' })}
@@ -385,7 +388,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           drag.current = { y: e.clientY, t: performance.now(), dy: 0, row: Boolean(row) }
           if (!row) e.currentTarget.setPointerCapture(e.pointerId)
         }}
-        onPointerMove={(e) => {
+        onPointerMove={handling('pointermove', (e) => {
           const d = drag.current
           if (!d) return
           const dy = e.clientY - d.y
@@ -397,7 +400,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           // At half height it follows a finger up too, as far as its whole height.
           d.dy = atHalf ? Math.max(-room.current, dy) : Math.max(0, dy)
           follow(d.dy)
-        }}
+        })}
         onPointerUp={(e) => {
           const d = drag.current
           drag.current = null
@@ -453,6 +456,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
 
 // Long press (500 ms, cancelled by 10 px of movement or by starting on an inner
 // control) on touch, right click on desktop. The click after a long press is eaten.
+// One of the gestures a touch can become (gesture.ts): a move that takes the touch first ends
+// it, and once it fires nothing else hears that touch.
 // The menu opens under the finger, so the tap the browser makes when the finger lifts
 // would land on a menu item (Delete, say). Swallow that tap: everything up to its click,
 // or until shortly after the lift when no click comes.
@@ -477,33 +482,42 @@ function swallowRelease() {
 }
 
 export function usePress(onPress: (at: { x: number; y: number }) => void) {
-  const timer = useRef<number | undefined>(undefined)
+  // The wait for the hold (gesture.ts longPress), and what calls it off.
+  const waiting = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const fired = useRef(false)
   const cancel = () => {
-    window.clearTimeout(timer.current)
+    waiting.current?.()
+    waiting.current = null
     start.current = null
   }
+  useEffect(() => cancel, [])
   return {
+    // What a long press is on: its text is not selectable on a touch screen (12-status-dots.css).
+    'data-press': '',
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       fired.current = false
       if (e.pointerType === 'mouse') return
       // A sheet or picker opened from here is portaled out, but React still passes its presses up to here.
       if (!e.currentTarget.contains(e.target as Node)) return
-      const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select')
+      const inner = (e.target as HTMLElement).closest('button, a, input, textarea, select, [contenteditable="true"]')
       if (inner && inner !== e.currentTarget) return
-      start.current = { x: e.clientX, y: e.clientY }
+      // A second finger on the same thing: a pinch, which the arbiter ends the wait for as well.
+      if (start.current) return cancel()
+      const at = (start.current = { x: e.clientX, y: e.clientY })
       prepareHaptic('medium')
-      timer.current = window.setTimeout(() => {
+      // Ended by a move, a second finger, a selection or a layer: gesture.ts, the same for every surface.
+      waiting.current = longPress(() => {
+        cancel()
         fired.current = true
         swallowRelease()
         haptic('medium')
-        onPress(start.current ?? { x: e.clientX, y: e.clientY })
-        start.current = null
-      }, 500)
+        onPress(at)
+      }, { lost: cancel })
     },
+    // A pen's move: the arbiter hears fingers (touch events), and a pen sends none everywhere.
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel()
+      if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > SLOP) cancel()
     },
     onPointerUp: cancel,
     onPointerCancel: cancel,
@@ -511,6 +525,8 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
       e.preventDefault()
       if (fired.current) return
       cancel()
+      // A mouse's right click, or a touch screen's own long press (Android), which the arbiter
+      // lets through only while the touch is nobody else's (gesture.ts).
       onPress({ x: e.clientX, y: e.clientY })
     },
     onClickCapture: (e: React.MouseEvent<HTMLElement>) => {

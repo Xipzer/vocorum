@@ -39,6 +39,9 @@ export type ClientExtension = {
   // as a face rather than the pill; null for any other room.
   useVoiceRoom?: (props: { channel: Channel; state: HubState; here: boolean }) => { stage: ReactNode; chat?: ReactNode; bubble?: CallBubbleSpec } | null
   Page?: (props: { onMenu: () => void; onOpen: (id: string) => void }) => ReactNode
+  // A hook: the agent the page belongs to (its machine's name), if any. Services then offers that
+  // agent's own, as a machine's direct messages do.
+  useAgent?: () => string | null
   SidebarRow?: (props: { active: boolean; onOpen: () => void }) => ReactNode
   BeforeChannels?: (props: { current: string | null; onOpen: (id: string) => void }) => ReactNode
   OverviewSection?: (props: { onOpen: (id: string) => void }) => ReactNode

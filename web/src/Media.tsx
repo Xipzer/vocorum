@@ -14,7 +14,9 @@ import { clock, leave, shortDate } from './text.ts'
 import { native } from './native.ts'
 import { useImageMenu } from './image-menu.tsx'
 import { isPhone } from './viewport.ts'
+import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
+import { listen } from './perf.ts'
 
 const IS_VOICE = 1 << 13
 const IS_SPOILER = 1 << 3
@@ -52,8 +54,9 @@ export const isSpoiler = (a: Attachment) => a.filename.startsWith('SPOILER_') ||
 
 // --- lightbox
 
-/** `alt`: the description the sender gave the picture (Discord's alt text). */
-export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean }
+/** `alt`: the description the sender gave the picture (Discord's alt text). `file`: what Download
+ *  saves when the picture is a view of a file (a PDF's page): the file itself, not the picture. */
+export type Viewable = { url: string; name: string; alt?: string; size?: number; width?: number | null; height?: number | null; video?: boolean; file?: { url: string; name: string } }
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void }
 
@@ -97,6 +100,17 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
     const clientX = x ?? r.left + r.width / 2, clientY = y ?? r.top + r.height / 2
     setZoom(zoom ? null : { x: (clientX-r.left)/r.width, y: (clientY-r.top)/r.height, width: r.width * 2, clientX, clientY })
   }
+  // Two fingers zoom the picture, not the page (pinch.ts); one moves it about once zoomed.
+  const pinched = useRef<ReturnType<typeof installPinch> | null>(null)
+  useEffect(() => {
+    const box = layer.current
+    if (!box || !window.matchMedia('(pointer: coarse)').matches) return
+    const p = installPinch(box, () => picture.current, () => zoomed.current, listen)
+    pinched.current = p
+    return () => { p.stop(); pinched.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => pinched.current?.reset(), [index])
   // Phones: a vertical swipe throws the picture away; a short, slow one lets it spring back.
   const zoomed = useRef(false)
   zoomed.current = zoom !== null
@@ -126,7 +140,8 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
       if (stage.current) stage.current.style.translate = ''
     }
     const down = (e: TouchEvent) => {
-      const pinched = (window.visualViewport?.scale ?? 1) > 1.01
+      // Zoomed by a pinch (data-pinched, pinch.ts) a finger moves the picture, not throws it.
+      const pinched = box.hasAttribute('data-pinched') || (window.visualViewport?.scale ?? 1) > 1.01
       if (e.touches.length !== 1 || zoomed.current || pinched || (e.target as Element).closest('.lightbox-bar, .lightbox-nav')) {
         if (start && dy) reset()
         return void (start = null)
@@ -184,14 +199,14 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
       if (!still) show(Math.sign(dy) * window.innerHeight)
       onClose()
     }
-    box.addEventListener('touchstart', down, { passive: true })
-    box.addEventListener('touchmove', move, { passive: false })
-    box.addEventListener('touchend', up)
+    const offDown = listen(box, 'touchstart', down, { passive: true })
+    const offMove = listen(box, 'touchmove', move, { passive: false })
+    const offUp = listen(box, 'touchend', up)
     box.addEventListener('touchcancel', up)
     return () => {
-      box.removeEventListener('touchstart', down)
-      box.removeEventListener('touchmove', move)
-      box.removeEventListener('touchend', up)
+      offDown()
+      offMove()
+      offUp()
       box.removeEventListener('touchcancel', up)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,7 +234,7 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
             <Icon name="forward" size={22} /> Forward
           </button>
         )}
-        <a className="viewer-action" href={item.url} download={item.name} aria-label="Download" title="Download">
+        <a className="viewer-action" href={item.file?.url ?? item.url} download={item.file?.name ?? item.name} aria-label="Download" title="Download">
           <Icon name="download" size={22} /> Download
         </a>
         {posted && (
@@ -416,18 +431,27 @@ export function WorkspaceCard({ threadId, item, v, kind, title }: { threadId: st
   )
 }
 
+// A file the Workspace can show (a PDF, a table, Markdown) opens there when its name is chosen, in
+// this thread; any other file's name is its link. Download stays beside it either way.
 function FileRow({ a, kind = 'file', children }: { a: Attachment; kind?: string; children?: ReactNode }) {
+  const shown = workspaceRun(a)
   return (
     <div className="file-row">
       <FileGlyph kind={kind} />
       <div className="file-meta">
-        <a className="file-link" href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
-          {a.filename}
-        </a>
+        {shown ? (
+          <button type="button" className="file-link" onClick={shown} title={a.filename}>
+            {a.filename}
+          </button>
+        ) : (
+          <a className="file-link" href={a.url} target="_blank" rel="noreferrer noopener" title={a.filename}>
+            {a.filename}
+          </a>
+        )}
         <span className="file-bytes num">{bytes(a.size)}</span>
       </div>
       {children}
-      {workspaceRun(a) && <WorkspaceButton run={workspaceRun(a)!} />}
+      {shown && <WorkspaceButton run={shown} />}
       <a className="file-download" href={a.url} download={a.filename} aria-label={`Download ${a.filename}`} title="Download">
         <Icon name="download" size={20} />
       </a>

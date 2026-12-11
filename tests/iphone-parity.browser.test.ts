@@ -238,6 +238,7 @@ test.skipIf(!ready)('a phone on its side: the rail, the header and a side panel 
   expect((await edges())[1]).toBeLessThanOrEqual(844 - 47)
   // The header is the phone's on a touch screen (his ruling, as Discord's): Members is in the options.
   await page.locator('.chat-header .chat-title').tap()
+  await page.getByRole('button', { name: 'More options' }).tap()
   await page.locator('.sheet-layer .sheet').getByRole('menuitem', { name: 'Members' }).tap()
   await page.locator('.side-panel').waitFor()
   const [, right] = await edges()

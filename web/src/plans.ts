@@ -1,0 +1,207 @@
+// Limits: how much of each limit an agent's login or API key has used, as its provider last
+// reported it. The rules the page draws from: which state an account is in, which come first,
+// when a limit would run out at the pace so far, and the words for each.
+
+export type PlanLimit = {
+  id: string
+  label: string
+  /** Percent used (0 to 100) when there is no `limit`; else a count out of `limit`. */
+  used: number
+  limit?: number
+  /** What a counted limit counts: "requests", "tokens". */
+  unit?: string
+  /** How long the limit's window is, in ms; with `resets_at` it says how far through it is. */
+  window?: number
+  resets_at?: number | null
+}
+
+export type PlanAccount = {
+  id: string
+  /** Who the plan or key is with: "Claude", "ChatGPT". */
+  provider: string
+  kind: 'plan' | 'key'
+  /** The plan's name or the key's label: "Max", "Pro", "Agents key". */
+  name: string
+  /** A masked key or login, never the secret: "sk-…4f2a". */
+  hint?: string
+  /** The login's email. */
+  account?: string
+  /** Sessions run on it now. */
+  active?: boolean
+  machines: string[]
+  /** What the provider last said: usable, refused for a limit, out of credit (known only once a
+   *  call has failed for it), needing a new sign-in, or its token service not answering. */
+  status: 'ok' | 'limited' | 'credit' | 'login' | 'unreachable'
+  since?: number
+  /** When a refused account is usable again, if the provider said. */
+  until?: number | null
+  /** What a refusal covers: the limit's name, and the one model when it is not the whole account. */
+  limited_by?: { limit?: string; model?: string }
+  limits: PlanLimit[]
+  /** Credit a provider reports for a login. No provider gives an API key's balance or spend. */
+  balance?: { amount: number; unit?: string }
+  /** Paid use beyond the plan: on or off, and this month's use against its cap. */
+  extra?: { enabled: boolean; used?: number; limit?: number }
+  threads: Array<{ id: string; name: string; working?: boolean }>
+  /** The last refusal: when, for how long (when its end is known), and what it covered. */
+  last_limited?: { at: number; ms?: number; limit?: string; model?: string } | null
+  /** When these numbers were read. */
+  read_at: number
+}
+
+export type PlanState = 'stopped' | 'close' | 'ok'
+
+/** From this share of a limit on, an account is close to it. */
+export const CLOSE = 80
+
+export const share = (l: PlanLimit) => Math.max(0, Math.min(100, l.limit ? (l.used / l.limit) * 100 : l.used))
+
+/** The limit nearest its end, or null when the account reports none. */
+export const tightest = (a: PlanAccount) => a.limits.reduce<PlanLimit | null>((best, l) => (!best || share(l) > share(best) ? l : best), null)
+
+/** Refused for one model only: the rest of the account still works. */
+export const partly = (a: PlanAccount) => a.status === 'limited' && Boolean(a.limited_by?.model)
+
+export function stateOf(a: PlanAccount): PlanState {
+  if (partly(a)) return 'close'
+  if (a.status !== 'ok') return 'stopped'
+  const t = tightest(a)
+  return t && share(t) >= CLOSE ? 'close' : 'ok'
+}
+
+export const limitState = (l: PlanLimit): PlanState => (share(l) >= 100 ? 'stopped' : share(l) >= CLOSE ? 'close' : 'ok')
+
+const RANK: Record<PlanState, number> = { stopped: 0, close: 1, ok: 2 }
+
+/** What cannot be used first, then the nearest to a limit. */
+export function inOrder(accounts: PlanAccount[]): PlanAccount[] {
+  const near = (a: PlanAccount) => {
+    const t = tightest(a)
+    return t ? share(t) : 0
+  }
+  return [...accounts].sort((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || near(b) - near(a) || a.provider.localeCompare(b.provider) || a.name.localeCompare(b.name))
+}
+
+/** How far through its window a limit is, 0 to 1; null when it has no window or no reset time. */
+export function elapsed(l: PlanLimit, now: number): number | null {
+  if (!l.window || !l.resets_at) return null
+  return Math.max(0, Math.min(1, 1 - (l.resets_at - now) / l.window))
+}
+
+// A forecast needs a window long enough to act on, and enough of it gone to mean something.
+const FORECAST_MIN_WINDOW = 3_600_000
+const FORECAST_MIN_ELAPSED = 0.1
+const FORECAST_MARGIN = 5 * 60_000
+
+/** When the limit would be reached at the pace so far, if that is before it resets; else null. */
+export function runsOutAt(l: PlanLimit, now: number): number | null {
+  const gone = elapsed(l, now)
+  const used = share(l)
+  if (gone === null || !l.window || !l.resets_at || l.window < FORECAST_MIN_WINDOW || gone < FORECAST_MIN_ELAPSED || used <= 0 || used >= 100) return null
+  const start = l.resets_at - l.window
+  const full = start + ((now - start) * 100) / used
+  return full < l.resets_at - FORECAST_MARGIN ? full : null
+}
+
+// --- words
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const clock = (t: number) => {
+  const d = new Date(t)
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
+
+/** A length of time: "38m", "1h 12m", "2h", "3d 18h". */
+export function span(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60_000))
+  if (m < 60) return `${m}m`
+  if (m < 24 * 60) return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`
+  const h = Math.round(m / 60)
+  return h % 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : `${h / 24}d`
+}
+
+/** A moment by the clock: "14:20" today, "tomorrow 09:00", "Mon 09:00", "12 Dec". */
+export function moment(t: number, now: number): string {
+  if (sameDay(t, now)) return clock(t)
+  if (sameDay(t, now + 86_400_000)) return `tomorrow ${clock(t)}`
+  if (sameDay(t, now - 86_400_000)) return `yesterday ${clock(t)}`
+  const d = new Date(t)
+  if (Math.abs(t - now) < 7 * 86_400_000) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${clock(t)}`
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/** A limit counted afresh every minute has no reset worth telling, and no pace. */
+export const rolling = (l: PlanLimit) => (l.window ?? 0) > 0 && l.window! <= 60_000
+
+/** When a limit starts again, in words and by the clock: "resets in 2h 10m" and "16:52"; "back in 38m" once it is spent. */
+export function resets(l: PlanLimit, now: number): { words: string; at: string } | null {
+  if (rolling(l)) return { words: 'each minute', at: '' }
+  // A window that has not started (nothing used in it yet) has no reset to tell.
+  if (!l.resets_at) return l.window && share(l) === 0 ? { words: 'not used yet', at: '' } : null
+  if (l.resets_at <= now) return null
+  return { words: `${share(l) >= 100 ? 'back' : 'resets'} in ${span(l.resets_at - now)}`, at: moment(l.resets_at, now) }
+}
+
+const short = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${+(n / 1000).toFixed(1)}k` : String(n))
+
+/** How much is used and how much is left: "62% used · 38% left", or in a counted limit's own numbers. */
+export function usedLeft(l: PlanLimit): { used: string; left: string } {
+  if (l.limit) return { used: `${short(l.used)} of ${short(l.limit)}`, left: `${short(Math.max(0, l.limit - l.used))} left` }
+  const used = Math.round(share(l))
+  return { used: `${used}% used`, left: `${100 - used}% left` }
+}
+
+/** An account's state in a word or two; when it cannot be used, why and until or since when. */
+export function stateText(a: PlanAccount, now: number): string {
+  if (a.status === 'limited') {
+    const until = a.until && a.until > now ? ` until ${moment(a.until, now)}` : ''
+    // One model refused: named, since the rest still works. Else the limit that did it, when known.
+    if (a.limited_by?.model) return `${a.limited_by.model} limited${until}`
+    return `Limited${until}${a.limited_by?.limit ? ` · ${a.limited_by.limit}` : ''}`
+  }
+  if (a.status === 'credit') return a.since ? `Out of credit since ${moment(a.since, now)}` : 'Out of credit'
+  if (a.status === 'login') return a.since ? `Signed out since ${moment(a.since, now)}` : 'Signed out'
+  if (a.status === 'unreachable') return a.since ? `Not reachable since ${moment(a.since, now)}` : 'Not reachable'
+  // Nothing reported: nothing is claimed.
+  if (!a.limits.length) return ''
+  return stateOf(a) === 'close' ? 'Close' : 'Fine'
+}
+
+/** When it was last refused: "last limited Wed 11:42, 41m", with the model or limit when known. */
+export function lastLimited(a: PlanAccount, now: number): string {
+  const l = a.last_limited
+  if (!l) return ''
+  const what = l.model ?? l.limit
+  return `last limited ${moment(l.at, now)}${l.ms ? `, ${span(l.ms)}` : ''}${what ? ` (${what})` : ''}`
+}
+
+/** Credit a login has: "1,240 credits". */
+export const balanceText = (b: NonNullable<PlanAccount['balance']>) => `${b.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${b.unit ?? 'credits'}`
+
+/** The plan or key in a few words: "Claude Max", "Claude Agents key". */
+const plain = (a: PlanAccount) => `${a.provider} ${a.name}`
+/** What an account is called in a sentence: its plan or key, or its login when two share those words. */
+export const called = (a: PlanAccount, all: PlanAccount[]) => (all.filter((b) => plain(b) === plain(a)).length > 1 && (a.account ?? a.hint) ? (a.account ?? a.hint)! : plain(a))
+/** The name on its row: the login it is signed in as, or the key's label. */
+export const title = (a: PlanAccount) => (a.kind === 'key' ? a.name : (a.account ?? a.hint ?? plain(a)))
+/** Under the name: what kind of account it is. */
+export const kindLine = (a: PlanAccount) => (a.kind === 'key' ? `${a.provider} API key${a.hint ? ` · ${a.hint}` : ''}` : (a.account ?? a.hint) ? `${plain(a)} login` : 'Login')
+
+/** The sentence at the top: who has room, and when the next tight limit frees up. */
+export function headline(accounts: PlanAccount[], now: number): string {
+  const total = accounts.length
+  if (!total) return ''
+  const room = accounts.filter((a) => stateOf(a) !== 'stopped').length
+  const first = total === 1 ? (room ? 'Your account has room.' : 'Your account cannot be used now.') : room === total ? `All ${total} accounts have room.` : room === 0 ? `None of your ${total} accounts can be used now.` : `${room} of ${total} accounts ${room === 1 ? 'has' : 'have'} room.`
+  // What is spent or close, and comes back by itself: the soonest of those.
+  const waits: Array<{ at: number; what: string; whole?: true }> = []
+  for (const a of accounts) {
+    const tight = a.limits.filter((l) => share(l) >= CLOSE && !rolling(l) && l.resets_at && l.resets_at > now)
+    for (const l of tight) waits.push({ at: l.resets_at!, what: `${l.label} on ${called(a, accounts)}` })
+    if (!tight.length && a.status === 'limited' && a.until && a.until > now) waits.push({ at: a.until, what: called(a, accounts), whole: true })
+  }
+  const next = waits.sort((x, y) => x.at - y.at)[0]
+  if (!next) return first
+  return next.whole ? `${first} ${next.what} is back in ${span(next.at - now)}.` : `${first} The next limit to free up is ${next.what}, in ${span(next.at - now)}.`
+}

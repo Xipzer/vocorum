@@ -4,11 +4,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, type User } from './api.ts'
-import { Avatar, machineIcon } from './Avatar.tsx'
+import { Avatar } from './Avatar.tsx'
 import { customName, emojify } from './emoji.tsx'
 import type { SheetSpec } from './Sheet.tsx'
 import { authorName, store, useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
+import { handling } from './perf.ts'
 
 export type ReactionSummary = { emoji: string; count: number; me: boolean }
 
@@ -28,12 +29,11 @@ export async function emojiName(emoji: string): Promise<string> {
 // A bot reacts as its machine: that machine's name and picture.
 function useWho() {
   const bots = useStore((d) => d.state?.machine_bots)
-  const icons = useStore((d) => d.state?.machine_icons)
   const users = useStore((d) => d.state?.users)
   return (u: User) => {
     const machine = u.bot ? Object.keys(bots ?? {}).find((k) => bots![k]!.discord_user_id === u.id) : undefined
     const known = users?.find((x) => x.id === u.id)
-    return { name: authorName(bots, known ?? u, machine), avatar: known?.avatar ?? u.avatar, src: u.bot ? machineIcon(icons, machine, 'avatar') : null }
+    return { name: authorName(bots, known ?? u, machine), avatar: known?.avatar ?? u.avatar, machine: u.bot ? machine : null }
   }
 }
 
@@ -135,12 +135,12 @@ function ReactionsList({ channelId, messageId, first }: { channelId: string; mes
           </button>
         ))}
       </div>
-      <ul className="reactions-users" role="tabpanel" onScroll={scrolled} onPointerDown={(e) => e.stopPropagation()}>
+      <ul className="reactions-users" role="tabpanel" onScroll={handling('scroll', scrolled)} onPointerDown={(e) => e.stopPropagation()}>
         {list?.map((u) => {
-          const { name, avatar, src } = who(u)
+          const { name, avatar, machine } = who(u)
           return (
             <li key={u.id} className="reactions-user">
-              <Avatar id={u.id} name={name} size="inline" version={avatar} src={src} />
+              <Avatar id={u.id} name={name} size="inline" version={avatar} machine={machine} />
               <span className="reactions-name">{name}</span>
               {u.bot ? <span className="bot-tag">BOT</span> : name !== u.username && <span className="reactions-username">{u.username}</span>}
             </li>

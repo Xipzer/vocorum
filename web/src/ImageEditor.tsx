@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './icons.tsx'
 import { useModal } from './layers.ts'
+import { handling } from './perf.ts'
 
 type Rect = { x: number; y: number; w: number; h: number }
 type Stroke = { color: string; width: number; points: Array<[number, number]> }
@@ -127,7 +128,8 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
   const [colour, setColour] = useState(PEN_COLOURS.find((c) => c.label === 'Cyan')!.value)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [saving, setSaving] = useState(false)
-  useModal(root, onClose, { hold: true })
+  const layer = useRef<HTMLDivElement>(null)
+  useModal(root, onClose, { hold: true, layer })
 
   useEffect(() => {
     if (!file) return
@@ -266,7 +268,7 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
   const changed = history.length > 0
 
   return createPortal(
-    <div className="image-editor-layer">
+    <div ref={layer} className="image-editor-layer">
       <div ref={root} className="image-editor" role="dialog" aria-modal="true" aria-label="Edit image" tabIndex={-1}>
         <div className="image-editor-head">
           <button className="button" onClick={onClose}>Cancel</button>
@@ -278,11 +280,11 @@ export function ImageEditor({ file: given, load, onDone, onClose }: { file?: Fil
           {!failed && !img && <p className="image-editor-loading" role="status">Opening the picture…</p>}
           {img && size.w > 0 && (
             <div className={`image-editor-picture ${mode}`} style={{ width: size.w, height: size.h }}>
-              <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="The picture" role="img" onPointerDown={(e) => mode === 'draw' && down(e, 'pen')} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+              <canvas ref={canvas} style={{ width: size.w, height: size.h }} aria-label="The picture" role="img" onPointerDown={(e) => mode === 'draw' && down(e, 'pen')} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up} />
               {mode === 'crop' && (
-                <div className="image-editor-crop" aria-label="Crop" style={{ left: shape.crop.x * size.w, top: shape.crop.y * size.h, width: shape.crop.w * size.w, height: shape.crop.h * size.h }} onPointerDown={(e) => down(e, 'move')} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+                <div className="image-editor-crop" aria-label="Crop" style={{ left: shape.crop.x * size.w, top: shape.crop.y * size.h, width: shape.crop.w * size.w, height: shape.crop.h * size.h }} onPointerDown={(e) => down(e, 'move')} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up}>
                   {(['nw', 'ne', 'sw', 'se', 'n', 's', 'e', 'w'] as const).map((k) => (
-                    <span key={k} className={`image-editor-corner ${k}`} data-corner={k} onPointerDown={(e) => down(e, 'corner', k)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+                    <span key={k} className={`image-editor-corner ${k}`} data-corner={k} onPointerDown={(e) => down(e, 'corner', k)} onPointerMove={handling('pointermove', move)} onPointerUp={up} onPointerCancel={up} />
                   ))}
                 </div>
               )}

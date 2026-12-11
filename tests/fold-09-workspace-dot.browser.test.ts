@@ -35,6 +35,7 @@ test.skipIf(!behaviour)('in a narrow header the dot is on More, and on a phone a
   await m.locator('.composer textarea').waitFor()
   expect(await dot(m, '.chat-header .chat-title')).toBe(true)
   await m.locator('.chat-header .chat-title').tap()
+  await m.getByRole('button', { name: 'More options' }).tap()
   await m.getByRole('menuitem', { name: 'Workspace · needs you' }).waitFor()
   await m.context().close()
 }, 60_000)

@@ -29,6 +29,16 @@ export const oldAccent = (): 'pink' | null => (localStorage.getItem(OLD) === 'pi
 export const themeAccent = (): AccentPreset => (document.documentElement.dataset['theme'] ? 'blurple' : (oldAccent() ?? 'cyan'))
 export const accentHex = (value: string) => ACCENT_PRESETS[value as AccentPreset] ?? value
 
+/** One accent a picker offers: `value` is what saveAccent takes (a preset's name, or his hex). */
+export type AccentChoice = { id: AccentPreset | 'custom'; name: string; hex: string; value: string }
+/** The presets, as every picker shows them (Appearance, the /theme card, the user panel's menu, his profile). */
+export const ACCENT_SWATCHES: AccentChoice[] = (Object.keys(ACCENT_PRESETS) as AccentPreset[]).map((id) => ({ id, name: ACCENT_NAMES[id], hex: ACCENT_PRESETS[id], value: id }))
+/** The presets, then his own colour when he has one: the pickers that cannot edit it still show it. */
+export const accentChoices = (saved = savedAccent()): AccentChoice[] =>
+  saved && !(saved in ACCENT_PRESETS) ? [...ACCENT_SWATCHES, { id: 'custom', name: 'Custom', hex: saved, value: saved }] : ACCENT_SWATCHES
+/** The choice shown as on: his preset, custom for a colour of his own, else the theme's own. */
+export const chosenAccent = (saved = savedAccent()): AccentChoice['id'] => (saved === null ? themeAccent() : saved in ACCENT_PRESETS ? (saved as AccentPreset) : 'custom')
+
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 /** The ink that reads better on the colour: near-black or white, by contrast. */
 export function accentInk(hex: string) {

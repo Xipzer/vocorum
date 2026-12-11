@@ -1,6 +1,6 @@
 // A message sent with no connection is not lost: it shows at once, sending, survives a reload,
 // and goes when the hub can be reached, in order, once, even when an answer was lost on its way
-// back. A send the hub refuses comes back into the box. Needs `pnpm build:web` and a Playwright
+// back. A send the hub refuses stays in the chat, failed, with Retry and Delete. Needs `pnpm build:web` and a Playwright
 // Chromium (PLAYWRIGHT_CHROMIUM overrides).
 import fs from 'node:fs'
 import os from 'node:os'
@@ -173,18 +173,124 @@ test.skipIf(!ready)('sent, its answer lost, and deleted before the retry: the hu
   } finally { await ctx.close() }
 }, 60_000)
 
-test.skipIf(!ready)('a send the hub refuses comes back into the box with its reason, and is not tried again', async () => {
+test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not tried again by itself, kept through a reload; Retry sends it once, Delete takes it away', async () => {
   const { ctx, page, owner } = await open('outbox-refused')
   try {
-    let posts = 0
-    await sends(page, async (route) => { posts++; await route.fulfill({ status: 403, json: { error: 'You cannot send messages here' } }) })
+    let posts = 0, refuse = true
+    // A fault on the hub: it may pass later, so Retry is offered.
+    await sends(page, async (route) => { posts++; if (refuse) await route.fulfill({ status: 500, json: { error: 'The hub could not take it' } }); else await route.fallback() })
+    const failed = page.locator('.messages .message.unsent')
     await write(page, 'zz-refused words')
-    await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('zz-refused words')
-    await page.getByText('You cannot send messages here').first().waitFor()
-    expect(await sending(page)).toEqual([])
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    await failed.locator('.send-failed', { hasText: 'Message failed to send · The hub could not take it' }).waitFor()
+    expect(await failed.locator('.markdown').innerText()).toBe('zz-refused words')
+    expect(await page.locator('.composer textarea').inputValue()).toBe('')
     await page.waitForTimeout(1_500)
     expect([posts, await onHub(owner, 'zz-refused')]).toEqual([1, []])
+    // A reload finds it failed, and still does not send it.
+    await page.reload()
+    await failed.locator('.send-failed').waitFor()
+    await page.waitForTimeout(1_000)
+    expect(posts).toBe(1)
+    // Retry: it goes, once.
+    refuse = false
+    await failed.getByRole('button', { name: 'Retry' }).click()
+    await expect.poll(() => onHub(owner, 'zz-refused')).toEqual(['zz-refused words'])
+    await expect.poll(() => failed.count()).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    // Delete: refused again, then taken away, from the chat and the list.
+    refuse = true
+    await write(page, 'zz-refused twice')
+    await failed.waitFor()
+    await failed.getByRole('button', { name: 'Delete' }).click()
+    await expect.poll(() => failed.count()).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await onHub(owner, 'zz-refused twice')).toEqual([])
+  } finally { await ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a refusal that stands (no permission) offers no Retry and says so, through a reload too; its line is one line at any width, the reason cut short before the actions', async () => {
+  const { ctx, page } = await open('outbox-stands')
+  try {
+    const reason = 'You cannot send messages here because this channel is read-only for members without the Writer role, and that will not change by trying again'
+    await sends(page, async (route) => route.fulfill({ status: 403, json: { error: reason } }))
+    const failed = page.locator('.messages .message.unsent')
+    await write(page, 'zz-never words')
+    const line = failed.locator('.send-failed')
+    for (const reloaded of [false, true]) {
+      if (reloaded) await page.reload()
+      await line.locator('.send-failed-text', { hasText: 'This message cannot be sent · You cannot send messages here' }).waitFor()
+      expect(await line.getByRole('button').allInnerTexts(), reloaded ? 'after a reload' : 'at once').toEqual(['!', 'Delete'])
+    }
+    for (const width of [1440, 900, 780]) {
+      await page.setViewportSize({ width, height: 800 })
+      const box = await line.evaluate((el) => { const r = el.getBoundingClientRect(), a = el.querySelector('.send-failed-act:last-child')!.getBoundingClientRect(), t = el.querySelector('.send-failed-text') as HTMLElement; return { height: Math.round(r.height), actIn: a.right <= r.right + 1 && a.width > 20, cut: t.scrollWidth > t.clientWidth } })
+      expect(box, `at ${width}`).toEqual({ height: 20, actIn: true, cut: true })
+    }
+    // Its mark opens what is left to do: no Retry there either.
+    await line.getByRole('button', { name: /This message cannot be sent/ }).click()
+    const menu = page.locator('.sheet-layer .sheet')
+    await menu.waitFor()
+    expect(await menu.locator('.sheet-item').allInnerTexts()).toEqual(['Copy Text', 'Delete'])
+  } finally { await ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a send held back as a likely secret is the exception: no failed row, its words go back into the box and the bar asks what to do', async () => {
+  const { ctx, page } = await open('outbox-secret')
+  try {
+    await sends(page, async (route) => route.fulfill({ status: 409, json: { error: 'This looks like a secret', reason: 'looks_secret', spans: [{ start: 4, end: 14, kind: 'api_key' }] } }))
+    await write(page, 'key zz-secret-1 here')
+    await page.locator('.secret-bar').waitFor()
+    await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('key zz-secret-1 here')
+    expect(await page.locator('.messages .message.unsent').count()).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+  } finally { await ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a phone, as Discord\'s: a failed send is the message with one red mark beside it and no line of words; a tap on the row or the mark opens the sheet, with the reason on one line', async () => {
+  const owner = await pairedDevice(t.hub, 'outbox-phone')
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
+  try {
+    const cookie = owner.cookie!, split = cookie.indexOf('=')
+    await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+    const page = await ctx.newPage()
+    await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+    await page.locator('.messages .message').first().waitFor()
+    let status = 500
+    await sends(page, async (route) => route.fulfill({ status, json: { error: status === 500 ? 'The hub could not take it' : 'You cannot send messages here' } }))
+    await write(page, 'zz-phone refused')
+    const failed = page.locator('.messages .message.unsent')
+    await failed.waitFor()
+    // The row: its words, dimmed, and the mark alone at its end, inside the row and beside the words.
+    const row = await failed.evaluate((el) => {
+      const r = el.getBoundingClientRect(), words = el.querySelector('.markdown')!, w = words.getBoundingClientRect(), m = el.querySelector('.send-failed-mark')!.getBoundingClientRect()
+      const shown = (s: string) => [...el.querySelectorAll<HTMLElement>(s)].filter((x) => x.offsetParent !== null && x.getBoundingClientRect().width > 0).length
+      return { text: shown('.send-failed-text'), acts: shown('.send-failed-act'), dim: getComputedStyle(words).opacity, tint: getComputedStyle(el).backgroundColor, markSize: [Math.round(m.width), Math.round(m.height)], markIn: m.top >= r.top && m.bottom <= r.bottom && m.right <= r.right, beside: m.left >= w.right, rowHeight: Math.round(r.height), wordsHeight: Math.round(w.height) }
+    })
+    expect(row).toMatchObject({ text: 0, acts: 0, dim: '0.5', tint: 'rgba(0, 0, 0, 0)', markSize: [16, 16], markIn: true, beside: true })
+    // No line under the words: the row is as tall as its words need.
+    expect(row.rowHeight - row.wordsHeight).toBeLessThan(40)
+    // A tap on the words: Retry (this one may pass later), Copy Text, Delete; why on one line.
+    await failed.locator('.markdown').tap()
+    const sheet = page.locator('.sheet-layer .sheet')
+    await sheet.waitFor()
+    expect(await sheet.locator('.sheet-title').innerText()).toBe('Message failed to send')
+    expect(await sheet.locator('.sheet-sub').innerText()).toBe('The hub could not take it')
+    expect(await sheet.locator('.sheet-sub').evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBeLessThanOrEqual(20)
+    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Retry', 'Copy Text', 'Delete'])
+    await sheet.locator('.sheet-item', { hasText: 'Delete' }).tap()
+    await expect.poll(() => failed.count()).toBe(0)
+    // No permission: the mark opens the same sheet, which has no Retry and says it cannot be sent.
+    status = 403
+    await page.waitForTimeout(400)
+    await write(page, 'zz-phone never')
+    await failed.waitFor()
+    await failed.locator('.send-failed-mark').tap()
+    await sheet.waitFor()
+    expect(await sheet.locator('.sheet-title').innerText()).toBe('This message cannot be sent')
+    expect(await sheet.locator('.sheet-sub').innerText()).toBe('You cannot send messages here')
+    expect(await sheet.locator('.sheet-item').allInnerTexts()).toEqual(['Copy Text', 'Delete'])
+    await sheet.locator('.sheet-item', { hasText: 'Delete' }).tap()
+    await expect.poll(() => failed.count()).toBe(0)
   } finally { await ctx.close() }
 }, 60_000)
 

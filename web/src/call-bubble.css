@@ -5,7 +5,7 @@
    under what takes the screen for itself: settings, dialogs, sheets and the picture viewer. */
 .call-bubble-layer {
   position: fixed;
-  inset: 0;
+  inset: var(--window-top, 0px) 0 0;
   z-index: 40;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   pointer-events: none;

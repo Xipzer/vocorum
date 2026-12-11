@@ -213,7 +213,7 @@
   color: var(--ok);
 }
 .voice-strip-status.connecting {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .voice-strip-channel {
   font: 400 12px/16px var(--font);
@@ -266,7 +266,7 @@ html[data-voice='on'] .side-main {
   height: 4px;
   border-radius: 50%;
   background: currentColor;
-  animation: voice-dot 1.2s infinite ease-in-out;
+  animation: voice-dot 1.2s infinite ease-in-out; animation-play-state: var(--ambient, running);
 }
 .voice-activity-dots b:nth-child(2) {
   animation-delay: 0.15s;

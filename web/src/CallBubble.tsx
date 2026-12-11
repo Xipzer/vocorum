@@ -11,6 +11,7 @@ import type { CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { leave, setDeaf, setMute, useVoice } from './voice.ts'
 import { keyboardLift, keyboardOverlay } from './keyboard.ts'
+import { listen } from './perf.ts'
 
 const SIZE = 64
 const EDGE = 12 // from the sides, the status bar and the home bar
@@ -216,7 +217,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
       release(fresh ? (b.x - a.x) / dt : 0, fresh ? (b.y - a.y) / dt : 0)
     }
     face.addEventListener('pointerdown', down)
-    face.addEventListener('pointermove', move)
+    const offMove = listen(face, 'pointermove', move)
     face.addEventListener('pointerup', up)
     face.addEventListener('pointercancel', up)
     // The room changes as screens, the keyboard and the message box come and go.
@@ -238,7 +239,7 @@ export function CallBubble({ spec, onOpen }: { spec: CallBubbleSpec; onOpen: () 
     return () => {
       stop()
       face.removeEventListener('pointerdown', down)
-      face.removeEventListener('pointermove', move)
+      offMove()
       face.removeEventListener('pointerup', up)
       face.removeEventListener('pointercancel', up)
       sizes.disconnect()

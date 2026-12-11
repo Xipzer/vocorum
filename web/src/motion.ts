@@ -43,3 +43,31 @@ export function onReduceMotion(l: () => void) {
   listeners.add(l)
   return () => void listeners.delete(l)
 }
+
+// A phone's sheets and drawers (action sheets, the + and emoji drawers, the box riding over them)
+// come and go on one motion: --sheet-move, --sheet-out and --sheet-ease (styles/01-tokens-base.css).
+// Code that moves a sheet itself, or waits for one to finish, reads them here, so a sheet drawn by
+// a script and one drawn by the stylesheet keep the same clock.
+const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const ms = (value: string, fallback: number) => {
+  const n = parseFloat(value)
+  if (!Number.isFinite(n)) return fallback
+  return /\ds$/.test(value) && !value.endsWith('ms') ? n * 1000 : n
+}
+export const sheetMotion = () => ({
+  move: ms(token('--sheet-move'), 440),
+  out: ms(token('--sheet-out'), 440),
+  ease: token('--sheet-ease') || 'cubic-bezier(0.3, 0.5, 0.1, 1)',
+  outEase: token('--sheet-out-ease') || 'cubic-bezier(0.3, 0.8, 0.28, 1)',
+})
+
+/** Puts a sheet where it rests without sliding it there: `apply` writes its place (a half height
+ *  measured after it was drawn), and no transition of it or anything in it runs for that change.
+ *  Only a move between two places it has stood at is slid. */
+export function settleAtOnce(el: HTMLElement, apply: () => void) {
+  el.dataset['atOnce'] = ''
+  apply()
+  // Styled now with no transitions, so dropping the mark changes nothing to transition from.
+  void el.offsetHeight
+  delete el.dataset['atOnce']
+}

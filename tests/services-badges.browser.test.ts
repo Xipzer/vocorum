@@ -56,12 +56,14 @@ const drawn = (p: Page, button: string) => p.locator(`.user-panel > ${button}`).
     const x = e.getBoundingClientRect(), c = getComputedStyle(e)
     return { text: e.textContent, dx: Math.round(x.left - r.left), dy: Math.round(x.top - r.top), w: Math.round(x.width), h: Math.round(x.height), radius: c.borderTopLeftRadius, fill: c.backgroundColor, ring: c.boxShadow }
   }
-  return { w: Math.round(r.width), h: Math.round(r.height), fill: s.backgroundColor, color: s.color, radius: s.borderTopLeftRadius, glyph: [Math.round(glyph.left - r.left), Math.round(glyph.top - r.top), Math.round(glyph.width)], top: badge('.num:not(.healthy)'), bottom: badge('.num.healthy'), label: b.getAttribute('aria-label') }
+  return { w: Math.round(r.width), h: Math.round(r.height), fill: s.backgroundColor, color: s.color, radius: s.borderTopLeftRadius, glyph: [Math.round(glyph.left - r.left), Math.round(glyph.top - r.top), Math.round(glyph.width)], top: badge('.num:not(.quiet)'), bottom: badge('.num.quiet'), label: b.getAttribute('aria-label') }
 })
 
 for (const size of ['desktop', 'phone'] as const) {
   test.skipIf(!behaviour)(`${size}: Services is the bell's control, red count top right, the quiet count bottom right`, async () => {
     const p = await f.page(size)
+    // Two routines: Scheduled has a quiet count of its own beside it.
+    await p.route('**/client/routines', (r) => r.fulfill({ json: { machines: [{ machine: 'workstation', updated_at: Date.now(), routines: ['r1', 'r2'].map((id) => ({ id, prompt: id, schedule: '0 9 * * 1 (UTC)', channel_id: '', thread_id: null, agent: 'build', model: null, next_run: new Date(Date.now() + 86_400_000).toISOString(), status: 'active' })) }] } }))
     try {
       await scene('failing')
       await panel(p, size)
@@ -78,8 +80,13 @@ for (const size of ['desktop', 'phone'] as const) {
       expect(services.bottom!.text).toBe('3')
       expect([services.bottom!.w, services.bottom!.h, services.bottom!.radius, services.bottom!.dx, services.bottom!.ring]).toEqual([services.top!.w, services.top!.h, services.top!.radius, services.top!.dx, services.top!.ring])
       expect(services.bottom!.dy - services.top!.dy).toBe(22)
+      // Placed by kind, not by icon: Scheduled's quiet count sits where Services' does, bottom right.
+      await expect.poll(() => drawn(p, '.scheduled-button').then((d) => d.bottom?.text)).toBe('2')
+      const scheduled = await drawn(p, '.scheduled-button')
+      expect(scheduled.top).toBeNull()
+      expect([scheduled.bottom!.dx, scheduled.bottom!.dy, scheduled.bottom!.fill]).toEqual([services.bottom!.dx, services.bottom!.dy, services.bottom!.fill])
       const quiet = await p.evaluate(() => { const e = document.createElement('span'); e.className = 'count-badge num quiet'; document.body.append(e); const c = getComputedStyle(e); const v = [c.backgroundColor, c.color, c.font]; e.remove(); return v })
-      const healthy = await p.locator('.user-panel > .services-button .num.healthy').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.font] })
+      const healthy = await p.locator('.user-panel > .services-button .num.quiet').evaluate((e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.font] })
       expect(healthy).toEqual(quiet)
       expect(healthy[0]).not.toBe(services.top!.fill)
       // Hidden at 0, each.
@@ -108,7 +115,7 @@ test.skipIf(!stills)('stills: the user panel in three states, both themes, a des
         for (const name of Object.keys(SCENES) as Scene[]) {
           await scene(name)
           const want = SCENES[name].filter((u) => u.SubState === 'running').length
-          await expect.poll(() => p.locator('.user-panel > .services-button .num.healthy').textContent(), { timeout: 5000 }).toBe(String(want))
+          await expect.poll(() => p.locator('.user-panel > .services-button .num.quiet').textContent(), { timeout: 5000 }).toBe(String(want))
           await p.waitForTimeout(300)
           await p.mouse.move(0, 0)
           await p.locator('.user-panel').screenshot({ path: path.join(shots, `services-${name}-${size}-${theme}.png`), animations: 'disabled' })

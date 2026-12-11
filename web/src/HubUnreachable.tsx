@@ -1,0 +1,53 @@
+// "Can't reach the hub": the centred card shown when the hub does not answer at launch. A ring over
+// its title drains with the seconds to the next try (retry.ts: the same clock that makes the try),
+// turns while a try is out, and when the hub answers completes into a tick as the card fades into
+// the app under it. It is one layer over the window in all three states, so nothing moves when the
+// app appears beneath.
+
+import type { CSSProperties } from 'react'
+
+/** `waiting`: counting down to the next try. `trying`: a try is out. `back`: the hub answered. */
+export type RetryState = 'waiting' | 'trying' | 'back'
+
+// The ring's line is measured in hundredths of itself (pathLength), whatever size it is drawn at.
+const LEN = 100
+
+/** The time left as a ring. `left` of `whole` seconds; each second's stretch is drawn as it passes. */
+export function RetryRing({ state, left, whole }: { state: RetryState; left: number; whole: number }) {
+  const at = (seconds: number) => LEN * (1 - Math.max(0, seconds) / whole)
+  return (
+    <span className={`retry-ring ${state}`} aria-hidden="true">
+      <svg viewBox="0 0 44 44">
+        <circle className="track" cx="22" cy="22" r="19" />
+        {state === 'waiting' && <circle key={left} className="left" cx="22" cy="22" r="19" pathLength={LEN} strokeDasharray={LEN} style={{ '--from': at(left), '--to': at(left - 1) } as CSSProperties} />}
+        {state === 'trying' && <circle className="turn" cx="22" cy="22" r="19" pathLength={LEN} />}
+        {state === 'back' && <circle className="whole" cx="22" cy="22" r="19" pathLength={LEN} strokeDasharray={LEN} />}
+        {state === 'back' && <path className="tick" d="M14.5 22.5l5.5 5.5 10-11" pathLength={1} />}
+      </svg>
+      {state === 'waiting' && <span className="num">{left}</span>}
+    </span>
+  )
+}
+
+export function HubUnreachable({ state, left, whole, note, onTry, onGone }: { state: RetryState; left: number; whole: number; note: string; onTry: () => void; onGone: () => void }) {
+  const back = state === 'back'
+  return (
+    // The layer's own fade ends it (the words' and the ring's animations bubble here too).
+    <div className={`login hub-unreachable${back ? ' back' : ''}`} onAnimationEnd={(e) => back && e.target === e.currentTarget && onGone()}>
+      <div className="login-card" role={back ? undefined : 'alert'}>
+        <div className="login-head">
+          <RetryRing state={state} left={left} whole={whole} />
+          <h1>Can't reach the hub</h1>
+          <p>{note}</p>
+          {/* The seconds are not read out one by one; that the hub is back is. */}
+          <p className="retry-status" role={back ? 'status' : undefined} aria-hidden={back ? undefined : true}>
+            {back ? 'Connected' : state === 'trying' ? 'Trying now…' : `Trying again in ${left} s`}
+          </p>
+        </div>
+        <button className="button wide" tabIndex={back ? -1 : undefined} onClick={onTry}>
+          Try again
+        </button>
+      </div>
+    </div>
+  )
+}

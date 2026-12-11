@@ -10,6 +10,7 @@ import { plain } from './text.ts'
 import { CustomEmoji, emojify } from './emoji.tsx'
 import { footerModel, ModelBadge } from './ModelBadge.tsx'
 import { cellText, columnKinds, PROSE_CELL, SHORT_HEADER } from './table-columns.ts'
+import { listen } from './perf.ts'
 
 export type MarkdownContext = {
   userName: (id: string) => string | null
@@ -116,6 +117,9 @@ function Link({ url, ctx, title, children }: { url: string; ctx: MarkdownContext
   )
 }
 
+const firstWord = (text: string) => text.match(/^\S*/)![0]
+const restWords = (text: string) => text.slice(firstWord(text).length)
+
 // A link to a channel or thread on this hub, or a Kimaki session ID: shown by name, opens in place.
 function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name: string; url: string; ctx: MarkdownContext; title?: string; message?: string }) {
   const press = useLinkPress(ctx, { url, channelId: id })
@@ -131,8 +135,12 @@ function ChannelChip({ id, name, url, ctx, title, message }: { id: string; name:
       }}
       {...press}
     >
-      <Icon name={ctx.isThread?.(id) ? 'thread' : 'hash'} size={14} />
-      <span>{plain(name)}</span>
+      {/* The glyph never parts from the first word when the pill wraps. */}
+      <span className="chip-lead">
+        <Icon name={ctx.isThread?.(id) ? 'threadCrumb' : 'hash'} size={14} />
+        {firstWord(plain(name))}
+      </span>
+      <span>{restWords(plain(name))}</span>
       {message && (
         <>
           <Icon name="chevron" size={12} />
@@ -643,12 +651,12 @@ function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>) {
     edgeSizes ??= new ResizeObserver((entries) => { for (const e of entries) edgeChecks.get(e.target)?.() })
     edgeChecks.set(el, check)
     edgeSizes.observe(el)
-    el.addEventListener('scroll', check, { passive: true })
+    const offCheck = listen(el, 'scroll', check, { passive: true })
     void document.fonts.ready.then(() => { if (edgeChecks.get(el) === check) check() })
     return () => {
       edgeSizes?.unobserve(el)
       edgeChecks.delete(el)
-      el.removeEventListener('scroll', check)
+      offCheck()
     }
   }, [ref])
 }

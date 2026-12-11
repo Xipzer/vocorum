@@ -13,6 +13,7 @@ import { customName, customTag, emojify, serverEmoji } from './emoji.tsx'
 import { Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { useStore } from './store.ts'
 import { isPhone } from './viewport.ts'
+import { handling } from './perf.ts'
 
 type Item = [emoji: string, name: string]
 type Group = { name: string; emoji: Item[] }
@@ -439,10 +440,10 @@ function Emoji({ guildId, onPick, onDelete }: { guildId?: string; onPick: (emoji
         <div
           ref={scroll}
           className="emoji-scroll"
-          onScroll={() => {
+          onScroll={handling('scroll', () => {
             spy()
             later()
-          }}
+          })}
           onFocus={(e) => {
             const at = where(e.target)
             const next = at && around(...at)

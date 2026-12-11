@@ -76,7 +76,7 @@ button.member {
   color: var(--text-muted);
 }
 .approval.open .approval-head > svg {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 .approval-head b {
   font: 600 15px/20px var(--font);

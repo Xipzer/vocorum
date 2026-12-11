@@ -1,7 +1,7 @@
 // The stall log times the script an event costs and keeps only names, durations and sizes.
 // A test clock stands in for the page's, so machine load cannot change the result.
 import { expect, test } from 'vitest'
-import { eventApplied, eventSettled, framesLost, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
+import { eventApplied, eventSettled, framesLost, handling, listen, measured, perfLog, timed, useClock } from '../web/src/perf.ts'
 
 let now = 0
 useClock(() => now)
@@ -43,4 +43,22 @@ test('frames lost at 120 Hz: gaps that wander between 7 and 9 ms lose none, a 17
   expect(framesLost([...steady, 11.5]).dropped).toBe(0)
   expect(framesLost([...steady, 17]).dropped).toBe(1)
   expect(framesLost([16, 17, 16.5, 17, 34]).dropped).toBe(1)
+})
+
+test('listen() adds the handler and gives back what takes it off; a handler keeps one timed form', () => {
+  const target = new EventTarget()
+  let calls = 0
+  const fn = () => void calls++
+  const off = listen(target, 'scroll', fn)
+  target.dispatchEvent(new Event('scroll'))
+  expect(calls).toBe(1)
+  // Added twice, it is still one listener, as the browser has it for the same function.
+  listen(target, 'scroll', fn)
+  target.dispatchEvent(new Event('scroll'))
+  expect(calls).toBe(2)
+  off()
+  target.dispatchEvent(new Event('scroll'))
+  expect(calls).toBe(2)
+  expect(handling('scroll', fn)).toBe(handling('scroll', fn))
+  expect(handling('wheel', undefined)).toBeUndefined()
 })

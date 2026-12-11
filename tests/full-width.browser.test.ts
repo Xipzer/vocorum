@@ -1,7 +1,7 @@
 // Chat text uses the whole lane at every window size, as in Discord: a paragraph, the steps, a
-// quote, a code block, a relay line, a forward and the message box end 26px from the lane's right
+// quote, a relay line, a forward and the message box end 26px from the lane's right
 // edge (Discord's 16px of message padding and our 10px scrollbar gutter), on a 4K screen too.
-// Embeds and pictures keep Discord's own sizes. Needs `pnpm build:web` and a Playwright Chromium.
+// Embeds and pictures keep Discord's own sizes, and a code block stops at Discord's 1280. Needs `pnpm build:web` and a Playwright Chromium.
 //
 // FULL_WIDTH_DIST  another build's web/dist, drawn with the same thread for stills (checks skipped)
 // FULL_WIDTH_SHOTS a folder for stills: <stage>-<width>.png
@@ -126,7 +126,6 @@ for (const [width, height] of [[3840, 2160], [2560, 1440], [1440, 900]] as const
         ['paragraph', at('paragraph', '.message-body > .markdown')],
         ['steps', '.steps-list .markdown:has-text("Read the survey notes")'],
         ['quote', at('quote', 'blockquote')],
-        ['code block', at('code', '.codeblock')],
         ['relay line', at('relay', '.relay')],
         ['forward', at('forward', '.forwarded-body > .markdown')],
       ]
@@ -138,6 +137,12 @@ for (const [width, height] of [[3840, 2160], [2560, 1440], [1440, 900]] as const
         if (Math.abs(gap.box - PAD) > 1 || gap.text >= PAD + 120) off.push(`${name}: box ${gap.box}px, text ${gap.text}px from the lane's edge`)
       }
       expect(off, `at ${width}`).toEqual([])
+      // A code block runs the lane up to Discord's 1280 (measured on its desktop app in a 2198 lane).
+      await p.locator(at('code', '.codeblock')).first().waitFor()
+      const code = await gaps(p, at('code', '.codeblock'))
+      const codeWidth = (await p.locator(at('code', '.codeblock')).first().boundingBox())!.width
+      expect(codeWidth === 1280 || Math.abs(code.box - PAD) <= 1, `code block at ${width}: ${codeWidth}px wide, ${code.box}px from the lane's edge`).toBe(true)
+      if (width >= 2560) expect(codeWidth, `code block at ${width}`).toBe(1280)
       // The message box runs the lane too: its field ends where the lane's content does.
       const field = await p.locator('.composer').first().evaluate((el) => Math.round(el.closest('.chat')!.getBoundingClientRect().right - el.getBoundingClientRect().right))
       expect(field, `message box at ${width}`).toBeLessThanOrEqual(PAD)

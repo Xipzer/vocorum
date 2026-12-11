@@ -44,38 +44,6 @@
 .app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
 /* Search results are a list of messages read one by one: they keep about Discord's column. */
 .app.wide-screen .side-panel.search-panel { width: 420px; }
-.activity-pane .panel-body { overflow-y: auto; }
-.activity-pane .ov { padding: 0 16px 16px; }
-.activity-pane .panel-title { text-align: left; color: var(--text-strong); }
-.activity-pane .panel-title:hover { text-decoration: underline; }
-
-/* Overview on a wide page (Overview.tsx Grid, 2000px of page and up): cards for what needs the reader,
-   every machine's agents side by side, and a rail for extensions' footers and finished work from 2400px. */
-.ovg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 8px 24px 24px; }
-.ovg.with-rail { grid-template-columns: minmax(0, 1fr) clamp(420px, 22%, 640px); }
-.ovg-band + .ovg-band { margin-top: 24px; }
-.ovg-band > h3, .ovg-rail h3 { font: 600 14px/20px var(--font); color: var(--text); margin: 12px 0 8px; }
-/* One set of columns for every card on the page, so rows with three cards and rows with seven line up. */
-.ovg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; align-items: start; }
-.ovg-cards > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
-.ovg-cards > .ov-section { display: contents; }
-.ovg-cards > .ov-section > h3 { grid-column: 1 / -1; margin: 8px 0 0; font: 600 13px/18px var(--font); color: var(--text-muted); }
-.ovg-cards > .ov-section > .ov-item { position: relative; margin: 0; padding: 12px 16px; background: var(--bg-3); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
-.ovg-machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
-.ovg-machine { padding: 8px 8px 10px; background: var(--bg-1); border-radius: var(--r-card, 8px); box-shadow: inset 0 0 0 1px var(--line-raised); }
-.ovg-machine-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; font: 400 13px/18px var(--font); color: var(--text-muted); }
-.ovg-machine-head b { color: var(--text-strong); font: 600 15px/20px var(--font); }
-.ovg-counts { margin-left: auto; }
-.ovg-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: baseline; gap: 0 8px; width: 100%; padding: 6px 8px; border-radius: var(--r-control); text-align: left; }
-.ovg-row:hover { background: var(--hover); }
-.ovg-row .st { align-self: center; }
-.ovg-row-text { display: flex; flex-direction: column; min-width: 0; }
-.ovg-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); font: 500 14px/20px var(--font); }
-.ovg-row.done .ovg-row-title, .ovg-row.idle .ovg-row-title { color: var(--text-muted); font-weight: 400; }
-.ovg-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font: 400 13px/18px var(--font); }
-.ovg-more { padding: 4px 8px 0 32px; color: var(--text-faint); font: 400 12px/16px var(--font); }
-.ovg-rail { min-width: 0; }
-.ovg-rail > :first-child { margin-top: 12px; }
 
 /* Voice on 2400px screens and up: the call fills the stage it has (to the height that leaves
    room for the controls) instead of a 720px tile in the middle of it. */

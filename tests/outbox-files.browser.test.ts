@@ -41,7 +41,7 @@ afterAll(async () => {
   await t?.cleanup()
 })
 
-async function open(name: string, phone = false) {
+async function open(name: string, phone = false, theme?: 'dark') {
   const owner = await pairedDevice(t.hub, name)
   const ctx = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
@@ -51,6 +51,7 @@ async function open(name: string, phone = false) {
   })
   const cookie = owner.cookie!, split = cookie.indexOf('=')
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  if (theme) await ctx.addInitScript((v) => localStorage.setItem('theme', v), theme)
   const page = await ctx.newPage()
   await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
   await page.locator('.messages .message').first().waitFor()
@@ -78,6 +79,14 @@ test.skipIf(!ready)('a file that cannot reach the hub waits, not failed, and goe
     expect(await tile.getAttribute('class')).toMatch(/\bwaiting\b/)
     expect(await tile.getAttribute('class')).not.toMatch(/\bfailed\b/)
     expect(await tile.getByText('Upload failed').count()).toBe(0)
+    // Its timer tries again by itself in 3 s, counted down; then once more, by itself.
+    const timer = tile.getByRole('timer')
+    expect(await timer.textContent()).toMatch(/^Trying again in [23]s$/)
+    await expect.poll(() => timer.textContent(), { timeout: 2_500 }).toMatch(/^Trying again in 1s$/)
+    const first = tries
+    await expect.poll(() => tries, { timeout: 4_000 }).toBeGreaterThan(first)
+    // The next wait is longer (10 s).
+    await expect.poll(() => timer.textContent()).toMatch(/^Trying again in (10|9)s$/)
     // Retry tries at once; still no connection, still waiting.
     const before = tries
     await tile.getByRole('button', { name: 'Retry' }).click()
@@ -133,4 +142,18 @@ test.skipIf(!ready)('a phone: a waiting file is dimmed under a clock and the wor
     await back(page)
     await expect.poll(() => page.locator('.upload-thumb.waiting').count(), { timeout: 2_000 }).toBe(0)
   } finally { await ctx.close() }
+}, 60_000)
+
+// Stills of the countdown: the tile on a desktop and the phone's thumbnail, Vocorum and Dark.
+test.skipIf(!ready || !process.env['HUB_SCREENSHOTS'])('stills: a waiting file counts down to its next try', async () => {
+  for (const theme of [undefined, 'dark'] as const)
+    for (const phone of [false, true]) {
+      const { ctx, page } = await open(`files-still-${theme ?? 'vocorum'}-${phone}`, phone, theme)
+      try {
+        await uploads(page, (route) => route.abort('internetdisconnected'))
+        await attach(page, 'chart.png')
+        await page.getByRole('timer').first().waitFor()
+        await page.locator('.composer, .footer').first().screenshot({ path: path.join(process.env['HUB_SCREENSHOTS']!, `upload-wait-${phone ? 'phone' : 'desktop'}-${theme ?? 'vocorum'}.png`) })
+      } finally { await ctx.close() }
+    }
 }, 60_000)

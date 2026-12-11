@@ -131,9 +131,9 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
 
   // A picture opens large on a tap; Escape closes it.
   await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the swatch row' }).click()
-  await inPage(p).locator('.vk-lightbox img').waitFor()
+  await inPage(p).locator('.vk-viewer img').waitFor()
   await p.keyboard.press('Escape')
-  await expect.poll(() => inPage(p).locator('.vk-lightbox').count()).toBe(0)
+  await expect.poll(() => inPage(p).locator('.vk-viewer').count()).toBe(0)
 
   await expect.poll(() => bar(p).locator('.vk-brief-summary li').allInnerTexts()).toEqual(['1. Colour picker: OK to land?: I want changes', '3. Which side panels do you use?: Search results, Inbox | Activity too', '4. New threads and routines on Fable 5.2?: skipped'])
   expect(await bar(p).locator('.vk-brief-hint').innerText()).toBe('1 left open: they go as open. Skipped items go as skipped.')
@@ -293,7 +293,7 @@ for (const theme of ['vocorum', 'og'] as const) {
       if (size === 'phone') await bar(p).getByRole('button', { name: 'Review' }).click()
       await still(p, name('2-answering'))
       await card(p, 'accent').getByRole('button', { name: 'Enlarge After: the swatch row' }).click()
-      await inPage(p).locator('.vk-lightbox img').waitFor()
+      await inPage(p).locator('.vk-viewer img').waitFor()
       await still(p, name('3-picture'))
       await p.keyboard.press('Escape')
       await inPage(p).locator('.vk-brief-sec', { hasText: 'Fixed and live' }).evaluate((el) => el.scrollIntoView({ block: 'start' }))

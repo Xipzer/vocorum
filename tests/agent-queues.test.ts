@@ -8,6 +8,7 @@ import { ChannelType, Client, GatewayIntentBits, type ButtonInteraction, type Ca
 import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { BOARD_FILE } from '../src/workspace-board.ts'
+import { QUEUE_CAPS } from '../src/agent-queues.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
 
 type Sent = { id: string; content: string; delivery?: string }
@@ -176,6 +177,46 @@ test('a fork records its thread once the bot reports it, only a thread of the sa
   expect((await message(thread.id, sent.id)).extra).not.toHaveProperty('fork_thread')
   expect((await report(thread.id, { seq: 2, items: [], left: [{ id: 'f', messageId: sent.id, outcome: 'delivered', thread: side.id }] })).status).toBe(200)
   expect((await message(thread.id, sent.id)).extra).toMatchObject({ delivery: 'fork', delivery_outcome: 'delivered', fork_thread: side.id })
+})
+
+test('a merge: the parts leave as merged, the merged item carries them in order, read from their messages', async () => {
+  const thread = await session('merge-parts')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const a = (await send(thread.id, { content: 'first part', delivery: 'queue' }).then((r) => r.json())) as Sent
+  const b = (await send(thread.id, { content: 'second part', delivery: 'queue' }).then((r) => r.json())) as Sent
+  const now = Date.now()
+  expect((await report(thread.id, { seq: 1, items: [{ id: 'p1', messageId: a.id, queuedAt: now }, { id: 'p2', messageId: b.id, queuedAt: now }] })).status).toBe(200)
+  // mergedInto only goes with delivered.
+  expect((await report(thread.id, { seq: 2, items: [], left: [{ id: 'p1', outcome: 'removed', mergedInto: 'm' }] })).status).toBe(400)
+  const merged = { id: 'msg_merged_1', from: { kind: 'person', name: 'someone' }, text: 'Merged 2 queued messages', queuedAt: now, parts: [{ id: 'p1', messageId: a.id, queuedAt: now }, { id: 'p2', messageId: b.id, text: 'ignored: the message speaks', queuedAt: now }] }
+  expect((await report(thread.id, { seq: 3, items: [merged], left: [{ id: 'p1', outcome: 'delivered', mergedInto: 'msg_merged_1' }, { id: 'p2', outcome: 'delivered', mergedInto: 'msg_merged_1' }] })).status).toBe(200)
+  for (const m of [a, b]) expect((await message(thread.id, m.id)).extra).toMatchObject({ delivery_outcome: 'delivered', delivery_merged: true })
+  const parts = ((await queue(thread.id)) as { items: Array<{ parts: Array<{ messageId?: string; text?: string }> }> }).items[0]!.parts
+  expect(parts.map((p) => [p.messageId, p.text])).toEqual([[a.id, 'first part'], [b.id, 'second part']])
+})
+
+test('a merged item\'s part ids must differ within it; the same id may be a part of two items', async () => {
+  const thread = await session('merge-part-ids')
+  const now = Date.now()
+  const item = (id: string, parts: string[]) => ({ id, text: 'merged', queuedAt: now, parts: parts.map((p) => ({ id: p, text: p, queuedAt: now })) })
+  const twice = await report(thread.id, { seq: 1, items: [item('m1', ['a', 'b', 'a'])] })
+  expect(twice.status).toBe(400)
+  expect(JSON.stringify(await twice.json())).toContain('part ids must differ')
+  expect((await report(thread.id, { seq: 1, items: [item('m1', ['a', 'b']), item('m2', ['a', 'b'])] })).status).toBe(200)
+  const kept = ((await queue(thread.id)) as { items: Array<{ parts: Array<{ id: string }> }> }).items
+  expect(kept.map((i) => i.parts.map((p) => p.id))).toEqual([['a', 'b'], ['a', 'b']])
+})
+
+test('a runaway report: at most 50 parts of an item and 200 in the whole list are kept, in order', async () => {
+  const thread = await session('merge-runaway')
+  const now = Date.now()
+  const item = (n: number, parts: number) => ({ id: `m${n}`, text: 'merged', queuedAt: now, parts: Array.from({ length: parts }, (_, k) => ({ id: `m${n}-p${k}`, text: `part ${k}`, queuedAt: now })) })
+  // Six items of 60 parts: 50 of each are kept until 200 are, then none.
+  expect((await report(thread.id, { seq: 1, items: Array.from({ length: 6 }, (_, n) => item(n, 60)) })).status).toBe(200)
+  const kept = ((await queue(thread.id)) as { items: Array<{ id: string; parts: Array<{ id: string }> }> }).items
+  expect(kept.map((i) => i.parts.length)).toEqual([50, 50, 50, 50, 0, 0])
+  expect(kept.reduce((sum, i) => sum + i.parts.length, 0)).toBe(QUEUE_CAPS.parts)
+  expect(kept[3]!.parts.at(-1)!.id).toBe('m3-p49')
 })
 
 test('an action is a click to the bot of that machine alone, and the app gets what it answered', async () => {

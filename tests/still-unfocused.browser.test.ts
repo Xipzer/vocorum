@@ -1,0 +1,121 @@
+// Motion that never ends (here an agent's working dots and the busy halo in the list) holds still
+// while the app's window is not the one in use, and moves again when it is: a page held still draws
+// no frames at all, where the dots alone made it draw at the display's full rate (web/src/still.ts).
+//
+// On a display faster than 120 Hz the same motion is moved by one clock at 60 steps a second, so the
+// page draws 60 frames a second and not the display's 360. `fast` is a browser with no frame-rate
+// cap, standing for such a display: left alone it draws thousands of frames a second for the dots.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import type { ThreadChannel } from 'discord.js'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let fast: Fold
+let busy: ThreadChannel
+let fastBusy: ThreadChannel
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  busy = await f.demo.kimaki.threads.create({ name: 'Rebuild the index' })
+  await busy.send('Rebuilding the index.')
+  fast = await startFold({ args: ['--disable-frame-rate-limit', '--disable-gpu-vsync'] })
+  fastBusy = await fast.demo.kimaki.threads.create({ name: 'Rebuild the index' })
+  await fastBusy.send('Rebuilding the index.')
+}, 240_000)
+afterAll(async () => { if (f) await f.stop(); if (fast) await fast.stop() })
+
+// The hub says this thread's agent is working.
+async function open(f: Fold, busy: ThreadChannel): Promise<Page> {
+  const p = await f.page('desktop')
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  const since = new Date(Date.now() - 60_000).toISOString()
+  const edit = (s: Record<string, unknown>) => (s['id'] === busy.id ? { ...s, state: 'busy', since, runStartedAt: since, lastStep: 'Running the tests' } : s)
+  await p.route('**/client/overview', async (r) => {
+    const answer = await r.fetch()
+    const body = (await answer.json()) as { sessions?: Array<Record<string, unknown>> }
+    const sessions = (body.sessions ?? []).map(edit)
+    if (!sessions.some((s) => s['id'] === busy.id)) sessions.push(edit({ id: busy.id }))
+    await r.fulfill({ response: answer, json: { ...body, sessions } })
+  })
+  await f.go(p, `#/c/${busy.id}`)
+  await p.locator('.working-dots i').first().waitFor()
+  return p
+}
+// How far the endless motion has run, summed over every such animation.
+const ran = (p: Page) => p.evaluate(() => document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).reduce((t, a) => t + Number(a.currentTime ?? 0), 0))
+const states = (p: Page) => p.evaluate(() => [...new Set(document.getAnimations().filter((a) => (a.effect?.getComputedTiming().iterations ?? 1) === Infinity).map((a) => a.playState))])
+// Frames the page drew in half a second, from the compositor's own count.
+async function frames(p: Page) {
+  const cdp = await p.context().newCDPSession(p)
+  const drawn: string[] = []
+  cdp.on('Tracing.dataCollected', ((e: { value: Array<{ name: string }> }) => { for (const v of e.value) if (v.name === 'DrawFrame') drawn.push(v.name) }) as never)
+  await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['disabled-by-default-devtools.timeline.frame'] } })
+  await p.waitForTimeout(500)
+  const done = new Promise<void>((resolve) => cdp.once('Tracing.tracingComplete', () => resolve()))
+  await cdp.send('Tracing.end')
+  await done
+  await cdp.detach()
+  return drawn.length
+}
+
+test.skipIf(!behaviour)('endless motion holds still while the window is not in use, and moves again when it is', async () => {
+  const p = await open(f, busy)
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+  // In use: the dots move, and the page draws.
+  await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(!(await p.evaluate(() => document.hasFocus())))
+  // Another window takes the focus.
+  await p.evaluate(() => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false }); window.dispatchEvent(new Event('blur')) })
+  await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(true)
+  expect(await states(p)).toEqual(['paused'])
+  // The frame that shows them held is the last one.
+  await p.waitForTimeout(200)
+  expect(await frames(p)).toBe(0)
+  // Back to the app: the same motion runs on from where it held.
+  await p.evaluate(() => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true }); window.dispatchEvent(new Event('focus')) })
+  await expect.poll(() => p.evaluate(() => document.documentElement.hasAttribute('data-still'))).toBe(false)
+  expect(await states(p)).toEqual(['running'])
+  expect(await frames(p)).toBeGreaterThan(5)
+  await p.context().close()
+})
+
+const focus = (p: Page, on: boolean) => p.evaluate((on) => { Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => on }); window.dispatchEvent(new Event(on ? 'focus' : 'blur')) }, on)
+
+test.skipIf(!behaviour)('on a display faster than 120 Hz endless motion moves at 60 steps a second, and the page draws no more', async () => {
+  const p = await open(fast, fastBusy)
+  await focus(p, true)
+  // The display's rate is read from a few frames, then the clock has the motion: held by script, yet moving.
+  await expect.poll(() => states(p)).toEqual(['paused'])
+  const before = await ran(p)
+  const drawn = await frames(p)
+  expect(await ran(p)).toBeGreaterThan(before + 400)
+  expect(drawn).toBeGreaterThan(10)
+  expect(drawn).toBeLessThanOrEqual(45)
+  // Not in use: the clock stops, and nothing is drawn.
+  await focus(p, false)
+  await p.waitForTimeout(200)
+  const held = await ran(p)
+  expect(await frames(p)).toBe(0)
+  expect(await ran(p)).toBe(held)
+  // In use again: on from where it held.
+  await focus(p, true)
+  await p.waitForTimeout(100)
+  const again = await frames(p)
+  expect(again).toBeGreaterThan(10)
+  expect(again).toBeLessThanOrEqual(45)
+  // Motion that starts later is the clock's too, and motion its rule no longer names is gone for good.
+  await p.addStyleTag({ content: '@keyframes probe-pulse { 50% { opacity: 0.4 } } .probe-pulse { animation: probe-pulse 1s linear infinite; animation-play-state: var(--ambient, running); }' })
+  await p.evaluate(() => { const el = document.createElement('div'); el.id = 'probe'; el.className = 'probe-pulse'; el.textContent = 'probe'; document.body.append(el) })
+  const probe = () => p.evaluate(() => document.getElementById('probe')!.getAnimations().map((a) => [a.playState, Number(a.currentTime)] as const))
+  await p.waitForTimeout(300)
+  const first = await probe()
+  expect(first.map(([s]) => s)).toEqual(['paused'])
+  await p.waitForTimeout(300)
+  expect((await probe())[0]![1]).toBeGreaterThan(first[0]![1] + 150)
+  await p.evaluate(() => { document.getElementById('probe')!.className = '' })
+  await p.waitForTimeout(300)
+  expect(await probe()).toEqual([])
+  await p.context().close()
+})

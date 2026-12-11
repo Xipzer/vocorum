@@ -154,39 +154,79 @@ export class AttachmentStore {
     return `${this.baseUrl()}/attachments/${id}/${encodeURIComponent(filename)}?ex=${ex}&hm=${this.sign(id, filename, ex)}`
   }
 
+  // A file counts as stored only once it is on the disk: its bytes forced there, then its name in
+  // its folder, then the folder's own name. Only after that is its row written, and the row is what
+  // lets a message carry it and what the sender is answered with. Until then the sender still holds
+  // the file as unsent and sends it again. (A written file sits in the machine's memory for seconds
+  // before the system puts it on the disk by itself; a machine that goes down in those seconds leaves
+  // an empty file under a row, and a message, that say it is whole.) `bytes`: how many were received.
+  private async keep(temp: string, id: string, filename: string, bytes: number): Promise<string> {
+    await syncToDisk(temp)
+    const size = (await fs.promises.stat(temp)).size
+    if (size !== bytes) throw new Error(`The file did not reach the disk whole (${size} of ${bytes} bytes); nothing was kept`)
+    const dir = path.join(this.dir, id)
+    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+    const file = path.join(dir, filename)
+    await fs.promises.rename(temp, file)
+    await syncToDisk(dir, true)
+    await syncToDisk(this.dir, true)
+    return file
+  }
+
+  // Whether the file behind a row is all there: on the disk, with the size its row says. A message
+  // carries a file, and a file is served, only when it is.
+  async whole(row: Pick<AttachmentRow, 'id' | 'filename' | 'size'>): Promise<boolean> {
+    const stat = await fs.promises.stat(path.join(this.dir, row.id, row.filename)).catch(() => null)
+    return stat !== null && stat.size === row.size
+  }
+
+  private async incoming(id: string): Promise<string> {
+    const incoming = path.join(this.dir, '.incoming')
+    await fs.promises.mkdir(incoming, { recursive: true, mode: 0o700 })
+    return path.join(incoming, `${id}-${crypto.randomBytes(6).toString('hex')}`)
+  }
+
   async save(input: { id: string; filename: string; contentType: string; data: Buffer; uploadedBy: string; durationSecs?: number | null; waveform?: string | null }): Promise<AttachmentRow & { url: string }> {
     const filename = safeFilename(input.filename)
-    const dir = path.join(this.dir, input.id)
-    await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
-    await fs.promises.writeFile(path.join(dir, filename), input.data, { mode: 0o600 })
-    const row: AttachmentRow = {
-      id: input.id,
-      filename,
-      contentType: input.contentType || 'application/octet-stream',
-      size: input.data.length,
-      durationSecs: input.durationSecs ?? null,
-      waveform: input.waveform ?? null,
-      ...(await mediaSize(input.data, input.contentType)),
-      uploadedBy: input.uploadedBy,
+    const temp = await this.incoming(input.id)
+    try {
+      await fs.promises.writeFile(temp, input.data, { mode: 0o600 })
+      await this.keep(temp, input.id, filename, input.data.length)
+      const row: AttachmentRow = {
+        id: input.id,
+        filename,
+        contentType: input.contentType || 'application/octet-stream',
+        size: input.data.length,
+        durationSecs: input.durationSecs ?? null,
+        waveform: input.waveform ?? null,
+        ...(await mediaSize(input.data, input.contentType)),
+        uploadedBy: input.uploadedBy,
+      }
+      await this.store.addAttachment(row)
+      return { ...row, url: this.url(row.id, row.filename) }
+    } finally {
+      await fs.promises.rm(temp, { force: true })
     }
-    await this.store.addAttachment(row)
-    return { ...row, url: this.url(row.id, row.filename) }
   }
 
   // An upload of any size: the request body goes straight to disk, never into memory. Nothing is
   // kept when the request ends early.
   async saveStream(req: NodeJS.ReadableStream, input: { id: string; filename: string; contentType: string; uploadedBy: string; durationSecs?: number | null; waveform?: string | null }): Promise<AttachmentRow & { url: string }> {
     const filename = safeFilename(input.filename)
-    const incoming = path.join(this.dir, '.incoming')
-    await fs.promises.mkdir(incoming, { recursive: true, mode: 0o700 })
-    const temp = path.join(incoming, `${input.id}-${crypto.randomBytes(6).toString('hex')}`)
+    const temp = await this.incoming(input.id)
     try {
-      await pipeline(req, fs.createWriteStream(temp, { mode: 0o600 }))
-      const size = (await fs.promises.stat(temp)).size
-      const dir = path.join(this.dir, input.id)
-      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
-      const file = path.join(dir, filename)
-      await fs.promises.rename(temp, file)
+      let size = 0
+      await pipeline(
+        req,
+        async function* (source: AsyncIterable<Buffer | string>) {
+          for await (const chunk of source) {
+            size += Buffer.byteLength(chunk)
+            yield chunk
+          }
+        },
+        fs.createWriteStream(temp, { mode: 0o600 }),
+      )
+      const file = await this.keep(temp, input.id, filename, size)
       const row: AttachmentRow = {
         id: input.id,
         filename,
@@ -227,7 +267,8 @@ export class AttachmentStore {
     const preview = width ? await this.preview(row, width) : null
     const file = preview ?? path.join(this.dir, id, row.filename)
     const stat = await fs.promises.stat(file).catch(() => null)
-    if (!stat) {
+    // Not there, or not whole (fewer bytes than its row says): never served as if it were the file.
+    if (!stat || (!preview && stat.size !== row.size)) {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return
     }
@@ -370,6 +411,23 @@ async function startsWith(file: string, magic: string) {
   try {
     const { bytesRead, buffer } = await handle.read(Buffer.alloc(magic.length), 0, magic.length, 0)
     return bytesRead === magic.length && buffer.toString('latin1') === magic
+  } finally {
+    await handle.close()
+  }
+}
+
+// Forces a file's bytes, or a folder's list of names, onto the disk (fsync). Windows cannot open a
+// folder for this; there a folder is left to the system.
+export async function syncToDisk(target: string, folder = false): Promise<void> {
+  let handle: fs.promises.FileHandle
+  try {
+    handle = await fs.promises.open(target, folder ? 'r' : 'r+')
+  } catch (error) {
+    if (folder && process.platform === 'win32') return
+    throw error
+  }
+  try {
+    await handle.sync()
   } finally {
     await handle.close()
   }

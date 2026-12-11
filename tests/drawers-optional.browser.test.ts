@@ -1,5 +1,5 @@
 // Drawers are optional: no column, drawer or panel opens because of the window's width or on a
-// first visit. The Activity column, Scheduled and a voice room's chat open from their buttons,
+// first visit. Scheduled and a voice room's chat open from their buttons,
 // and stay as he left them on this device, across reloads and wider windows.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -52,41 +52,13 @@ test.skipIf(!behaviour)('a first visit opens no column, drawer or panel, at 1440
   }
 }, 120_000)
 
-test.skipIf(!behaviour)('the Activity column opens from its button, is kept across a reload, and once closed stays closed on a wider window', async () => {
-  for (const width of [2560, 3840]) {
+test.skipIf(!behaviour)('no Activity column at any width: the conversation has no Activity button', async () => {
+  for (const width of [1440, 2560, 3840]) {
     const p = await f.page({ width, height: 1200 })
     await thread(p)
-    expect(await activity(p).count()).toBe(0)
-    await activityButton(p).click()
-    await activity(p).waitFor()
-    await p.reload()
-    await activity(p).waitFor()
-    await expect(activityButton(p).getAttribute('aria-pressed')).resolves.toBe('true')
-    // Beside the Mentions page too, as he left it.
-    await f.go(p, '#/inbox')
-    await activity(p).waitFor()
-    await thread(p)
-    await activity(p).getByRole('button', { name: 'Close Activity' }).click()
-    await activity(p).waitFor({ state: 'detached' })
-    await p.setViewportSize({ width: width * 1.5, height: 1200 })
     await settle(p)
-    expect(await activity(p).count(), `wider than ${width}`).toBe(0)
-    await p.reload()
-    await p.locator('.app > .chat .composer textarea').waitFor()
-    await settle(p)
-    expect(await activity(p).count()).toBe(0)
-    await expect(activityButton(p).getAttribute('aria-pressed')).resolves.toBe('false')
-    await p.context().close()
-  }
-  // Under 2400px there is no column to open, and widening the window opens none.
-  for (const width of [1440, 2000]) {
-    const p = await f.page({ width, height: 1200 })
-    await thread(p)
-    expect(await activityButton(p).count()).toBe(0)
-    await p.setViewportSize({ width: 2560, height: 1200 })
-    await activityButton(p).waitFor()
-    await settle(p)
-    expect(await activity(p).count()).toBe(0)
+    expect(await activityButton(p).count(), `${width}`).toBe(0)
+    expect(await activity(p).count(), `${width}`).toBe(0)
     await p.context().close()
   }
 }, 120_000)

@@ -4,7 +4,7 @@
    its right edge, the usual way nearest the thumb. Each springs out of the button in turn. */
 .hold-scrim {
   position: fixed;
-  inset: 0;
+  inset: var(--window-top, 0px) 0 0;
   z-index: 60;
   background: rgb(0 0 0 / 0.5);
   pointer-events: none;
@@ -84,7 +84,11 @@
   pointer-events: none;
   animation: hold-fade 160ms ease-out both;
 }
-/* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. */
+/* For screen readers: the other ways beside Send. Unseen until a key brings focus to one. Their
+   holder is no item of the box's row: an empty one still took the row's gap after Send. */
+.spoken-ways {
+  display: contents;
+}
 .spoken-way:not(:focus-visible) {
   position: absolute;
   width: 1px;

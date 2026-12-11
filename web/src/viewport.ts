@@ -48,6 +48,8 @@ const offScreen = (el: HTMLElement) => {
   const r = el.getBoundingClientRect()
   return r.right <= 0 || r.left >= window.innerWidth || r.bottom <= 0 || r.top >= window.innerHeight
 }
+// The field whose keyboard is being sent down by the page, until its blur.
+let dropping: HTMLElement | null = null
 // 'change': as something opens over the views or replaces them (a menu, sheet, dialog, settings,
 // a panel, another chat), the message box and the list's search let go; a field in what opens
 // (focused as it mounts, perhaps while it is still sliding in) keeps the focus. 'settled': once the
@@ -59,6 +61,16 @@ export function dropKeyboard(when: 'change' | 'settled' = 'change') {
   if (!(when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el))) return
   // The message box in the iPhone app: the box sets off first, the blur two frames later
   // (keyboardLeads), unless the focus has gone elsewhere by then.
-  if (el.closest('.composer') && keyboardLeads()) return void requestAnimationFrame(() => requestAnimationFrame(() => document.activeElement === el && el.blur()))
+  // Asked twice for one change (a panel's own layer, then the app's views): the box is already on
+  // its way and its blur is coming. The second ask found no keyboard left to lead and let go of the
+  // box at once, before it had set off: it stood, then jumped.
+  if (dropping === el) return
+  if (el.closest('.composer') && keyboardLeads()) {
+    dropping = el
+    return void requestAnimationFrame(() => requestAnimationFrame(() => {
+      dropping = null
+      if (document.activeElement === el) el.blur()
+    }))
+  }
   el.blur()
 }

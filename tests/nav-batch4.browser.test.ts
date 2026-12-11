@@ -21,7 +21,9 @@ test.skipIf(!behaviour)('phone: a long press on himself opens Set Status; a tap 
   await me.waitFor()
   const r = (await me.boundingBox())!
   const cdp = await p.context().newCDPSession(p)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 30, y: r.y + r.height / 2 }] })
+  // On his name (on his avatar a hold opens Settings: you-bar-press).
+  const name = (await me.locator('.user-panel-name').boundingBox())!
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: name.x + 20, y: r.y + r.height / 2 }] })
   await p.waitForTimeout(700)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   const sheet = p.locator('.sheet-layer .sheet', { hasText: 'Do Not Disturb' })

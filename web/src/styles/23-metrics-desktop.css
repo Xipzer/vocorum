@@ -154,12 +154,15 @@
   font-size: var(--chat-font, 16px);
   line-height: calc(var(--chat-font, 16px) * 1.375);
 }
-/* Chat text and its nested text (steps, quotes, code, relays, forwards) use the whole lane at
-   every width, as in Discord. Cards, embeds and media keep their own sizes. */
+/* Chat text and its nested text (steps, quotes, relays, forwards) use the whole lane at
+   every width, as in Discord. Cards, embeds and media keep their own sizes; a code block stops at
+   Discord's width. */
 .message .markdown,
-.message .codeblock,
 .message .edit-box textarea {
   max-width: none;
+}
+.message .codeblock {
+  max-width: var(--code-block-max);
 }
 .message blockquote > .markdown { font-size: inherit; line-height: inherit; }
 /* A follow-up row shows its time in the avatar gutter while the pointer is on it, as in

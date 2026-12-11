@@ -64,6 +64,14 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, channel_id)
   )`,
+  // Direct messages a person closed (Discord's Close DM): out of their list until a message newer
+  // than closed_at comes, or they open it again.
+  `CREATE TABLE IF NOT EXISTS user_closed_dms (
+    user_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    closed_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, channel_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS user_output_views (
     user_id TEXT NOT NULL,
     channel_id TEXT NOT NULL,
@@ -259,6 +267,15 @@ const SCHEMA = [
     detail TEXT
   )`,
   `CREATE INDEX IF NOT EXISTS service_events_unit ON service_events (unit, at)`,
+  // Who said they set a user service up (POST /hub/services/started-by): an agent (the calling
+  // machine, or an agent it names, such as "voice"), and the machine whose bot said so.
+  `CREATE TABLE IF NOT EXISTS service_owners (
+    unit TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (unit, agent)
+  )`,
 ]
 
 export const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
@@ -466,6 +483,15 @@ export class HubStore {
     else await this.db.execute({ sql: 'DELETE FROM user_favourites WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
   }
 
+  async closedDms(userId: string): Promise<Record<string, number>> {
+    return Object.fromEntries((await this.rows('SELECT channel_id, closed_at FROM user_closed_dms WHERE user_id = ?', [userId])).map((row) => [String(row['channel_id']), Number(row['closed_at'])]))
+  }
+
+  async setDmClosed(userId: string, channelId: string, closed: boolean) {
+    if (closed) await this.db.execute({ sql: 'INSERT OR REPLACE INTO user_closed_dms (user_id, channel_id, closed_at) VALUES (?, ?, ?)', args: [userId, channelId, Date.now()] })
+    else await this.db.execute({ sql: 'DELETE FROM user_closed_dms WHERE user_id = ? AND channel_id = ?', args: [userId, channelId] })
+  }
+
   async outputViews(userId: string): Promise<Record<string, boolean>> {
     return Object.fromEntries((await this.rows('SELECT channel_id, output FROM user_output_views WHERE user_id = ?', [userId])).map((row) => [String(row['channel_id']), Number(row['output']) === 1]))
   }
@@ -505,7 +531,7 @@ export class HubStore {
   // What else was kept about a deleted channel or thread (favourites, who left it) and about deleted forwards (their files).
   async dropKept({ channelId, messageIds }: { channelId?: string; messageIds: string[] }) {
     await this.db.batch([
-      ...(channelId ? [{ sql: 'DELETE FROM user_favourites WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_left_threads WHERE thread_id = ?', args: [channelId] }] : []),
+      ...(channelId ? [{ sql: 'DELETE FROM user_favourites WHERE channel_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_left_threads WHERE thread_id = ?', args: [channelId] }, { sql: 'DELETE FROM user_closed_dms WHERE channel_id = ?', args: [channelId] }] : []),
       { sql: 'DELETE FROM forwarded_files WHERE message_id IN (SELECT value FROM json_each(?))', args: [JSON.stringify(messageIds)] },
     ], 'write')
   }
@@ -534,6 +560,18 @@ export class HubStore {
 
   async addServiceEvent(e: { unit: string; at: number; kind: string; detail: string | null }) {
     await this.db.execute({ sql: 'INSERT INTO service_events (unit, at, kind, detail) VALUES (?, ?, ?, ?)', args: [e.unit, Math.round(e.at), e.kind, e.detail] })
+  }
+
+  async addServiceOwner(unit: string, agent: string, machine: string) {
+    await this.db.execute({ sql: 'INSERT INTO service_owners (unit, agent, machine, at) VALUES (?, ?, ?, ?) ON CONFLICT(unit, agent) DO UPDATE SET machine = excluded.machine, at = excluded.at', args: [unit, agent, machine, Date.now()] })
+  }
+
+  async dropServiceOwners(unit: string) {
+    await this.db.execute({ sql: 'DELETE FROM service_owners WHERE unit = ?', args: [unit] })
+  }
+
+  async serviceOwners(): Promise<Array<{ unit: string; agent: string }>> {
+    return (await this.rows('SELECT unit, agent FROM service_owners ORDER BY at DESC')).map((r) => ({ unit: String(r['unit']), agent: String(r['agent']) }))
   }
 
   async serviceEvents(unit: string | null, limit = 200): Promise<Array<{ unit: string; at: number; kind: string; detail: string | null }>> {

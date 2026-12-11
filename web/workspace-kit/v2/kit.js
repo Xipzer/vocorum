@@ -3,6 +3,7 @@
 //   <script type="module">import { vk } from '/kit/v2/kit.js'</script>
 // or load it with <script type="module" src="/kit/v2/kit.js"> and use window.vk.
 
+import { bindPictures, openViewer } from './viewer.js'
 import { answered, answersOf, askItems, asks, barSection, carryPicks, checkBriefing, marks, NEWEST_ONLY, tally } from './briefing.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -498,33 +499,8 @@ const clock = (iso) => {
 }
 const CALLOUT = { ok: 'ok', warn: 'warn', bad: 'bad', info: 'info', accent: 'info' }
 
-let viewer = null
-// Pictures open large on a tap, over the page; a tap or Escape closes them, arrows step through an item's set.
-function showPicture(pictures, index) {
-  viewer?.remove()
-  let at = index
-  const img = h('img', { alt: '' })
-  const caption = h('figcaption')
-  const close = () => {
-    viewer?.remove()
-    viewer = null
-    document.removeEventListener('keydown', keys)
-  }
-  const show = () => {
-    img.src = pictures[at].src
-    img.alt = pictures[at].caption ?? ''
-    caption.textContent = pictures.length > 1 ? `${pictures[at].caption ?? ''} (${at + 1} of ${pictures.length})`.trim() : pictures[at].caption ?? ''
-  }
-  const keys = (event) => {
-    if (event.key === 'Escape') close()
-    else if (event.key === 'ArrowRight' && at < pictures.length - 1) (at++, show())
-    else if (event.key === 'ArrowLeft' && at > 0) (at--, show())
-  }
-  viewer = h('div', { class: 'vk-lightbox', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Picture', onclick: close }, h('figure', {}, img, caption))
-  show()
-  document.addEventListener('keydown', keys)
-  document.body.append(viewer)
-}
+// Pictures open in the kit's viewer (viewer.js): zoom into them, step through the item's set.
+const showPicture = (pictures, index) => openViewer(pictures, index)
 
 // A picture with its caption; a tall one (a phone's) is drawn narrow.
 function shot(picture, all, index) {
@@ -818,6 +794,8 @@ document.addEventListener('submit', (event) => {
 
 /** Wires up sortable tables, data-vk-chart elements and Briefings under `root` (done once on load). */
 function init(root = document) {
+  // Pictures open in the viewer and zoom into their own pixels (viewer.js).
+  bindPictures(root)
   for (const table of root.querySelectorAll('table.vk-sortable')) sortable(table)
   for (const node of root.querySelectorAll('[data-vk-chart]:not([data-vk-drawn])')) {
     const source = node.querySelector('script[type="application/json"]')
@@ -835,7 +813,7 @@ function init(root = document) {
   lockOlder(root)
 }
 
-export const vk = { version: 2, send, message, openLink, openNewest, onContext, connect, chart, sortable, sortTable, briefing, init, get context() { return context } }
+export const vk = { version: 2, viewer: openViewer, send, message, openLink, openNewest, onContext, connect, chart, sortable, sortTable, briefing, init, get context() { return context } }
 window.vk = vk
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => init())

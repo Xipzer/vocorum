@@ -92,20 +92,15 @@ test.skipIf(!ready)('from 2400px popouts keep their own widths', async () => {
   }
 }, 90_000)
 
-test.skipIf(!ready)('from 2400px a popout floats: the Activity column, an open Workspace and the chat stay where they are', async () => {
+test.skipIf(!ready)('from 2400px a popout floats: the chat stays where it is', async () => {
   for (const width of [2560, 3440]) {
-    // The Activity column opened from its button. (The Workspace is a popover now, over the chat:
-    // workspace-popover.browser.test.ts.)
-    const p = await open(width, 1440, { activityColumn: 'on' })
+    // (The Workspace is a popover over the chat: workspace-popover.browser.test.ts.)
+    const p = await open(width, 1440)
     try {
       await thread(p, demo.thread.id)
-      const columns = async () => ({
-        chat: await box(p, '.app > .chat'),
-        activity: await box(p, '.activity-pane'),
-      })
-      await p.getByRole('complementary', { name: 'Activity' }).waitFor()
+      const columns = async () => ({ chat: await box(p, '.app > .chat') })
+      await p.locator('.app > .chat .composer textarea').waitFor()
       const before = await columns()
-      expect(before.activity.width).toBe(Math.round(width * 0.22))
       for (const [trigger, panel] of [['Threads', '.threads-panel'], ['Pinned messages', '.pins-panel'], [/^Inbox/, '.inbox-panel']] as const) {
         const at = await box(p, `.chat-header [aria-label='Threads']`)
         const pop = await popout(p, trigger, panel)
@@ -123,7 +118,7 @@ test.skipIf(!ready)('from 2400px a popout floats: the Activity column, an open W
   }
 }, 90_000)
 
-test.skipIf(!ready)('with the member list open, Workspace, Linked sessions and Services are on the toolbar or under More, never neither', async () => {
+test.skipIf(!ready)('with the member list open, Workspace and Linked sessions are on the toolbar or under More, never neither; Services is in neither (the user panel has it)', async () => {
   // The last case folds them: a wide channel list leaves the header itself too narrow.
   for (const [width, side] of [[1101, 264], [1200, 264], [1240, 264], [1101, 480], [900, 264]] as const) {
     const p = await open(width, 800, { 'column:side': JSON.stringify({ width: side, collapsed: false }) })
@@ -135,15 +130,17 @@ test.skipIf(!ready)('with the member list open, Workspace, Linked sessions and S
       // Up to 1100px the member list floats over the chat's right side, toolbar included.
       if (width <= 1100) await p.locator('.members-panel').getByRole('button', { name: 'Close', exact: true }).click()
       const onToolbar = async (name: RegExp) => (await header.getByRole('button', { name }).filter({ visible: true }).count()) > 0
-      const shown = { workspace: await onToolbar(/^Workspace$/), links: await onToolbar(/^Linked sessions/), services: await onToolbar(/^Services/) }
+      const shown = { workspace: await onToolbar(/^Workspace$/), links: await onToolbar(/^Linked sessions/) }
+      expect(await onToolbar(/^Services/)).toBe(false)
       await header.getByRole('button', { name: 'More', exact: true }).click()
       await p.getByRole('menuitem', { name: 'Copy link' }).waitFor()
       const listed = async (name: RegExp) => (await p.getByRole('menuitem', { name }).count()) > 0
-      const under = { workspace: await listed(/^Workspace( · needs you)?$/), links: await listed(/^Linked sessions/), services: await listed(/^Services/) }
-      for (const key of ['workspace', 'links', 'services'] as const) expect(shown[key] !== under[key], `${key} at ${width}px with a ${side}px list: toolbar ${shown[key]}, More ${under[key]}`).toBe(true)
+      const under = { workspace: await listed(/^Workspace( · needs you)?$/), links: await listed(/^Linked sessions/) }
+      expect(await listed(/^Services/)).toBe(false)
+      for (const key of ['workspace', 'links'] as const) expect(shown[key] !== under[key], `${key} at ${width}px with a ${side}px list: toolbar ${shown[key]}, More ${under[key]}`).toBe(true)
       // The header runs on over the member list, so it has the room: they stay on the toolbar.
-      if (width > 1100 && side === 264) expect(shown).toEqual({ workspace: true, links: true, services: true })
-      else expect(under).toEqual({ workspace: true, links: true, services: true })
+      if (width > 1100 && side === 264) expect(shown).toEqual({ workspace: true, links: true })
+      else expect(under).toEqual({ workspace: true, links: true })
     } finally {
       await p.context().close()
     }

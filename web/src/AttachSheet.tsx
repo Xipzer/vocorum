@@ -12,11 +12,15 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { longPress } from './gesture.ts'
 import { Sheet } from './Sheet.tsx'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
 import { haptic } from './haptics.ts'
+import { passDown } from './pass-down.ts'
+import { handling, listen } from './perf.ts'
+import { settleAtOnce } from './motion.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 
@@ -66,24 +70,26 @@ export function AttachSheet({
   const tall = Boolean(library) || Boolean(content)
   // A photo held: it pops up over everything, from its tile, as Discord's grid does; a tap puts it back.
   const [peek, setPeek] = useState<{ photo: Photo; from: DOMRect } | null>(null)
-  const hold = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null)
+  // The wait is the app's one long press (gesture.ts): a second finger or a move ends it, as everywhere.
+  const hold = useRef<{ off: () => void; x: number; y: number; fired: boolean } | null>(null)
   const holdPhoto = (p: Photo) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       if (e.pointerType === 'mouse') return
       const tile = e.currentTarget
-      window.clearTimeout(hold.current?.timer)
-      hold.current = { x: e.clientX, y: e.clientY, fired: false, timer: window.setTimeout(() => {
-        if (!hold.current || drag.current?.on) return
-        hold.current.fired = true
+      hold.current?.off()
+      const mine = { x: e.clientX, y: e.clientY, fired: false, off: () => {} }
+      hold.current = mine
+      mine.off = longPress(() => {
+        mine.fired = true
         setPeek({ photo: p, from: tile.getBoundingClientRect() })
-      }, 450) }
+      }, { ms: 450, when: () => hold.current === mine && !drag.current?.on, lost: () => { if (hold.current === mine) hold.current = null } })
     },
     onPointerMove: (e: React.PointerEvent) => {
       const h = hold.current
-      if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) { window.clearTimeout(h.timer); hold.current = null }
+      if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 8) { h.off(); hold.current = null }
     },
-    onPointerUp: () => { if (hold.current && !hold.current.fired) { window.clearTimeout(hold.current.timer); hold.current = null } },
-    onPointerCancel: () => { window.clearTimeout(hold.current?.timer); hold.current = null },
+    onPointerUp: () => { if (hold.current && !hold.current.fired) { hold.current.off(); hold.current = null } },
+    onPointerCancel: () => { hold.current?.off(); hold.current = null },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     // The tap that ends a hold is the hold's, not a tick.
     onClick: () => {
@@ -197,9 +203,20 @@ export function AttachSheet({
     const chat = el?.closest('.chat')
     if (!el || !chat || !tall) return (top.current = 0)
     const header = chat.querySelector('.chat-header')?.getBoundingClientRect().bottom ?? 0
-    top.current = Math.max(0, Math.round(chat.getBoundingClientRect().bottom - height - header))
-    setLimit(top.current)
-    return top.current
+    const next = Math.max(0, Math.round(chat.getBoundingClientRect().bottom - height - header))
+    // Where it rests at half is put there at once, not slid: drawn first before this was known (no
+    // room above its half), it would otherwise stand at its full height and slide down to half as
+    // it opened, overshooting. Only a move between its heights is slid.
+    if (next !== top.current || el.style.getPropertyValue('--attach-limit') !== `${next}px`) {
+      const p = at.current
+      settleAtOnce(el, () => {
+        el.style.setProperty('--attach-limit', `${next}px`)
+        passDown(el, '--attach-down', `${next - p}px`)
+      })
+    }
+    top.current = next
+    setLimit(next)
+    return next
   }
   useLayoutEffect(() => {
     measure()
@@ -218,7 +235,7 @@ export function AttachSheet({
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
   const down = (p: number) => `${limit - p}px`
-  const show = (p: number) => panel.current?.style.setProperty('--attach-down', `${top.current - p}px`)
+  const show = (p: number) => panel.current && passDown(panel.current, '--attach-down', `${top.current - p}px`)
   const full = pos > 0 && pos >= limit - 2
   // A touch tablet (an iPad), as Discord's there: the drawer runs the whole width of the screen,
   // under the channel list too, not only the chat's column.
@@ -241,6 +258,10 @@ export function AttachSheet({
     window.addEventListener('resize', fit)
     return () => { window.clearTimeout(settle); window.removeEventListener('resize', fit) }
   }, [])
+  // --attach-down is passed down to the parts that take it (pass-down.ts), not left to the style
+  // prop alone: in WebKit the dock kept the half height's value once the drawer was drawn up.
+  const downAt = tall ? down(pos) : null
+  useLayoutEffect(() => { if (panel.current) passDown(panel.current, '--attach-down', downAt) }, [downAt])
   const place = (tall
     ? { '--attach-kb': `${keyboard}px`, '--attach-h': `${height}px`, '--attach-limit': `${limit}px`, '--attach-down': down(pos), '--attach-reach': `${reach}px` }
     : { '--attach-kb': `${keyboard}px`, '--attach-reach': `${reach}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) }) as unknown as React.CSSProperties
@@ -310,14 +331,14 @@ export function AttachSheet({
       follow(f.clientY, e.timeStamp)
     }
     const cancel = () => { if (drag.current?.on) { const end = Math.max(0, at.current) > fullAt() / 2 ? fullAt() : 0; setHeld(false); at.current = end; show(end); setPos(end) } drag.current = null }
-    el.addEventListener('touchstart', start, { passive: true })
-    el.addEventListener('touchmove', move, { passive: false })
-    el.addEventListener('touchend', letGo)
+    const offStart = listen(el, 'touchstart', start, { passive: true })
+    const offMove = listen(el, 'touchmove', move, { passive: false })
+    const offLetGo = listen(el, 'touchend', letGo)
     el.addEventListener('touchcancel', cancel)
     return () => {
-      el.removeEventListener('touchstart', start)
-      el.removeEventListener('touchmove', move)
-      el.removeEventListener('touchend', letGo)
+      offStart()
+      offMove()
+      offLetGo()
       el.removeEventListener('touchcancel', cancel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -355,10 +376,10 @@ export function AttachSheet({
       {library && (
         <div
           className="attach-photos"
-          onScroll={(e) => {
+          onScroll={handling('scroll', (e) => {
             const el = e.currentTarget
             if (el.scrollTop + el.clientHeight > el.scrollHeight - 400) void older()
-          }}
+          })}
         >
           {access === 'denied' || access === 'undetermined' ? (
             <>

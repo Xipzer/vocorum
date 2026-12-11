@@ -6,6 +6,9 @@
 // (a field removed while focused never fires focusout).
 
 import { appCan, appReady } from './native.ts'
+import { passDown } from './pass-down.ts'
+import { listen } from './perf.ts'
+import { sheetMotion } from './motion.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
@@ -96,7 +99,6 @@ export function keyboardStandInYield() {
   if (!keyboardOverlay() || !stand || yielding) return
   yielding = window.setTimeout(() => { yielding = 0; stand = 0; follow() }, 700)
 }
-const SHEET_MOVE = { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' }
 // How long before its first move the keyboard's curve, rising, is in effect begun (traces).
 const KEYBOARD_LEAD = 28
 
@@ -139,18 +141,13 @@ export function installKeyboardOverlay() {
   }
   const place = (next: Partial<typeof at>) => {
     Object.assign(at, next)
+    // On the chat and on the parts that take them by name (pass-down.ts: WebKit does not style
+    // them again otherwise, so the room traded for the lift was never laid out and the box kept
+    // an old lift).
     for (const el of chats()) {
-      el.style.setProperty('--kb-lift', `${at.lift}px`)
-      el.style.setProperty('--kb-list', `${at.list}px`)
-      el.style.setProperty('--kb-spacer', `${at.spacer}px`)
-    }
-    // And on each list itself: WebKit does not style a list again when the chat's values change
-    // (they reach it by an explicit inherit of a property that is not inherited), so the room
-    // traded for the lift was never laid out and the scroll fell back where it was before the
-    // keyboard: on the iPhone the chat jumped down after every keyboard open.
-    for (const el of lists()) {
-      el.style.setProperty('--kb-list', `${at.list}px`)
-      el.style.setProperty('--kb-spacer', `${at.spacer}px`)
+      passDown(el, '--kb-lift', `${at.lift}px`)
+      passDown(el, '--kb-list', `${at.list}px`)
+      passDown(el, '--kb-spacer', `${at.spacer}px`)
     }
   }
   // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box)
@@ -214,7 +211,7 @@ export function installKeyboardOverlay() {
     if (kink > 0 && kink < 1) frames.push({ offset: kink, lift: 0 })
     frames.push({ offset: 1, lift: to })
     const spacer = Math.min(from, to)
-    const timing: KeyframeAnimationOptions = { ...(own ? SHEET_MOVE : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
+    const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
     for (const el of boxes()) for (const a of el.getAnimations()) if (a.id === 'kb-move') a.cancel()
     trade(spacer, from - spacer)
     place({ lift: to, list: to - spacer })
@@ -308,7 +305,17 @@ export function installKeyboardDock() {
     // keyboard's top and says so, or a browser that resizes the page) has already sized the app:
     // nothing to do here but remember its height for the + sheet. Only one that lies over the
     // page is docked.
-    if (shellSizes() || window.innerHeight - vv.height < THRESHOLD) {
+    // Inside the app the app is the one source of the keyboard and the screen: it says the
+    // keyboard's height (--kb-height) on every move, rotation and return. Nothing is guessed from
+    // window sizes there: on a landscape iPad WebKit reported the portrait height for a moment on
+    // return, a baseline kept with Math.max held it, and 344pt of keyboard that was not there
+    // put the box below the screen.
+    if (shellSizes()) {
+      const said = px('--kb-height')
+      if (said >= THRESHOLD) remember(said)
+      return
+    }
+    if (window.innerHeight - vv.height < THRESHOLD) {
       const fell = innerBaseline - window.innerHeight
       if (isField(document.activeElement) && fell >= THRESHOLD) remember(fell)
       if (root.dataset['keyboard']) {
@@ -357,6 +364,8 @@ export function installKeyboardDock() {
   settle = apply
   // Coming back: what the keyboard left is measured again (no field focused: nothing is docked).
   const resumed = installResume(() => {
+    // An app that says the screen and keyboard again on return (feature 'viewport') is believed.
+    if (appCan('viewport')) return void (apply(), follow())
     if (!isField(document.activeElement)) {
       baseline = Math.max(baseline, vv.height)
       innerBaseline = Math.max(innerBaseline, window.innerHeight)
@@ -370,15 +379,20 @@ export function installKeyboardDock() {
     apply()
     follow()
   })
+  // The app's word on the screen and keyboard (feature 'viewport'): on every keyboard move, size
+  // change and return it writes them all, then says so.
+  const told = () => { apply(); follow() }
+  window.addEventListener('vocorum:viewport', told)
   document.addEventListener('focusin', onFocusIn)
   document.addEventListener('focusout', onFocusOut)
   vv.addEventListener('resize', onResize)
-  vv.addEventListener('scroll', apply)
+  const offApply = listen(vv, 'scroll', apply)
   return () => {
+    window.removeEventListener('vocorum:viewport', told)
     document.removeEventListener('focusin', onFocusIn)
     document.removeEventListener('focusout', onFocusOut)
     vv.removeEventListener('resize', onResize)
-    vv.removeEventListener('scroll', apply)
+    offApply()
     window.clearInterval(poll)
     resumed()
     settle = () => {}
@@ -412,12 +426,12 @@ export function installResume(settle: () => void) {
   window.addEventListener('pageshow', back)
   window.addEventListener('focus', back)
   window.addEventListener('orientationchange', back)
-  document.addEventListener('scroll', scrolled, { capture: true, passive: true })
+  const offScrolled = listen(document, 'scroll', scrolled, { capture: true, passive: true })
   return () => {
     document.removeEventListener('visibilitychange', back)
     window.removeEventListener('pageshow', back)
     window.removeEventListener('focus', back)
     window.removeEventListener('orientationchange', back)
-    document.removeEventListener('scroll', scrolled, { capture: true })
+    offScrolled()
   }
 }

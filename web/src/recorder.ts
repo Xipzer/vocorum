@@ -18,7 +18,9 @@ import { layerOpen } from './layers.ts'
 export type RecorderPhase = 'idle' | 'starting' | 'holding' | 'locked' | 'stopping'
 /** Where a holding finger is: on the bar, over the lock or over the bin. */
 export type HoldZone = 'hold' | 'lock' | 'trash'
-export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; analyser: AnalyserNode | null }
+/** `held`: a finger holds the recording, from the moment the hold is taken (HOLD_MS), whether or
+ *  not the microphone has opened yet: the lock and the bin are there, and the finger moves Send. */
+export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; analyser: AnalyserNode | null; held: boolean }
 
 export type RecorderEvents = {
   /** Asked to send: the whole recording. */
@@ -41,7 +43,10 @@ type Press = { pointerId: number; pointerType: string; clientX: number; clientY:
 type Hold = { id: number; el: Element; at: number; from: Point; last: Point }
 type Take = { stream: MediaStream; mime: string; chunks: Blob[]; media?: MediaRecorder; audio?: AudioContext; end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number }
 
-const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null }
+const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
+/** A press this long is a hold, not a tap. The hold is shown from then, as Discord's is: the
+ *  microphone opening (a few hundred ms on an iPhone) no longer leaves the finger in a dead zone. */
+export const HOLD_MS = 300
 const STOPPED = 'The microphone stopped.'
 
 function pickMime() {
@@ -58,6 +63,7 @@ export class Recorder {
   private take: Take | null = null
   private hold: Hold | null = null
   private clock: number | undefined
+  private taken: number | undefined
   // A press began on Send while locked: its click sends.
   private armed = false
 
@@ -105,7 +111,7 @@ export class Recorder {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
     hold.last = { x: e.clientX, y: e.clientY }
-    if (this.view.phase !== 'holding') return
+    if (!this.view.held) return
     const zone = this.zone(hold)
     if (zone !== this.view.zone) this.show({ zone })
   }
@@ -114,16 +120,22 @@ export class Recorder {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
     // A quick tap records nothing, as in Discord: it says how instead.
-    if (Date.now() - hold.at < 300) {
+    if (Date.now() - hold.at < HOLD_MS) {
       this.stop('cancel')
       return this.events().onTap()
     }
-    // Let go before the microphone opened.
-    if (this.view.phase !== 'holding') return this.stop('cancel')
     const zone = this.zone(hold)
+    // Let go before the microphone opened: on the lock it records hands-free once it opens;
+    // anywhere else there is nothing to send yet.
+    if (this.view.phase === 'starting') {
+      if (zone !== 'lock') return this.stop('cancel')
+      this.hold = null
+      return this.show({ zone: 'hold', held: false })
+    }
+    if (this.view.phase !== 'holding') return this.stop('cancel')
     if (zone === 'lock') {
       this.hold = null
-      return this.show({ phase: 'locked', zone: 'hold' })
+      return this.show({ phase: 'locked', zone: 'hold', held: false })
     }
     if (zone === 'trash') this.cancel()
     else this.send()
@@ -160,6 +172,7 @@ export class Recorder {
     this.attempt = null
     this.armed = false
     window.clearInterval(this.clock)
+    window.clearTimeout(this.taken)
     const take = this.take, hold = this.hold
     this.take = this.hold = null
     if (take) {
@@ -217,6 +230,8 @@ export class Recorder {
     const attempt = (this.attempt = {})
     this.hold = hold
     this.show({ ...IDLE, phase: 'starting' })
+    // The hold is taken once the press has lasted HOLD_MS, microphone open or not.
+    if (hold) this.taken = window.setTimeout(() => { if (this.hold === hold && !this.view.held) this.show({ held: true, zone: this.zone(hold) }) }, HOLD_MS)
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -256,7 +271,7 @@ export class Recorder {
       const seconds = Math.floor((Date.now() - started) / 1000)
       if (seconds !== this.view.seconds) this.show({ seconds })
     }, 200)
-    this.show({ phase: this.hold ? 'holding' : 'locked', analyser })
+    this.show({ phase: this.hold ? 'holding' : 'locked', analyser, held: Boolean(this.hold) })
   }
 
   private unavailable(e: unknown) {

@@ -1,7 +1,7 @@
-// Discord's default themes (Dark as Dark, Ash, Onyx; Light joins when its own values are ready) are
-// one token list with a set of values each. A token one theme sets and another doesn't would fall through to Vocorum's own
-// value there, so every file holds exactly Dark's tokens; and the text each theme draws must stay
-// readable on its own surfaces.
+// Discord's default themes (Dark, Ash, Onyx, Light) are one token list with a set of values each.
+// A token one theme sets and another doesn't would fall through to Vocorum's own value there, so
+// every file holds exactly Dark's tokens; and the text each theme draws must stay readable on its
+// own surfaces.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,9 +9,10 @@ import { expect, test } from 'vitest'
 
 const dir = path.resolve(import.meta.dirname, '../web/src')
 const THEMES = [
-  { id: 'dark', file: 'theme-discord-dark.css' },
-  { id: 'ash', file: 'theme-discord-ash.css' },
-  { id: 'onyx', file: 'theme-discord-onyx.css' },
+  { id: 'dark', name: 'Dark', file: 'theme-discord-dark.css' },
+  { id: 'ash', name: 'Ash', file: 'theme-discord-ash.css' },
+  { id: 'onyx', name: 'Onyx', file: 'theme-discord-onyx.css' },
+  { id: 'light', name: 'Light', file: 'theme-discord-light.css' },
 ]
 
 // The custom properties a theme's block sets, in the order written (a name set twice is listed twice).
@@ -40,28 +41,28 @@ function contrast(a: string, b: string): number | null {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-const og = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
+const dark = declarations('theme-discord-dark.css', 'dark').map(([name]) => name)
 
 test('the stylesheet list ends with the themes, Dark first', () => {
   const listed = [...fs.readFileSync(path.join(dir, 'stylesheets.ts'), 'utf8').matchAll(/^import\s+'\.\/([\w/-]+\.css)'/gm)].map((m) => m[1]!)
   expect(listed.slice(-THEMES.length)).toEqual(THEMES.map((t) => t.file))
 })
 
-for (const { id, file } of THEMES) {
-  test(`${id}: sets exactly the tokens Dark sets, in Dark's order`, () => {
-    const own = declarations(file, id).map(([name]) => name)
-    expect(og.filter((name) => !own.includes(name)), 'missing').toEqual([])
-    expect(own.filter((name) => !og.includes(name)), 'extra').toEqual([])
-    expect(own).toEqual(og)
+for (const { id, name, file } of THEMES) {
+  test(`${name}: sets exactly the tokens Dark sets, in Dark's order`, () => {
+    const own = declarations(file, id).map(([token]) => token)
+    expect(dark.filter((token) => !own.includes(token)), 'missing').toEqual([])
+    expect(own.filter((token) => !dark.includes(token)), 'extra').toEqual([])
+    expect(own).toEqual(dark)
   })
 
-  test(`${id}: the browser bar takes the frame's colour`, () => {
+  test(`${name}: the browser bar takes the frame's colour`, () => {
     const v = values(file, id)
     expect(v.get('--theme-color')).toMatch(/^#[0-9a-f]{6}$/)
     expect(v.get('--theme-color')).toBe(v.get('--bg-0'))
   })
 
-  test(`${id}: text is readable on the chat, and words on the accent`, () => {
+  test(`${name}: text is readable on the chat, and words on the accent`, () => {
     const v = values(file, id)
     for (const [ink, surface] of [['--text', '--bg-2'], ['--text-strong', '--bg-2'], ['--text-muted', '--bg-2'], ['--accent-ink', '--accent']] as const) {
       const ratio = contrast(v.get(ink)!, v.get(surface)!)
@@ -69,12 +70,33 @@ for (const { id, file } of THEMES) {
       expect(ratio, `${ink} ${v.get(ink)} on ${surface} ${v.get(surface)}`).toBeGreaterThanOrEqual(4.5)
     }
   })
+
+  // A step line keeps a colour per kind of step in every theme, each one readable on the chat.
+  test(`${name}: each kind of step line is readable on the chat`, () => {
+    const v = Object.fromEntries(values(file, id))
+    for (const step of ['--step-write', '--step-read', '--step-web', '--step-agent']) {
+      const ratio = contrast(v[step]!, v['--bg-2']!)
+      expect(ratio, `${step} ${v[step]} on --bg-2 ${v['--bg-2']}`).not.toBeNull()
+      expect(ratio!, `${step} ${v[step]} on --bg-2 ${v['--bg-2']}`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(new Set(['--step-write', '--step-read', '--step-web', '--step-agent'].map((step) => v[step])).size).toBe(4)
+  })
+
+  // Code colours: readable on the code block, comments aside (Discord draws them quieter).
+  test(`${name}: code colours are readable on the code block`, () => {
+    const v = Object.fromEntries(values(file, id))
+    for (const token of ['--code-kw', '--code-lit', '--code-str', '--code-num', '--code-fn', '--code-type', '--code-prop', '--code-tag', '--code-attr', '--code-add', '--code-del']) {
+      const ratio = contrast(v[token]!, v['--code-bg']!)
+      expect(ratio, `${token} ${v[token]} on --code-bg ${v['--code-bg']}`).not.toBeNull()
+      expect(ratio!, `${token} ${v[token]} on --code-bg ${v['--code-bg']}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
 }
 
 // A name written twice in one theme silently loses its first value: the mention pill's tint was
 // overwritten by the gold of a message that mentions him, so every pill in a message turned gold.
-for (const { id, file } of THEMES) {
-  test(`${id}: sets each token once`, () => {
+for (const { id, name, file } of THEMES) {
+  test(`${name}: sets each token once`, () => {
     const names = declarations(file, id).map(([n]) => n)
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
   })
@@ -85,3 +107,18 @@ test('only Light asks for light native controls', () => {
   expect(THEMES.map((t) => scheme(t.file))).toEqual(THEMES.map((t) => (t.id === 'light' ? 'light' : null)))
   expect(scheme('styles/01-tokens-base.css')).toBe('dark')
 })
+
+// A theme's phone block (or any other media block) only sets tokens on its own root: the parts read
+// them (24-metrics-phone.css), so no theme carries selectors another theme would have to copy.
+for (const { id, file } of THEMES) {
+  test(`${id}: its media blocks set only tokens on the theme's root`, () => {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    for (const m of css.matchAll(/@media[^{]*\{([\s\S]*?)\n\}/g)) {
+      const rules = [...m[1]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      for (const [, selector, body] of rules) {
+        expect(selector!.trim()).toBe(`:root[data-theme='${id}']`)
+        for (const line of body!.split(';').map((l) => l.trim()).filter(Boolean)) expect(line).toMatch(/^--[a-z0-9-]+:/)
+      }
+    }
+  })
+}

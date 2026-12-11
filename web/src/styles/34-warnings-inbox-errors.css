@@ -43,14 +43,12 @@
    the bell's top-right corner, centred where the glyph's corner is and cut out of the bell by a
    ring of the panel's own colour, as Discord and most apps draw it. The count never changes the
    button's size or moves anything beside it, and clicks through it reach the bell. */
-.user-panel > .inbox-button,
-.user-panel > .scheduled-button,
-.user-panel > .services-button {
+.user-panel > .icon-button {
   position: relative;
 }
-.inbox-button .num,
-.scheduled-button .num,
-.services-button .num {
+/* Any count on a user panel button, placed by its kind: a red one (asks for him) on the glyph's
+   top-right corner, a quiet grey one (only says how many) on its bottom-right. */
+.user-panel > .icon-button > .count-badge {
   position: absolute;
   left: calc(50% + 9px);
   top: calc(50% - 19px);
@@ -60,8 +58,7 @@
   box-shadow: 0 0 0 2px var(--panel-fill);
   pointer-events: none;
 }
-/* Services: the same badge, and the quiet one for what is healthy on the glyph's bottom-right corner. */
-.services-button .num.healthy {
+.user-panel > .icon-button > .count-badge.quiet {
   top: calc(50% + 3px);
 }
 html[data-side-collapsed='true'] .user-panel > .inbox-button {

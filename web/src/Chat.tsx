@@ -5,7 +5,7 @@ import { developerMode } from './developer.ts'
 import { isMac } from './columns.ts'
 import { createContext, memo, Profiler, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, type Channel, type Component, type HubState, type InteractionResult, type Message } from './api.ts'
-import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
+import { Avatar, DmAvatar } from './Avatar.tsx'
 import { wasTitle } from './thread-names.ts'
 import { profileSheet } from './Profile.tsx'
 import { authorColor } from './scope.ts'
@@ -25,7 +25,7 @@ import { deliveryOf } from './busy-contract.ts'
 import { Markdown, toolKind, type MarkdownContext } from './markdown.tsx'
 import { recordingOf } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, type Gap, mentionTotal, sessionCounts } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useStore, useTyping, usePresences, type Gap, mentionTotal, sessionCounts } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
@@ -43,14 +43,15 @@ import { useMessageHistory } from './useMessageHistory.ts'
 import { useMessageToolbar } from './useMessageToolbar.ts'
 import { PickRow, SelectionDock, useMessageSelection } from './MessageSelection.tsx'
 import { parsePermission, PermissionCard } from './Permission.tsx'
-import { RequestCard } from './Panels.tsx'
+import { memberRows, RequestCard } from './Panels.tsx'
 import type { HubRequest } from './api.ts'
 
 const NO_REQUESTS: HubRequest[] = []
 import { bellSheet, effective, threadActions } from './notify.ts'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { can, isHubOwner, P } from './perms.ts'
-import { drawn, rendered, timed } from './perf.ts'
+import { drawn, handling, rendered, timed } from './perf.ts'
+import { keptPage } from './message-cache.ts'
 import { isToolOnly, stepEntries, stepText, thoughtStep, type ThoughtStep } from './steps.ts'
 import { keepReasoning, keptReasoning, useLiveFact, useLiveRun, useShown } from './live-run.ts'
 import { isFailure, isRetryOnly, resumeParts, waitLine } from './resume.ts'
@@ -59,6 +60,7 @@ import { isDesktop, isPhone } from './viewport.ts'
 import { focusBox, messageBox, usePane } from './message-box.ts'
 import { barCount, barHeight, voiceClock, waveBars, waveformBytes } from './waveform.ts'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
+import { unsentActions, type UnsentActions } from './unsent.ts'
 
 // Up arrow in an empty composer edits your last message: each shown message registers here.
 const editors = new Map<string, () => void>()
@@ -156,7 +158,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
           e.currentTarget.setPointerCapture(e.pointerId)
           seekAt(e.clientX)
         }}
-        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekAt(e.clientX)}
+        onPointerMove={handling('pointermove', (e) => e.currentTarget.hasPointerCapture(e.pointerId) && seekAt(e.clientX))}
         onKeyDown={(e) => {
           const step = e.key === 'ArrowRight' ? 5 : e.key === 'ArrowLeft' ? -5 : 0
           if (!step || !total) return
@@ -334,10 +336,10 @@ function LiveText({ text, live, className = 'step-text' }: { text: string; live?
     if (pinned.current) el.scrollTop = el.scrollHeight
   }, [text])
   return (
-    <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0} onScroll={(e) => {
+    <div ref={box} className={`${className}${live ? ' live' : ''}`} tabIndex={0} onScroll={handling('scroll', (e) => {
       const el = e.currentTarget
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 4
-    }}>{className.includes('step-reasoning') ? prose(text) : text}</div>
+    })}>{className.includes('step-reasoning') ? prose(text) : text}</div>
   )
 }
 
@@ -490,11 +492,61 @@ const DOUBLE_TAP_KEY = 'emoji:double-tap'
 export const doubleTapEmoji = () => localStorage.getItem(DOUBLE_TAP_KEY) ?? QUICK[0]!
 const setDoubleTap = (emoji: string) => localStorage.setItem(DOUBLE_TAP_KEY, emoji)
 
+// A row of his own that the hub does not have, as Discord's: it stays in the chat. Waiting: the hub
+// was not reached and it goes again by itself; a clock and "Waiting to send", calm. Failed: the hub
+// refused it; one red mark says so. What can be done with it is its sender's to say (unsent.ts: Retry,
+// Delete, and for a voice note Save audio): in the sheet the mark opens, which a tap on the row on a
+// phone, a long press and a right click open too. A phone shows a failed row's mark alone, beside
+// the message (the reason is in the sheet): a line of words with Retry and Delete wrapped and
+// squeezed at that width. A computer also says why on one line that never wraps (the reason is
+// cut short, the actions are whole). A refusal that stands however often it is tried has no Retry
+// (its sender gives none), and says so. One for every kind of message and every width.
+const unsentWords = (message: Message, actions: UnsentActions) => ({
+  title: message.local_failed === undefined ? 'Waiting to send' : actions.retry ? 'Message failed to send' : 'This message cannot be sent',
+  why: message.local_failed && message.local_failed !== 'Message failed to send' ? message.local_failed : undefined,
+})
+/** What an unsent row offers, as a sheet: Retry where it can work, what its sender adds (Save audio), Copy Text, and Delete. */
+function unsentSheet(message: Message, actions: UnsentActions, at?: SheetAt): SheetSpec {
+  const { title, why } = unsentWords(message, actions)
+  return { at, title, subtitle: why, groups: [[
+    ...(actions.retry ? [{ label: 'Retry', icon: 'repeat' as const, run: actions.retry }] : []),
+    ...(actions.more ?? []),
+    ...(message.content ? [{ label: 'Copy Text', icon: 'copy' as const, run: () => void navigator.clipboard?.writeText(message.content) }] : []),
+  ], [{ label: 'Delete', icon: 'trash' as const, red: true, run: actions.discard }]] }
+}
+function SendState({ message, onSheet }: { message: Message; onSheet: (spec: SheetSpec) => void }) {
+  const actions = unsentActions(message)
+  if (!actions) return null
+  const acts = (act: string) => (
+    <>
+      {actions.retry && <button className={`link-button ${act}`} onClick={actions.retry}>Retry</button>}
+      {actions.more?.map((a) => <button key={a.label} className={`link-button ${act}`} onClick={a.run}>{a.label}</button>)}
+      <button className={`link-button ${act}`} onClick={actions.discard}>Delete</button>
+    </>
+  )
+  if (message.local_failed === undefined) {
+    return (
+      <div className="send-waiting" role="status">
+        <Icon name="clock" size={14} />
+        <span className="send-waiting-text">Waiting to send</span>
+        {acts('send-waiting-act')}
+      </div>
+    )
+  }
+  const { title, why } = unsentWords(message, actions)
+  return (
+    <div className="interaction-failed send-failed" role="alert">
+      <button className="failed-mark send-failed-mark" aria-label={`${title}${why ? `: ${why}` : ''}. Options`} aria-haspopup="menu" onClick={(e) => onSheet(unsentSheet(message, actions, below(e.currentTarget, 'start')))}>!</button>
+      <span className="send-failed-text">{title}{why ? <span className="send-failed-why"> · {why}</span> : null}</span>
+      {acts('send-failed-act')}
+    </div>
+  )
+}
+
 // A group's first line: picture, name, BOT tag and time. The name or picture opens the
 // author's profile beside it, as in Discord.
 function MessageHead({ message, botName, onSheet, channelId, edited, color }: { message: Message; botName: string | null; onSheet: (spec: SheetSpec) => void; channelId: string; edited?: string; /** The name's colour: the author's highest coloured role here, else their own. */ color?: string }) {
   const users = useStore((d) => d.state!.users)
-  const icons = useStore((d) => d.state!.machine_icons)
   const bots = useStore((d) => d.state!.machine_bots)
   const profile = users.find((u) => u.id === message.author.id)
   const name = authorName(bots, message.author, message.author.bot ? botName : null)
@@ -509,7 +561,7 @@ function MessageHead({ message, botName, onSheet, channelId, edited, color }: { 
   return (
     <div className="message-head">
       <span className="author-avatar" onClick={author ? openProfile : undefined}>
-        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
+        <Avatar id={message.author.id} name={name} size="inline" version={profile?.avatar} machine={message.author.bot ? botName : null} />
       </span>
       <span className="author" {...(author ? { role: 'button', tabIndex: 0, onClick: openProfile, onKeyDown: openProfile } : {})} style={color ? { color } : undefined} title={message.author.bot && botName ? (message.author.global_name ?? message.author.username) : undefined}>
         <E>{name}</E>
@@ -653,6 +705,8 @@ const MessageItem = memo(function MessageItem({
   const embeds = (message.flags ?? 0) & SUPPRESS_EMBEDS ? [] : message.embeds.filter((embed) => !feed || !embed.type || embed.type === 'rich')
   const used = message.interaction_metadata ?? message.interaction
   const usedName = message.interaction_metadata?.name ?? message.interaction?.name
+  // Who used it, in their name's colour here, as the message head's.
+  const usedColor = used ? facts.nameColor(used.user.id) : undefined
   // The reply to a command a control ran for him: its picker opens by itself, once.
   const replyPicker = useContext(ReplyPickerContext)
   const usedId = used?.id
@@ -690,7 +744,7 @@ const MessageItem = memo(function MessageItem({
   const posted = useMemo(
     () => (privateReply || message.local ? undefined : {
       name: authorName(bots, message.author, message.author.bot ? botName : null),
-      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, message.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} src={message.author.bot ? machineIcon(icons, botName, 'avatar') : null} />,
+      avatar: <Avatar id={message.author.id} name={authorName(bots, message.author, message.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === message.author.id)?.avatar} machine={message.author.bot ? botName : null} />,
       at: message.timestamp,
       forward: () => setDialog('forward'),
     }),
@@ -776,7 +830,8 @@ const MessageItem = memo(function MessageItem({
     }
   }
   const openMenu = (at: SheetAt) =>
-    isPhone() ? onSheet(phoneMenu(at)) : onSheet({
+    // A touch tablet's long press opens the phone's sheet, centred there (Sheet.tsx), with the phone's rows.
+    !isDesktop() ? onSheet(phoneMenu(at)) : onSheet({
       at,
       title: name,
       lead: (finish) => menuQuick().map((emoji) => (
@@ -821,13 +876,21 @@ const MessageItem = memo(function MessageItem({
       groups: [[{ label: 'Delete', icon: 'trash', red: true, run: () => void api.remove(channelId, message.id).catch((e: Error) => onError(e.message)) }]],
     })
   const showReactions = (emoji: string) => message.reactions_summary?.length && onSheet(reactionsSheet(channelId, message.id, emoji))
-  const held = usePress(openMenu)
+  // A row the hub does not have is not a message yet: its menu is what can be done with the send.
+  const held = usePress((at) => {
+    const unsent = message.local && (message.local_failed !== undefined || message.local_waiting) ? unsentActions(message) : null
+    return unsent ? onSheet(unsentSheet(message, unsent, at)) : openMenu(at)
+  })
   // A picture's own menu (image-menu.tsx), and anything drawn outside the row (the viewer), are not the row's.
   const press = { ...held, onContextMenu: (e: React.MouseEvent<HTMLElement>) => (!e.currentTarget.contains(e.target as Node) || (e.target as Element).closest?.('[data-media-menu]') ? undefined : held.onContextMenu(e)) }
   // A phone's double tap on the message reacts with the chosen emoji (Discord's iPhone app); a tap
   // on a link, a button or a picture stays theirs. Already given, it stays.
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null)
   const tapTwice = (e: React.MouseEvent) => {
+    // A row of his own the hub does not have (waiting, or refused), on a phone: a tap on it offers
+    // what its sender can do with it (Retry, Copy Text or Save audio, Delete), as Discord's.
+    const unsent = isPhone() && message.local && (message.local_failed !== undefined || message.local_waiting) && !(e.target as Element).closest('button, a') ? unsentActions(message) : null
+    if (unsent) return onSheet(unsentSheet(message, unsent))
     if (!isPhone() || message.local || (e.target as Element).closest('button, a, input, textarea, video, audio, img, pre, [role=button], .sheet-layer')) return
     const now = performance.now(), last = lastTap.current
     lastTap.current = last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30 ? null : { t: now, x: e.clientX, y: e.clientY }
@@ -912,7 +975,7 @@ const MessageItem = memo(function MessageItem({
     <>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
-    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? ' sending' : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={moved} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
+    <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
       {replyId &&
         (reference ? (
           <div className="reply-preview" onClick={() => onJump(reference.id)}>
@@ -920,7 +983,7 @@ const MessageItem = memo(function MessageItem({
             {/* One run of text: a desktop lays its parts out in a row, a phone wraps them to two lines. */}
             <span className="reply-line">
               <span className="reply-avatar">
-                <Avatar id={reference.author.id} name={authorName(bots, reference.author, reference.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} src={reference.author.bot ? machineIcon(icons, botName, 'avatar') : null} />
+                <Avatar id={reference.author.id} name={authorName(bots, reference.author, reference.author.bot ? botName : null)} size="inline" version={users.find((u) => u.id === reference.author.id)?.avatar} machine={reference.author.bot ? botName : null} />
               </span>
               <strong>{message.mentions?.some((u) => u.id === reference.author.id) && reference.author.id !== message.author.id && '@'}{authorName(bots, reference.author, reference.author.bot ? botName : null)}</strong>
               <span className="reply-text">{summary(reference, ctx.userName, ctx.channelName)}</span>
@@ -939,9 +1002,10 @@ const MessageItem = memo(function MessageItem({
           <span className="reply-avatar">
             <Avatar id={used.user.id} name={used.user.global_name ?? used.user.username} size="inline" version={users.find((u) => u.id === used.user.id)?.avatar} />
           </span>
-          <strong>{used.user.global_name ?? used.user.username}</strong>
+          <strong style={usedColor ? { color: usedColor } : undefined}>{used.user.global_name ?? used.user.username}</strong>
           <span className="reply-text">
-            used <span className="used-command">{usedName ? `/${usedName}` : 'a command'}</span>
+            {/* Discord's: the command glyph and the name without its slash; the slash is in the tooltip. */}
+            used {usedName ? <span className="mention used-command" title={`/${usedName}`}><Icon name="apps" size={10} />{usedName}</span> : 'a command'}
           </span>
         </div>
       )}
@@ -991,6 +1055,7 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
         {components && <Components components={components} ctx={ctx} interact={interact} channelId={message.channel_id} files={message.attachments} onFirstOpened={pickerOpened} />}
+        {message.local && (message.local_failed !== undefined || message.local_waiting) && <SendState message={message} onSheet={onSheet} />}
         {components && unanswered && <div className="interaction-failed" role="alert"><i className="failed-mark" aria-hidden="true">!</i>{name} didn't respond in time</div>}
         {privateReply && <div className="ephemeral"><Icon name="eye" size={14} /><span>Only you can see this</span><span aria-hidden="true">·</span><button onClick={() => void api.dismissReply(channelId, message.id).then(() => store.dismissPrivateReply(channelId, message.id), (e: Error) => onError(e.message))}>Dismiss message</button></div>}
         {message.reactions_summary?.length ? (
@@ -1393,6 +1458,16 @@ function WorkingFor({ work }: { work: Work }) {
   return <span className="working-for"> · {s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`}</span>
 }
 
+// "● 3 Online" under a channel's name (a phone's header): counted as its member list counts.
+function OnlineHere({ channel }: { channel: Channel }) {
+  const presence = usePresences()
+  const state = useStore((d) => d.state)
+  if (!state) return null
+  const { rows, isOn } = memberRows(state, channel, presence)
+  const n = rows.filter(isOn).length
+  return <span className="chat-sub sub-online"><i className="presence online" aria-hidden />{n} Online</span>
+}
+
 // The header's second line: who is working, else what the caller shows there.
 function WorkingTitle({ channelId, children }: { channelId: string; children: ReactNode }) {
   const work = useWork(channelId)
@@ -1450,11 +1525,9 @@ export function Chat({
   onLinks,
   onThreads,
   onMembers,
-  onServices,
   onWorkspace,
   split,
   open,
-  activity,
 }: {
   channel: Channel
   state: HubState
@@ -1468,17 +1541,17 @@ export function Chat({
   onLinks: () => void
   onThreads: () => void
   onMembers: () => void
-  onServices: () => void
   onWorkspace?: () => void
   /** Shown beside its channel (Discord's split view): a compact header with open-full and close.
    *  headless: inside a host that has the header already (a voice channel's call screen). */
   split?: { onClose: () => void; headless?: boolean }
   /** The side panel open for this chat, so its toolbar button shows as on. */
   open?: string | null
-  /** The Activity column's button, where the screen has room for the column. */
-  activity?: { open: boolean; toggle: () => void }
 }) {
-  const entry = useStore((d) => d.messages[channel.id])
+  // Not in memory yet: what this device kept of the chat (message-cache.ts) draws it from the first
+  // frame, and the store takes the same page over as the chat loads.
+  const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
+  const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
   // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
   // Asked on this page just now, or by a card in the chat whose version he has not opened since.
   const askedNow = useAsked(channel.id)
@@ -1528,7 +1601,6 @@ export function Chat({
   const manageThread = isThread && (can(P.MANAGE_THREADS, channel) || channel.owner_id === state.me.id)
   const sendOk = can(isThread ? P.SEND_MESSAGES_IN_THREADS : P.SEND_MESSAGES, channel)
   const linkCount = useStore((d) => d.links[channel.id] ?? 0)
-  const serviceCount = useStore((d) => d.services?.filter((x) => x.threads.includes(channel.id) && !x.timer).length ?? 0)
   const favourite = useStore((d) => d.favourites.includes(channel.id))
   const muted = useStore((d) => (d.state ? effective(d.state, channel).mutedUntil !== null : false))
   const header = useRef<HTMLElement>(null)
@@ -1559,7 +1631,7 @@ export function Chat({
         schedulesOn ? [{ label: `Scheduled${scheduledHere ? ` (${scheduledHere})` : ''}`, icon: 'clock' as const, run: () => sessionActions.scheduled?.(channel.id) }] : [],
         [
           // In a narrow header these leave the toolbar for this menu, so the title keeps room.
-          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }, ...(isHubOwner() ? [{ label: `Services${serviceCount ? ` (${serviceCount})` : ''}`, icon: 'server' as const, run: onServices }] : [])] : []),
+          ...(!dm && folded() ? [...(onWorkspace ? [{ label: waiting ? 'Workspace · needs you' : 'Workspace', icon: 'sidebar' as const, run: onWorkspace }] : []), { label: `Linked sessions${linkCount ? ` (${linkCount})` : ''}`, icon: 'link' as const, run: onLinks }] : []),
         ],
         [
           ...(manageThread ? [{ label: 'Rename', icon: 'pencil' as const, run: () => (renamer() ? renameThread(channel.id, title) : setRenaming(title)) }] : []),
@@ -1603,7 +1675,13 @@ export function Chat({
   // that is the wait for the hub's answer; the script is this render of the messages, to its commit.
   const fetching = useRef(entry?.list.length ? 0 : performance.now())
   const renderedAt = performance.now()
+  // A chat drawn from what the device kept: from its first render to the frame that shows it.
+  const fromDevice = useRef(entry?.kept ? performance.now() : 0)
   useLayoutEffect(() => {
+    if (fromDevice.current && entry?.list.length) {
+      timed('chat-open-kept', performance.now() - fromDevice.current)
+      fromDevice.current = 0
+    }
     if (!fetching.current || !entry || entry.loading) return
     const now = performance.now()
     timed('chat-open', now - fetching.current, now - renderedAt)
@@ -1627,6 +1705,18 @@ export function Chat({
   }, [list, receipts])
   const category = state.channels.find((c) => c.id === project.parent_id)
   const botName = useStore((d) => machineOf(d.state, channel))
+
+  // The channel page's More opens this chat's options, from its title.
+  const options = useRef<() => void>(() => {})
+  options.current = () => {
+    const title = header.current?.querySelector('.chat-title')
+    if (title) threadSheet(below(title, 'start'))
+  }
+  useEffect(() => {
+    if (split) return
+    sessionActions.options = () => options.current()
+    return () => { sessionActions.options = undefined }
+  }, [split])
 
   // The sheet's Rename lands here: an inline field in the header, like message edit.
   useEffect(() => {
@@ -2057,6 +2147,9 @@ export function Chat({
                 if (isDesktop()) return
                 // A direct message: the person's profile, as Discord's (NAV0168); the rest is under its More.
                 if (dm && dmWith && !channel.machine) return setSheet(profileSheet({ user: dmWith }, below(e.currentTarget, 'start'), channel.id))
+                // A channel or a thread: its own page, as Discord's (Panels.tsx ChannelPage); the
+                // rest of its options are under More there. Beside its channel (split), its menu.
+                if (!split && !dm && sessionActions.channelPage) return sessionActions.channelPage(channel.id)
                 threadSheet(below(e.currentTarget, 'start'))
               }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
@@ -2073,6 +2166,8 @@ export function Chat({
             </div>
           )}
           <WorkingTitle channelId={channel.id}>
+            {/* A channel with no topic says who is online in it, on a phone, as Discord's ("● 3 Online"). */}
+            {!topic && !isThread && !dm && <OnlineHere channel={channel} />}
             {((topic && !isThread) || (isThread && (parent || channel.role_line))) && (
               <span className="chat-sub">
                 {isThread && parent && <span className="sub-parent">#{parent.name}</span>}
@@ -2125,20 +2220,9 @@ export function Chat({
               {linkCount > 0 && <span className="num">{linkCount}</span>}
             </button>
             )}
-            {isHubOwner() && !dm && (
-              <button className={`icon-button desk-only fold${serviceCount ? ' with-count' : ''}`} onClick={onServices} aria-pressed={open === 'services'} aria-label={`Services: ${serviceCount}`} title="Services this agent started or runs">
-                <Icon name="server" />
-                {serviceCount > 0 && <span className="num">{serviceCount}</span>}
-              </button>
-            )}
             {!dm && (
               <button className="icon-button desk-only" onClick={onMembers} aria-pressed={open === 'members'} aria-label="Members" title="Members">
                 <Icon name="members" />
-              </button>
-            )}
-            {activity && (
-              <button className="icon-button desk-only" onClick={activity.toggle} aria-pressed={activity.open} aria-label="Activity" title="Activity: what every session is doing">
-                <Icon name="eye" />
               </button>
             )}
             <button className={`icon-button desk-only${waiting && onWorkspace && !dm ? ' folded-dot' : ''}`} onClick={(e) => threadSheet(below(e.currentTarget))} aria-label="More" title="More">
@@ -2180,12 +2264,12 @@ export function Chat({
         ref={scroller}
         tabIndex={0}
         aria-label="Messages"
-        onWheelCapture={stopGlide}
-        onTouchStartCapture={stopGlide}
+        onWheelCapture={handling('wheel', stopGlide)}
+        onTouchStartCapture={handling('touchstart', stopGlide)}
         onPointerDownCapture={stopGlide}
-        onWheel={history.onWheel}
-        onTouchStart={history.onTouchStart}
-        onTouchMove={history.onTouchMove}
+        onWheel={handling('wheel', history.onWheel)}
+        onTouchStart={handling('touchstart', history.onTouchStart)}
+        onTouchMove={handling('touchmove', history.onTouchMove)}
         onPointerDown={history.onPointerDown}
         onKeyDownCapture={(e) => {
           if (e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest('textarea,input,[role=dialog]')) return
@@ -2205,7 +2289,7 @@ export function Chat({
           e.preventDefault()
           pick.focus()
         }}
-        onScroll={(e) => {
+        onScroll={handling('scroll', (e) => {
           const el = e.currentTarget
           resized(el)
           const was = follow.state
@@ -2219,7 +2303,7 @@ export function Chat({
           if (end && !selection.picked && list.length > 2 * KEEP_AT_BOTTOM) store.trimMessages(channel.id, KEEP_AT_BOTTOM)
           measure(el)
           history.scrolled(el)
-        }}
+        })}
       >
         <div ref={content}>
           {/* A chat opened for the first time shows its messages' outlines until they come, as

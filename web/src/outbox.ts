@@ -11,8 +11,12 @@
 // with the same words. Only one window sends at a
 // time (a lock), reading the list afresh for each message.
 //
-// A send the hub refuses (not one it never heard) comes off the list: its row goes, and its words
-// go back into the chat's message box with the hub's reason, as a refused send always did.
+// A send the hub refuses (not one it never heard) stays, as Discord's: its row is marked failed
+// with the hub's reason and offers Retry and Delete (FailedSend in Chat.tsx); it is kept on the list,
+// marked, so a reload shows it again, and it is not sent again until he says so. A refusal that
+// stands however often it is tried (no permission here, no such chat, a message the hub will not
+// take) is marked so too, and is not offered Retry. A send held back as
+// a secret is the exception: its words go back into the box, where the bar asks what to do.
 //
 // A message with files goes the same way once its files are up: they are the hub's already, so
 // the message names them by id, shows them in its row while it waits, and a resend with the same
@@ -20,7 +24,9 @@
 import { ApiError, api, type Attachment, type Message } from './api.ts'
 import { deliveryFields, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft } from './draft.ts'
+import { heldSpans } from './SecretGuard.tsx'
 import { snowflakeGt, store } from './store.ts'
+import { ownsUnsent } from './unsent.ts'
 
 export type Outgoing = {
   nonce: string
@@ -39,12 +45,16 @@ export type Outgoing = {
   tried?: boolean
   /** He chose to send it although it looks like it holds a key (the hub's secret_ok). */
   secretOk?: boolean
+  /** The hub refused it, and why: shown failed until he retries or deletes it. */
+  failed?: string
+  /** That refusal stands: trying again cannot work. */
+  final?: boolean
 }
 
 const KEY = 'outbox'
 // The hub's ids of the last messages that went out from here, so one is never taken for another.
 const CLAIMED = 'outbox:claimed'
-const RETRY_MS = [1_000, 3_000, 10_000, 30_000] as const
+export const RETRY_MS = [1_000, 3_000, 10_000, 30_000] as const
 
 const read = (): Outgoing[] => {
   try {
@@ -66,7 +76,7 @@ export const unreached = (e: unknown) => e instanceof ApiError && [0, 408, 429, 
 
 // Discord's nonce: a number as a string, at most 25 characters; this one is a snowflake of now
 // with random low bits, so two windows never make the same one.
-const nonceNow = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) | BigInt(Math.floor(Math.random() * 0x3fffff)))
+export const nonceNow = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) | BigInt(Math.floor(Math.random() * 0x3fffff)))
 
 // Who is told when a send of theirs is answered, while this page lives.
 const answers = new Map<string, { sent: (m: Message) => void; refused: (e: Error) => void }>()
@@ -137,7 +147,7 @@ async function sendAll() {
   for (;;) {
     const me = store.data.state?.me.id
     if (!me) return
-    const next = read().find((o) => o.author === me)
+    const next = read().find((o) => o.author === me && !o.failed)
     if (!next) {
       failures = 0
       return
@@ -201,7 +211,7 @@ function done(o: Outgoing, posted: Message) {
   answers.delete(o.nonce)
 }
 
-const keepsNonces = () => Boolean(store.data.state?.features?.includes('message-nonce'))
+export const keepsNonces = () => Boolean(store.data.state?.features?.includes('message-nonce'))
 
 /** Sent before, and deleted since: not a refusal, nothing goes back into the box. */
 export class Gone extends Error {}
@@ -213,7 +223,21 @@ function gone(o: Outgoing) {
   answers.delete(o.nonce)
 }
 
+// A refusal that the same send meets again every time: he may not write here (403), the chat is
+// not there (404), or the hub will not take this message as it is (400, 413, 422). Anything else
+// (a fault on the hub, a sign-in that ran out) may pass later, so it is offered Retry.
+const stands = (error: Error) => error instanceof ApiError && [400, 403, 404, 413, 422].includes(error.status)
+
 function refuse(o: Outgoing, error: Error) {
+  answers.get(o.nonce)?.refused(error)
+  answers.delete(o.nonce)
+  // A refusal other than a held-back secret: the row stays, failed, until he retries or deletes it.
+  if (!heldSpans(error)) {
+    const final = stands(error)
+    update(o.nonce, (x) => ({ ...x, failed: error.message || 'Message failed to send', ...(final && { final }) }))
+    store.failNonce(o.channelId, o.nonce, error.message || 'Message failed to send', final)
+    return
+  }
   update(o.nonce, () => null)
   store.dropNonce(o.channelId, o.nonce)
   // Its words go back where he wrote them, ahead of anything typed there since: into the open
@@ -226,8 +250,23 @@ function refuse(o: Outgoing, error: Error) {
     writeDraft(key, typed ? `${o.content}\n${typed}` : o.content)
     store.notice(error.message)
   }
-  answers.get(o.nonce)?.refused(error)
-  answers.delete(o.nonce)
+}
+
+/** Retry on a failed send: it goes on the list again, sending. */
+export function retry(nonce: string) {
+  const o = read().find((x) => x.nonce === nonce)
+  if (!o) return
+  update(nonce, (x) => { const { failed: _, final: __, ...rest } = x; return rest })
+  store.failNonce(o.channelId, nonce, null)
+  void drain()
+}
+
+/** Delete on a failed send: it is gone, from the list and the chat. */
+export function discard(nonce: string) {
+  const o = read().find((x) => x.nonce === nonce)
+  if (!o) return
+  update(nonce, () => null)
+  store.dropNonce(o.channelId, nonce)
 }
 
 // Others that wait for the hub (files going up) hear when it can be reached again.
@@ -242,8 +281,9 @@ const back = () => {
 }
 
 if (typeof window !== 'undefined') {
-  store.waitingIn = waitingIn
-  store.arrived = arrived
+  store.senders.push({ waitingIn, arrived })
+  // What a failed row of this list offers (Chat.tsx asks through unsent.ts).
+  ownsUnsent((m) => (m.local && m.nonce && read().some((o) => o.nonce === m.nonce) ? { ...(!m.local_final && { retry: () => retry(m.nonce!) }), discard: () => discard(m.nonce!) } : null))
   // The connection is back (the page's own, or the hub's), or the store has just learnt who he is.
   window.addEventListener('online', back)
   let online = store.data.online, me = store.data.state?.me.id

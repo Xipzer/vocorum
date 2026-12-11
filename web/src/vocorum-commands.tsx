@@ -5,7 +5,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react'
 import { applyTheme, savedTheme, themeId, themes, type Theme } from './themes.ts'
-import { saveAccent, savedAccent, themeAccent } from './accent.ts'
+import { accentChoices, chosenAccent, saveAccent, savedAccent } from './accent.ts'
 import { api, type Command, type Message } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
 import { sessionActions } from './Sheet.tsx'
@@ -55,7 +55,8 @@ function Choices<T extends string>({ value, options, onPick, label }: { value: T
 
 function ThemeCard({ args }: Ctx) {
   const [theme, setTheme] = useState<Theme>(savedTheme)
-  const [accent, setAccent] = useState(() => savedAccent() ?? themeAccent())
+  // His choice, or null: then the ring is on the theme's own, which changes with the theme.
+  const [accent, setAccent] = useState(savedAccent)
   const offered = themes()
   const pickTheme = (t: Theme) => {
     setTheme(t)
@@ -69,17 +70,17 @@ function ThemeCard({ args }: Ctx) {
   return (
     <>
       <Choices label="Theme" value={theme} options={offered.map((o) => ({ id: o.id, label: o.label }))} onPick={pickTheme} />
-      {theme === 'vocorum' && (
-        <Choices
-          label="Accent"
-          value={accent}
-          options={[{ id: 'cyan', label: 'Cyber cyan', swatch: 'var(--cyan)' }, { id: 'pink', label: 'Hyper pink', swatch: 'var(--pink)' }]}
-          onPick={(a) => {
-            setAccent(a)
-            saveAccent(a)
-          }}
-        />
-      )}
+      {/* The accent holds in every theme; the same swatches as Appearance (accent.ts). */}
+      <Choices
+        label="Accent"
+        value={chosenAccent(accent)}
+        options={accentChoices(accent).map((c) => ({ id: c.id, label: c.name, swatch: c.hex }))}
+        onPick={(id) => {
+          const value = accentChoices(accent).find((c) => c.id === id)!.value
+          setAccent(value)
+          saveAccent(value)
+        }}
+      />
     </>
   )
 }

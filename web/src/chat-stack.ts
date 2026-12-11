@@ -50,11 +50,24 @@ export const chatStack = {
 // A still copy of a chat to move while the real one is gone or not there yet: in its own closed
 // shadow root, so no selector, script or test (Playwright pierces open ones) finds its rows or
 // its header, under the app's styles. Inert and hidden from assistive tech.
+// Rules that hang on the page's root (`:root[data-gradient='on'] .chat`, `html[data-kb-overlay]
+// .chat > .footer`, the compact messages) find no root inside a shadow root: there they hang on the
+// copy's host instead, which carries the root's data attributes (ghost below). Without that the
+// copy lost the chat's backdrop and its rows' spacing, and the chat beneath a push changed in its
+// first frame.
+const ROOT = /(^|,\s*)(?:html|:root)((?:\[[^\]]*\]|:not\((?:[^()]|\([^()]*\))*\)|\.[\w-]+)*)(?![\w-])/g
+const hosted = (selector: string) => selector.replace(ROOT, (_, lead: string, rest: string) => `${lead}${rest ? `:host(${rest})` : ':host'}`)
+const ruleText = (rule: CSSRule): string => {
+  if (rule instanceof CSSStyleRule && !rule.cssRules?.length) return `${hosted(rule.selectorText)} { ${rule.style.cssText} }`
+  if (rule instanceof CSSMediaRule) return `@media ${rule.conditionText} { ${[...rule.cssRules].map(ruleText).join('\n')} }`
+  if (rule instanceof CSSSupportsRule) return `@supports ${rule.conditionText} { ${[...rule.cssRules].map(ruleText).join('\n')} }`
+  return rule.cssText
+}
 let sheet: { count: number; sheet: CSSStyleSheet } | null = null
 function styles(): CSSStyleSheet {
   const all = [...document.styleSheets]
   if (sheet?.count === all.length) return sheet.sheet
-  const text = all.map((s) => { try { return [...s.cssRules].map((r) => r.cssText).join('\n') } catch { return '' } }).join('\n')
+  const text = all.map((s) => { try { return [...s.cssRules].map(ruleText).join('\n') } catch { return '' } }).join('\n')
   const next = new CSSStyleSheet()
   next.replaceSync(text)
   sheet = { count: all.length, sheet: next }
@@ -63,11 +76,44 @@ function styles(): CSSStyleSheet {
 
 const roots = new WeakMap<HTMLElement, ShadowRoot>()
 
+// The copy is still, so it needs only what is on the screen. Of the list's rows (up to about 150)
+// only those in view are copied; the rows above them are one empty block of their height, so the
+// list's own scroll puts the copied rows where they were, and the rows below are left out. A whole
+// copy was styled and laid out again in the push's first frame (Mac performance, 9 Dec: the worst
+// frame of most pushes on his iPhone held this).
+function stillCopy(chat: HTMLElement): HTMLElement {
+  const list = chat.querySelector<HTMLElement>('.messages')
+  const rows = list?.firstElementChild instanceof HTMLElement ? list.firstElementChild : null
+  if (!list || !rows || rows.childElementCount < 2) return chat.cloneNode(true) as HTMLElement
+  const view = list.getBoundingClientRect()
+  const all = [...rows.children]
+  const first = all.findIndex((r) => r.getBoundingClientRect().bottom > view.top)
+  if (first < 0) return chat.cloneNode(true) as HTMLElement
+  let last = first
+  while (last + 1 < all.length && all[last + 1]!.getBoundingClientRect().top < view.bottom) last++
+  const box = getComputedStyle(rows)
+  const above = first > 0 ? all[first]!.getBoundingClientRect().top - rows.getBoundingClientRect().top - (parseFloat(box.paddingTop) || 0) - (parseFloat(box.borderTopWidth) || 0) - (parseFloat(getComputedStyle(all[first]!).marginTop) || 0) : 0
+  const copy = (node: Node): Node => {
+    if (node !== rows) {
+      const c = node.cloneNode(false)
+      for (const child of node.childNodes) c.appendChild(copy(child))
+      return c
+    }
+    const c = rows.cloneNode(false) as HTMLElement
+    if (above > 0) c.appendChild(Object.assign(document.createElement('div'), { style: `height: ${above}px` }))
+    for (const r of all.slice(first, last + 1)) c.appendChild(r.cloneNode(true))
+    return c
+  }
+  return copy(chat) as HTMLElement
+}
+
 export function ghost(chat: HTMLElement | null): HTMLElement {
   const host = document.createElement('div')
   host.className = 'chat-ghost'
   host.setAttribute('aria-hidden', 'true')
   host.inert = true
+  // The root's state, for the rules that hang on it (styles above).
+  for (const at of document.documentElement.attributes) if (at.name.startsWith('data-')) host.setAttribute(at.name, at.value)
   const root = host.attachShadow({ mode: 'closed' })
   roots.set(host, root)
   root.adoptedStyleSheets = [styles()]
@@ -75,7 +121,7 @@ export function ghost(chat: HTMLElement | null): HTMLElement {
   app.className = 'app'
   app.style.height = '100%'
   // With no chat to copy (after a reload), a plain chat backdrop.
-  const copy = chat ? (chat.cloneNode(true) as HTMLElement) : Object.assign(document.createElement('section'), { className: 'chat' })
+  const copy = chat ? stillCopy(chat) : Object.assign(document.createElement('section'), { className: 'chat' })
   for (const el of [copy, ...copy.querySelectorAll('[id]')]) el.removeAttribute('id')
   app.append(copy)
   root.append(app)

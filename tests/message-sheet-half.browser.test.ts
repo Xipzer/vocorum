@@ -106,7 +106,7 @@ test.skipIf(!behaviour)('phone, motion allowed: the sheet comes up over the heig
     // between its two heights on the way in.
     expect(await p.evaluate(() => [...new Set(document.querySelector('.sheet-layer')!.getAnimations({ subtree: true }).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort())).toEqual(['opacity', 'transform'])
     expect(await at(0)).toBeCloseTo(1, 2)
-    expect(await at(280)).toBeCloseTo(0.4, 2)
+    expect(await at(440)).toBeCloseTo(0.4, 2)
     await t.send('touchEnd', [])
     // Drawn up, it is slid: the move to its whole height is a transition of translate and transform.
     await p.evaluate(() => { for (const a of document.getAnimations()) a.finish() })

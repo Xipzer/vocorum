@@ -73,9 +73,12 @@ function png() {
 }
 
 const CHROME = ['.chat-header', '.chat-header .chat-title', '.sidebar', '.rail', '.message-head', '.message-head .author', '.message-head .message-time', '.footer > .status-line', '.composer-box', '.composer .icon-button', '.upload-row', '.upload-thumb', '.attach-sheet', '.attach-bar button']
-const TEXT = ['.message .markdown', '.message .markdown code', '.composer textarea']
+// A message's words are under its long press (the sheet, with Copy Text): one gesture for one
+// touch, so they are not also a selection (tests/phone-one-gesture.browser.test.ts).
+const PRESSED = ['.message .markdown', '.message .markdown code']
+const TEXT = ['.composer textarea']
 
-test.skipIf(!ready)('phone: the chrome is unselectable with no callout; message text and the box are selectable', async () => {
+test.skipIf(!ready)('phone: the chrome is unselectable with no callout, and so is a message under its long press; the box is selectable', async () => {
   const page = await open(true)
   await page.locator('.composer input[type=file]').setInputFiles([{ name: 'shot.png', mimeType: 'image/png', buffer: png() }])
   await page.locator('.upload-row .upload-thumb').waitFor()
@@ -86,6 +89,8 @@ test.skipIf(!ready)('phone: the chrome is unselectable with no callout; message 
   for (const s of CHROME) expect(chrome[s], s).toMatch(/^none\/none\/(none|-)$/)
   const text = await select(page, TEXT)
   for (const s of TEXT) expect(text[s], s).toMatch(/^text\/text\//)
+  const pressed = await select(page, PRESSED)
+  for (const s of PRESSED) expect(pressed[s], s).toMatch(/^none\/none\//)
   await page.context().close()
 }, 60_000)
 
@@ -106,9 +111,6 @@ test.skipIf(!ready)('phone: a drag from the header into a message selects nothin
     return out
   })
   expect(outside).toEqual([])
-  // A long press's selection inside the text stays possible.
-  const ok = await page.locator('.message .markdown', { hasText: 'Paragraph 3' }).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); getSelection()!.removeAllRanges(); getSelection()!.addRange(r); return getSelection()!.toString() })
-  expect(ok).toContain('Paragraph 3')
   await page.context().close()
 }, 60_000)
 

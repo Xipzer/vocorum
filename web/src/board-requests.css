@@ -42,7 +42,7 @@
 .bb-asks [data-state='doing'] .bb-ask-state { color: var(--busy); }
 .bb-asks [data-state='waiting-you'] .bb-ask-mark, .bb-asks [data-state='waiting-you'] .bb-ask-state { color: var(--accent); }
 .bb-asks [data-state='waiting-you'] .bb-ask-text > span:first-child { color: var(--text-strong); font-weight: 500; }
-.bb-asks [data-state='waiting-agent'] .bb-ask-mark, .bb-asks [data-state='waiting-agent'] .bb-ask-state { color: var(--warn); }
+.bb-asks [data-state='waiting-agent'] .bb-ask-mark, .bb-asks [data-state='waiting-agent'] .bb-ask-state { color: var(--warn-text); }
 .bb-asks [data-state='done'] .bb-ask-text > span:first-child, .bb-asks [data-state='not-doing'] .bb-ask-text > span:first-child { color: var(--text-muted); }
 
 /* All settled: one line that opens. */

@@ -63,6 +63,9 @@ export type Message = {
   reactions_summary?: Reaction[]
   pending?: boolean
   local?: boolean // shown the moment it was sent, until the hub's copy replaces it
+  local_failed?: string // a send the hub refused, with its reason: the row stays, marked, until he retries or deletes it
+  local_final?: boolean // that refusal stands however often it is tried (no permission here): no Retry
+  local_waiting?: boolean // kept on this device and not at the hub yet: it goes again by itself, and the row says it is waiting
   nonce?: string // Discord's: the sender's own id for a send, so a send repeated is known as the same one
   local_voice?: { url: string; duration_secs?: number; waveform?: string } // a voice note shown sending: its recording on this device
   private_reply?: boolean // received on the viewer-only path
@@ -165,6 +168,8 @@ export type HubState = {
   links?: Record<string, number>
   sessionThreads?: Record<string, string>
   favourites: string[]
+  /** Direct messages this person closed, and when: out of their list until a newer message. */
+  closed_dms?: Record<string, number>
   // Threads you are a member of, and those you left (out of the sidebar unless open).
   left_threads?: string[]
   user_aliases?: Record<string, string>
@@ -191,7 +196,7 @@ export type LinkExchange = { messageId: string; channelId: string; authorId: str
 export type LinkWait = { side: 'here' | 'there'; text: string; since: string }
 export type SessionLink = { id: string; kind: LinkKind; count: number; last: string; messageId: string; messageChannelId: string; out?: string; in?: string; exchange?: LinkExchange; waits?: LinkWait[] }
 export type ServiceStatus = 'running' | 'waiting' | 'stopped' | 'failed' | 'restarting' | 'starting'
-export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null }
+export type Service = { unit: string; kind: 'service' | 'timer'; description: string; status: ServiceStatus; sub: string; pid: number | null; since: string | null; restarts: number; enabled: boolean; transient: boolean; version: string | null; next: string | null; threads: string[]; agents?: string[]; timer: string | null; runs: string | null; schedule?: string | null; lastRun?: { at: string; ok: boolean; error: string | null } | null }
 // A server's own emoji, stored on the hub (imported from Discord).
 export type CustomEmojiInfo = { id: string; name: string; animated: boolean }
 export type HubRequest = { id: string; kind: string; summary: string; reason: string; origin: string; route?: string; status: 'pending' | 'approved' | 'denied' | 'failed' | 'expired'; created_at: number; expires_at: number; decided_at?: number | null; result: unknown; undoable?: boolean }
@@ -409,6 +414,7 @@ export const api = {
   pushTest: () => call<{ sent: number; failed: number }>('/client/push/test', { method: 'POST' }),
   threadMember: (threadId: string, joined: boolean) => call(`/client/channels/${threadId}/thread-members/@me`, { method: joined ? 'PUT' : 'DELETE' }),
   favourite: (channelId: string, on: boolean) => call(`/client/favourites/${channelId}`, { method: on ? 'PUT' : 'DELETE' }),
+  closeDm: (channelId: string, closed: boolean) => call(`/client/closed-dms/${channelId}`, { method: closed ? 'PUT' : 'DELETE' }),
   interaction: (body: Record<string, unknown>) => call<InteractionResult>('/client/interactions', { method: 'POST', json: body }),
   command: (channelId: string, name: string, options: unknown[]) => call<InteractionResult>('/client/commands', { method: 'POST', json: { channelId, name, options } }),
   autocomplete: (channelId: string, name: string, options: unknown[], focused: string) =>
@@ -441,9 +447,6 @@ export const api = {
   secrets: () => call<{ secrets: SecretInfo[] }>('/client/secrets'),
   addSecret: (body: { name: string; value: string; machines: string[] }) => call<SecretInfo>('/client/secrets', { method: 'POST', json: body }),
   removeSecret: (name: string) => call<{ removed: string }>(`/client/secrets/${name}`, { method: 'DELETE' }),
-  confirmSecret: (name: string, action: 'reveal' | 'change') => call<{ challengeId: string; options: any }>(`/client/secrets/${name}/confirm`, { method: 'POST', json: { action } }),
-  revealSecret: (name: string, body: Record<string, unknown>) => call<{ name: string; value: string }>(`/client/secrets/${name}/reveal`, { method: 'POST', json: body }),
-  changeSecret: (name: string, body: Record<string, unknown>) => call<SecretInfo>(`/client/secrets/${name}`, { method: 'PUT', json: body }),
   deny: (id: string) => call(`/client/requests/${id}/deny`, { method: 'POST', json: {} }),
   undo: (id: string) => call<HubRequest>(`/client/requests/${id}/undo`, { method: 'POST', json: {} }),
   // Add a device: with no name the new device names itself. qr and app_link are null when no other device can reach the hub.

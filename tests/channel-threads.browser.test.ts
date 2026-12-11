@@ -1,5 +1,5 @@
 // The built PWA in headless Chromium: resting the pointer on a text channel with active threads
-// previews them beside the list ("More active threads"), as Discord does, and See all (from that
+// previews them beside the list ("More Active Threads"), as Discord does, and See All (from that
 // popout or from "N older") opens the channel's threads as a centred dialog over the darkened
 // app. The header's Threads button keeps its side panel. Needs `pnpm build:web` and a Playwright
 // Chromium. CT_SHOTS=before|after takes the same scenes for a before and after pair ("before"
@@ -128,7 +128,7 @@ afterAll(async () => {
 
 const row = (p: Page, id: string) => p.locator(`.sidebar .channel[data-nav="${id}"]`)
 const older = (p: Page) => p.locator('.sidebar .channel.older')
-const popout = (p: Page, name = 'More active threads') => p.getByRole('dialog', { name })
+const popout = (p: Page, name = 'More Active Threads') => p.getByRole('dialog', { name })
 const modal = (p: Page) => p.locator('.overlay').getByRole('dialog', { name: 'Threads' })
 const away = (p: Page) => p.mouse.move(1000, 600)
 // Where every row of the channel list is drawn, however far the list is scrolled.
@@ -165,9 +165,49 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     await p.waitForTimeout(120)
     expect(await popout(p).count()).toBe(0)
     await popout(p).waitFor()
-    expect(await popout(p).locator('.threads-popout-title').textContent()).toBe('More active threads')
+    expect(await popout(p).locator('.threads-popout-title').textContent()).toBe('More Active Threads')
     expect(await popout(p).locator('.threads-popout-name').allTextContents()).toEqual(KIMAKI)
-    expect(await popout(p).locator('.threads-popout-all').textContent()).toBe('See all')
+    expect(await popout(p).locator('.threads-popout-all').textContent()).toBe('See All')
+    // As Discord's (measured on its desktop app): each row is who started the thread, its name, a
+    // dot and the age; See All is a row like them, with the threads glyph and the row's hover.
+    const shape = await popout(p).evaluate((el) => {
+      const rows = [...el.querySelectorAll<HTMLElement>('.threads-popout-row')]
+      const all = el.querySelector<HTMLElement>('.threads-popout-all')!
+      const first = rows[0]!
+      return {
+        rows: rows.map((x) => x.getBoundingClientRect().height),
+        pitch: rows[1]!.getBoundingClientRect().top - first.getBoundingClientRect().top,
+        firstTop: first.getBoundingClientRect().top - el.getBoundingClientRect().top,
+        lead: rows.map((x) => { const b = x.firstElementChild!.getBoundingClientRect(); return [x.firstElementChild!.matches('.avatar, svg'), b.width, b.left - x.getBoundingClientRect().left] }),
+        parts: [...first.children].slice(1).map((x) => x.className.split(' ')[0]),
+        dot: first.querySelector('.threads-popout-dot')!.textContent,
+        age: first.querySelector('.threads-popout-age')!.textContent,
+        allIsLast: rows.at(-1) === all,
+        allGlyph: all.querySelector('svg path')?.getAttribute('d')?.slice(0, 6),
+        allFont: getComputedStyle(all).font === getComputedStyle(first).font,
+        allInk: getComputedStyle(all).color === getComputedStyle(first).color,
+        title: [getComputedStyle(el.querySelector('.threads-popout-title')!).fontSize, getComputedStyle(el.querySelector('.threads-popout-title')!).lineHeight],
+        width: el.getBoundingClientRect().width,
+      }
+    })
+    expect(shape.rows).toEqual([34, 34, 34, 34])
+    expect(shape.pitch).toBe(36)
+    expect(shape.firstTop).toBe(35)
+    expect(shape.lead).toEqual([[true, 16, 8], [true, 16, 8], [true, 16, 8], [true, 16, 8]])
+    expect(shape.parts).toEqual(['threads-popout-name', 'threads-popout-dot', 'threads-popout-age'])
+    expect(shape.dot).toBe('•')
+    expect(shape.age).toMatch(/^(\d+[mhd] ago|just now)$/)
+    expect([shape.allIsLast, shape.allGlyph, shape.allFont, shape.allInk]).toEqual([true, 'm10 3 ', true, true])
+    expect(shape.title).toEqual(['14px', '18px'])
+    // As wide as its rows, 400 at most.
+    expect(shape.width).toBeLessThanOrEqual(400)
+    await popout(p).locator('.threads-popout-row').first().hover()
+    const rowHover = await popout(p).locator('.threads-popout-row').first().evaluate((el) => getComputedStyle(el).backgroundColor)
+    await popout(p).locator('.threads-popout-all').hover()
+    const allHover = await popout(p).locator('.threads-popout-all').evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).textDecorationLine])
+    expect(allHover).toEqual([rowHover, 'none'])
+    expect(rowHover).not.toBe('rgba(0, 0, 0, 0)')
+    await row(p, ids['kimaki']!).hover()
     expect(await places(p)).toEqual(before)
     // Beside the list, level with the row.
     const side = (await p.locator('.sidebar .side-main').boundingBox())!
@@ -180,10 +220,10 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     await away(p)
     await popout(p).waitFor({ state: 'detached' })
 
-    // #vocorum: its active threads by latest activity, eight at most; archived ones are not listed.
+    // #vocorum: its active threads by latest activity, three at most as Discord lists; archived ones are not listed.
     await row(p, ids['vocorum']!).hover()
     await popout(p).waitFor()
-    expect(await popout(p).locator('.threads-popout-name').allTextContents()).toEqual([...RECENT, ...[...OLDER].reverse()].slice(0, 8))
+    expect(await popout(p).locator('.threads-popout-name').allTextContents()).toEqual([...RECENT, ...[...OLDER].reverse()].slice(0, 3))
     // Escape closes it; so does a scroll of the list.
     await p.keyboard.press('Escape')
     await popout(p).waitFor({ state: 'detached' })
@@ -269,14 +309,42 @@ test.skipIf(!behaviour)('See all, from the channel preview or from "N older", op
     // From "20 older": the same dialog; a press on the backdrop closes it.
     await away(p)
     await older(p).hover()
-    await popout(p, 'More threads').locator('.threads-popout-all').click()
+    // The popout is as wide as its rows and stops at 400, where the name is cut and the dot and age stay whole.
+    await popout(p, 'More Threads').waitFor()
+    const wide = await popout(p, 'More Threads').evaluate((el) => {
+      const name = el.querySelector<HTMLElement>('.threads-popout-name')!
+      const age = el.querySelector<HTMLElement>('.threads-popout-age')!
+      const fits = el.getBoundingClientRect().width
+      el.style.maxWidth = '240px'
+      const cut = { cut: name.scrollWidth > name.clientWidth, age: age.scrollWidth <= age.clientWidth, inside: age.getBoundingClientRect().right <= el.getBoundingClientRect().right - 16 }
+      el.style.maxWidth = ''
+      return { max: getComputedStyle(el).maxWidth, fits: fits <= 400, whole: name.scrollWidth <= name.clientWidth, ...cut }
+    })
+    expect(wide).toEqual({ max: '400px', fits: true, whole: true, cut: true, age: true, inside: true })
+    if (process.env['SEEALL_SHOTS']) {
+      for (const theme of ['vocorum', 'dark']) {
+        await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)
+        await away(p)
+        await row(p, ids['vocorum']!).hover()
+        await popout(p).waitFor()
+        await popout(p).locator('.threads-popout-all').hover()
+        await p.waitForTimeout(300)
+        const b = (await popout(p).boundingBox())!
+        await p.screenshot({ path: `${process.env['SEEALL_SHOTS']}/see-all-${theme}.png`, clip: { x: b.x - 12, y: b.y - 12, width: b.width + 24, height: b.height + 24 } })
+        await away(p)
+        await popout(p).waitFor({ state: 'detached' })
+      }
+      await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
+      await older(p).hover()
+    }
+    await popout(p, 'More Threads').locator('.threads-popout-all').click()
     await modal(p).waitFor()
     await p.mouse.click(20, 450)
     await modal(p).waitFor({ state: 'detached' })
     // Escape gives focus back to "20 older". (A press on the backdrop leaves it on the page, as
     // every dialog on the hub does today: the press itself moves focus after the dialog has gone.)
     await older(p).hover()
-    await popout(p, 'More threads').locator('.threads-popout-all').click()
+    await popout(p, 'More Threads').locator('.threads-popout-all').click()
     await modal(p).waitFor()
     await p.keyboard.press('Escape')
     await modal(p).waitFor({ state: 'detached' })
@@ -285,7 +353,7 @@ test.skipIf(!behaviour)('See all, from the channel preview or from "N older", op
     // A card opens its thread and the dialog goes.
     await away(p)
     await older(p).hover()
-    await popout(p, 'More threads').locator('.threads-popout-all').click()
+    await popout(p, 'More Threads').locator('.threads-popout-all').click()
     await modal(p).locator('.panel-thread', { hasText: OLDER[4]! }).locator('.thread-open').click()
     await modal(p).waitFor({ state: 'detached' })
     await p.locator('.chat-title', { hasText: OLDER[4]! }).first().waitFor()
@@ -340,16 +408,16 @@ test.skipIf(!ready || !stage || Boolean(process.env['CT_PAIRS']))('stills: the c
       await snap(p, `c1-hover-channel${w}`, await beside(p, row(p, ids['kimaki']!), 60, 260))
       await away(p)
       await p.waitForTimeout(300)
-      // Resting on "20 older": its popout, retitled nowhere (it stays "More threads").
+      // Resting on "20 older": its popout, retitled nowhere (it stays "More Threads").
       await older(p).hover()
-      await popout(p, 'More threads').waitFor()
+      await popout(p, 'More Threads').waitFor()
       await snap(p, `c2-older-popout${w}`, await beside(p, older(p), 60, 360))
       // Its See all: main's side panel, the dialog here.
-      await popout(p, 'More threads').locator('.threads-popout-all').click()
+      await popout(p, 'More Threads').locator('.threads-popout-all').click()
       await opened(p).waitFor()
       await away(p)
       await snap(p, `c3-older-see-all${w}`, undefined, 0.5)
-      // On main the "More threads" popout comes back after its See all and stays until the
+      // On main the "More Threads" popout comes back after its See all and stays until the
       // pointer passes over "20 older" again: pass over it, so the scenes below show only what
       // See all opened.
       if (stage === 'before') {

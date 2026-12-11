@@ -50,7 +50,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('on a phone the full stop after a long channel pill stays on the pill\'s line', async () => {
+test.skipIf(!ready)('on a phone a long channel pill wraps like text, as Discord\'s, and the full stop stays on its last line', async () => {
   const ctx = await browser.newContext({ extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' })
   try {
     const i = cookie.indexOf('=')
@@ -61,17 +61,18 @@ test.skipIf(!ready)('on a phone the full stop after a long channel pill stays on
     const glue = p.locator('.message .chip-glue', { hasText: 'Loss of use' })
     await glue.waitFor()
     const m = await glue.evaluate((el) => {
-      const chip = el.querySelector('.channel-chip')!.getBoundingClientRect()
+      const rects = [...el.querySelector('.channel-chip')!.getClientRects()]
+      const chip = rects.at(-1)!
       const range = document.createRange()
       const mark = el.lastChild!
       range.setStart(mark, 0)
       range.setEnd(mark, 1)
       const dot = range.getBoundingClientRect()
-      return { text: mark.textContent, chipBottom: chip.bottom, dotBottom: dot.bottom, dotLeft: dot.left, chipRight: chip.right, cut: el.querySelector('.channel-chip span')!.scrollWidth > el.querySelector('.channel-chip span')!.clientWidth }
+      return { text: mark.textContent, chipBottom: chip.bottom, dotBottom: dot.bottom, dotLeft: dot.left, chipRight: chip.right, lines: rects.length }
     })
     expect(m.text).toBe('.')
-    // The name is long enough to be cut, and the mark sits just after the pill on its line.
-    expect(m.cut).toBe(true)
+    // The name is long enough to wrap, and the mark sits just after the pill's last line.
+    expect(m.lines).toBeGreaterThan(1)
     expect(Math.abs(m.dotBottom - m.chipBottom)).toBeLessThan(6)
     expect(m.dotLeft).toBeGreaterThanOrEqual(m.chipRight - 1)
   } finally {

@@ -65,7 +65,7 @@
   color: var(--text-strong);
 }
 .kv-table tbody tr {
-  border-top: 1px solid rgb(255 255 255 / 0.06);
+  border-top: 1px solid rgb(var(--tint-rgb) / 0.06);
 }
 .kv-table tbody tr:last-child td,
 .kv-table tbody tr:last-child th {
@@ -135,38 +135,66 @@
 .markdown > h3:first-child {
   margin-top: 4px;
 }
-.markdown .mention {
+/* A mention pill: in a message's text, and the command in a "used" line above a bot's reply. */
+.markdown .mention,
+.used-command {
   padding: 0 2px;
   border-radius: 3px;
-  color: var(--mention-text, var(--accent));
-  background: var(--mention-bg, rgb(var(--accent-rgb) / 0.14));
-  transition: background var(--t-fast), color var(--t-fast);
+  color: var(--mention-text);
+  background: var(--mention-bg);
+  transition: background var(--t-snap), color var(--t-snap);
 }
-.markdown .mention:hover {
-  background: rgb(var(--accent-rgb) / 0.9);
-  color: var(--accent-ink);
+.markdown .mention:hover,
+.used-command:hover {
+  background: var(--mention-hover-bg);
+  color: var(--mention-hover-text);
 }
+/* The command's glyph, measured on Discord's desktop app: 10 with 2 after it, on the text's line. */
+.used-command {
+  cursor: default;
+}
+.used-command svg {
+  width: var(--command-glyph);
+  height: var(--command-glyph);
+  margin-right: var(--command-glyph-gap);
+  vertical-align: baseline;
+}
+/* A coloured role's pill, as Discord's: its colour at 10%, 30% on hover, the text in the colour. */
 .markdown .role-mention {
   color: rgb(var(--role));
-  background: rgb(var(--role) / 0.14);
+  background: rgb(var(--role) / 0.1);
 }
 .markdown .role-mention:hover {
-  background: rgb(var(--role) / 0.9);
-  color: #0b0b0e;
+  background: rgb(var(--role) / 0.3);
+  color: rgb(var(--role));
+}
+/* In a message that mentions him the row is tinted already: a pill underlines on hover instead. */
+.message.mentioned .markdown .mention:hover {
+  background: var(--mention-bg);
+  color: var(--mention-text);
+  text-decoration: underline;
+}
+.message.mentioned .markdown .role-mention:hover {
+  background: rgb(var(--role) / 0.1);
+  color: rgb(var(--role));
 }
 .markdown .muted-mention {
   color: var(--text-muted);
-  background: rgb(255 255 255 / 0.06);
+  background: rgb(var(--tint-rgb) / 0.06);
 }
 .markdown .channel-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  vertical-align: bottom;
+  display: inline;
   text-decoration: none;
 }
+.markdown .channel-chip .chip-lead {
+  white-space: nowrap;
+}
 .markdown .channel-chip svg {
-  flex: none;
+  display: inline-block;
+  width: var(--mention-glyph);
+  height: var(--mention-glyph);
+  vertical-align: middle;
+  margin-right: var(--mention-glyph-gap);
 }
 .markdown code {
   border: 1px solid var(--code-line, var(--line-raised));
@@ -179,11 +207,11 @@
 .timestamp-mention {
   padding: 0 2px;
   border-radius: 3px;
-  background: rgb(255 255 255 / 0.06);
+  background: rgb(var(--tint-rgb) / 0.06);
   font-variant-numeric: tabular-nums;
 }
 .spoiler:not(.shown):hover {
-  background: var(--bg-5, #23232a);
+  background: var(--spoiler-bg-hover);
 }
 /* Emoji images (Twemoji and custom): text size in names and labels, 22px in messages, as
    Discord. Selected, they copy as the emoji. */
@@ -309,16 +337,17 @@ img.emoji.jumbo {
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--line-raised);
+  /* Its box is the code block's own: the block's rule and colour, tinted with the accent. */
+  border: 1px solid var(--code-line, var(--line-raised));
   border-radius: 6px;
-  background: var(--bg-4);
+  background: var(--code-tool-bg);
   color: var(--text-muted);
   opacity: 1;
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast);
 }
 .codeblock .codeblock-copy:hover {
-  background: var(--bg-5, #23232a);
+  background: var(--code-tool-hover);
   color: var(--text-strong);
 }
 .codeblock.folded pre {

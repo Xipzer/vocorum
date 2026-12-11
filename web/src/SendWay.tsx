@@ -112,20 +112,24 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
     const footer = line.closest<HTMLElement>('.footer')
     const box = ((isPhone ? footer?.querySelector<HTMLElement>('.composer-box') : footer) ?? line).getBoundingClientRect()
     const s = line.getBoundingClientRect(), l = label.getBoundingClientRect()
-    // Never over the box: its bottom stops a pixel above it; its right edge is the box's, or a
-    // little past the count's chevron if that is further.
+    // Never over the box: its bottom stops a pixel above it. Its edges are the box's, as every
+    // layer docked above the box: never past them. (It was placed to leave room round the count;
+    // where the count ends at the box's edge, as on a phone, that room put it 4pt past the box's
+    // right edge and 4pt in from its left.) The count's room is inside it.
     const bottom = Math.min(l.bottom + PAD, box.top - 1)
     const width = isPhone ? box.width : Math.min(560, box.width)
     // Wherever the count sits on the line (ROW_PLACE), the container holds it: moved left, no
     // further than the box's own left edge, when the count is not at the line's right end.
-    let right = Math.max(box.right, l.right + PAD)
+    let right = box.right
     if (l.left - PAD < right - width) right = Math.max(box.left, l.left - PAD) + width
+    right = Math.min(right, box.right)
     el.style.width = `${width}px`
     el.style.right = `${s.right - right}px`
     el.style.bottom = `${s.bottom - bottom}px`
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
     const p = el.getBoundingClientRect()
-    const from = `${l.top - PAD - p.top}px ${p.right - l.right - PAD}px ${p.bottom - bottom}px ${l.left - PAD - p.left}px`
+    const cut = (v: number) => Math.max(0, v)
+    const from = `${cut(l.top - PAD - p.top)}px ${cut(p.right - l.right - PAD)}px ${cut(p.bottom - bottom)}px ${cut(l.left - PAD - p.left)}px`
     el.style.setProperty('--from', `inset(${from} round 6px)`)
     // The body lies a pixel inside the panel, so the same cut of its own box is that pixel inside the panel's.
     el.style.setProperty('--from-in', `inset(${from} round 5px)`)
@@ -234,8 +238,10 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
 
   // Every action goes through queueAct with the item's id; the row says what came back.
   const act = async (item: QueueItem, action: QueueAction) => {
-    if (stale || notes[item.id]) return
     const index = items.indexOf(item)
+    // Off while the list is not vouched for: a press says why, on its row.
+    if (stale) return void note(item.id, { kind: 'failed', text: `Not now. ${stale}`, item, index }, ACTION_FAILED_MS)
+    if (notes[item.id]) return
     note(item.id, { kind: 'waiting', text: 'Waiting for the agent…', item, index })
     try {
       const result = await queueAct(channelId, item.id, action)
@@ -264,6 +270,8 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
     }
     const from = item.from
     const who = !from ? 'Unknown sender' : from.kind === 'routine' ? `Routine: ${from.name}` : from.name
+    // A merged item says what it holds; its parts are listed under it.
+    if (item.parts?.length) return { who, label: 'merged', text: `${item.parts.length} messages as one`, person: from?.kind === 'person', fork: false }
     return { who, label: from?.kind === 'agent' ? 'agent' : from?.kind === 'button' ? 'button' : undefined, text: item.text ?? '', person: from?.kind === 'person', fork: false }
   }
   // Merging: what waits now into one message, or by themselves from now on. The list says what
@@ -292,6 +300,8 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
     }
   }
   const canMerge = items.length >= 2 && !stale
+  // A press on the switch while it is off: its reason is shown again, so the press is answered.
+  const [blockedAt, setBlockedAt] = useState(0)
   const mergeAuto = queue?.mergeAuto ?? null
 
   const all = rows.map((item) => ({ item, ...told(item) }))
@@ -337,6 +347,17 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
                     {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
                     <span className="queue-ago num">{ago(item.queuedAt)}</span>
                   </span>
+                  {item.parts && item.parts.length > 0 && (
+                    <ol className="queue-parts" aria-label="Merged from">
+                      {item.parts.map((part) => (
+                        <li key={part.id} className="queue-part">
+                          <span className="queue-who">{part.from?.userId === me ? 'You' : (part.from?.name ?? 'Message')}</span>
+                          <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
+                          <span className="queue-text">{part.text || 'Attachment'}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
                   {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
                   {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
                 </div>
@@ -358,9 +379,10 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
         <div className="queue-auto">
           <span className="queue-auto-text">
             <span className="queue-auto-label">Merge by themselves</span>
-            <span className="queue-auto-sub">Messages that wait go to the agent as one</span>
+            {/* Off while the list is not vouched for: the row says why, where the switch is. */}
+            <span className={`queue-auto-sub${stale && blockedAt ? ' flash' : ''}`} key={blockedAt}>{stale ? `Can't change now. ${stale}` : 'Messages that wait go to the agent as one'}</span>
           </span>
-          <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
+          <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(Date.now())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
         </div>
       )}
     </div>
@@ -381,6 +403,7 @@ export function QueueTag({ message }: { message: Message }) {
     case 'queued': return <span className="queue-tag"><Icon name="clock" size={12} />Queued</span>
     case 'starting': return <span className="queue-tag"><Icon name="branch" size={12} />Starting a fork</span>
     case 'fork': return <button type="button" className="queue-tag link" onClick={() => sessionActions.openThread?.(mark.thread)}><Icon name="branch" size={12} />Fork</button>
+    case 'merged': return <span className="queue-tag"><Icon name="queue" size={12} />Merged</span>
     case 'removed': return <span className="queue-tag">Removed from the queue</span>
     case 'unknown': return <span className="queue-tag">Not known whether this ran</span>
     case 'undelivered': return <span className="queue-tag bad">Not delivered: {mark.reason}</span>

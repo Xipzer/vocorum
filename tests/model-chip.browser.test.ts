@@ -185,7 +185,7 @@ check('the reply opens only its first usable menu, once, and not when it comes a
 
     variantReply = 'late'
     await effort.click()
-    const row = p.locator('.message', { has: p.locator('.used-command', { hasText: '/model-variant' }) }).last()
+    const row = p.locator('.message', { has: p.locator('.used-command', { hasText: /^model-variant$/ }) }).last()
     await expect.poll(() => row.innerText()).toMatch(/thinking|Waiting|Kimaki|desktop/i)
     // Past Discord's 15 minutes for the interaction, as the page counts them.
     await p.clock.setSystemTime(Date.now() + 16 * 60_000)

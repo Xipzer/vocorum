@@ -200,7 +200,8 @@ test.skipIf(!ready)('a phone: the image viewer keeps its bar below the status ba
   await page.context().close()
 }, 60_000)
 
-// Rows of the menu a long press opens, by height, on a touch screen wider than a phone.
+// Rows of what a long press opens, by height, on a touch screen wider than a phone: there it is
+// the phone's sheet as a centred card (tests/ipad-press-sheet.browser.test.ts); a mouse has its menu.
 async function menuRows(viewport: { width: number; height: number }, touch: boolean) {
   const context = await browser.newContext({ viewport, ...(touch && { deviceScaleFactor: 2, hasTouch: true, isMobile: true }), serviceWorkers: 'block', reducedMotion: 'reduce' })
   const page = await context.newPage()
@@ -210,13 +211,13 @@ async function menuRows(viewport: { width: number; height: number }, touch: bool
   await message.waitFor()
   if (touch) await hold(page, await context.newCDPSession(page), '.sheet-layer .sheet')
   else await message.click({ button: 'right' })
-  await page.locator('.sheet-layer:not(.phone) .sheet-item').first().waitFor()
+  await page.locator(touch ? '.sheet-layer.phone.tablet .sheet-item' : '.sheet-layer:not(.phone) .sheet-item').first().waitFor()
   const rows = await page.locator('.sheet-layer .sheet-item').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
   await context.close()
   return rows
 }
 
-test.skipIf(!ready)('an iPad, upright and on its side: the message menu at the finger has 44pt rows; a mouse keeps the desktop rows', async () => {
+test.skipIf(!ready)('an iPad, upright and on its side: the message sheet a long press opens has 44pt rows; a mouse keeps the desktop rows', async () => {
   for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820 }]) {
     const rows = await menuRows(viewport, true)
     expect(rows.length).toBeGreaterThan(5)
@@ -476,7 +477,7 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   // Nothing on the layer or in the sheet animates a property that is painted or laid out on each
   // frame: the rise and the fade are transform and opacity, which the compositor runs.
   expect(await page.evaluate(() => [...new Set(document.querySelector('.sheet-layer')!.getAnimations({ subtree: true }).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort())).toEqual(['opacity', 'transform'])
-  const early = await at(40), late = await at(200), end = await at(280)
+  const early = await at(40), late = await at(200), end = await at(440)
   expect(early.opacity).toBe(1)
   expect(early.dim).toBeGreaterThan(0)
   expect(early.dim).toBeLessThan(late.dim)

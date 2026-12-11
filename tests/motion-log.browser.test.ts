@@ -45,7 +45,7 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number }
+type Motion = { what: string; frames: number; worst: number; dropped: number; events: Record<string, number>; fetched: Record<string, number>; also: string[]; scrolled: number; handled: number; inWorst: string[] }
 const motions = (page: Page) => page.evaluate(() => (window as unknown as { perfLog: () => { motions: Motion[] } }).perfLog().motions)
 
 test.skipIf(!ready)('a chat pushed in on a phone is logged as a move, with the answer that landed during it', async () => {
@@ -110,5 +110,44 @@ test.skipIf(!ready)('a chat that waits for the hub: the wait is in its time, not
   expect(after.n - before.n).toBe(1)
   expect(ms).toBeGreaterThan(400)
   expect(script).toBeLessThan(ms - 300)
+  await ctx.close()
+}, 60_000)
+
+test.skipIf(!ready)('the chat\'s own scroll handler, slow during a move, is timed and named in the gap it made', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const cookie = owner.cookie!, split = cookie.indexOf('=')
+  await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await ctx.newPage()
+  await visit(page, `${owner.origin}/#/c/${demo.thread.id}`)
+  await page.locator('.chat-history .message').first().waitFor()
+  await page.waitForTimeout(800)
+  const before = (await motions(page)).length
+  const slowed = await page.evaluate(async () => {
+    const list = document.querySelector<HTMLElement>('.messages')!
+    // The chat's handler reads the list's height: that read takes 60 ms, once per scroll event.
+    // Armed from the document, which hears a scroll before React's listener on the app's root.
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!
+    let armed = false, slowed = 0
+    Object.defineProperty(list, 'clientHeight', { configurable: true, get() {
+      if (armed) { armed = false; slowed++; const until = performance.now() + 60; while (performance.now() < until) { /* work */ } }
+      return height.call(list)
+    } })
+    document.addEventListener('scroll', (e) => { if (e.target === list) armed = true }, true)
+    const el = document.createElement('div')
+    el.className = 'busy-move'
+    el.style.cssText = 'position:fixed;top:0;left:0;width:40px;height:40px'
+    document.body.append(el)
+    el.animate([{ transform: 'none' }, { transform: 'translateX(100px)' }], 500)
+    await new Promise((r) => setTimeout(r, 100))
+    list.scrollBy(0, -200)
+    await new Promise((r) => setTimeout(r, 250))
+    return slowed
+  })
+  expect(slowed).toBeGreaterThan(0)
+  await expect.poll(async () => (await motions(page)).slice(before).some((x) => x.what === 'div.busy-move')).toBe(true)
+  const m = (await motions(page)).slice(before).find((x) => x.what === 'div.busy-move')!
+  // Each slowed call worked 60 ms by the clock, whatever else the machine was doing.
+  expect(m.handled).toBeGreaterThanOrEqual(58 * slowed)
+  expect(m.inWorst.some((x) => /^scroll handler \d+ ms$/.test(x))).toBe(true)
   await ctx.close()
 }, 60_000)

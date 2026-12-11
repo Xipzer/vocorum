@@ -1,19 +1,19 @@
-/* Code colours: calm on near-black, no purple. Keywords accent, strings green,
-   numbers amber, functions blue, types sand, comments faint. */
-.tk-kw { color: #5ee3ff; }
-.tk-lit { color: #f0a35e; }
-.tk-str { color: #9fd49a; }
-.tk-num { color: #f0b45b; }
-.tk-com { color: #6b6f7a; font-style: italic; }
-.tk-fn { color: #8ab4ff; }
-.tk-type { color: #e8c88a; }
-.tk-prop { color: #c9d1e0; }
-.tk-tag { color: #ff8a9a; }
-.tk-attr { color: #e8c88a; }
+/* Code colours, from the theme (--code-*). On the dark themes: calm on near-black, no purple; keywords
+   accent, strings green, numbers amber, functions blue, types sand, comments faint. */
+.tk-kw { color: var(--code-kw); }
+.tk-lit { color: var(--code-lit); }
+.tk-str { color: var(--code-str); }
+.tk-num { color: var(--code-num); }
+.tk-com { color: var(--code-com); font-style: italic; }
+.tk-fn { color: var(--code-fn); }
+.tk-type { color: var(--code-type); }
+.tk-prop { color: var(--code-prop); }
+.tk-tag { color: var(--code-tag); }
+.tk-attr { color: var(--code-attr); }
 .diff-line { display: block; margin: 0 -12px; padding: 0 12px; }
-.diff-add { color: #8fd48f; background: rgb(63 182 139 / 0.1); }
-.diff-del { color: #ff8a8a; background: rgb(255 77 94 / 0.1); }
-.diff-hunk { color: #6b6f7a; }
+.diff-add { color: var(--code-add); background: var(--code-add-bg); }
+.diff-del { color: var(--code-del); background: var(--code-del-bg); }
+.diff-hunk { color: var(--code-com); }
 
 /* Machine tokens in prose. */
 .sem-id {

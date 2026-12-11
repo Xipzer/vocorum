@@ -111,11 +111,11 @@
 @media (hover: hover) {
   .icon-button:hover {
     color: var(--text-strong);
-    background: rgb(255 255 255 / 0.08);
+    background: rgb(var(--tint-rgb) / 0.08);
   }
 }
 .icon-button:active {
-  background: rgb(255 255 255 / 0.12);
+  background: rgb(var(--tint-rgb) / 0.12);
 }
 .menu {
   display: none;

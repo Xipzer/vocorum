@@ -10,6 +10,8 @@
 // Without BUSY_SHOTS it checks this tree's app. With HUB_SCREENSHOTS set it keeps stills there as
 // <stage>-<name>.png; with a `before` set beside them it also checks that where nothing is offered
 // the app draws exactly as the other build does. Clocks are held at one moment.
+// BUSY_OLDER=1 with BUSY_DIST: that build is from before the newest answers (why a control is off,
+// a merged item's parts), for its stills beside this tree's; what it cannot show is not asked of it.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -29,6 +31,7 @@ const OLD_BOARD_HIDDEN = true
 
 const stage = (process.env['BUSY_SHOTS'] ?? 'after') as 'before' | 'after' | 'two'
 const dist = process.env['BUSY_DIST'] || path.resolve(import.meta.dirname, '../web/dist')
+const older = process.env['BUSY_OLDER'] === '1'
 const shots = process.env['HUB_SCREENSHOTS']
 
 function findChromium(): string | undefined {
@@ -52,7 +55,7 @@ const FOOTER = '-# *website ⋅ main ⋅ 1m 12s ⋅ 9% ⋅ studio-large*'
 const LONG_ANSWER = Array.from({ length: 100 }, (_, i) => `${i + 1}. Moved module ${i + 1}`).join('\n')
 const LONG = ['calm', 'working', 'asleep', 'retrying', 'queue', 'leftover', 'legacy', 'idle']
 
-type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string }
+type QueueItem = { id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number; undelivered?: string; parts?: Array<{ id: string; messageId?: string; from?: { kind: 'person' | 'agent' | 'routine' | 'button'; name: string }; text?: string; queuedAt: number }> }
 type Queue = { items: QueueItem[]; total: number; reportedAt: number; vouched: boolean; why?: 'offline' | 'restarted' }
 type Sleep = { until: number; reason: string }
 
@@ -201,12 +204,12 @@ class HubFields {
   read(threadId: string) {
     return this.queues.get(threadId)
   }
-  async leave(threadId: string, itemId: string, outcome?: 'delivered' | 'removed' | 'dropped', fork?: string) {
+  async leave(threadId: string, itemId: string, outcome?: 'delivered' | 'removed' | 'dropped', fork?: string, merged?: boolean) {
     const q = this.queues.get(threadId)
     const item = q?.items.find((i) => i.id === itemId)
     if (!q || !item) return
     if (item.messageId && outcome) {
-      this.onMessages.set(item.messageId, { ...this.onMessages.get(item.messageId), delivery_outcome: outcome, ...(fork && { fork_thread: fork }) })
+      this.onMessages.set(item.messageId, { ...this.onMessages.get(item.messageId), delivery_outcome: outcome, ...(fork && { fork_thread: fork }), ...(merged && { delivery_merged: true }) })
       await this.keep(threadId, item.messageId, this.onMessages.get(item.messageId)!)
       const m = (await device.json<{ messages: Array<Record<string, unknown>> }>(`/client/channels/${threadId}/messages?limit=50`)).messages.find((x) => x['id'] === item.messageId)
       if (m) this.push('MESSAGE_UPDATE', this.message(m))
@@ -231,8 +234,9 @@ class HubFields {
       return 'done'
     }
     const q = this.queues.get(threadId)!
-    for (const item of q.items) if (item.messageId) await this.leave(threadId, item.id, 'delivered')
-    await this.report(threadId, [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: q.items.map((i) => i.text ?? '').filter(Boolean).join('\n\n') || 'Your 4 messages, merged', queuedAt: Date.now() }])
+    for (const item of q.items) if (item.messageId) await this.leave(threadId, item.id, 'delivered', undefined, true)
+    // The merged item lists its parts, in order (the bot's report, docs/agent-queues.md).
+    await this.report(threadId, [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: q.items.map((i) => i.text ?? '').filter(Boolean).join('\n\n') || 'Your 4 messages, merged', queuedAt: Date.now(), parts: q.items.map((i) => ({ id: i.id, ...(i.messageId && { messageId: i.messageId }), from: i.from ?? { kind: 'person', name: 'You' }, text: i.text ?? 'Your message', queuedAt: i.queuedAt })) } as QueueItem])
     return 'done'
   }
   async act(threadId: string, itemId: string, action: 'remove' | 'first' | 'retry') {
@@ -1012,7 +1016,8 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       expect(listBox.bottom).toBeLessThanOrEqual(footer.y)
       expect(listBox.right).toBeGreaterThanOrEqual(footer.right - 1)
       if (phone) {
-        expect(listBox.width).toBe(footer.width)
+        // The box's own edges, as every layer docked above it (it stood 4pt right of them).
+        expect([listBox.x, listBox.right]).toEqual([footer.x, footer.right])
         // Always there, at a finger's size.
         for (const b of await row('When the migration').locator('.queue-actions button').all()) expect(await box(b)).toMatchObject({ width: 44, height: 44 })
       } else {
@@ -1111,6 +1116,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.keyboard.press('Escape')
 
       // The machine went offline: the list is the last report, said so, and nothing in it can be changed.
+      fields.mergeAuto.set(ids.queue, false)
       await fields.report(ids.queue, queueItems(), { reportedAt: NOW - 5 * MIN - 12 * SEC, unvouched: 'offline' })
       await page.reload()
       await strip(page).locator('.strip-count', { hasText: '4 waiting' }).waitFor()
@@ -1133,8 +1139,26 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       await page.waitForTimeout(300)
       expect(asked).toBe(0)
       expect(await list.locator('.queue-row').count()).toBe(4)
+      // The press is answered on its row: why not now (item 25). A build from before has no answer.
+      if (!older) expect(await row('Rebase onto').locator('.queue-note').innerText()).toBe('Not now. Last reported 14:02. The machine is offline.')
+      // The switch says why too: its line, its tooltip, what a screen reader hears; a press changes nothing.
+      const auto = list.getByRole('switch', { name: 'Merge by themselves' })
+      if (!older) {
+        expect(await list.locator('.queue-auto-sub').innerText()).toBe("Can't change now. Last reported 14:02. The machine is offline.")
+        expect([await auto.getAttribute('aria-disabled'), await auto.getAttribute('aria-description')]).toEqual(['true', "Can't change now. Last reported 14:02. The machine is offline."])
+        const checked = await auto.getAttribute('aria-checked')
+        await auto.dispatchEvent('click')
+        await page.waitForTimeout(200)
+        expect([asked, await auto.getAttribute('aria-checked')]).toEqual([0, checked])
+      }
       await still(page, `v2-unvouched-${view}`)
+      if (shots) {
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
+        await still(page, `v2-unvouched-${view}-dark`)
+        await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
+      }
       await page.keyboard.press('Escape')
+      fields.mergeAuto.delete(ids.queue)
       await fields.report(ids.queue, queueItems())
     } finally {
       await context.close()
@@ -1194,16 +1218,30 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
       await press(merge)
       expect((await acted).postDataJSON()).toEqual({ item: 'all', action: 'merge' })
       await expect.poll(() => list.locator('.queue-row').count()).toBe(1)
-      expect(await list.locator('.queue-who').allInnerTexts()).toEqual(['You'])
-      expect(await list.locator('.queue-text').innerText()).toMatch(/^Rebase onto main/)
+      if (!older) {
+        // The merged item says what it holds, and lists its parts in order, who and what (item 11).
+        const merged = list.locator('.queue-row')
+        expect(await merged.locator('.queue-line .queue-who').innerText()).toBe('You')
+        expect(await merged.locator('.queue-line .queue-label').textContent()).toBe('merged')
+        expect(await merged.locator('.queue-line .queue-text').innerText()).toBe('4 messages as one')
+        // (The stand-in bot sends its parts as the hub would after reading their messages.)
+        expect(await merged.locator('.queue-part').count()).toBe(4)
+        expect((await merged.locator('.queue-part .queue-text').allInnerTexts()).every((t) => t.length > 0)).toBe(true)
+        // A message that went in says so where it was sent: Merged.
+        await page.locator(`#m-${sent['queued']} .queue-tag`, { hasText: 'Merged' }).waitFor()
+      }
       // One waits: no Merge now; it has no message to jump to, and Remove still works on it.
       expect(await merge.count()).toBe(0)
       expect(await list.locator('.queue-main[role="button"]').count()).toBe(0)
       if (!phone) await list.locator('.queue-row').hover()
       expect(await list.locator('.queue-row').getByRole('button', { name: 'Remove' }).count()).toBe(1)
-      await page.locator(`#m-${sent['queued']} .queue-tag`).waitFor({ state: 'detached' })
       await page.mouse.move(0, 0)
       await still(page, `merge-merged-${view}`)
+      if (shots) {
+        await page.evaluate(() => { document.documentElement.dataset['theme'] = 'dark' })
+        await still(page, `merge-merged-${view}-dark`)
+        await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
+      }
 
       // The switch: on, as the bot's queue:merge:auto-on, and the machine's word sets it; then off again.
       await press(toggle)
@@ -1390,6 +1428,7 @@ test.skipIf(OLD_BOARD_HIDDEN || !full)('V3: the request ledger on the board, doc
       if (view === 'phone') {
         await go(page, key)
         await page.locator('.chat-title').first().tap()
+        await page.getByRole('button', { name: 'More options' }).tap()
         await page.getByText('Workspace', { exact: true }).filter({ visible: true }).tap()
       } else await visit(page, `${origin}/#/c/${ids[key]}?p=board`)
       await region.waitFor()
@@ -1791,25 +1830,26 @@ test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in 
     await fields.leave(ids.spoken, `q${forked}`, 'delivered', ids.forked)
     await page.waitForURL(new RegExp(`#/c/${ids.forked}$`))
 
-    // The upload fails, sent queued: kept unsent, and after a reload Retry still queues it.
+    // The upload fails, sent queued: it stays in the chat, failed, and after a reload Retry still queues it.
     await go(page, 'spoken')
     await page.route('**/client/uploads', (r) => r.fulfill({ status: 400, body: 'Bad multipart body' }))
     await record()
     await page.keyboard.press('Alt+Enter')
-    await page.getByText('Unsent voice note', { exact: true }).waitFor()
+    const unsent = page.locator('.message.unsent')
+    await unsent.getByText('Message failed to send').waitFor()
     await page.reload()
     await page.locator('.composer textarea').waitFor()
-    await page.getByText('Unsent voice note', { exact: true }).waitFor()
+    await unsent.getByText('Message failed to send').waitFor()
     await page.unroute('**/client/uploads')
     const again = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
-    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await unsent.getByRole('button', { name: 'Retry', exact: true }).click()
     const retried = ((await (await again).json()) as { id: string }).id
     expect(bodies.at(-1)).toMatchObject({ voice: true, delivery: 'queue' })
     // Reports have come since the clock was held: the bot's next one lists it.
     await page.locator(`#m-${retried} .queue-tag`).waitFor()
     await fields.queued(ids.spoken, retried)
     await page.locator(`#m-${retried} .queue-tag`, { hasText: 'Queued' }).waitFor()
-    await page.getByText('Unsent voice note', { exact: true }).waitFor({ state: 'detached' })
+    await unsent.waitFor({ state: 'detached' })
 
     // A thread whose bot does not take it: no choice, and no delivery on the note.
     await go(page, 'legacy')

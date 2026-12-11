@@ -136,6 +136,7 @@ test.skipIf(!behaviour)('the header\'s More and the phone\'s title sheet open th
   const phone = await fixture.page(SIZES.phone)
   await fixture.go(phone, `#/c/${fixture.demo.thread.id}`)
   await phone.locator('.chat-header .chat-title').tap()
+  await phone.getByRole('button', { name: 'More options' }).tap()
   await phone.getByRole('menuitem', { name: 'Rename' }).tap()
   await expect.poll(() => field(phone).inputValue()).toBe(NAME)
   await phone.context().close()
@@ -163,6 +164,7 @@ test.skipIf(!stills)('stills', async () => {
     await p.locator('.messages .message').last().waitFor()
     if (size.phone) {
       await p.locator('.chat-header .chat-title').tap()
+      await p.getByRole('button', { name: 'More options' }).tap()
       await p.getByRole('menuitem', { name: 'Rename' }).waitFor()
       await shot(p, 'menu')
       await p.getByRole('menuitem', { name: 'Rename' }).tap()
@@ -194,6 +196,7 @@ test.skipIf(!stills)('stills', async () => {
       await q.locator('.messages .message').last().waitFor()
       if (size.phone) {
         await q.locator('.chat-header .chat-title').tap()
+        await q.getByRole('button', { name: 'More options' }).tap()
         await q.getByRole('menuitem', { name: 'Rename' }).tap()
       } else {
         await q.locator('.chat-header').getByRole('button', { name: 'More' }).first().click()

@@ -70,7 +70,11 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   const code = await hub.store.createPairing('chromium')
   await page.getByLabel('Pairing code').fill(code)
   await page.getByText('Pair this device').click()
-  // A session is waiting for the owner, so the app opens on the Overview.
+  // Signed in, it opens where it is sent (not the Dashboard by itself, though a session waits);
+  // the Dashboard's rail entry takes him there.
+  await page.locator('.sidebar .channel').first().waitFor()
+  expect(await page.evaluate(() => location.hash)).not.toBe('#/overview')
+  await page.getByRole('button', { name: /^Dashboard/ }).first().click()
   await page.getByRole('heading', { name: /Needs you/ }).waitFor()
   await page.screenshot({ path: path.join(shots, '2a-overview.png') })
 

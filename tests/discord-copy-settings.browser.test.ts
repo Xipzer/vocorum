@@ -29,8 +29,8 @@ async function serverSettings(size: 'desktop' | 'phone' = 'desktop', theme: 'voc
 async function channelSettings(id: string, size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   await f.go(p, `#/c/${id}`)
-  // A phone has no More button: the title's tap opens the same sheet.
-  if (size === 'phone') await p.locator('.chat-header .chat-title').first().tap()
+  // A phone has no More button in the header: the title's tap opens the channel's page, whose More opens the same sheet.
+  if (size === 'phone') { await p.locator('.chat-header .chat-title').first().tap(); await p.getByRole('button', { name: 'More options' }).tap() }
   else await p.locator('.chat-header button[aria-label="More"]').first().click()
   await p.locator('.sheet-item', { hasText: /Edit (channel|thread)/ }).click()
   const dialog = size === 'phone' ? p.locator('.settings-layer') : p.getByRole('dialog', { name: 'Channel settings' })

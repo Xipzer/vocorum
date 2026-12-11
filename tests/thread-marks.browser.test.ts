@@ -1,0 +1,55 @@
+// The sidebar's marks on thread rows: a thread whose agent the chat calls working has the busy mark
+// (the same live state, working.ts), and every mark stays through a theme switch, in every theme.
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, startFold } from './fold-kit.ts'
+
+const check = test.skipIf(!behaviour)
+let f: Awaited<ReturnType<typeof startFold>>
+beforeAll(async () => {
+  if (behaviour) f = await startFold()
+}, 60_000)
+afterAll(async () => f?.stop())
+
+const mark = (p: import('playwright-core').Page, id: string) => p.locator(`.channel-list [data-nav="${id}"]`).getAttribute('data-thread-activity')
+
+check('a thread whose agent is in a live run, with nothing posted yet, has the busy mark as the chat has its line', async () => {
+  const t = await f.demo.kimaki.threads.create({ name: 'Thinking only' })
+  await t.send('Started.\n-# *kimaki ⋅ main ⋅ 3s ⋅ 2% ⋅ claude-opus-5-5*')
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await expect.poll(() => mark(p, t.id)).not.toBe('busy')
+  // The machine's bot reports its run as it reasons (docs/live-runs.md): no message, no typing.
+  const r = await fetch(`${f.hub.localUrl}/hub/live/${t.id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq: 1, run: 'run-1', reasoning: { block: 'b1', offset: 0, text: 'Reading the sidebar code' }, tools: [] }) })
+  expect(r.status).toBe(200)
+  await f.go(p, `#/c/${t.id}`)
+  await p.locator('.typing', { hasText: 'is working' }).or(p.getByText(/is working/)).first().waitFor()
+  await expect.poll(() => mark(p, t.id)).toBe('busy')
+  await p.context().close()
+})
+
+check('every mark stays through a theme switch, and is drawn in every theme', async () => {
+  const busy = await f.demo.kimaki.threads.create({ name: 'Busy through themes' })
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await busy.sendTyping()
+  await busy.send('-# ┣ shell _pnpm test_')
+  const marks = () => p.locator('.channel-list [data-thread-activity]').evaluateAll((els) => els.map((el) => [el.getAttribute('data-nav'), el.getAttribute('data-thread-activity'), getComputedStyle(el, '::after').backgroundColor]))
+  await expect.poll(async () => (await marks()).some(([id, a]) => id === busy.id && a === 'busy')).toBe(true)
+  const before = (await marks()).map(([id, a]) => `${id}:${a}`)
+  for (const theme of ['Dark', 'Ash', 'Onyx', 'Light', 'Vocorum']) {
+    const box = p.locator('.footer [contenteditable], .footer textarea').first()
+    await box.click()
+    await box.fill('/theme')
+    await p.locator('.commands [role=option], [role=listbox] [role=option]').first().waitFor()
+    await box.press('Enter')
+    const radio = p.locator('.vcard').getByRole('radio', { name: theme, exact: true })
+    if (!(await radio.count())) { await p.keyboard.press('Escape'); continue }
+    await radio.click()
+    await p.keyboard.press('Escape')
+    const now = await marks()
+    expect(now.map(([id, a]) => `${id}:${a}`)).toEqual(before)
+    // Drawn: a colour, not transparent.
+    for (const [, , colour] of now) expect(colour).not.toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+  }
+  await p.context().close()
+})

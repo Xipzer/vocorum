@@ -1,4 +1,4 @@
-// Row 6 of the fold defaults: while the pointer rests on the Overview (or the Activity column)
+// Row 6 of the fold defaults: while the pointer rests on the Overview
 // its rows keep their places. A session that starts waiting on him moves up to "Needs you" when
 // the pointer leaves, not under it. FOLD_SHOTS takes the pair's stills (fold-kit.ts).
 

@@ -1,0 +1,388 @@
+// The Dashboard (was the Overview page): one command centre for the owner's machines and agents.
+// One sentence of where things stand; each machine with what it is doing and, while the page is
+// open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and each machine's Kimaki log, read only.
+
+import { useEffect, useMemo, useState } from 'react'
+import { call } from './api.ts'
+import { Icon } from './icons.tsx'
+import { OverviewBody } from './Overview.tsx'
+import { TerminalPanel } from './Terminal.tsx'
+import { authorColor } from './scope.ts'
+import { store, useMachineName, useStore } from './store.ts'
+import { inOrder, kindLine, share, stateOf, stateText, tightest, title, usedLeft, resets, type PlanAccount } from './plans.ts'
+
+// Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
+// /client/state features. Until then those parts are not drawn at all.
+export const MACHINE_LIVE_FEATURE = 'machine-stats'
+export const MACHINE_LOG_FEATURE = 'machine-log'
+export const TERMINAL_FEATURE = 'terminal'
+const useFeature = (name: string) => useStore((d) => d.state?.features?.includes(name) === true)
+
+// ---- live machine numbers: the machine's hub bot samples every 10 s, only while a page watches ----
+/** As the hub sends it: `cpu` is each core's percent at `at`. */
+export type MachineLive = { name: string; cpu: number[]; mem: { used: number; total: number }; disk: { used: number; total: number }; at: number }
+/** What the page draws: the cores' mean, and the last two minutes of it (one sample each 10 s). */
+type Machine = MachineLive & { load: number[] }
+const KEPT = 12
+export type LogLine = { at: number; level: 'info' | 'warn' | 'error'; text: string }
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
+
+function useMachineLive(on: boolean) {
+  const [live, setLive] = useState<Record<string, Machine>>({})
+  useEffect(() => {
+    if (!on) return
+    let stop = false
+    const read = () =>
+      call<{ machines: MachineLive[] }>('/client/machines/live')
+        .then(
+          (r) =>
+            !stop &&
+            setLive((was) =>
+              Object.fromEntries(
+                r.machines.map((m) => {
+                  const before = was[m.name]
+                  // A sample already counted (the same `at`) is not counted twice.
+                  const load = before && before.at === m.at ? before.load : [...(before?.load ?? []), mean(m.cpu)].slice(-KEPT)
+                  return [m.name, { ...m, load }]
+                }),
+              ),
+            ),
+        )
+        .catch(() => {})
+    read()
+    const id = window.setInterval(read, 10_000)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [on])
+  return live
+}
+
+function useMachineLog(machine: string | null) {
+  const [lines, setLines] = useState<LogLine[] | null>(null)
+  const [quiet, setQuiet] = useState<string | null>(null)
+  useEffect(() => {
+    if (!machine) return
+    let stop = false
+    setLines(null)
+    setQuiet(null)
+    const read = () =>
+      call<{ lines: LogLine[] }>(`/client/machines/${encodeURIComponent(machine)}/log`)
+        .then((r) => !stop && (setLines(r.lines), setQuiet(null)))
+        // 409: offline, or its Kimaki does not send the log yet; 504: its bot did not answer in time.
+        .catch((e: { status?: number }) => !stop && setQuiet(e.status === 409 ? 'No log from this machine: it is offline, or its Kimaki does not send the log yet.' : 'The machine did not answer. Trying again.'))
+    read()
+    const id = window.setInterval(read, 10_000)
+    return () => {
+      stop = true
+      window.clearInterval(id)
+    }
+  }, [machine])
+  return { lines, quiet }
+}
+
+function usePlans() {
+  const [accounts, setAccounts] = useState<PlanAccount[] | null>(null)
+  const features = useStore((d) => d.state?.features)
+  useEffect(() => {
+    if (!features?.includes('plan-usage')) return
+    let live = true
+    const read = () => call<{ accounts: PlanAccount[] }>('/client/usage/plans').then((r) => live && setAccounts(r.accounts), () => {})
+    read()
+    const off = store.onEvent((type) => type === 'USAGE_PLANS' && read())
+    return () => {
+      live = false
+      off?.()
+    }
+  }, [features])
+  return accounts
+}
+
+// ---- small parts ----
+const gb = (bytes: number) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${Math.round(bytes / 1e9)} GB`)
+const pct = (used: number, total: number) => (total ? Math.round((used / total) * 100) : 0)
+const tone = (p: number) => (p >= 90 ? 'bad' : p >= 75 ? 'warn' : 'ok')
+
+function Spark({ values }: { values: number[] }) {
+  if (values.length < 2) return null
+  const w = 72
+  const h = 20
+  const pts = values.map((v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * h}`).join(' ')
+  return (
+    <svg className="db-spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+      <polyline points={`0,${h} ${pts} ${w},${h}`} className="db-spark-fill" />
+      <polyline points={pts} className="db-spark-line" />
+    </svg>
+  )
+}
+
+function Meter({ label, value, detail, children }: { label: string; value: number; detail: string; children?: React.ReactNode }) {
+  return (
+    <div className={`db-meter ${tone(value)}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={`${value}%, ${detail}`}>
+      <span className="db-meter-label">{label}</span>
+      <span className="db-meter-value num">{value}%</span>
+      {children ?? (
+        <span className="db-meter-track">
+          <i style={{ width: `${value}%` }} />
+        </span>
+      )}
+      <span className="db-meter-detail num">{detail}</span>
+    </div>
+  )
+}
+
+// ---- machines ----
+function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<string, Machine>; log: string | null; onLog: (name: string) => void; terminal: string | null; onTerminal: (name: string | null) => void }) {
+  const machines = useStore((d) => d.machines)
+  const liveOn = useFeature(MACHINE_LIVE_FEATURE)
+  const logOn = useFeature(MACHINE_LOG_FEATURE)
+  const terminalOn = useFeature(TERMINAL_FEATURE)
+  const state = useStore((d) => d.state)
+  const machineName = useMachineName()
+  if (!machines.length) return null
+  return (
+    <section className="db-panel" aria-label="Machines">
+      <div className="db-machines">
+        {machines.map((m) => {
+          const s = live[m.name]
+          const off = m.online === false
+          const cls = off ? 'idle' : m.failed ? 'bad' : m.waiting ? 'warn' : 'ok'
+          const words = off ? 'Offline' : m.running ? `${m.running} running` : m.waiting ? `${m.waiting} waiting` : 'Idle'
+          const cpu = s ? Math.round(s.load.at(-1) ?? 0) : null
+          return (
+            <div key={m.name} className={`db-machine ${cls}`} aria-selected={log === m.name}>
+              <div className="db-machine-head">
+                <span className="db-machine-icon" aria-hidden="true">
+                  <Icon name="server" size={18} />
+                </span>
+                <span className="db-machine-words">
+                  <b className="db-machine-name" style={{ color: state ? authorColor(state, undefined, '', m.name) : undefined }}>
+                    {machineName(m.name)}
+                  </b>
+                  <span className="db-machine-state">
+                    {words}
+                    {m.failed > 0 && !off && <span className="db-failed"> · {m.failed} failed</span>}
+                  </span>
+                </span>
+              </div>
+              {s && !off ? (
+                <div className="db-meters">
+                  <Meter label="CPU" value={cpu!} detail={`${s.cpu.length} cores`}>
+                    <Spark values={s.load} />
+                  </Meter>
+                  <Meter label="Memory" value={pct(s.mem.used, s.mem.total)} detail={`${gb(s.mem.used)} of ${gb(s.mem.total)}`} />
+                  <Meter label="Disk" value={pct(s.disk.used, s.disk.total)} detail={`${gb(s.disk.total - s.disk.used)} free`} />
+                </div>
+              ) : off && liveOn ? (
+                <p className="db-quiet">No numbers while it is offline.</p>
+              ) : null}
+              {(logOn || terminalOn) && (
+                <div className="db-machine-acts">
+                  {logOn && (
+                    <button className="button db-small" onClick={() => onLog(m.name)} aria-pressed={log === m.name}>
+                      <Icon name="feed" size={16} /> Log
+                    </button>
+                  )}
+                  {terminalOn && (
+                    <button className="button db-small" onClick={() => onTerminal(terminal === m.name ? null : m.name)} aria-pressed={terminal === m.name}>
+                      <Icon name="code" size={16} /> Terminal
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+// ---- accounts ----
+type Spend = { spend?: { today?: number; month?: number; unit?: string }; spend_limit?: { month: number; unit?: string } }
+const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 ? 2 : 0 })}` : `${n} ${unit}`)
+
+function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
+  const st = stateOf(a)
+  const status = stateText(a, now)
+  return (
+    <li className={`db-acct ${st}`}>
+      <div className="db-acct-head">
+        <span className="db-acct-mark" aria-hidden="true">
+          <Icon name={a.kind === 'plan' ? 'user' : 'key'} size={14} />
+        </span>
+        <span className="db-acct-name" title={title(a)}>
+          {title(a)}
+        </span>
+        {status && <span className={`db-acct-state ${st}`}>{status}</span>}
+      </div>
+      <div className="db-acct-kind">
+        {kindLine(a)}
+        {a.active && <span className="db-acct-active"> · in use</span>}
+      </div>
+      {a.kind === 'key' ? (
+        a.spend?.month !== undefined ? (
+          <div className={`db-limit ${a.spend_limit ? tone(pct(a.spend.month, a.spend_limit.month)) : 'ok'}`}>
+            <span className="db-limit-label">This month</span>
+            <span className="db-limit-track">
+              <i style={{ width: `${a.spend_limit ? pct(a.spend.month, a.spend_limit.month) : 0}%` }} />
+            </span>
+            <span className="db-limit-num num">
+              <b>{money(a.spend.month)}</b>
+              {a.spend_limit ? ` of ${money(a.spend_limit.month)}` : ''}
+            </span>
+            {a.spend.today !== undefined && <span className="db-limit-when num">{money(a.spend.today)} today</span>}
+          </div>
+        ) : null
+      ) : (
+        a.limits.map((l) => {
+          const t = usedLeft(l)
+          const r = resets(l, now)
+          return (
+            <div key={l.id} className={`db-limit ${share(l) >= 100 ? 'bad' : share(l) >= 80 ? 'warn' : 'ok'}`}>
+              <span className="db-limit-label">{l.label}</span>
+              <span className="db-limit-track">
+                <i style={{ width: `${share(l)}%` }} />
+              </span>
+              <span className="db-limit-num num">
+                <b>{t.used}</b> · {t.left}
+              </span>
+              {r && <span className="db-limit-when">{r.words}</span>}
+            </div>
+          )
+        })
+      )}
+    </li>
+  )
+}
+
+function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
+  const [all, setAll] = useState(false)
+  if (!accounts?.length) return null
+  const ordered = inOrder(accounts)
+  // In use, limited soon or refused first; signed-out logins nobody uses fold away.
+  const shown = all ? ordered : ordered.filter((a) => a.active || a.threads.length || (a.status !== 'login' && (tightest(a) || a.kind === 'key'))).slice(0, 6)
+  const room = accounts.filter((a) => stateOf(a) !== 'stopped').length
+  return (
+    <section className="db-side-block" aria-label="Accounts">
+      <h3 className="db-h">
+        <Icon name="key" size={16} />
+        Accounts <span className="num">{room} of {accounts.length} with room</span>
+      </h3>
+      <ul className="db-accts">
+        {shown.map((a) => (
+          <AccountRow key={a.id} a={a} now={now} />
+        ))}
+      </ul>
+      <div className="db-side-foot">
+        {shown.length < ordered.length && (
+          <button className="link-button" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `Show all ${ordered.length}`}
+          </button>
+        )}
+        <button className="link-button" onClick={() => onOpen('x:usage')}>
+          Usage page <Icon name="chevron" size={14} />
+        </button>
+      </div>
+    </section>
+  )
+}
+
+// ---- log ----
+function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: string) => void }) {
+  const machines = useStore((d) => d.machines)
+  const machineName = useMachineName()
+  const on = useFeature(MACHINE_LOG_FEATURE)
+  const { lines, quiet } = useMachineLog(on ? machine : null)
+  if (!machines.length || !on) return null
+  return (
+    <section className="db-side-block db-log" aria-label="Kimaki log">
+      <h3 className="db-h">
+        <Icon name="feed" size={16} />
+        Kimaki log
+        <span className="db-live">
+          <i /> live
+        </span>
+      </h3>
+      <div className="db-tabs" role="tablist">
+        {machines.map((m) => (
+          <button key={m.name} role="tab" aria-selected={machine === m.name} className="db-tab" onClick={() => onMachine(m.name)}>
+            <i className={`dot${m.online === false ? ' off' : ''}`} />
+            {machineName(m.name)}
+          </button>
+        ))}
+      </div>
+      <div className="db-log-body" role="log" aria-live="off">
+        {quiet ? <div className="db-quiet">{quiet}</div> : lines === null && <div className="db-quiet">Reading…</div>}
+        {lines?.map((l, i) => (
+          <div key={i} className={`db-log-line ${l.level}`}>
+            <span className="num">{new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+            <span>{l.text}</span>
+          </div>
+        ))}
+      </div>
+      <p className="db-quiet">Read only. Secrets in a line show masked.</p>
+    </section>
+  )
+}
+
+// ---- page ----
+export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
+  const machines = useStore((d) => d.machines)
+  const sessions = useStore((d) => d.sessions)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(id)
+  }, [])
+  const live = useMachineLive(useFeature(MACHINE_LIVE_FEATURE))
+  const accounts = usePlans()
+  const [log, setLog] = useState<string | null>(null)
+  const [terminal, setTerminal] = useState<string | null>(null)
+  const logOf = log ?? machines.find((m) => m.online !== false)?.name ?? machines[0]?.name ?? null
+  const counts = useMemo(() => {
+    const list = Object.values(sessions)
+    return { waiting: list.filter((s) => s.state === 'waiting').length, failed: list.filter((s) => s.state === 'failed').length, busy: list.filter((s) => s.state === 'busy').length }
+  }, [sessions])
+  const online = machines.filter((m) => m.online !== false).length
+  const asks = counts.waiting ? `${counts.waiting} ${counts.waiting === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'
+  const sentence = counts.failed ? `${asks}, ${counts.failed} ${counts.failed === 1 ? 'run' : 'runs'} failed.` : `${asks}.`
+  const sub = `${counts.busy} ${counts.busy === 1 ? 'agent is' : 'agents are'} working on ${online} of ${machines.length} ${machines.length === 1 ? 'machine' : 'machines'}.`
+  return (
+    <div className="db">
+      <header className="db-hero">
+        <h2 className="db-sentence">
+          {sentence} <span className="db-sentence-sub">{sub}</span>
+        </h2>
+        <div className="db-tiles">
+          <Tile tone={counts.waiting ? 'accent' : 'idle'} value={counts.waiting} label="need you" />
+          <Tile tone={counts.failed ? 'bad' : 'idle'} value={counts.failed} label="failed" />
+          <Tile tone="busy" value={counts.busy} label="running" />
+          {accounts && accounts.length > 0 && <Tile tone={accounts.some((a) => stateOf(a) === 'stopped' && a.active) ? 'warn' : 'ok'} value={accounts.filter((a) => stateOf(a) !== 'stopped').length} label={`of ${accounts.length} accounts with room`} />}
+        </div>
+      </header>
+      <Machines live={live} log={logOf} onLog={setLog} terminal={terminal} onTerminal={setTerminal} />
+      {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
+      <div className="db-columns">
+        <div className="db-main">
+          <OverviewBody onOpen={onOpen} />
+        </div>
+        <aside className="db-side">
+          <Accounts accounts={accounts} now={now} onOpen={onOpen} />
+          <Log machine={logOf} onMachine={setLog} />
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+function Tile({ value, label, tone }: { value: number; label: string; tone: string }) {
+  return (
+    <div className={`db-tile ${tone}`}>
+      <b className="num">{value}</b>
+      <span>{label}</span>
+    </div>
+  )
+}

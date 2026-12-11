@@ -43,9 +43,14 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   `from` and `text` are ignored. A message not in the thread is not linked. Otherwise `from`
   (`kind` `person` with `userId`, `agent`, `routine` or `button`; `name`) and `text`. Text is masked
   like a board and cut to 160 characters; names and reasons to 80. The first 50 items are kept; the
-  count covers all.
+  count covers all. A merged item lists what went into it, in order, as `parts`, each
+  `{id, messageId?, from?, text?, queuedAt}` read as an item is; part ids must differ within their
+  item. The first 50 parts of an item are kept, and at most 200 in the whole list: parts past that
+  are cut, in order.
 - `left`: how each item that went since the last report went: `delivered`, `removed` or `dropped`
-  (lost, as in a restart), with the fork's new `thread` for a delivered fork. `messageId` may be given
+  (lost, as in a restart), with the fork's new `thread` for a delivered fork, and `mergedInto` (the
+  merged item's id) for one delivered as a part of a merged item: its message keeps
+  `delivery_merged: true` and says "Merged". `messageId` may be given
   for a message that never was in a list. Kept on the message as `delivery_outcome` and
   `fork_thread`, only for a message sent with a delivery in this thread. A message that left with no
   outcome has none: the app says it is not known whether it ran.

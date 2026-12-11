@@ -16,6 +16,17 @@ test('typescript: keywords, strings, numbers, calls and comments get their class
   expect(out).toContain('<span class="tk-com">// note</span>')
 })
 
+test('shell: the command word is coloured, as Discord colours a shell line; flags and arguments stay plain', () => {
+  const out = html('bash', 'opencode /srv/projects --session ses_example')
+  expect(out).toBe('<span class="tk-fn">opencode</span> /srv/projects --session ses_example')
+  const piped = html('sh', 'cat notes.txt | grep -i todo && ./run.sh --fast; FOO=1 node x.js # later\n$ npm install "left pad"\necho $(date +%s)')
+  for (const word of ['cat', 'grep', './run.sh', 'npm', 'date']) expect(piped, word).toContain(`<span class="tk-fn">${word}</span>`)
+  expect(piped).toContain('<span class="tk-kw">echo</span>')
+  expect(piped).toContain('<span class="tk-com"># later</span>')
+  expect(piped).toContain('<span class="tk-str">&quot;left pad&quot;</span>')
+  for (const plain of ['notes.txt', '-i', 'todo', '--fast', 'FOO', 'install']) expect(piped, plain).not.toMatch(new RegExp(`<span class="tk-(fn|attr)">${plain.replace(/[.-]/g, '\\$&')}</span>`))
+})
+
 test('diff and ansi blocks colour like Discord', () => {
   expect(html('diff', '+added\n-removed\n context')).toMatch(/diff-add">\+added[\s\S]*diff-del">-removed/)
   expect(html('ansi', '\u001b[31mred\u001b[0m plain')).toContain('color:#dc322f')

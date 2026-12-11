@@ -1,0 +1,191 @@
+/* Light: Discord's light colour scheme, 1:1. Every value is measured from Discord's own colour
+   tokens for this theme (the parity tables), not remembered. The tokens are those of the OG theme,
+   in the same order; only their values change. Vocorum's own signals keep their meaning: working
+   stays pink, waiting takes the brand blurple. */
+:root[data-theme='light'] {
+  /* The browser bar and the installed app's title colour: the frame's (--bg-0). */
+  --theme-color: #f3f3f4;
+  /* Surfaces: the frame (rail, list, title bar), the chat, raised cards and popouts. */
+  --bg-0: #f3f3f4;
+  --bg-1: #f3f3f4;
+  --bg-2: #fbfbfb;
+  --bg-3: #ffffff;
+  --bg-4: #ffffff;
+  --sheet: #ffffff;
+  --group: #fbfbfb;
+  --group-line: #ceced2;
+  /* A voice message's pill as Discord draws it: #efeff0 with a #d6d6d9 edge, the speed key #e4e4e6. */
+  --voice-pill: #efeff0;
+  --voice-pill-line: #d6d6d9;
+  --voice-key: #e4e4e6;
+  /* State fills over any surface: list hover #e8e8ea and selected #dddde0 on #f3f3f4,
+     message and member hover #efeff0 on #fbfbfb, menu hover #f2f2f3 on #ffffff. */
+  --fill-hover: rgb(151 151 159 / 0.122);
+  --fill-selected: rgb(151 151 159 / 0.239);
+  --fill-press: rgb(151 151 159 / 0.161);
+  --fill-control-hover: rgb(151 151 159 / 0.161);
+  --fill-control-press: rgb(151 151 159 / 0.239);
+  --fill-menu-hover: rgb(151 151 159 / 0.122);
+  --fill-row-hover: rgb(151 151 159 / 0.122);
+  /* Rules: the frame #d9d9dc, chat-side rules #dfdfe1, cards #e2e2e4, menus #e2e2e4. */
+  --line: #d9d9dc;
+  --line-strong: #dfdfe1;
+  --line-card: #e2e2e4;
+  --line-raised: #e2e2e4;
+  --spine: #c5c6ca;
+  /* Text: strong #28282d, body #2e2e34, icons and quotes #595a63, secondary #6c6d76,
+     muted #666770 (channel names, categories), timestamps #70717a. */
+  --text-strong: #28282d;
+  --text: #2e2e34;
+  --text-muted: #595a63;
+  --text-faint: #6c6d76;
+  --text-quiet: #666770;
+  --danger-text: #b92733;
+  /* Brand and signals. */
+  --accent: #5865f2;
+  --accent-rgb: 88 101 242;
+  --accent-ink: #ffffff;
+  --on-accent: #ffffff;
+  --on-ok: #ffffff;
+  --busy: var(--pink);
+  --busy-rgb: 255 46 136;
+  --link: #006dd4;
+  --ok: #01783e;
+  --success-button: #008545;
+  --success-ring: #0c8950;
+  --danger: #d22d39;
+  --danger-fill: #d22d39;
+  --warn: #faaa00;
+  /* Role colours Discord gives their own value (Vocorum derives these from the tokens above). */
+  --frame-line: #d9d9dc;
+  --rail-active-ink: #ffffff;
+  --selected-thread-text: var(--text-strong);
+  --menu-bg: #ffffff;
+  --float-bg: #ffffff;
+  --float-well: #fbfbfb;
+  --float-line: #e2e2e4;
+  --popout-line: #eaeaec;
+  --tip-text: #2e2e34;
+  --toolbar-line: #dfdfe1;
+  --card-surface: #ffffff;
+  --card-surface-line: #e2e2e4;
+  --panel-bg: #fbfbfb;
+  --panel-line: #e7e7e9;
+  --panel-sub: #6c6d76;
+  --composer-bg: #ffffff;
+  --composer-line: #eaeaec;
+  --composer-focus-line: #e2e2e4;
+  --composer-placeholder: #80848e;
+  --search-bg: #f6f6f6;
+  --search-line: #d0d0d3;
+  --search-text: #696a73;
+  --select-bg: #f6f6f6;
+  --select-line: #d0d0d3;
+  --switcher-field-bg: #fafafa;
+  --switcher-field-line: #d2d2d6;
+  --time-text: #70717a;
+  --members-head: #666770;
+  --code-bg: #f5f5fb;
+  --code-line: #cfcfd6;
+  --quote-bar: #c5c6ca;
+  --mention-bg: rgb(var(--accent-rgb) / 0.239);
+  --mention-text: #2e3c88;
+  --mention-hover-bg: var(--accent);
+  --mention-hover-text: var(--accent-ink);
+  --needs-bg: rgb(248 163 0 / 0.0784);
+  --needs-bar: #945300;
+  --mentioned-bg: rgb(248 163 0 / 0.0784);
+  --mentioned-bar: #af7615;
+  --highlight-bg: rgb(88 101 242 / 0.161);
+  --new-line: #d22d39;
+  --pill-bg: #ffffff;
+  --pill-line: #d5d5d9;
+  --thread-count: #006dd4;
+  --button-fill: rgb(151 151 159 / 0.122);
+  --settings-bg: #fbfbfb;
+  --settings-rule: #c7c7cb;
+  --settings-nav-rule: #d9d9dc;
+  --settings-side: #fbfbfb;
+  --field-bg: #f6f6f6;
+  --field-line: #d0d0d3;
+  --switch-off: #f6f6f6;
+  --switch-line: #cfcfcf;
+  --scrollbar: #8b8c94;
+  --scrollbar-active: #8f9097;
+  --radio-ring: #595a63;
+  /* An overlay's colour over any surface, drawn at an alpha or mixed in: black darkens a light theme
+     by the step white lightens a dark one. */
+  /* The terminal's 16 colours (Terminal.tsx), dark enough to read on Light's code background: black,
+     red, green, yellow, blue, magenta, cyan, white, then bright. Taken from Light's own text, status
+     and warning colours where it has one. */
+  --ansi-0: #2e2e34;
+  --ansi-1: #d22d39;
+  --ansi-2: #008545;
+  --ansi-3: #945300;
+  --ansi-4: #4752c4;
+  --ansi-5: #9a3fc4;
+  --ansi-6: #0f7a72;
+  --ansi-7: #70717a;
+  --ansi-8: #595a63;
+  --ansi-9: #e8484f;
+  --ansi-10: #0c8950;
+  --ansi-11: #af7615;
+  --ansi-12: #5865f2;
+  --ansi-13: #b24fd6;
+  --ansi-14: #118f88;
+  --ansi-15: #9a9ba3;
+  --tint-rgb: 0 0 0;
+  /* A code block's hovered copy button, one solid step down; a hidden spoiler's bar and its hover
+     (Discord's values for this theme). */
+  --raised-hover: #e4e4e6;
+  --spoiler-bg: #8f9097;
+  --spoiler-bg-hover: #70717a;
+  /* The dim behind a dialog, a sheet and Settings: Discord's 52% in this theme (72% in its dark ones).
+     Words drawn on it stay light (the quick switcher's title). */
+  --scrim: rgb(0 0 0 / 0.522);
+  --on-scrim: #ffffff;
+  /* The shadow under floating surfaces: Discord's low and high shadows for this theme, 8% and 12% black. */
+  --shadow-float: 0 1px 4px rgb(0 0 0 / 0.08), 0 12px 36px rgb(0 0 0 / 0.12);
+  /* Controls, with Discord's values for this theme: a switch's knob when off is grey (white would not
+     show on the track); an unticked radio or checkbox has a 4% well; a plain button hovered and pressed
+     takes Discord's secondary button steps. The emoji picker's category icons are drawn darker, and a
+     letter avatar's disc is two fill steps under the chat so it shows on the chat, a card and the frame. */
+  --switch-knob: #62636d;
+  --radio-well: rgb(0 0 0 / 0.04);
+  --button-fill-hover: rgb(151 151 159 / 0.161);
+  --button-fill-press: rgb(151 151 159 / 0.239);
+  --emoji-rail-filter: grayscale(1) brightness(0.55);
+  --emoji-rail-opacity: 0.75;
+  --avatar-bg: #e4e4e6;
+  /* Text in the warning colour is Discord's warning text for this theme (#945300, 5.8:1 on the chat;
+     the amber itself is 1.9:1). Words on a green count badge are white (5.4:1; dark ink is 3.6:1). A text
+     file's preview sits on the code block's colour. */
+  --warn-text: #945300;
+  --ok-ink: #ffffff;
+  --text-file-bg: var(--code-bg);
+  /* Code colours: Discord's highlight colours for this theme, role by role (keyword, string, number,
+     comment, title for functions, type, property, tag, attribute, a diff's addition and deletion with their
+     tints). Literals take its builtin colour: Discord leaves them plain, ours are coloured. */
+  --code-kw: #7a111e;
+  --code-lit: #672d00;
+  --code-str: #00461f;
+  --code-num: #6d2400;
+  --code-com: #52535d;
+  --code-fn: #003d7a;
+  --code-type: #6f1258;
+  --code-prop: #00444e;
+  --code-tag: #6f1258;
+  --code-attr: #003d7a;
+  --code-add: #003f1b;
+  --code-add-bg: rgb(0 133 69 / 0.122);
+  --code-del: #6c0b19;
+  --code-del-bg: rgb(210 45 57 / 0.122);
+  /* A step line's colour by what the step does: the same four hues, darkened to 5:1 on the chat
+     (4.5:1 on a hovered row). */
+  --step-write: #2a7a5d;
+  --step-read: #045eff;
+  --step-web: #8e6606;
+  --step-agent: #d60064;
+  /* Native controls, scrollbars and form fields draw for a light page. */
+  color-scheme: light;
+}

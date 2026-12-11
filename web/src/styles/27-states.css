@@ -1,6 +1,8 @@
 /* ===== States. One spec per kind of control. ===== */
 :root {
   --t-fast: 120ms var(--ease-out);
+  /* Discord's colour change on a mention pill. */
+  --t-snap: 50ms var(--ease-out);
   --t-move: 220ms var(--ease-out);
 }
 /* A finger has no hover: a pressed row or button takes its colour at once, as in Discord's phone
@@ -10,6 +12,7 @@
 @media (hover: none) {
   :root {
     --t-fast: 0s;
+    --t-snap: 0s;
   }
 }
 /* Icon button: 32px, 8px corners; hover fill, pressed/open stronger, open panel = bright glyph. */
@@ -121,12 +124,12 @@
 @media (hover: hover) {
   .thread-card:hover,
   :is(.side-panel, .threads-modal) .thread-row:hover {
-    background: color-mix(in srgb, var(--bg-3), #fff 6%);
+    background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 6%);
   }
 }
 .thread-card:active,
 :is(.side-panel, .threads-modal) .thread-row:active {
-  background: color-mix(in srgb, var(--bg-3), #fff 10%);
+  background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 10%);
 }
 /* Menu items: hover and keyboard focus look the same; icons follow the label. */
 .sheet-item,
@@ -182,7 +185,7 @@
 }
 @media (hover: hover) {
   .search:hover {
-    border-color: color-mix(in srgb, var(--line-raised), #fff 12%);
+    border-color: color-mix(in srgb, var(--line-raised), rgb(var(--tint-rgb)) 12%);
   }
 }
 .search:focus-within {
@@ -193,7 +196,7 @@
   --backdrop: var(--bg-2);
 }
 /* Buttons: one height (32), 12px sides, Discord's 14/18 medium label (semibold on a phone);
-   secondary is a white overlay (not a field); primary darkens. */
+   secondary is a translucent overlay (not a field); primary darkens. */
 .button {
   padding: 0 var(--button-pad);
   font: var(--button-font);
@@ -201,14 +204,14 @@
 }
 @media (hover: hover) {
   .button:hover:not(:disabled) {
-    background: rgb(255 255 255 / 0.14);
+    background: var(--button-fill-hover);
   }
   .button.primary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent), #000 12%);
   }
 }
 .button:active:not(:disabled) {
-  background: rgb(255 255 255 / 0.18);
+  background: var(--button-fill-press);
 }
 .button.primary:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent), #000 20%);
@@ -227,7 +230,7 @@
   height: 20px;
   border: 0;
   box-shadow: inset 0 0 0 1px var(--radio-ring, #63636b);
-  background: rgb(0 0 0 / 0.15);
+  background: var(--radio-well);
 }
 .sheet-item .sheet-radio.on {
   background: var(--accent);
@@ -243,7 +246,7 @@
   height: 20px;
   border-radius: var(--r-inline);
   box-shadow: inset 0 0 0 1px var(--radio-ring, #63636b);
-  background: rgb(0 0 0 / 0.15);
+  background: var(--radio-well);
   color: var(--accent-ink);
 }
 .sheet-item .sheet-check.on {
@@ -259,7 +262,7 @@
     opacity: 1;
   }
   .rail-item:hover:not(.active) .rail-guild {
-    background: color-mix(in srgb, var(--bg-3), #fff 8%);
+    background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 8%);
   }
   .rail-item:hover .rail-guild img {
     filter: brightness(1.08);

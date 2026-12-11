@@ -1,0 +1,83 @@
+// An iPad, as Discord's there: what a long press opens is a sheet card, centred and of a fixed
+// width with the page dimmed behind it, not a menu at the finger. It is the Sheet's own rule for
+// a sheet opened at a point on a touch tablet, so every long press has it: a channel's row (headed
+// by the server's picture and the channel's name), a thread's row, a message.
+
+import type { CDPSession, Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+let thread = ''
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const t = await f.demo.kimaki.threads.create({ name: 'Live deal board' })
+  await t.send('First note.')
+  thread = t.id
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+async function hold(p: Page, cdp: CDPSession, selector: string) {
+  const b = (await p.locator(selector).first().boundingBox())!
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }] })
+  await p.locator('.sheet-layer .sheet').waitFor()
+  await p.waitForTimeout(100)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await p.waitForTimeout(500)
+}
+// The open sheet: whether it is the centred card, and where it stands.
+const card = (p: Page) => p.locator('.sheet-layer .sheet').evaluate((el) => {
+  const r = el.getBoundingClientRect(), layer = el.closest('.sheet-layer')!
+  return { card: layer.matches('.phone.tablet'), width: Math.round(r.width), centre: Math.round(r.left + r.width / 2), bottom: Math.round(r.bottom), dim: getComputedStyle(layer, '::before').backgroundColor !== 'rgba(0, 0, 0, 0)' }
+})
+
+for (const size of [{ width: 1376, height: 1032 }, { width: 834, height: 1210 }]) {
+  test.skipIf(!behaviour)(`iPad ${size.width}x${size.height}: a long press on a channel, a thread and a message each opens a centred sheet card`, async () => {
+    const p = await f.page(size, {}, { touch: true })
+    const cdp = await p.context().newCDPSession(p)
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.messages .message').first().waitFor()
+    const wide = Math.max(Math.round(size.width * 0.36), 420)
+    const shape = { card: true, width: wide, centre: size.width / 2, bottom: size.height, dim: true }
+    // A channel's row: the server's picture and the channel's name at its head, Threads among its rows.
+    await hold(p, cdp, `.sidebar [data-nav="${f.demo.kimaki.id}"]`)
+    const sheet = p.locator('.sheet-layer .sheet')
+    expect(await card(p)).toEqual(shape)
+    expect(await sheet.locator('.sheet-title').innerText()).toBe('#kimaki')
+    expect(await sheet.locator('.sheet-badge .sheet-guild').evaluate((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)] })).toEqual([48, 48])
+    expect(await sheet.getByRole('menuitem', { name: 'Threads' }).count()).toBe(1)
+    await p.keyboard.press('Escape')
+    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
+    // A thread's row.
+    await hold(p, cdp, `.sidebar [data-nav="${thread}"]`)
+    expect(await card(p)).toEqual(shape)
+    expect(await sheet.locator('.sheet-title').innerText()).toBe('Live deal board')
+    await p.keyboard.press('Escape')
+    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
+    // A message: the phone's sheet (its reactions first), centred.
+    await hold(p, cdp, '.messages .message .markdown')
+    expect(await card(p)).toMatchObject({ card: true, width: wide, centre: size.width / 2, dim: true })
+    expect(await sheet.locator('.sheet-lead .sheet-quick').count()).toBeGreaterThan(0)
+    // A menu dropped from a control stays a menu at the control (the header's options).
+    await p.keyboard.press('Escape')
+    await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
+    await p.locator('.chat-header .chat-title').tap()
+    await p.getByRole('button', { name: 'More options' }).tap()
+    await sheet.waitFor()
+    expect((await card(p)).card).toBe(false)
+    await p.context().close()
+  }, 60_000)
+}
+
+test.skipIf(!behaviour)('a computer: a right click on a channel is still a menu at the pointer', async () => {
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator(`.sidebar [data-nav="${f.demo.kimaki.id}"]`).click({ button: 'right' })
+  await p.locator('.sheet-layer .sheet').waitFor()
+  const at = await card(p)
+  expect(at.card).toBe(false)
+  expect(at.width).toBeLessThan(320)
+  await p.context().close()
+}, 60_000)

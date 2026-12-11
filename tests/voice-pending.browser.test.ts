@@ -1,8 +1,8 @@
 // A voice note shows in the chat the moment it is let go, as a typed message does: the sending
 // look, its waveform and length from the recording on this device, playable from it. It becomes
-// the hub's message when the send completes. A send that fails takes the row away and leaves
-// the unsent note in the message box with Retry, as before. The hub's conversion is slowed here
-// by holding the upload.
+// the hub's message when the send completes. A send the hub refuses leaves the row where it
+// is, failed, with Retry, as a typed message's. The hub's conversion is slowed here by holding
+// the upload.
 //
 // PENDING_DIST  another build's web/dist, drawn with the same steps for pairs (checks skipped)
 // PENDING_SHOTS a folder for stills: <stage>-<view>.png, a second after letting go
@@ -171,7 +171,7 @@ test.skipIf(!ready)('let go: the note shows at once as sending, plays from this 
   }
 }, 180_000)
 
-test.skipIf(!ready || !checks)('a send that fails: the sending row goes, the unsent note waits in the box with Retry, and Retry shows it sending again', async () => {
+test.skipIf(!ready || !checks)('a send that fails: the note stays in the chat, failed, with Retry, and Retry shows it sending again', async () => {
   for (const view of ['phone', 'desktop'] as const) {
     const { context, page, record } = await open(view)
     try {
@@ -180,15 +180,19 @@ test.skipIf(!ready || !checks)('a send that fails: the sending row goes, the uns
       await record()
       await sending(page).waitFor()
       hold.release()
-      const draft = page.getByRole('group', { name: 'Voice recording' })
-      await draft.getByText('Unsent voice note', { exact: true }).waitFor(SLOW)
+      // Refused: it stays where it was sent, failed, and the box holds nothing.
+      const failed = page.locator('.message.unsent'), draft = page.getByRole('group', { name: 'Voice recording' })
+      await failed.locator('.send-failed').waitFor(SLOW)
       await sending(page).waitFor({ state: 'detached' })
-      expect(await rows(page).count()).toBe(before)
+      expect([await rows(page).count(), await draft.count()]).toEqual([before + 1, 0])
       if (shots) await page.screenshot({ path: path.join(shots, `${stage}-failed-${view}.png`), animations: 'disabled' })
-      // Retry: sending again in the chat, the box free while it goes.
+      // Retry (in the row's sheet on a phone): sending again in the chat.
       await page.unroute('**/client/uploads')
       const again = await holdUploads(page)
-      await draft.getByRole('button', { name: 'Retry', exact: true }).click()
+      if (view === 'phone') {
+        await failed.locator('.failed-mark').click()
+        await page.locator('.sheet-layer').getByText('Retry', { exact: true }).click()
+      } else await failed.getByRole('button', { name: 'Retry', exact: true }).click()
       await sending(page).waitFor()
       expect(await draft.count()).toBe(0)
       again.release()

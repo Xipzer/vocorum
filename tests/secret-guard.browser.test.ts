@@ -74,7 +74,9 @@ test.skipIf(!behaviour)('an edit held back gets the same bar, and Move to vault 
   const p = await chat()
   await box(p).fill('the deploy key goes here')
   await box(p).press('Enter')
-  const row = p.locator('.message', { hasText: 'the deploy key goes here' }).last()
+  // The hub's own row, not the one shown while it sends: Up edits the last message the hub has, so
+  // pressed before the answer it opens the message before this one.
+  const row = p.locator('.message:not(.sending)', { hasText: 'the deploy key goes here' }).last()
   await row.waitFor()
   await box(p).press('ArrowUp')
   const edit = p.locator('.edit-box textarea')

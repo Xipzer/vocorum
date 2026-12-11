@@ -143,6 +143,7 @@ async function openDrawer(p: Page, phone = false) {
   await p.locator('.chat-title', { hasText: HUB }).first().waitFor()
   if (phone) {
     await p.locator('.chat-header .chat-title').tap()
+    await p.getByRole('button', { name: 'More options' }).tap()
     await p.locator('.sheet-item', { hasText: 'Linked sessions' }).tap()
   } else {
     const button = p.getByRole('button', { name: /^Linked sessions: [1-9]/ })

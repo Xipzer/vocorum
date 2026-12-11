@@ -7,7 +7,7 @@
 :is(.side-panel, .threads-modal) .panel-thread[data-edge='unread']::before { background: var(--text-strong); }
 /* Only a working edge breathes. */
 @media (prefers-reduced-motion: no-preference) {
-  :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; }
+  :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation: thread-edge-breathe 2.4s ease-in-out infinite; animation-play-state: var(--ambient, running); }
   [data-lowfps] :is(.side-panel, .threads-modal) .panel-thread[data-edge='busy']::before { animation-timing-function: steps(6); }
 }
 @keyframes thread-edge-breathe {
@@ -45,9 +45,9 @@
 .side-panel .create-thread > span { flex: 1; min-width: 0; }
 .side-panel .create-thread > svg:last-child { color: var(--text-muted); }
 @media (hover: hover) {
-  .side-panel .create-thread:hover { background: color-mix(in srgb, var(--bg-3), #fff 6%); }
+  .side-panel .create-thread:hover { background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 6%); }
 }
-.side-panel .create-thread:active { background: color-mix(in srgb, var(--bg-3), #fff 10%); }
+.side-panel .create-thread:active { background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 10%); }
 .side-panel .create-thread:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .panel-head .panel-action { display: none; }
 /* Phones: the close X at the left, the title centred, + at the right, as in Discord's Threads. */

@@ -1,4 +1,4 @@
-// Overview and Mentions cover every server, so they sit on the rail between the line under
+// The Dashboard and Mentions cover every server, so they sit on the rail between the line under
 // Direct messages and a second line above the servers, not at the top of one server's channel
 // list. Scheduled, which asks nothing of him, is a button in the user panel beside Services. Mentions lists every server's, each marked with its server, with a
 // chooser to narrow it to one.
@@ -51,23 +51,23 @@ const entry = (p: Page, name: string) => rail(p).locator(`.rail-global[aria-labe
 // What the rail shows, top to bottom: each icon's name, and the line as "|".
 const order = (p: Page) => rail(p).evaluate((el) => [...el.children].map((c) => (c.classList.contains('rail-line') ? '|' : (c.getAttribute('aria-label') ?? '').split(',')[0])))
 
-test.skipIf(!behaviour)('the rail: Direct messages, a line, Overview, Mentions, a line, then the servers; Scheduled in the user panel', async () => {
+test.skipIf(!behaviour)('the rail: Direct messages, a line, Dashboard, Mentions, a line, then the servers; Scheduled in the user panel', async () => {
   const p = await open()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.user-panel > .scheduled-button').locator('.count-badge').waitFor()
   // Two lines: main's under Direct messages, and the new one between the global entries and the servers.
   const names = await order(p)
-  expect(names.slice(0, 5)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', '|'])
+  expect(names.slice(0, 5)).toEqual(['Direct messages', '|', 'Dashboard', 'Mentions', '|'])
   expect(names.slice(5)).toEqual([f.hub.options.config.guildName, 'Friends'])
   // The counts stay on the icons: three need him (the demo's own question and two more), a
   // mention in each server, two routines (grey).
-  await expect.poll(() => entry(p, 'Overview').locator('.rail-badge').textContent()).toBe('3')
+  await expect.poll(() => entry(p, 'Dashboard').locator('.rail-badge').textContent()).toBe('3')
   await expect.poll(() => entry(p, 'Mentions').locator('.rail-badge').textContent()).toBe('2')
-  expect(await entry(p, 'Overview').getAttribute('aria-label')).toBe('Overview, 3 need you')
+  expect(await entry(p, 'Dashboard').getAttribute('aria-label')).toBe('Dashboard, 3 need you')
   expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').textContent()).toBe('2')
   expect(await p.locator('.user-panel > .scheduled-button').locator('.count-badge').getAttribute('class')).toContain('quiet')
   // Gone from the channel list, which now starts with the server's own rows.
-  for (const name of ['Overview', 'Mentions', 'Scheduled']) expect(await p.locator('.channel-list .channel-name', { hasText: new RegExp(`^${name}$`) }).count()).toBe(0)
+  for (const name of ['Dashboard', 'Mentions', 'Scheduled']) expect(await p.locator('.channel-list .channel-name', { hasText: new RegExp(`^${name}$`) }).count()).toBe(0)
   const gap = await p.locator('.channel-list').evaluate((list) => (list.querySelector('.category, .channel') as HTMLElement).getBoundingClientRect().top - list.getBoundingClientRect().top)
   expect(gap).toBeLessThan(8)
   await p.context().close()
@@ -78,9 +78,9 @@ test.skipIf(!behaviour)('rail entries: their routes, the selected pill, the shor
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   const active = () => rail(p).locator('.rail-item.active').getAttribute('aria-label')
   await expect.poll(active).toMatch(new RegExp(`^${f.hub.options.config.guildName}`))
-  await entry(p, 'Overview').click()
+  await entry(p, 'Dashboard').click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/overview')
-  await expect.poll(active).toMatch(/^Overview/)
+  await expect.poll(active).toMatch(/^Dashboard/)
   expect(await rail(p).locator('.rail-item.active').count()).toBe(1)
   await entry(p, 'Mentions').click()
   await expect.poll(() => p.evaluate(() => location.hash)).toBe('#/inbox')
@@ -92,7 +92,7 @@ test.skipIf(!behaviour)('rail entries: their routes, the selected pill, the shor
   await expect.poll(active).toMatch(/^Mentions/)
   // A link straight to a route picks its icon.
   await f.go(p, '#/overview')
-  await expect.poll(active).toMatch(/^Overview/)
+  await expect.poll(active).toMatch(/^Dashboard/)
   // Ctrl+I still opens the inbox; Ctrl+Alt+Down still walks the servers only.
   await p.keyboard.press('Control+i')
   await p.locator('.panel-title', { hasText: 'Inbox' }).waitFor()
@@ -129,7 +129,7 @@ test.skipIf(!behaviour)('phone: the same entries, in the same order, on the draw
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header .icon-button.menu').click()
   await p.locator('.user-panel > .scheduled-button').waitFor()
-  expect((await order(p)).slice(0, 5)).toEqual(['Direct messages', '|', 'Overview', 'Mentions', '|'])
+  expect((await order(p)).slice(0, 5)).toEqual(['Direct messages', '|', 'Dashboard', 'Mentions', '|'])
   await entry(p, 'Mentions').click()
   await p.locator('.chat-title', { hasText: 'Mentions' }).waitFor()
   await expect.poll(() => p.locator('.sidebar.open').count()).toBe(0)

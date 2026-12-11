@@ -223,6 +223,7 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-history')!).paddingBottom)).toBe(`${16 + LIFT}px`)
   // A sheet opened with the keyboard still up lies above it, and comes down with it.
   await page.locator('.chat-header .chat-title').tap()
+  await page.getByRole('button', { name: 'More options' }).tap()
   const sheet = page.locator('.sheet-layer.phone > .sheet')
   await sheet.waitFor()
   await settle(page)
@@ -279,14 +280,15 @@ test.skipIf(!ready)('overlay: the box\'s move is dated from when the app says it
   await page.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('overlay: a close the page starts itself (a sheet opening) sets the box off first, and lets go of the box two frames later', async () => {
+test.skipIf(!ready)('overlay: a close the page starts itself (the channel\'s page opening) sets the box off first, and lets go of the box two frames later', async () => {
   const page = await open(['keyboard', 'keyboard-overlay'])
   await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
   await atEnd(page)
   await page.locator('.composer textarea').tap()
   await overlay(page, true)
   await settle(page)
-  // A sheet opens over the chat (the header's options): the page drops the keyboard (layers.ts).
+  // The channel's page opens over the chat (a tap on its name): the page drops the keyboard, asked
+  // by the panel's layer (layers.ts) and again by the app's views (App.tsx), for the one change.
   // Per frame from the tap: is the box's move running, and does the box still have the focus?
   await page.evaluate(() => {
     const w = window as unknown as { seen?: Promise<Array<[boolean, boolean]>> }
@@ -387,17 +389,17 @@ const sheetState = (page: Page) => page.evaluate(() => {
 // Each frame until nothing moves: where the box's bottom is and what layout says.
 const watched = (page: Page, act: () => Promise<unknown>) => (async () => {
   await page.evaluate(() => {
-    const w = window as unknown as { rows: Array<{ box: number; layout: string }>; watching: boolean }
+    const w = window as unknown as { rows: Array<{ box: number; layout: string; drawer: number | null }>; watching: boolean }
     w.rows = []; w.watching = true
     const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
-    const tick = () => { w.rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' ') }); if (w.watching) requestAnimationFrame(tick) }
+    const tick = () => { w.rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' '), drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top ?? null }); if (w.watching) requestAnimationFrame(tick) }
     requestAnimationFrame(tick)
   })
   await act()
   await page.waitForTimeout(80)
   await settle(page)
   await page.waitForTimeout(80)
-  return page.evaluate(() => { const w = window as unknown as { rows: Array<{ box: number; layout: string }>; watching: boolean }; w.watching = false; return w.rows })
+  return page.evaluate(() => { const w = window as unknown as { rows: Array<{ box: number; layout: string; drawer: number | null }>; watching: boolean }; w.watching = false; return w.rows })
 })()
 
 test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the box still, and with no keyboard rises and goes with the box, nothing laid out', async () => {
@@ -443,11 +445,15 @@ test.skipIf(!ready)('overlay: the + sheet takes the keyboard\'s place with the b
     await page.locator('.icon-button.attach').tap()
     await page.locator('.attach-sheet').waitFor()
     const timing = await page.evaluate(() => document.getAnimations().filter((a) => a.id === 'kb-move').map((a) => { const t = (a.effect as KeyframeEffect).getTiming(); return `${t.duration} ${t.easing}` }))
-    expect(new Set(timing)).toEqual(new Set(['250 cubic-bezier(0.32, 0.72, 0, 1)']))
+    expect(new Set(timing)).toEqual(new Set(['440 cubic-bezier(0.3, 0.5, 0.1, 1)']))
   })
   expect(Math.round(rise.at(-1)!.box)).toBe(up)
   expect(rise.some((r) => r.box < rest - 20 && r.box > up + 20), 'frames with the box on its way up').toBe(true)
   for (let i = 1; i < rise.length; i++) expect(rise[i]!.box).toBeLessThanOrEqual(rise[i - 1]!.box + 0.5)
+  // The photo drawer rises to its half height and never past it: drawn before its half was known
+  // it once stood at its full height and slid down to half as it opened (his 7 Dec item 6).
+  const half = rise.at(-1)!.drawer!
+  for (const r of rise) if (r.drawer !== null) expect(r.drawer, 'the drawer above its half height').toBeGreaterThanOrEqual(half - 0.5)
   // The footer and the list keep their sizes all the way: the room at the list's end is traded once, at the end.
   expect(new Set(rise.map((r) => r.layout.split(' ').slice(1).join(' '))).size).toBe(1)
   now = await sheetState(page)

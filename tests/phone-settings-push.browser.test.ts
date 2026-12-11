@@ -43,10 +43,10 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.locator('.settings-phone-row', { hasText: /^Appearance$/ }).tap()
   await p.locator(page).waitFor()
   await hold(p)
-  const nav = 'cubic-bezier(0.32, 0.72, 0, 1)'
+  const nav = 'cubic-bezier(0.25, 0, 0.3, 1)'
   expect(await moves(p)).toEqual([
-    { name: 'settings-list-under', ms: 350, ease: nav, props: 'filter transform visibility' },
-    { name: 'settings-page-in', ms: 350, ease: nav, props: 'transform' },
+    { name: 'settings-list-under', ms: 180, ease: nav, props: 'filter transform visibility' },
+    { name: 'settings-page-in', ms: 180, ease: nav, props: 'transform' },
   ])
   // At its start the page stands wholly off the right edge and the list is where it was.
   await run(p, 0)
@@ -72,8 +72,8 @@ test.skipIf(!ready)('a section is pushed in from the right over the list, and Ba
   await p.locator(`${page}.off`).waitFor()
   await hold(p)
   expect(await moves(p)).toEqual([
-    { name: 'settings-list-back', ms: 350, ease: nav, props: 'filter transform' },
-    { name: 'settings-page-out', ms: 350, ease: nav, props: 'transform' },
+    { name: 'settings-list-back', ms: 180, ease: nav, props: 'filter transform' },
+    { name: 'settings-page-out', ms: 180, ease: nav, props: 'transform' },
   ])
   // The page going off still shows what it showed, out of reach; the list is back in reach.
   await run(p, 0.5)

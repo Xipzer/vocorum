@@ -68,7 +68,9 @@ check('the bot defers, the thinking message shows, and the edit lands in the sam
   const interaction = await run(p, 'report')
   const thinking = p.locator('.message', { has: p.locator('.thinking') })
   await thinking.getByText(/is thinking…$/).waitFor()
-  await expect.poll(() => thinking.locator('.used-command').innerText()).toBe('/report')
+  // Discord's: the name without its slash, the slash in the tooltip.
+  await expect.poll(() => thinking.locator('.used-command').innerText()).toBe('report')
+  expect(await thinking.locator('.used-command').getAttribute('title')).toBe('/report')
   const id = await thinking.getAttribute('id')
   // The thinking message is the status; the composer's command receipt goes.
   await expect.poll(() => p.locator('.command-receipt').count()).toBe(0)
@@ -78,6 +80,23 @@ check('the bot defers, the thinking message shows, and the edit lands in the sam
   expect(await row.locator('.thinking').count()).toBe(0)
   expect(await row.locator('.edited-tail').count()).toBe(0)
   expect(await p.locator('.thinking').count()).toBe(0)
+  // The command in the "used" line is Discord's pill: the app commands glyph (10, 2 before the name),
+  // the mention pill's tint, solid on hover, the slash in the tooltip. Both themes.
+  const pill = row.locator('.used-command')
+  for (const theme of ['vocorum', 'dark']) {
+    await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)
+    await p.mouse.move(5, 5)
+    await p.waitForTimeout(250)
+    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { rest: read('--mention-bg'), hover: read('--mention-hover-bg'), ink: read('--mention-text'), hoverInk: read('--mention-hover-text') }; e.remove(); return out })
+    const look = () => pill.evaluate((el) => { const s = getComputedStyle(el); const g = el.querySelector('svg')!; return { bg: s.backgroundColor, ink: s.color, pad: [s.paddingLeft, s.paddingRight], radius: s.borderTopLeftRadius, glyph: [g.getBoundingClientRect().width, g.getBoundingClientRect().height, getComputedStyle(g).marginRight], first: el.firstElementChild === g } })
+    expect(await look(), theme).toEqual({ bg: want.rest, ink: want.ink, pad: ['2px', '2px'], radius: '3px', glyph: [10, 10, '2px'], first: true })
+    if (process.env['USED_SHOTS']) await row.locator('.reply-preview').screenshot({ path: `${process.env['USED_SHOTS']}/used-${theme}-rest.png` })
+    await pill.hover()
+    await p.locator('.tip', { hasText: '/report' }).waitFor()
+    await expect.poll(async () => { const l = await look(); return [l.bg, l.ink] }, { message: theme }).toEqual([want.hover, want.hoverInk])
+    if (process.env['USED_SHOTS']) { const b = (await row.locator('.reply-preview').boundingBox())!; await p.screenshot({ path: `${process.env['USED_SHOTS']}/used-${theme}-hover.png`, clip: { x: b.x, y: b.y - 44, width: b.width, height: b.height + 48 } }) }
+  }
+  await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
   await p.context().close()
 }, 45_000)
 
@@ -89,10 +108,29 @@ check('a private deferral shows only to the caller, and the first follow-up repl
   const id = await thinking.getAttribute('id')
   const shared = (await owner.json<{ messages: Array<{ flags?: number }> }>(`/client/channels/${channel}/messages`)).messages
   expect(shared.some((m) => (m.flags ?? 0) & MessageFlags.Loading)).toBe(false)
-  await interaction.followUp('The code is 4471')
+  await interaction.followUp('The code is 4471\n```bash\nopencode /srv/projects --session ses_example\n```')
   await p.locator(`#${id}`).getByText('The code is 4471', { exact: true }).waitFor()
   expect(await p.locator(`#${id} .edited-tail`).count()).toBe(0)
   expect(await p.locator('.thinking').count()).toBe(0)
+  // A reply only he can see, as Discord's: the accent's faint tint behind the row, Dismiss message
+  // in the link colour, the shell line's command word coloured, and the copy button's box in the
+  // code block's own colour (tinted with the accent), not grey. Both themes.
+  const mine = p.locator(`#${id}`)
+  for (const theme of ['vocorum', 'dark']) {
+    await p.evaluate((t) => { if (t === 'vocorum') delete document.documentElement.dataset['theme']; else document.documentElement.dataset['theme'] = t }, theme)
+    await mine.locator('.codeblock').hover()
+    await p.waitForTimeout(300)
+    const want = await p.evaluate(() => { const e = document.createElement('i'); document.body.append(e); const read = (v: string) => { e.style.background = `var(${v})`; return getComputedStyle(e).backgroundColor }; const out = { row: read('--private-reply-bg'), link: read('--link'), tool: read('--code-tool-bg'), line: read('--code-line, var(--line-raised)'), fn: read('--code-fn'), grey: read('--bg-4') }; e.remove(); return out })
+    const got = await mine.evaluate((el) => {
+      const copy = el.querySelector('.codeblock-copy')!
+      return { row: getComputedStyle(el).backgroundColor, link: getComputedStyle(el.querySelector('.ephemeral button')!).color, tool: getComputedStyle(copy).backgroundColor, line: getComputedStyle(copy).borderTopColor, fn: [el.querySelector('.codeblock .tk-fn')!.textContent, getComputedStyle(el.querySelector('.codeblock .tk-fn')!).color], attr: el.querySelectorAll('.codeblock .tk-attr').length, max: getComputedStyle(el.querySelector('.codeblock')!).maxWidth }
+    })
+    expect(got, theme).toEqual({ row: want.row, link: want.link, tool: want.tool, line: want.line, fn: ['opencode', want.fn], attr: 0, max: '1280px' })
+    expect(got.tool, theme).not.toBe(want.grey)
+    expect(got.row, theme).toMatch(/^(rgba\(.*, 0\.05\)|color\(srgb .* \/ 0\.05\))$/)
+    if (process.env['PRIVATE_SHOTS']) await mine.screenshot({ path: `${process.env['PRIVATE_SHOTS']}/private-${theme}.png` })
+  }
+  await p.evaluate(() => { delete document.documentElement.dataset['theme'] })
   await p.context().close()
 }, 45_000)
 

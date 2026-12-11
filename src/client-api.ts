@@ -59,6 +59,13 @@ const nonceOf = (value: unknown): string | null => {
   return text
 }
 
+// A message was asked to carry a file the hub does not hold whole: it has no row for it (the upload
+// never finished here), or fewer bytes on the disk than the row says. Nothing is posted. The app
+// reads the reason, uploads the file again from its own copy and sends once more (docs/never-lost.md).
+export class FileGone extends HttpError {
+  readonly reason = 'file-gone'
+}
+
 // In /client/state features: a send with a nonce and enforce_nonce happens once (postMessage).
 export const MESSAGE_NONCE_FEATURE = 'message-nonce'
 
@@ -234,6 +241,16 @@ export class ClientApi {
       // The person's other devices follow, in the order they were added.
       const visible = await this.hub.access.visibleChannels(v.userId)
       this.hub.events.send('FAVOURITES_UPDATE', { favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)) }, { userId: v.userId })
+      return send(204, undefined)
+    }
+    // Close DM and opening it again, the person's own (Discord's Close DM). Only a direct message.
+    if ((params = match('/client/closed-dms/:id', pathname)) && (method === 'PUT' || method === 'DELETE')) {
+      const channel = await this.channel(v, params['id']!)
+      if (channel.type !== 1 && channel.type !== 3) throw new HttpError(400, 'Only a direct message closes')
+      await this.hub.store.setDmClosed(v.userId, params['id']!, method === 'PUT')
+      // As in the state: only what the person can see, as FAVOURITES_UPDATE does.
+      const visible = await this.hub.access.visibleChannels(v.userId)
+      this.hub.events.send('CLOSED_DMS_UPDATE', { closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(v.userId)).filter(([id]) => visible.has(id))) }, { userId: v.userId })
       return send(204, undefined)
     }
     // Profile pictures stored with the hub (<hub dir>/media/avatar-<user id>.png), of people the viewer shares a guild with.
@@ -554,6 +571,7 @@ export class ClientApi {
       links: Object.fromEntries(Object.entries(await this.hub.sessions.links.counts()).filter(([id]) => visible.has(id))),
       sessionThreads: (await this.hub.sessions.links.whenReady(), Object.fromEntries(Object.entries(this.hub.sessions.links.sessionThreads()).filter(([, thread]) => visible.has(thread)))),
       favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)),
+      closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(v.userId)).filter(([id]) => visible.has(id))),
       // Threads this person left (hidden from their sidebar until they join again).
       left_threads: (await this.hub.store.leftThreads(v.userId)).filter((id) => visible.has(id)),
       presence: await this.hub.presence.snapshotFor(v.userId),
@@ -819,7 +837,7 @@ export class ClientApi {
     if (!after) rows.reverse()
     const hasMore = rows.length === limit
     if (!after && !hasMore && channel.starterMessageId && !rows.some((row) => row.id === channel.starterMessageId)) {
-      const starter = await this.prisma.message.findUnique({ where: { id: channel.starterMessageId } })
+      const starter = await this.starterOf(channel)
       if (starter) rows.unshift(starter)
     }
     return { messages: await this.toClient(v, rows, () => channel.guildId ?? undefined), hasMore, ...(!before && !after && { privateReplies: this.hub.twin.privateReplies?.list(v.userId, channelId) ?? [] }) }
@@ -838,9 +856,19 @@ export class ClientApi {
     // A thread's starter message lives in the parent channel.
     if (message.channelId !== channelId) {
       const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
-      if (thread?.starterMessageId !== messageId) throw new HttpError(404, 'Unknown message')
+      if (!thread || thread.starterMessageId !== messageId || !(await this.starterOf(thread))) throw new HttpError(404, 'Unknown message')
     }
     return message
+  }
+
+  // The message a thread was started from, in its parent, as Discord has it: one a thread can start
+  // from (THREAD_STARTERS). A mirrored thread is taken to share its starter's id; where that id is
+  // the parent's "started a thread" notice (type 18) the thread has no starter: the notice belongs
+  // to the parent and is not shown in the thread.
+  private async starterOf(thread: { starterMessageId: string | null; parentId: string | null }) {
+    if (!thread.starterMessageId) return null
+    const starter = await this.prisma.message.findUnique({ where: { id: thread.starterMessageId } })
+    return starter && starter.channelId === thread.parentId && THREAD_STARTERS.includes(starter.type) ? starter : null
   }
 
   // --- writes
@@ -948,7 +976,8 @@ export class ClientApi {
     const attachments: APIAttachment[] = []
     for (const id of ids) {
       const row = await this.hub.store.getAttachment(id)
-      if (!row || row.uploadedBy !== `device:${v.device.id}`) throw new HttpError(400, 'Unknown attachment')
+      if (!row || row.uploadedBy !== `device:${v.device.id}`) throw new FileGone(400, 'Unknown attachment')
+      if (!(await this.hub.attachments.whole(row))) throw new FileGone(409, 'A file of this message is not whole on the hub. Send it again.')
       const url = this.hub.attachments.url(row.id, row.filename)
       attachments.push({
         id: row.id,
