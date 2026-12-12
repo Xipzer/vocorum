@@ -1,6 +1,6 @@
 // Scheduled messages (once or on a UTC cron) and reminders, per person.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { Client, GatewayIntentBits, type Message, type TextChannel } from 'discord.js'
 import { nextCron, parseCron } from '../src/schedules.ts'
 import { TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
@@ -178,3 +178,33 @@ test('a repeat that runs late inside a repeated hour stays pending for the next 
   expect(after).toMatchObject({ status: 'pending', next_at: Date.parse('2027-10-31T02:00:00Z') })
   await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
 })
+
+test('the hub stops after a scheduled message was posted and before its schedule moved on: that time is posted once, and the next time once', async () => {
+  const s = await owner.json('/client/schedules', { method: 'POST', json: { kind: 'message', channel_id: general.id, content: 'hourly beat', cron: '0 * * * *' } })
+  const first = s.next_at as number
+  const posted = () => t.hub.twin.prisma.message.count({ where: { channelId: general.id, content: 'hourly beat' } })
+  // The stop: the message is in, the schedule still says this time is due.
+  const execute = t.hub.store.db.execute.bind(t.hub.store.db)
+  const stop = vi.spyOn(t.hub.store.db, 'execute').mockImplementation((async (statement: Parameters<typeof execute>[0]) => {
+    if (typeof statement === 'object' && statement.sql.startsWith('UPDATE schedules SET status')) {
+      stop.mockRestore()
+      throw new Error('the hub stops here')
+    }
+    return execute(statement)
+  }) as typeof execute)
+  await expect(t.hub.schedules.runDue(first)).rejects.toThrow('the hub stops here')
+  expect(await posted()).toBe(1)
+  // Back: the same due time is run again, and once more for good measure.
+  await t.hub.schedules.runDue(first)
+  await t.hub.schedules.runDue(first)
+  expect(await posted()).toBe(1)
+  const [after] = (await owner.json('/client/schedules')).schedules.filter((x: { id: string }) => x.id === s.id)
+  expect(after).toMatchObject({ status: 'pending', next_at: first + 3_600_000 })
+  // The next time is its own message.
+  await t.hub.schedules.runDue(first + 3_600_000)
+  expect(await posted()).toBe(2)
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  expect(seen.filter((m) => m.content === 'hourly beat')).toHaveLength(2)
+  await owner.json(`/client/schedules/${s.id}`, { method: 'DELETE' })
+})
+

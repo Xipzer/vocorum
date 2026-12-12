@@ -173,11 +173,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .file-card .file-size {
   color: var(--text-faint);
   font-size: var(--fs-meta);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .file-card .file-open {
   color: var(--link);
@@ -359,6 +361,7 @@
   white-space: nowrap;
   color: var(--text-strong);
   font-weight: var(--fw-medium);
+  min-width: 0;
 }
 .clicked-at {
   flex: none;

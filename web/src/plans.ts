@@ -152,13 +152,15 @@ export function usedLeft(l: PlanLimit): { used: string; left: string } {
   return { used: `${used}% used`, left: `${100 - used}% left` }
 }
 
+const limitName = (name: string) => name.replace(/^seven_day\b(?=_|$)|^seven_day_/i, 'Weekly ').replace(/^five_hour/i, '5-hour').replaceAll('_', ' ').trim()
+
 /** An account's state in a word or two; when it cannot be used, why and until or since when. */
 export function stateText(a: PlanAccount, now: number): string {
   if (a.status === 'limited') {
     const until = a.until && a.until > now ? ` until ${moment(a.until, now)}` : ''
     // One model refused: named, since the rest still works. Else the limit that did it, when known.
     if (a.limited_by?.model) return `${a.limited_by.model} limited${until}`
-    return `Limited${until}${a.limited_by?.limit ? ` · ${a.limited_by.limit}` : ''}`
+    return `Limited${until}${a.limited_by?.limit ? ` · ${limitName(a.limited_by.limit)}` : ''}`
   }
   if (a.status === 'credit') return a.since ? `Out of credit since ${moment(a.since, now)}` : 'Out of credit'
   if (a.status === 'login') return a.since ? `Signed out since ${moment(a.since, now)}` : 'Signed out'
@@ -172,7 +174,7 @@ export function stateText(a: PlanAccount, now: number): string {
 export function lastLimited(a: PlanAccount, now: number): string {
   const l = a.last_limited
   if (!l) return ''
-  const what = l.model ?? l.limit
+  const what = l.model ?? (l.limit && limitName(l.limit))
   return `last limited ${moment(l.at, now)}${l.ms ? `, ${span(l.ms)}` : ''}${what ? ` (${what})` : ''}`
 }
 
@@ -180,7 +182,10 @@ export function lastLimited(a: PlanAccount, now: number): string {
 export const balanceText = (b: NonNullable<PlanAccount['balance']>) => `${b.amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${b.unit ?? 'credits'}`
 
 /** The plan or key in a few words: "Claude Max", "Claude Agents key". */
-const plain = (a: PlanAccount) => `${a.provider} ${a.name}`
+const plain = (a: PlanAccount) => {
+  if (a.name === a.account || a.name === a.hint) return a.provider
+  return `${a.name} `.toLowerCase().startsWith(`${a.provider} `.toLowerCase()) ? a.name : `${a.provider} ${a.name}`
+}
 /** What an account is called in a sentence: its plan or key, or its login when two share those words. */
 export const called = (a: PlanAccount, all: PlanAccount[]) => (all.filter((b) => plain(b) === plain(a)).length > 1 && (a.account ?? a.hint) ? (a.account ?? a.hint)! : plain(a))
 /** The name on its row: the login it is signed in as, or the key's label. */

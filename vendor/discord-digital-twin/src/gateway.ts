@@ -33,14 +33,36 @@ import type {
 } from 'discord-api-types/v10'
 import type { DiscordVoiceServer } from './voice.js'
 
+// Closes sockets with a close frame (1001, going away) and resolves when each peer has answered or
+// graceMs has passed. A peer that is cut instead cannot tell a restart from a fault: an app that
+// resets its retry delay only on a clean close then waits its longest delay after every restart.
+export function closeGently(sockets: readonly WebSocket[], graceMs: number, reason = 'restarting'): Promise<void> {
+  const open = sockets.filter((ws) => ws.readyState === WebSocket.OPEN)
+  if (open.length === 0 || graceMs <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    let left = open.length
+    const timer = setTimeout(resolve, graceMs)
+    for (const ws of open) {
+      ws.once('close', () => {
+        if (--left > 0) return
+        clearTimeout(timer)
+        resolve()
+      })
+      ws.close(1001, reason)
+    }
+  })
+}
+
 interface ConnectedClient {
   ws: WebSocket
   sessionId: string
   sequence: number
+  // READY and the missed events were written to it: it is connected and gets the live stream.
   identified: boolean
   intents: number
   // Guilds this connection may see. null = all (the real bot token).
   guilds: ReadonlySet<string> | null
+  // Set once its Identify is accepted (it has proven who it is), before READY is sent.
   token: string | null
   // Live events that arrive while the READY sequence is sent; null once sent.
   held: Array<{ event: string; data: unknown }> | null
@@ -52,7 +74,14 @@ interface ConnectedClient {
   userId?: string
   // What the bot says it is doing (op 3: a custom status, else its activity name), and when it said so.
   activity?: { text: string | null; at: number }
+  // Obligations (`${id}:${revision}`) written to this connection: one is given to it once.
+  given: Set<string>
 }
+
+// A message's obligation, for the one client that owes the answer (obligations.ts).
+export type OwedTo = { to: (clientKey: string) => boolean; obligation: { id: string; revision: number } }
+// The most obligations one connection remembers having been given.
+const GIVEN_LIMIT = 5000
 
 // Result of authenticating a token: the guilds it may see, null = all guilds,
 // false = rejected.
@@ -75,7 +104,10 @@ const OFFLINE_EVENT_BUFFER_LIMIT = 200
 
 // Gateway limits for peers that have not proven who they are.
 const MAX_FRAME = 1 << 20
-const IDENTIFY_TIMEOUT_MS = 3_000
+// discord.js paces Identify per process: up to 5 s plus 0 to 1.5 s after its previous one
+// (SimpleIdentifyThrottler in @discordjs/ws), so a bot reconnecting after a restart may wait
+// about 6.5 s. Twice that leaves room on a busy machine.
+const IDENTIFY_TIMEOUT_MS = 15_000
 const MAX_PENDING = 32
 const MAX_PENDING_PER_ADDRESS = 8
 
@@ -128,6 +160,7 @@ export class DiscordGateway {
   private tokenKey: (token: string) => string
   private directAudience: ((channelId: string) => ReadonlySet<string> | null) | null
   private clientUser: ((token: string) => string | null) | null
+  private identifyTimeoutMs: number
 
   constructor({
     httpServer,
@@ -144,6 +177,7 @@ export class DiscordGateway {
     tokenKey,
     directAudience,
     clientUser,
+    identifyTimeoutMs = IDENTIFY_TIMEOUT_MS,
   }: {
     httpServer: http.Server
     port: number
@@ -165,7 +199,10 @@ export class DiscordGateway {
     directAudience?: (channelId: string) => ReadonlySet<string> | null
     // A client token that is its own bot user (null: the shared bot).
     clientUser?: (token: string) => string | null
+    // How long a connection may take to identify before it is closed (4003).
+    identifyTimeoutMs?: number
   }) {
+    this.identifyTimeoutMs = identifyTimeoutMs
     this.clientUser = clientUser ?? null
     this.tokenKey = tokenKey ?? ((token) => token)
     this.directAudience = directAudience ?? null
@@ -197,7 +234,7 @@ export class DiscordGateway {
           // not identified, so idle sockets cannot lock real bots out.
           // Loopback is shared by every local bot and tailscale serve, so it has no per-address share.
           const address = request.socket.remoteAddress ?? ''
-          const pending = this.clients.filter((c) => !c.identified)
+          const pending = this.clients.filter((c) => c.token === null)
           const loopback = address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
           const mine = loopback ? [] : pending.filter((c) => c.address === address)
           const victim = mine.length >= MAX_PENDING_PER_ADDRESS ? mine[0] : pending.length >= MAX_PENDING ? pending[0] : undefined
@@ -272,7 +309,8 @@ export class DiscordGateway {
   }
 
   // `only`: deliver to these client keys alone (an event that carries a credential for one client).
-  broadcast<T>(event: string, data: T, only?: ReadonlySet<string>): void {
+  // `shape`: what one client key is sent instead of `data` (observers always see `data`).
+  broadcast<T>(event: string, data: T, only?: ReadonlySet<string>, shape?: (clientKey: string) => T): void {
     this.notifyObservers(event, data)
     // gateway-proxy forwards guild events only to clients authorized for that guild.
     const guildId =
@@ -282,30 +320,31 @@ export class DiscordGateway {
     // No guild: a direct message channel's events go only to the clients it is with.
     const direct = !guildId && this.directAudience ? this.directAudience(directChannelOf(data) ?? '') : null
     for (const client of this.clients) {
-      if (!client.identified) continue
+      if (client.token === null) continue
       if (guildId && client.guilds && !client.guilds.has(guildId)) continue
       if (event === GatewayDispatchEvents.PresenceUpdate && !(client.intents & GatewayIntentBits.GuildPresences)) continue
       if (direct && !(client.token && direct.has(client.token))) continue
       if (only && !(client.token && only.has(client.token))) continue
       // Still sending READY: deliver after it and after the missed events, in order.
+      const sent = shape ? shape(client.token) : data
       if (client.held) {
-        client.held.push({ event, data })
+        client.held.push({ event, data: sent })
         continue
       }
-      this.sendDispatch(client, event, data)
+      this.sendDispatch(client, event, sent)
     }
-    if (guildId) this.bufferForOfflineClients({ event, data, guildId })
+    if (guildId) this.bufferForOfflineClients({ event, data, guildId }, shape)
   }
 
   // Mirrors buffer_event_for_disconnected_clients in gateway-proxy dispatch.rs.
-  private bufferForOfflineClients(buffered: BufferedEvent): void {
+  private bufferForOfflineClients(buffered: BufferedEvent, shape?: (clientKey: string) => unknown): void {
     if (!this.offlineClients || !BUFFERED_EVENTS.has(buffered.event)) return
     for (const [token, guilds] of this.offlineClients()) {
       if (!guilds.has(buffered.guildId)) continue
       if (this.clients.some((client) => client.identified && client.token === token)) continue
       const events = this.offlineEvents.get(token) ?? []
       if (events.length >= OFFLINE_EVENT_BUFFER_LIMIT) events.shift()
-      events.push(buffered)
+      events.push(shape ? { ...buffered, data: shape(token) } : buffered)
       this.offlineEvents.set(token, events)
     }
   }
@@ -317,13 +356,51 @@ export class DiscordGateway {
     for (const guildId of guildIds) this.broadcast(GatewayDispatchEvents.PresenceUpdate, { ...presence, guild_id: guildId })
   }
 
-  broadcastMessageCreate(message: APIMessage, guildId: string): void {
+  broadcastMessageCreate(message: APIMessage, guildId: string, owed?: OwedTo): void {
     const data: GatewayMessageCreateDispatchData = {
       ...message,
       guild_id: guildId,
       mentions: message.mentions ?? [],
     }
-    this.broadcast(GatewayDispatchEvents.MessageCreate, data)
+    const withObligation = owed && ({ ...data, obligation: owed.obligation } as GatewayMessageCreateDispatchData)
+    this.broadcast(GatewayDispatchEvents.MessageCreate, data, undefined, owed && ((key) => (owed.to(key) ? withObligation! : data)))
+  }
+
+  // A message's obligation again, to one client key's identified connections that were not
+  // given this revision yet. Returns how many were given it now.
+  giveObligation(clientKey: string, message: APIMessage, guildId: string, obligation: OwedTo['obligation']): number {
+    let given = 0
+    for (const client of this.clients) if (this.mayGive(client, clientKey, guildId, obligation)) {
+      this.sendDispatch(client, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [], obligation })
+      given++
+    }
+    return given
+  }
+
+  // A batch of obligations, the same way. Resolves once each connection has written its part
+  // into its socket (or closed): a caller with more waits for that before the next batch, so a
+  // slow or dead peer holds at most one batch in memory. `open`: a connection of the key is still
+  // open to be given more.
+  async giveObligations(clientKey: string, items: ReadonlyArray<{ message: APIMessage; guildId: string; obligation: OwedTo['obligation'] }>): Promise<{ given: number; open: boolean }> {
+    let given = 0
+    const written: Promise<void>[] = []
+    for (const client of this.clients) {
+      let last: Promise<void> | null = null
+      for (const { message, guildId, obligation } of items) {
+        if (!this.mayGive(client, clientKey, guildId, obligation)) continue
+        last = this.sendDispatch(client, GatewayDispatchEvents.MessageCreate, { ...message, guild_id: guildId, mentions: message.mentions ?? [], obligation })
+        given++
+      }
+      if (last) written.push(last)
+    }
+    await Promise.all(written)
+    return { given, open: this.clients.some((client) => client.identified && client.token === clientKey && client.ws.readyState === WebSocket.OPEN) }
+  }
+
+  private mayGive(client: ConnectedClient, clientKey: string, guildId: string, obligation: OwedTo['obligation']) {
+    if (!client.identified || client.held || client.token !== clientKey || client.ws.readyState !== WebSocket.OPEN) return false
+    if (guildId && client.guilds && !client.guilds.has(guildId)) return false
+    return !client.given.has(`${obligation.id}:${obligation.revision}`)
   }
 
   // Everyone in a voice channel now (people and bots).
@@ -396,6 +473,12 @@ export class DiscordGateway {
     this.sendDispatch(client, GatewayDispatchEvents.VoiceServerUpdate, server)
   }
 
+  // Tells every connected client that it is being closed (a close frame, after whatever was
+  // written to it) and gives it graceMs to answer. What has not closed by then is cut by close().
+  closeClients(graceMs: number): Promise<void> {
+    return closeGently(this.clients.map((client) => client.ws), graceMs)
+  }
+
   close(): void {
     // terminate, not close: a peer that never answers the close handshake
     // would keep the socket open for ws's 30s close timeout.
@@ -406,10 +489,10 @@ export class DiscordGateway {
     this.wss.close()
   }
 
-  private send(client: ConnectedClient, payload: unknown): void {
-    if (client.ws.readyState === WebSocket.OPEN) {
-      client.ws.send(JSON.stringify(payload))
-    }
+  // Resolves once the frame is written into the socket, or could not be (the socket closed).
+  private send(client: ConnectedClient, payload: unknown): Promise<void> {
+    if (client.ws.readyState !== WebSocket.OPEN) return Promise.resolve()
+    return new Promise((resolve) => client.ws.send(JSON.stringify(payload), () => resolve()))
   }
 
   private sendHello(client: ConnectedClient): void {
@@ -433,9 +516,14 @@ export class DiscordGateway {
     client: ConnectedClient,
     event: string,
     data: T,
-  ): void {
+  ): Promise<void> {
+    const obligation = (data as { obligation?: OwedTo['obligation'] } | null)?.obligation
+    if (obligation && client.ws.readyState === WebSocket.OPEN) {
+      if (client.given.size >= GIVEN_LIMIT) client.given.delete(client.given.values().next().value!)
+      client.given.add(`${obligation.id}:${obligation.revision}`)
+    }
     client.sequence++
-    this.send(client, {
+    return this.send(client, {
       op: GatewayOpcodes.Dispatch,
       t: event,
       s: client.sequence,
@@ -455,13 +543,14 @@ export class DiscordGateway {
       guilds: null,
       token: null,
       held: [],
+      given: new Set(),
     }
     this.clients.push(client)
     this.sendHello(client)
     // A connection that never identifies is closed, like Discord's 4003.
     const identifyTimer = setTimeout(() => {
-      if (!client.identified) ws.close(4003, 'Not authenticated')
-    }, IDENTIFY_TIMEOUT_MS)
+      if (client.token === null) ws.close(4003, 'Not authenticated')
+    }, this.identifyTimeoutMs)
     identifyTimer.unref?.()
     ws.on('close', () => clearTimeout(identifyTimer))
     // Oversized frames and protocol errors end this connection, never the process.
@@ -491,6 +580,8 @@ export class DiscordGateway {
     client: ConnectedClient,
     raw: string,
   ): Promise<void> {
+    // A socket that is closing gets nothing more: what it would be sent is lost.
+    if (client.ws.readyState !== WebSocket.OPEN) return
     // JSON.parse returns unknown -- `as` is the only option for untyped JSON
     const payload = JSON.parse(raw) as GatewaySendPayload
 
@@ -515,14 +606,12 @@ export class DiscordGateway {
         // The presence it identifies with (discord.js: the presence client option).
         const initial = activityText(Array.isArray(payload.d.presence?.activities) ? payload.d.presence.activities : [])
         if (initial) client.activity = { text: initial, at: Date.now() }
-        client.identified = true
         client.intents = intents
-        await this.sendReadySequence(client)
-        this.connectionsChanged()
+        if (await this.sendReadySequence(client)) this.connectionsChanged()
         break
       }
       case GatewayOpcodes.PresenceUpdate: {
-        if (!client.identified) return
+        if (client.token === null) return
         const activities = Array.isArray(payload.d.activities) ? payload.d.activities : []
         const text = activityText(activities)
         if (client.activity?.text === text) return
@@ -531,7 +620,7 @@ export class DiscordGateway {
         break
       }
       case GatewayOpcodes.VoiceStateUpdate: {
-        if (!client.identified) return
+        if (client.token === null) return
         const { guild_id, channel_id, self_mute, self_deaf } = payload.d
         this.handleVoiceStateUpdate(client, { guildId: guild_id, channelId: channel_id, selfMute: self_mute, selfDeaf: self_deaf })
         break
@@ -539,8 +628,15 @@ export class DiscordGateway {
     }
   }
 
-  private async sendReadySequence(client: ConnectedClient): Promise<void> {
+  // Returns whether the connection got READY. One that closed first got nothing: the events it
+  // missed stay buffered for its next connection, and it never counted as connected.
+  private async sendReadySequence(client: ConnectedClient): Promise<boolean> {
     const loaded = await this.loadState()
+    if (client.ws.readyState !== WebSocket.OPEN) {
+      client.token = null
+      client.held = null
+      return false
+    }
     const state = {
       ...loaded,
       guilds: loaded.guilds.filter((guild) => !client.guilds || client.guilds.has(guild.id)),
@@ -570,16 +666,21 @@ export class DiscordGateway {
     for (const guild of state.guilds) this.sendDispatch(client, GatewayDispatchEvents.GuildCreate, this.guildCreateData(guild, client))
 
     // Like forward_shard in gateway-proxy server.rs: READY, GUILD_CREATEs,
-    // then the events missed while offline, then the live stream.
+    // then the events missed while offline, then the live stream. All in this one turn, while
+    // the socket is open: the buffer is emptied only as it is written.
     const missed = client.token ? (this.offlineEvents.get(client.token) ?? []) : []
     if (client.token) this.offlineEvents.delete(client.token)
-    for (const buffered of missed) {
-      if (client.guilds && !client.guilds.has(buffered.guildId)) continue
-      this.sendDispatch(client, buffered.event, buffered.data)
-    }
     const held = client.held ?? []
     client.held = null
+    for (const buffered of missed) {
+      if (client.guilds && !client.guilds.has(buffered.guildId)) continue
+      // Buffered while READY was prepared, so also held: sent below, in its place among the rest.
+      if (held.some((live) => live.event === buffered.event && live.data === buffered.data)) continue
+      this.sendDispatch(client, buffered.event, buffered.data)
+    }
     for (const live of held) this.sendDispatch(client, live.event, live.data)
+    client.identified = true
+    return true
   }
 
   // A dispatch of the host's own to every live connection of one client token. Returns how many got it.
@@ -592,7 +693,7 @@ export class DiscordGateway {
   // The bot was added to (GUILD_CREATE) or removed from (GUILD_DELETE) a guild
   // after READY: tell every live connection of this client token.
   async sendGuildMembership(token: string, guildId: string, member: boolean): Promise<void> {
-    const clients = this.clients.filter((client) => client.identified && client.token === token)
+    const clients = this.clients.filter((client) => client.token !== null && client.token === token)
     if (clients.length === 0) return
     const data: unknown = { id: guildId }
     let guild: GatewayState['guilds'][number] | undefined

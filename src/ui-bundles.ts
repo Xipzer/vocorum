@@ -21,15 +21,33 @@ export const HUB_API = 1
 const MANIFEST_MAX = 1 << 20
 const SHA256 = /^[0-9a-f]{64}$/
 const SEQ = /^([1-9][0-9]{0,15})\.json$/
-const STATUSES = new Set(['loaded', 'refused', 'fell-back'])
+// What a device says about a UI bundle (the app's bundles.rs) ...
+const BUNDLE_STATUSES = new Set(['loaded', 'refused', 'fell-back'])
+// ... and about itself (page.rs, reports.rs): the page's process ended and the page was loaded again, came
+// back, or was left after too many tries; another of the web view's processes failed (WebView2: GPU,
+// utility, the browser itself); the system warned that memory is short.
+const SHELL_STATUSES = new Set(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning'])
 const COMMIT = /^[0-9a-f]{40}$/
+// Each device's last reports: a memory warning must still be there after the next `loaded`.
+const KEPT = 20
+const REASON_MAX = 200
+// A report may wait on a device that could not reach the hub; it then says how long ago it happened.
+const AGO_MAX = 7 * 24 * 3600
 
 export type UiReport = { device: string; name: string; seq: number | null; commit: string | null; status: string; reason: string | null; at: number }
+
+/** A report's reason as it is kept and logged: plain words and numbers, one line, 200 characters. */
+export function cleanReason(reason: unknown): string | null {
+  if (typeof reason !== 'string') return null
+  const clean = reason.replace(/\s+/g, ' ').replace(/[^a-zA-Z0-9 .,:;()-]/g, '').trim().slice(0, REASON_MAX)
+  return clean || null
+}
 
 export class UiBundles {
   private newest = 0
   private timer: NodeJS.Timeout | null = null
-  private readonly reports = new Map<string, UiReport>()
+  // By device, oldest first, the last KEPT of each.
+  private readonly reports = new Map<string, UiReport[]>()
 
   constructor(
     private readonly hub: Hub,
@@ -52,6 +70,11 @@ export class UiBundles {
   stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+  }
+
+  /** Every kept report: device by device, each device's oldest first (its last one is what it runs now). */
+  kept(): UiReport[] {
+    return [...this.reports.values()].flat()
   }
 
   // The highest numbered manifest that has its signature beside it.
@@ -104,18 +127,24 @@ export class UiBundles {
     if (pathname === '/client/ui/report' && method === 'POST') {
       const body = await readJson(req)
       const status = body['status']
-      if (typeof status !== 'string' || !STATUSES.has(status)) throw new HttpError(400, 'status is loaded, refused or fell-back')
+      const shell = typeof status === 'string' && SHELL_STATUSES.has(status)
+      if (typeof status !== 'string' || !(shell || BUNDLE_STATUSES.has(status))) throw new HttpError(400, `status is one of ${[...BUNDLE_STATUSES, ...SHELL_STATUSES].join(', ')}`)
       const seq = Number.isSafeInteger(body['seq']) ? (body['seq'] as number) : null
       const commit = typeof body['commit'] === 'string' && COMMIT.test(body['commit']) ? body['commit'] : null
-      const reason = typeof body['reason'] === 'string' ? body['reason'].slice(0, 300) : null
-      const report = { device: v.device.id, name: v.device.name, seq, commit, status, reason, at: Date.now() }
-      this.reports.set(v.device.id, report)
-      if (status !== 'loaded') console.warn(`[ui] ${v.device.name}: ${status} bundle ${seq ?? '?'}${reason ? `: ${reason}` : ''}`)
+      const reason = cleanReason(body['reason'])
+      const ago = Number.isSafeInteger(body['ago']) ? Math.min(Math.max(body['ago'] as number, 0), AGO_MAX) : 0
+      const report = { device: v.device.id, name: v.device.name, seq, commit, status, reason, at: Date.now() - ago * 1000 }
+      const kept = this.reports.get(v.device.id) ?? []
+      kept.push(report)
+      this.reports.set(v.device.id, kept.slice(-KEPT))
+      // The hub's log keeps what the list above lets go.
+      const what = shell ? status : `${status} bundle ${seq ?? '?'}`
+      if (status !== 'loaded') console.warn(`[ui] ${v.device.name}: ${what}${reason ? `: ${reason}` : ''}${ago ? ` (${ago} s ago)` : ''}`)
       return { ok: true }
     }
     if (pathname === '/client/ui/reports' && method === 'GET') {
       if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner sees the devices')
-      return { newest: this.latest()?.seq ?? null, reports: [...this.reports.values()] }
+      return { newest: this.latest()?.seq ?? null, reports: this.kept() }
     }
     throw new HttpError(404, 'Not found')
   }

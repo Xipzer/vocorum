@@ -4,7 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -22,8 +22,12 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
-async function inbox(size: 'desktop' | 'phone', theme: 'vocorum' | 'dark' = 'vocorum') {
-  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
+// Each test of a phone or an iPad runs twice: in a browser's window, and as the iPhone and iPad app, where the
+// keyboard lies over the page and the message box carries a transform (what his devices run).
+const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
+
+async function inbox(size: 'desktop' | 'phone', theme: 'vocorum' | 'dark' = 'vocorum', app: AppMode = {}) {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, app)
   await f.go(p, '#/overview')
   if (size === 'phone') await p.getByRole('button', { name: 'Channels' }).first().tap()
   await p.locator('.user-panel > .inbox-button').click()
@@ -43,6 +47,11 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   const needs = p.locator('.thread-row').first()
   await needs.waitFor()
   expect(await gap(needs.locator('.link-title b'), needs.locator('.title-age'))).toBeLessThanOrEqual(12)
+  // What it asks is on lines of its own (up to two), whole where it fits; channel and machine are under it, not before it.
+  expect(await needs.locator('.needs-ask').innerText()).toContain('Which strategy should I use for the migration?')
+  expect(await needs.locator('.needs-ask').evaluate((el) => [getComputedStyle(el).webkitLineClamp, el.scrollHeight <= el.clientHeight])).toEqual(['2', true])
+  expect(await needs.locator('.result-where').innerText()).not.toContain('strategy')
+  expect(await needs.evaluate((row) => { const ask = row.querySelector('.needs-ask')!.getBoundingClientRect(), where = row.querySelector('.result-where')!.getBoundingClientRect(); return ask.bottom <= where.top + 0.5 })).toBe(true)
   // Hovered, the mention keeps its age (the dismiss button no longer sits on it).
   await mention.hover()
   expect(await mention.locator('.title-age').isVisible()).toBe(true)
@@ -65,16 +74,18 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('on touch the inbox mention keeps Jump showing, and Jump opens the message', async () => {
-  await f.demo.website.send(`<@${f.owner}> one more for the touch check.`)
+inBoth('on touch the inbox mention keeps Jump showing, and Jump opens the message', async (app, mode) => {
+  // Each mode has a mention of its own to jump to.
+  const said = `touch check as ${mode}`
+  await f.demo.website.send(`<@${f.owner}> one more for the ${said}.`)
   await f.hub.search.flush()
-  const p = await inbox('phone')
-  const mention = p.locator('.mention-row', { hasText: 'touch check' })
+  const p = await inbox('phone', 'vocorum', app)
+  const mention = p.locator('.mention-row', { hasText: said })
   await mention.waitFor()
   expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(true)
   expect(await mention.getByRole('button', { name: 'Dismiss' }).isVisible()).toBe(true)
   await mention.getByRole('button', { name: 'Jump' }).tap()
-  await p.locator('.message.highlight', { hasText: 'touch check' }).waitFor()
+  await p.locator('.message.highlight', { hasText: said }).waitFor()
   await p.context().close()
 }, 90_000)
 

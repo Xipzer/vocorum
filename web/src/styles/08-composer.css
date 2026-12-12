@@ -1,3 +1,8 @@
+/* The chat's foot (Chat.tsx): the jump button's dock and the bar the chat ends in, in one box that
+   takes no room of its own. */
+.chat-foot {
+  flex: none;
+}
 /* Footer: the whole bottom is the input */
 .footer {
   flex: none;
@@ -61,7 +66,7 @@
     pointer-events: none;
   }
 }
-.chat:has(> .footer > .status-line) > .jump-dock.bottom {
+.chat-foot:has(> .footer > .status-line) > .jump-dock.bottom {
   top: -24px;
 }
 .footer-line strong {
@@ -299,7 +304,9 @@
   }
 }
 /* Docked above the message box: its edges are the box's, less --box-dock-inset (Discord's desktop
-   list stands 8pt in; on a phone none, so it lines up with the box and the bars above it). */
+   list stands 8pt in; on a phone none, so it lines up with the box and the bars above it).
+   It scrolls one way, down its rows: a row is as wide as the list, never as wide as its text
+   (.slash-name below), so nothing is cut at the list's side or pushed out of it. */
 .palette {
   position: absolute;
   left: var(--box-dock-inset);
@@ -310,6 +317,7 @@
   box-shadow: var(--shadow-float);
   padding: 4px;
   max-height: 340px;
+  overflow-x: hidden;
   overflow-y: auto;
   z-index: 20;
 }
@@ -325,16 +333,23 @@
 .slash-item.on {
   background: var(--active);
 }
+/* The note after a name takes what the name leaves, and is cut there. */
 .slash-item .muted {
+  flex: 1 1 0;
+  min-width: 0;
   font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A name longer than its row is cut with an ellipsis: it gives way, the row does not grow. */
 .slash-name {
+  min-width: 0;
   font-weight: var(--fw-semibold);
   color: var(--text-strong);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Discord's desktop autocomplete (people, channels, emoji, a command's choices): 5px corners,
    32 rows of 14/16 medium text with 3px corners. Its command list keeps its own measure

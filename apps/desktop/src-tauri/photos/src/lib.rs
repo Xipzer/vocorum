@@ -1,5 +1,6 @@
 // The photo library of an iPhone or iPad, for the attach sheet: the Swift side (ios/Sources) asks
-// PhotoKit, and the app's commands (src/photos.rs) call it through `Photos::call`.
+// PhotoKit, and the app's commands (src/photos.rs) call it through `Photos::call`. What the Swift side
+// has to say by itself (a memory warning) is heard through `Photos::listen`.
 
 use serde::{de::DeserializeOwned, Serialize};
 use tauri::plugin::mobile::PluginInvokeError;
@@ -18,6 +19,22 @@ impl<R: Runtime> Photos<R> {
       PluginInvokeError::InvokeRejected(r) => r.message.unwrap_or_else(|| "The photo library did not answer.".into()),
       other => other.to_string(),
     })
+  }
+}
+
+impl<R: Runtime> Photos<R> {
+  /// Hears one of the Swift plugin's own events (its `trigger`) in Rust: `heard` gets each one's data.
+  /// The page has no part in it, so an event is heard while the page is loading or gone.
+  pub async fn listen(&self, event: &str, heard: impl Fn(serde_json::Value) + Send + Sync + 'static) -> Result<(), String> {
+    let handler = tauri::ipc::Channel::<serde_json::Value>::new(move |body| {
+      if let tauri::ipc::InvokeResponseBody::Json(json) = body {
+        if let Ok(data) = serde_json::from_str(&json) {
+          heard(data);
+        }
+      }
+      Ok(())
+    });
+    self.call::<serde_json::Value>("registerListener", serde_json::json!({ "event": event, "handler": handler })).await.map(|_| ())
   }
 }
 

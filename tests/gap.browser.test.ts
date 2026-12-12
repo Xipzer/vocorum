@@ -323,6 +323,69 @@ test.skipIf(!ready)('a reconnect while an older page is on its way: what was mis
   } finally { await d.close() }
 }, 120_000)
 
+test.skipIf(!ready)('reconnect removes the deleted last row but keeps a message arriving after the history read', async () => {
+  const { th, sent } = await thread(3)
+  const d = await device(DESKTOP, th.id)
+  const { page } = d
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  try {
+    const removed = sent.at(-1)!
+    await page.locator(`#m-${removed.id}`).waitFor()
+    await d.sleep()
+    await removed.delete()
+    let read = false
+    await page.route(newestPage(th.id), async route => {
+      const response = await route.fetch()
+      read = true
+      await held
+      await route.fulfill({ response })
+    }, { times: 1 })
+    await d.reconnect()
+    await waitFor(() => read)
+    const late = await th.send('Arrived after the read')
+    await d.delivered(late.id)
+    release()
+    await page.locator(`#m-${late.id}`).waitFor()
+    await expect.poll(() => shown(page, removed.id)).toBe(0)
+    expect(await shown(page, sent[1]!.id)).toBe(1)
+    expect(await shown(page, late.id)).toBe(1)
+  } finally { release(); await d.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a background state reload cannot acknowledge an edit missed by a sleeping chat', async () => {
+  const changed = await thread(3), unchanged = await thread(3), active = await thread(3)
+  const d = await device(DESKTOP, changed.th.id)
+  const { page } = d
+  try {
+    for (const { th, sent } of [unchanged, active]) {
+      await page.evaluate(id => { location.hash = `#/c/${id}` }, th.id)
+      await page.locator(`#m-${sent.at(-1)!.id}`).waitFor()
+    }
+    // A permissions refresh is in flight when the socket goes away. It reads
+    // the new mutation count but never reads the corresponding messages.
+    const background = await holdState(page)
+    hub.events.send('ACCESS_CHANGED', { guild_id: changed.th.guildId })
+    await waitFor(() => background.asked() > 0)
+    await d.sleep()
+    await changed.sent[0]!.edit('Corrected while offline')
+    const loaded = page.waitForResponse(r => r.url().endsWith('/client/state') && r.ok())
+    await background.release()
+    const state = await (await loaded).json()
+    expect(state.history.versions[changed.th.id]).toBeGreaterThan(state.history.versions[unchanged.th.id])
+    const reads: string[] = []
+    page.on('request', r => {
+      if (r.method() !== 'GET') return
+      for (const { th } of [active, changed, unchanged]) if (newestPage(th.id)(new URL(r.url()))) reads.push(th.id)
+    })
+    await d.reconnect()
+    await expect.poll(() => reads).toEqual([active.th.id, changed.th.id])
+    await page.evaluate(id => { location.hash = `#/c/${id}` }, changed.th.id)
+    await page.locator(`#m-${changed.sent[0]!.id}`).getByText('Corrected while offline').waitFor()
+    expect(reads).toEqual([active.th.id, changed.th.id])
+  } finally { await d.close() }
+}, 60_000)
+
 test.skipIf(!ready)('a state reload that fails at the reconnect does not hold back the messages, and is tried again', async () => {
   const { th } = await thread(20)
   const d = await device(DESKTOP, th.id)

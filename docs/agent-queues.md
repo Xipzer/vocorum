@@ -42,7 +42,7 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   `messageId` when the item is a hub message of the thread: its author and text come from it, and
   `from` and `text` are ignored. A message not in the thread is not linked. Otherwise `from`
   (`kind` `person` with `userId`, `agent`, `routine` or `button`; `name`) and `text`. Text is masked
-  like a board and cut to 160 characters; names and reasons to 80. The first 50 items are kept; the
+  like a board and cut to 160 characters; names and `undelivered` to 80. The first 50 items are kept; the
   count covers all. A merged item lists what went into it, in order, as `parts`, each
   `{id, messageId?, from?, text?, queuedAt}` read as an item is; part ids must differ within their
   item. The first 50 parts of an item are kept, and at most 200 in the whole list: parts past that
@@ -54,7 +54,7 @@ report, shows it, and passes actions back to that bot alone. Source: `src/agent-
   for a message that never was in a list. Kept on the message as `delivery_outcome` and
   `fork_thread`, only for a message sent with a delivery in this thread. A message that left with no
   outcome has none: the app says it is not known whether it ran.
-- `sleep` until a time, or null.
+- `sleep` until a time, or null. Its `reason` is cut to 300 characters.
 - `merge_auto` (optional): whether the thread's queued messages merge into one by themselves. Devices
   read it as `merge_auto` (null when the machine has not said). Merging is asked for with the buttons
   `queue:merge:all`, `queue:merge:auto-on` and `queue:merge:auto-off`; a device asks for them with

@@ -18,8 +18,9 @@ beforeAll(async () => {
   for (const title of RUNNING) {
     const t = (threads[title] = await f.demo.kimaki.threads.create({ name: title }))
     await t.send(`Started on ${title.toLowerCase()}.\n${FOOTER}`)
-    // His last word and no answer yet: the session is running.
+    // A current agent signal, not just an unanswered message, marks work as running.
     await f.hub.twin.simulateUserMessage({ channelId: t.id, userId: f.owner, content: `${title}, please` })
+    await t.sendTyping()
   }
   for (const t of Object.values(threads)) await f.hub.sessions.recompute(t.id)
 }, 120_000)

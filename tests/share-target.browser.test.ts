@@ -187,6 +187,77 @@ test.skipIf(!ready)('a share is offered again after a reload with the dialog ope
   await page.close()
 }, 120_000)
 
+test.skipIf(!ready)('a failed replacement preserves the first share, and an old Cancel cannot delete its successor', async () => {
+  const first = await context.newPage(), second = await context.newPage()
+  try {
+    await share(first, { text: 'First complete share' })
+    await first.evaluate(() => fetch('/share', { method: 'POST', body: 'not multipart', redirect: 'manual' }).then(() => undefined))
+    await first.reload()
+    const dialog = first.getByRole('dialog', { name: 'Share to' })
+    await dialog.waitFor({ timeout: 4000 })
+    expect(await dialog.getByLabel('Message').inputValue()).toBe('First complete share')
+    expect(await dialog.getByRole('listitem').count()).toBe(2)
+    await share(second, { text: 'Second complete share' })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await second.reload()
+    const current = second.getByRole('dialog', { name: 'Share to' })
+    await current.waitFor({ timeout: 4000 })
+    expect(await current.getByLabel('Message').inputValue()).toBe('Second complete share')
+    await current.getByRole('button', { name: 'Cancel' }).click()
+    await expect.poll(() => second.evaluate(() => caches.has('vocorum-share'))).toBe(false)
+  } finally { await first.close(); await second.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a refused share can be edited and sent to another destination', async () => {
+  const page = await context.newPage()
+  try {
+    await share(page, { text: 'Try a different place' })
+    const dialog = page.getByRole('dialog', { name: 'Share to' })
+    await dialog.getByRole('option', { name: /Fix footer on short turns/ }).click()
+    await page.route(`**/client/channels/${demo.thread.id}/messages`, (r) => r.request().method() === 'POST' ? r.fulfill({ status: 403, json: { error: 'Refused here' } }) : r.continue())
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.getByText('Refused here').waitFor()
+    const other = dialog.getByRole('option', { name: /website/ }).first()
+    expect(await other.isEnabled()).toBe(true)
+    await other.click()
+    await dialog.getByLabel('Message').fill('Edited after refusal')
+    await dialog.getByRole('listitem', { name: 'notes.pdf' }).getByRole('button').click()
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.waitFor({ state: 'detached' })
+  } finally { await page.close() }
+}, 45_000)
+
+test.skipIf(!ready)('a share whose answer was lost keeps the edited message, file selection and send id over reload', async () => {
+  const page = await context.newPage()
+  try {
+    await share(page, { text: 'Old title' })
+    const dialog = page.getByRole('dialog', { name: 'Share to' })
+    await dialog.getByLabel('Message').fill('Keep these edits')
+    await dialog.getByRole('listitem', { name: 'notes.pdf' }).getByRole('button').click()
+    await dialog.getByRole('option', { name: /Fix footer on short turns/ }).click()
+    const ids: string[] = []
+    await page.route(`**/client/channels/${demo.thread.id}/messages`, async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      ids.push(route.request().postDataJSON().nonce)
+      if (ids.length !== 1) return route.continue()
+      await route.fetch()
+      await route.fulfill({ status: 503, json: { error: 'Lost answer' } })
+    })
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.getByText('Lost answer').waitFor({ timeout: 5000 })
+    await page.reload()
+    await dialog.waitFor()
+    expect(await dialog.getByLabel('Message').inputValue()).toBe('Keep these edits')
+    expect(await dialog.getByRole('listitem').count()).toBe(1)
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    expect(ids[0]).toBeTruthy()
+    expect(ids).toEqual([ids[0], ids[0]])
+    expect([...(await demo.thread.messages.fetch({ limit: 10 })).values()].filter((m) => m.content === 'Keep these edits')).toHaveLength(1)
+  } finally { await page.close() }
+}, 60_000)
+
 test.skipIf(!ready)('a share the worker cannot read asks to share again', async () => {
   const page = await context.newPage()
   await page.goto('about:blank')

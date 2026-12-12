@@ -141,6 +141,21 @@ apps then update from the hub itself, and the hub's setup page offers the
 installers to devices holding a valid pairing code. Nothing is fetched from
 any other host.
 
+## Unit tests
+
+The shell's own logic (the signed UI bundles, the pairing link, the page's policy, what a lost page
+process leads to, the feature list of each system) has unit tests beside the code, in
+`apps/desktop/src-tauri/src`. From the repository's root:
+
+```sh
+pnpm test:shell
+```
+
+It runs `cargo test --locked --lib` in `apps/desktop/src-tauri`, every test, after building the web
+UI into `apps/desktop/dist` if it is not there (Tauri compiles the app against that folder). It needs
+what a build of the app for this machine needs (see Building) and takes no hub and no window. Run it
+before building a release: `pnpm test` (the hub and the pages) does not run it.
+
 ## End-to-end tests
 
 `tests/apps-e2e/run.ts` checks a release build against a throwaway hub:

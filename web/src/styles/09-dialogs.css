@@ -164,6 +164,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .forward-dialog .modal-body {
   gap: 8px;
@@ -226,6 +227,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .forward-sub {
   flex: 1;
@@ -234,6 +236,7 @@
   white-space: nowrap;
   color: var(--text-faint);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  min-width: 0;
 }
 .forward-check {
   display: grid;

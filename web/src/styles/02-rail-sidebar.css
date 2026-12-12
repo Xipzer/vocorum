@@ -23,7 +23,8 @@ html[data-keyboard='open'] .footer {
   overflow-y: auto;
   overscroll-behavior-x: none;
   touch-action: pan-y;
-  border-right: 1px solid var(--line);
+  /* No rule of its own, on any layout: the list beside it is a framed card (a computer's frame, a
+     phone's panel) whose own hairline is the one edge between them, as Discord's. */
 }
 /* An icon that is a button is the button: no iOS image menu or image drag on a long press. */
 .rail img,
@@ -127,6 +128,7 @@ button img,
   font: 700 12px/16px var(--font);
   text-align: center;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 /* The capped "99+" is set a size down and closer, so the icon still shows beside it. */
 .count-badge.capped {
@@ -166,6 +168,15 @@ button img,
   padding-top: env(safe-area-inset-top);
   position: relative;
 }
+/* The list's panel beside the rail, as Discord's on a computer and on iOS: the one edge between
+   them is a hairline along its top and left, round at the top-left corner, with no gap to the
+   rail. Its line and corner are tokens: 12 and the frame's line on a computer, 24 and the phone's
+   list line on a phone (01-tokens-base.css). */
+.sidebar .side-main {
+  border: solid var(--list-panel-line);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: var(--list-panel-r);
+}
 .side-head {
   padding: 12px 12px 8px 16px;
   display: flex;
@@ -185,12 +196,14 @@ button img,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .side-title .offline {
   margin-left: auto;
   font: 500 12px/16px var(--font);
   color: var(--warn-text);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .search {
   height: var(--control);
@@ -345,6 +358,11 @@ button img,
   width: 14px;
   text-align: center;
   flex: none;
+}
+/* A private channel's # with its lock: the ink of the # beside it, from the row's own glyph size. */
+.channel .hash > .hash-lock {
+  width: 1em;
+  height: 1em;
 }
 .channel-name {
   overflow: hidden;

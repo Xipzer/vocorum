@@ -12,7 +12,7 @@ import type { Channel, HubState, VoiceState } from './api.ts'
 import { E } from './emoji.tsx'
 import { Icon } from './icons.tsx'
 import { extensions } from './extensions.tsx'
-import { can, P } from './perms.ts'
+import { can, canInvite, P } from './perms.ts'
 import { Sheet, below, sessionActions, type SheetAction, type SheetSpec } from './Sheet.tsx'
 import { canPickOutput, join, leave, outputs, setDeaf, setMute, setNoise, setOutput, useVoice, type VoiceUi } from './voice.ts'
 import { isPhone, PHONE, useMediaQuery } from './viewport.ts'
@@ -223,9 +223,9 @@ export function VoiceView({ channel, state, onMenu, chat }: { channel: Channel; 
               <Icon name="speaker" size={20} />
             </button>
           )}
-          {can(P.MANAGE_GUILD, null, channel.guild_id) && (
+          {canInvite(channel.guild_id) && (
             <button className="voice-chip" onClick={() => sessionActions.settings?.('members')} aria-label="Invite people" title="Invite people">
-              <Icon name="members" size={20} />
+              <Icon name="invite" size={20} />
             </button>
           )}
           {pane && here && (

@@ -14,6 +14,7 @@
     "build:app-web": "vite build --config web/vite.config.ts --outDir ../apps/desktop/dist --emptyOutDir",
     "dev:web": "vite --config web/vite.config.ts",
     "test": "vitest",
+    "test:shell": "(test -f apps/desktop/dist/index.html || pnpm build:app-web) && cd apps/desktop/src-tauri && cargo test --locked --lib",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.dom.json && tsc --noEmit -p web",
     "build": "pnpm build:web && node scripts/build.mjs",
     "build:server": "node scripts/build.mjs"

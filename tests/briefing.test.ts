@@ -100,7 +100,7 @@ test('text keeps only <b>, <i> and <code>; it reads as text on Discord; its page
   const hostile = briefing({ title: '</script><script>alert(1)</script>', sections: [{ title: 'x', items: [{ id: 'a', title: '<!-- x', free: true }] }] })
   const page = briefingPage(hostile, '<b>Title</b>')
   expect(page).toContain('<title>&lt;b&gt;Title&lt;/b&gt;</title>')
-  expect(page).toContain('/kit/v2/kit.js')
+  expect(page).toContain('/kit/v3/kit.js')
   expect(page.match(/<\/script>/g)).toHaveLength(2)
   expect(JSON.parse(/data-vk-briefing>(.*)<\/script>/.exec(page)![1]!)).toEqual(hostile)
 })

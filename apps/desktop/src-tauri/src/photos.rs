@@ -213,7 +213,7 @@ mod ios {
     });
     let name = filename.filter(|n| !n.trim().is_empty()).unwrap_or(export.name);
     let request = hub
-      .http
+      .transfers
       .post(hub.url("/client/uploads"))
       .bearer_auth(bearer)
       .header("content-type", export.content_type)
@@ -236,6 +236,27 @@ mod ios {
     Err(value.get("error").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| format!("The hub answered {}.", status.as_u16())))
   }
 
+  /// iOS warns the app when memory is short (MemoryWarning.swift), often shortly before it takes the
+  /// page's process: each warning is a line here and at the hub (reports.rs), with the app's own
+  /// footprint and what iOS says is still available. The Swift side says it straight to Rust, so a
+  /// warning is recorded whatever state the page is in.
+  pub fn memory_warnings(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+      let told = app.clone();
+      let heard = move |memory: Value| {
+        let mb = |key: &str| memory.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let reason = crate::reports::memory(mb("footprintMb"), mb("availableMb"));
+        eprintln!("[vocorum] memory warning: {reason}");
+        let app = told.clone();
+        tauri::async_runtime::spawn(async move { crate::reports::event(&app, "memory-warning", reason).await });
+      };
+      if let Err(error) = app.state::<Photos<Wry>>().listen("memory-warning", heard).await {
+        eprintln!("[vocorum] memory warnings are not heard: {error}");
+      }
+    });
+  }
+
   // encodeURIComponent, as the page does for x-filename.
   fn urlencoding(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -248,6 +269,9 @@ mod ios {
     out
   }
 }
+
+#[cfg(target_os = "ios")]
+pub use ios::memory_warnings;
 
 /// Text from the iOS side for pairing (see pairing.rs).
 #[cfg(target_os = "ios")]

@@ -17,7 +17,8 @@ check('a thread whose agent is in a live run, with nothing posted yet, has the b
   await t.send('Started.\n-# *kimaki ⋅ main ⋅ 3s ⋅ 2% ⋅ claude-opus-5-5*')
   const p = await f.page('desktop')
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await expect.poll(() => mark(p, t.id)).not.toBe('busy')
+  // Read and idle, it is not listed (it waits behind "N older"), and nothing calls it busy.
+  await expect.poll(() => p.locator(`.channel-list [data-nav="${t.id}"][data-thread-activity="busy"]`).count()).toBe(0)
   // The machine's bot reports its run as it reasons (docs/live-runs.md): no message, no typing.
   const r = await fetch(`${f.hub.localUrl}/hub/live/${t.id}`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify({ seq: 1, run: 'run-1', reasoning: { block: 'b1', offset: 0, text: 'Reading the sidebar code' }, tools: [] }) })
   expect(r.status).toBe(200)

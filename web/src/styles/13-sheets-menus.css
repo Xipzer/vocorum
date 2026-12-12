@@ -48,6 +48,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .sheet-sub {
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
@@ -55,6 +56,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .sheet-group + .sheet-group {
   border-top: 1px solid var(--line-strong);
@@ -81,6 +83,10 @@
 .sheet-item.red,
 .sheet-item.red svg {
   color: var(--danger-text);
+}
+/* A row that cannot be pressed now: an option not offered, a second menu's list still loading. */
+.sheet-item:disabled {
+  opacity: var(--disabled-opacity);
 }
 .sheet-layer.phone .sheet {
   left: 0;
@@ -127,8 +133,8 @@
 }
 .sheet-layer.phone .grab {
   display: block;
-  width: 36px;
-  height: 4px;
+  width: var(--grab-w);
+  height: var(--grab-h);
   border-radius: 2px;
   background: var(--group-line);
   margin: 0 auto 16px;
@@ -256,7 +262,6 @@
 .choice-sheet .sheet-item-text { flex: 1; overflow-wrap: anywhere; }
 .choice-sheet .sheet-item[aria-selected=true] { background: var(--fill-selected); }
 .choice-sheet .sheet-item[aria-selected=true] > svg { color: var(--accent); }
-.choice-sheet .sheet-item:disabled { opacity: var(--disabled-opacity); }
 .choice-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 4px 0; flex: none; }
 .choice-foot .num, .choice-empty { font: 400 13px/18px var(--font); color: var(--text-muted); }
 .choice-foot .num { margin-right: auto; }

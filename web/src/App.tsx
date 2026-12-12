@@ -8,6 +8,7 @@ import { ago } from './SettingsKit.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser'
 import { api, connectEvents, signedIn, type Channel, type Guild, type HubState, type LinkKind, type PresenceStatus, type SessionSummary, type User } from './api.ts'
+import { STOP_WAIT_MS, whenHubAnswers } from './hub-away.ts'
 import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } from './Status.tsx'
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
@@ -15,9 +16,10 @@ import { Overview } from './Overview.tsx'
 import { useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
 import { SettingsHost } from './Settings.tsx'
-import { can, P } from './perms.ts'
+import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
-import { ChannelPage, ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { ChatMentions, Empty, Inbox, InboxPanel, ScheduledPanel, LinksPanel, MembersPanel, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
+import { ChannelPage } from './ChannelPage.tsx'
 import { below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
@@ -27,13 +29,18 @@ import { forgetMessages } from './message-cache.ts'
 import { byId, DM_GUILD, dmName, dmUser, isDm, machineNamed, machineOf, nameVersion, snowflakeGt, store, THREAD_TYPES, machineName, sameValues, useLasts, useMachineName, usePresence, usePresences, useSession, useStore, mentionTotal, sessionCounts, userById } from './store.ts'
 import { alertActions, bellSheet, effective, threadActions, useFocusReporting, useNotificationClicks } from './notify.ts'
 import { native, shareOrigin } from './native.ts'
-import { setPlace, type PlaceMark } from './TitleBar.tsx'
+import { setPlace, useAlertsTarget, type PlaceMark } from './TitleBar.tsx'
 import { HubUnreachable } from './HubUnreachable.tsx'
 import { RETRY_MS, useRetry } from './retry.ts'
 import { NativeLogin } from './NativeLogin.tsx'
 import { HubUpdateBadge } from './HubUpdate.tsx'
 import { deviceName, loginError } from './login.ts'
-import { Tooltips } from './Tooltip.tsx'
+import { explain, Tooltips } from './Tooltip.tsx'
+import { ThreadCard, useThreadCard } from './ThreadCard.tsx'
+import { BulkModelHost, modelActions } from './ModelMenus.tsx'
+import { BulkBar, bulkSheet } from './BulkBar.tsx'
+import { pickClick, selection, useSelection } from './bulk.ts'
+import './thread-bulk.ts'
 import { WhenHost } from './When.tsx'
 import { RenameHost, renameThread } from './RenameThread.tsx'
 import { WorkspacePopover } from './WorkspacePopover.tsx'
@@ -44,7 +51,7 @@ import { QuickSwitcher, rememberVisit, ShortcutSheet } from './Switcher.tsx'
 import { CreateChannelDialog } from './CreateChannel.tsx'
 import { wasTitle } from './thread-names.ts'
 import { discardShare, readShare, ShareDialog, type Shared } from './Share.tsx'
-import { PHONE, dropKeyboard, isPhone, useMediaQuery } from './viewport.ts'
+import { PHONE, dropKeyboard, isPhone, useDesktop, useMediaQuery } from './viewport.ts'
 import { navScrollTo, navScrolls, onNavRest } from './nav-scroll.ts'
 import { chatStack, ghost, show, snapshots } from './chat-stack.ts'
 import { fingerSpeed, navFrame, navTiming } from './nav-motion.ts'
@@ -61,16 +68,17 @@ import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
-import { indexThreads, listedUntil, newestThreadFirst, snowflakeTime } from './thread-list.ts'
+import { indexThreads, isActiveThread, newestThreadFirst, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
-import { useAgentBusy } from './working.ts'
+import { useRowState } from './working.ts'
 import { askLogOut, LogOutHost } from './LogOut.tsx'
 import { PairLinkHost } from './PairLinkNotice.tsx'
 import { SearchPanel } from './SearchPage.tsx'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { accentChoices, chosenAccent, saveAccent, savedAccent } from './accent.ts'
+import { SelfCard } from './SelfCard.tsx'
 
 
 // Themes live in themes.ts (/theme.js applies the saved one before the first paint).
@@ -255,6 +263,8 @@ function UserPanel({ state }: { state: HubState }) {
   const name = me?.global_name ?? me?.username ?? 'You'
   const status = ownStatus(state, usePresence(state.me.id))
   const custom = liveCustom(state.user_status?.custom_status)
+  // A phone's bar has the form of Discord's You Bar (phone-list.css): there his name has its chevron.
+  const phone = useMediaQuery(PHONE)
   // Drawn again when the custom status expires, whether or not the hub says so.
   const expires = custom?.expires_at
   const [, redraw] = useState(0)
@@ -299,6 +309,8 @@ function UserPanel({ state }: { state: HubState }) {
     })
   })
   const [statusSheet, setStatusSheet] = useState<SheetSpec | null>(null)
+  const alertsTarget = useAlertsTarget()
+  const alerts = !phone && alertsTarget
   const pick = (value: string) => {
     setAccent(value)
     saveAccent(value)
@@ -321,24 +333,29 @@ function UserPanel({ state }: { state: HubState }) {
           <SystemLight status={status} />
         </span>
         <span className="user-panel-name">
-          {name}
+          <span className="user-panel-line">
+            <span>{name}</span>
+            {phone && <Icon name="down" size={16} />}
+            {/* Shown only while this page records how he uses the app (telemetry.ts marks the page's root). */}
+            <i className="recording-mark" role="img" aria-label="Recording how you use the app" title="Recording how you use the app. Kept on your hub only; turn it off in Settings, Privacy." />
+          </span>
           <small>{custom?.text ?? (status === 'online' ? state.device.name : STATUS_TEXT[status])}</small>
         </span>
       </button>
       {statusSheet && createPortal(<Sheet spec={statusSheet} onClose={() => setStatusSheet(null)} />, document.body)}
-      <InboxButton />
+      {alerts ? createPortal(<><HubUpdateBadge /><InboxButton desktop /></>, alerts) : <InboxButton />}
       <ScheduledButton />
       <ServicesButton />
-      <HubUpdateBadge />
+      {!alerts && <HubUpdateBadge />}
       {open && (
-        <div className="menu-pop" role="menu">
-          <StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />
-          <div className="menu-label">Accent colour</div>
-          {accentChoices(accent).map((c) => (
+        <SelfCard name={name} device={state.device.name} handle={me?.username} status={STATUS_TEXT[status]} mark={status} custom={custom?.text}
+          face={<><Avatar id={state.me.id} name={name} size="panel" version={me?.avatar} /><SystemLight status={status} /></>}
+          presence={<StatusItems state={state} onDone={close} onCustom={() => setCustomOpen(true)} />}
+          colours={accentChoices(accent).map((c) => (
             <button key={c.id} className={`menu-item${chosenAccent(accent) === c.id ? ' on' : ''}`} onClick={() => pick(c.value)}>
               <i className="swatch" style={{ background: c.hex }} /> {c.name}
             </button>
-          ))}
+          ))}>
           <button className="menu-item" onClick={() => (close(), sessionActions.settings?.())}>
             <Icon name="gear" size={20} /> User Settings
           </button>
@@ -350,7 +367,7 @@ function UserPanel({ state }: { state: HubState }) {
               <Icon name="signout" size={20} /> Log Out
             </button>
           )}
-        </div>
+        </SelfCard>
       )}
       {self && <Sheet spec={self} onClose={() => setSelf(null)} />}
       {customOpen && <CustomStatusModal state={state} onClose={() => setCustomOpen(false)} />}
@@ -421,14 +438,32 @@ function useAppBadge() {
   }, [count])
 }
 
-// The inbox bell.
-function InboxButton() {
-  const count = useInboxCount()
+// The three marks of the user panel say what their counts count, the same three ways: a mouse's
+// hover and a keyboard's focus (Tooltips reads the title), and a hold on a touch screen (explain).
+function PanelMark({ kind, label, icon, onOpen, children }: { kind: string; label: string; icon: IconName; onOpen: () => void; children?: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const held = usePress(() => explain(button.current))
   return (
-    <button className="icon-button inbox-button" onClick={() => sessionActions.inbox?.()} aria-label={count ? `Inbox: ${count}` : 'Inbox'} title="Inbox">
-      <Icon name="bell" />
+    <button ref={button} className={`icon-button ${kind}-button`} {...held} onClick={onOpen} aria-label={label} title={label}>
+      <Icon name={icon} />
+      {children}
+    </button>
+  )
+}
+
+// The inbox bell: everything waiting on him.
+function InboxButton({ desktop = false }: { desktop?: boolean }) {
+  const count = useInboxCount()
+  if (desktop) return (
+    <button className="icon-button inbox-button" title="Inbox" aria-label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onClick={() => sessionActions.inbox?.()}>
+      <Icon name="inbox" size={20} />
       <CountBadge count={count} />
     </button>
+  )
+  return (
+    <PanelMark kind="inbox" icon="bell" label={count ? `Inbox: ${count} waiting for you` : 'Inbox'} onOpen={() => sessionActions.inbox?.()}>
+      <CountBadge count={count} />
+    </PanelMark>
   )
 }
 
@@ -437,10 +472,9 @@ function InboxButton() {
 function ScheduledButton() {
   const planned = useStore((d) => d.scheduled.filter((s) => s.status === 'pending').length + (d.reminders ?? []).filter((r) => !r.due).length + d.routines.reduce((n, m) => n + m.routines.length, 0))
   return (
-    <button className="icon-button scheduled-button" onClick={() => sessionActions.scheduled?.()} aria-label={planned ? `Scheduled: ${planned} planned` : 'Scheduled'} title="Scheduled">
-      <Icon name="clock" />
+    <PanelMark kind="scheduled" icon="clock" label={planned ? `Scheduled: ${planned} planned` : 'Scheduled'} onOpen={() => sessionActions.scheduled?.()}>
       <CountBadge count={planned} quiet />
-    </button>
+    </PanelMark>
   )
 }
 
@@ -454,11 +488,10 @@ function ServicesButton() {
   const healthy = services.filter((s) => s.status === 'running' || s.status === 'waiting').length
   const label = ['Services', [failed && `${failed} failed`, healthy && `${healthy} healthy`].filter(Boolean).join(', ')].filter(Boolean).join(': ')
   return (
-    <button className="icon-button services-button" onClick={() => sessionActions.services?.()} aria-label={label} title="Services">
-      <Icon name="server" />
+    <PanelMark kind="services" icon="server" label={label} onOpen={() => sessionActions.services?.()}>
       <CountBadge count={failed} />
       <CountBadge count={healthy} quiet />
-    </button>
+    </PanelMark>
   )
 }
 
@@ -863,24 +896,32 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
   const session = useSession(thread.id)
   // Working as the chat says it (working.ts): the run, its live steps or the agent typing. The
   // summary's own busy also covers a message still unanswered, which is not an agent at work.
-  const working = useAgentBusy(thread.id)
-  const state = working ? 'busy' : session?.state === 'busy' ? 'idle' : session?.state
+  const state = useRowState(thread.id, session?.state)
   const retrying = waitsToRetry(session)
   const mark = threadMark(state, unread, retrying)
   const manage = can(P.MANAGE_THREADS, thread) || thread.owner_id === store.data.state?.me.id
   // Thread names that last: the first title on hover, the role under the name, a routine's mark.
   const was = wasTitle(thread)
   const role = thread.role_line?.trim() || null
+  const picked = useSelection()
+  const isPicked = picked.kind === 'threads' && picked.ids.includes(thread.id)
+  const card = useThreadCard()
   const press = usePress((at) => {
+    // A picked row among others: the menu acts on all of them.
+    if (isPicked && selection.get().ids.length > 1) return onSheet(bulkSheet('threads', at))
     const [alerts, membership] = store.data.state ? threadActions(store.data.state, thread, at, onSheet, (text) => store.notice(text)) : []
+    const models = modelActions(thread.id, session?.model, (spec) => onSheet({ ...spec, at }))
     onSheet({
       at,
       title,
       subtitle: [session?.project, session?.machine && machineName(session.machine), state && state !== 'idle' ? (retrying ? 'waiting to retry' : STATE_LABEL[state]) : null].filter(Boolean).join(' · '),
       badge: <i className={`st ${state ?? 'idle'}`} />,
       groups: [
+        // A finger has no Ctrl or Shift: Select starts picking, then taps add and remove.
+        window.matchMedia('(pointer: coarse)').matches ? [{ label: 'Select', icon: 'todo', run: () => selection.start('threads', thread.id) }] : [],
         [{ label: 'Mark as read', icon: 'eye', run: () => store.markSeen(thread.id) }],
         [{ label: favourite ? 'Remove from Favorites' : 'Add to Favorites', icon: 'star', run: () => void store.toggleFavourite(thread.id).catch(store.say) }],
+        models,
         [store.isOutput(thread) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(thread, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(thread, true) }],
         alerts ?? [],
         [
@@ -888,21 +929,29 @@ const ThreadRow = memo(function ThreadRow({ thread, title, current, unread, mute
           { label: 'Copy link', icon: 'link', run: () => void navigator.clipboard?.writeText(`${shareOrigin()}/#/c/${thread.id}`) },
           { label: 'Edit thread', icon: 'gear', run: () => sessionActions.channelSettings?.(thread.id) },
           { label: 'Copy ID', icon: 'hash', run: () => void navigator.clipboard?.writeText(thread.id) },
-          ...(manage ? [{ label: thread.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }) }] : []),
+          ...(manage ? [{ label: thread.thread_metadata?.archived ? 'Unarchive' : 'Archive', icon: (thread.thread_metadata?.archived ? 'unarchive' : 'archive') as 'archive', run: () => void whenHubAnswers(() => api.patchThread(thread.id, { archived: !thread.thread_metadata?.archived }), thread.thread_metadata?.archived ? 'The thread was not unarchived.' : 'The thread was not archived.').catch(store.say) }] : []),
         ],
         membership ?? [],
-        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void api.command(thread.id, 'abort', []) }] : [],
+        state === 'busy' && store.commandsFor(thread.id).some((c) => c.name === 'abort') ? [{ label: 'Stop the run', icon: 'stop', red: true, run: () => void whenHubAnswers(() => api.command(thread.id, 'abort', []), 'The run did not stop.', STOP_WAIT_MS).catch(store.say) }] : [],
       ],
     })
   })
   return (
-    <button data-nav={thread.id} {...mark} title={[title, role, was && `was: ${was}`, mark['aria-description']].filter(Boolean).join('\n')} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}${role ? ' has-role' : ''}`} onClick={() => onOpen(thread.id)} {...press}>
+    <button data-nav={thread.id} {...mark} aria-selected={picked.kind === 'threads' ? isPicked : undefined} aria-current={current ? 'page' : undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}${thread.thread_metadata?.archived ? ' dim' : ''}${role ? ' has-role' : ''}${isPicked ? ' picked' : ''}`} onClick={(e) => {
+      // Ctrl or Cmd adds or removes it, Shift adds the rows from the last picked (bulk.ts).
+      const list = e.currentTarget.closest('.channel-list')
+      const order = () => [...(list?.querySelectorAll<HTMLElement>('[data-thread-row][data-nav]') ?? [])].map((el) => el.dataset['nav']!)
+      if (pickClick('threads', thread.id, e, order, list?.querySelector<HTMLElement>('[data-thread-row][aria-current=page]')?.dataset['nav'])) return e.preventDefault()
+      selection.clear()
+      onOpen(thread.id)
+    }} {...press} {...card.hover}>
       {state === 'busy' && <MarkHalo/>}
       <span className="channel-name"><E>{title}</E></span>
       {thread.lifecycle === 'routine' && <span className="channel-routine" role="img" aria-label="Routine" title="Routine: started on a schedule"><Icon name="repeat" size={14} /></span>}
       {state === 'busy' && session?.runStartedAt != null && <WorkingAge session={session} />}
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
       {role && <span className="channel-role">{role}</span>}
+      {card.at && <ThreadCard at={card.at} out={card.out} title={title} role={role} was={was} session={session} state={state} />}
     </button>
   )
 })
@@ -1073,8 +1122,7 @@ function LinkedRows({ threadId, title, unread, onOpen, mask }: { mask:number; th
 
 // One linked session under the open thread, marked as its own row would be (working as the chat says it).
 function LinkedRow({ link, name, unread, summary, onOpen }: { link: { id: string; kind: LinkKind }; name: string; unread: boolean; summary: SessionState; onOpen: (id: string) => void }) {
-  const working = useAgentBusy(link.id)
-  const state = working ? 'busy' : summary === 'busy' ? 'idle' : summary
+  const state = useRowState(link.id, summary)
   const mark = threadMark(state, unread)
   return (
     <button {...mark} className={`channel linked-row${unread ? ' unread' : ''}`} onClick={() => onOpen(link.id)} title={[LINK_LABEL[link.kind], mark['aria-description']].filter(Boolean).join('\n')}>
@@ -1101,6 +1149,9 @@ function GuildBadge({ channel }: { channel: Channel }) {
   return <span className={`rail-guild sheet-guild${guild.icon ? ' has-icon' : ''}`} data-long={(!guild.icon && [...initials(guild.name)].length > 2) || undefined}>{guild.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : initials(guild.name)}</span>
 }
 
+// A channel row's glyph sizes, so each draws as tall as the # beside it.
+const LIST_GLYPH: Partial<Record<IconName, number>> = { threads: 16, megaphone: 18, 'megaphone-lock': 18 }
+
 function ProjectRow({ channel, current, unread, muted, threads, mentions, favourite, drag, onOpen, onSheet }: { channel: Channel; current: boolean; unread: boolean; muted: boolean; threads: Channel[]; mentions: number; favourite: boolean; drag?: React.HTMLAttributes<HTMLElement>; onOpen: (id: string) => void; onSheet: (spec: SheetSpec) => void }) {
   const press = usePress((at) =>
     onSheet({
@@ -1123,9 +1174,12 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, favour
       ],
     }),
   )
+  const locked = isPrivate(channel)
+  const glyph = channelIcon(channel)
   return (
-    <button data-nav={channel.id} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...drag}>
-      <span className="hash">{channel.type === 15 ? <Icon name="threads" size={16} /> : channel.type === 2 ? <Icon name="voiceChannel" size={20} /> : channel.type === 5 ? <Icon name="megaphone" size={18} /> : '#'}</span>
+    <button data-nav={channel.id} data-private={locked || undefined} data-voice-channel={channel.type === 2 || undefined} className={`channel${current ? ' active' : ''}${unread ? ' unread' : ''}${muted ? ' muted' : ''}`} onClick={() => onOpen(channel.id)} {...press} {...drag}>
+      {/* The plain # is the row's own text; the others are drawn at the size of their ink beside it. */}
+      <span className="hash">{glyph === 'hash' ? '#' : glyph === 'hash-lock' ? <Icon name={glyph} className="hash-lock" /> : <Icon name={glyph} size={LIST_GLYPH[glyph] ?? 20} />}</span>
       <span className="channel-name"><E>{channel.name}</E></span>
       {mentions > 0 && <span className="badge num" aria-label={`${mentions} mentions`}>{mentions}</span>}
       {can(P.MANAGE_CHANNELS, channel) && <span
@@ -1402,13 +1456,17 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   const pillRef = useRef<HTMLButtonElement>(null)
   const floorRef = useRef(0)
   const rightRef = useRef(0)
-  // The pill hangs from a zero-height dock that sits sticky inside the list's padding;
-  // place it 6px above the user panel, measured after every layout.
-  useLayoutEffect(() => {
+  // The pill hangs from a zero-height dock that sits sticky inside the list's padding. Where it
+  // stands over the user panel is the stylesheet's (its gap, its sides); this only tells it, after
+  // every layout, how far above the dock the panel's top lies and where the panel ends.
+  const place = () => {
     if (edge !== 'bottom' || !pillRef.current || !dockRef.current) return
-    pillRef.current.style.bottom = `${6 + dockRef.current.getBoundingClientRect().top - floorRef.current}px`
-    pillRef.current.style.right = `${rightRef.current}px`
-  })
+    dockRef.current.style.setProperty('--pill-lift', `${dockRef.current.getBoundingClientRect().top - floorRef.current}px`)
+    dockRef.current.style.setProperty('--pill-right', `${rightRef.current}px`)
+  }
+  const placeRef = useRef(place)
+  placeRef.current = place
+  useLayoutEffect(() => place())
   const target = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const el = list.current
@@ -1428,8 +1486,9 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         const box = el.getBoundingClientRect()
         // The floating user panel covers the list's foot: what sits under it is out of view,
         // and the bottom pill sits 6px above it (Discord). During a call the voice strip
-        // floats above the panel, so it is the strip the pill has to clear.
-        const panel = (document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
+        // floats above the panel, so it is the strip the pill has to clear; while rows are
+        // picked the selection's bar stands under the list, above both, and it is the bar.
+        const panel = (document.querySelector('.side-main > .bulk-bar') ?? document.querySelector('.voice-strip') ?? document.querySelector('.user-panel'))?.getBoundingClientRect()
         const floor = panel && panel.top < box.bottom ? panel.top : box.bottom
         floorRef.current = panel ? panel.top : box.bottom
         rightRef.current = panel && dockRef.current ? dockRef.current.getBoundingClientRect().right - panel.right : 0
@@ -1448,10 +1507,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
         const unread = mention ? null : nearest(unreadRows)
         target.current = mention ?? unread ?? null
         setKind(mention ? 'mentions' : unread ? 'unreads' : null)
-        if (edge === 'bottom' && pillRef.current && dockRef.current) {
-          pillRef.current.style.bottom = `${6 + dockRef.current.getBoundingClientRect().top - floorRef.current}px`
-          pillRef.current.style.right = `${rightRef.current}px`
-        }
+        placeRef.current()
       })
     }
     check()
@@ -1471,7 +1527,7 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
     }
   }, [list, edge])
   return (
-    <div ref={dockRef} className={`list-pill-dock ${edge}`}>
+    <div ref={dockRef} className={`list-pill-dock ${edge}${kind ? ' shown' : ''}`}>
       {kind && (
         <button ref={pillRef} className={`list-pill ${kind}`} onClick={() => target.current?.scrollIntoView({ block: 'center', behavior: motion() })}>
           <span className="pill-words">{kind === 'mentions' ? 'New mentions' : 'New unreads'}</span>
@@ -1497,8 +1553,8 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
   for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a.state[key] !== b.state[key]) return false
   return sameRows(a.state.channels, b.state.channels) && sameRows(a.state.threads, b.state.threads)
 }
-// The marks a read position or a newest message decides: whether a row is unread, and whether
-// a thread is in the list. Only the ids that moved are asked about.
+// The marks a read position or a newest message decides: whether a row is unread, which also
+// decides whether a thread is in the list. Only the ids that moved are asked about.
 function sameMarks(a: SidebarProps, b: SidebarProps) {
   const unread = (p: SidebarProps, id: string) => snowflakeGt(p.lasts[id], p.seen[id])
   if (a.seen !== b.seen) {
@@ -1506,13 +1562,7 @@ function sameMarks(a: SidebarProps, b: SidebarProps) {
     for (const id in a.seen) if (!(id in b.seen)) return false
   }
   if (a.lasts !== b.lasts) {
-    const now = Date.now()
-    for (const id in b.lasts) {
-      if (b.lasts[id] === a.lasts[id]) continue
-      if (unread(a, id) !== unread(b, id)) return false
-      const thread = byId(b.state.threads, id)
-      if (thread && listedUntil(thread, a.lasts[id]) > now !== listedUntil(thread, b.lasts[id]) > now) return false
-    }
+    for (const id in b.lasts) if (b.lasts[id] !== a.lasts[id] && unread(a, id) !== unread(b, id)) return false
     for (const id in a.lasts) if (!(id in b.lasts) && unread(a, id)) return false
   }
   return true
@@ -1536,6 +1586,9 @@ function Sidebar(props: Omit<SidebarProps, 'seen' | 'lasts'>) {
 }
 
 function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ctx, guild, onGuild, onThreads, scheduled = false, railPick = null }: { state: HubState; seen: Record<string, string>; lasts: Record<string, string>; current: string | null; open: boolean; onOpen: (id: string) => void; ctx: MarkdownContext; guild: string; onGuild: (id: string) => void; onThreads?: (channelId: string) => void; scheduled?: boolean; railPick?: string | null }) {
+  // A phone and an iPad follow Discord's iOS list where it differs from its desktop one: the name's
+  // chevron leads on, Invite stands beside Search, and a category has no "+" and no picture.
+  const desktop = useDesktop()
   // One open handler for the life of the sidebar, so memoised rows keep their props equal.
   const latestOpen = useRef(openLatest)
   latestOpen.current = openLatest
@@ -1607,21 +1660,38 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     ...categories.map((category) => ({ category, channels: text.filter((c) => c.parent_id === category.id) })),
   ]
   const [clock, tick] = useState(0)
-  const listedNow = useMemo(() => indexThreads(state.threads, lasts, Date.now()), [state.threads, lasts, clock])
-  // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they are:
-  // a new thread does not push the rows down and an expired one does not pull them up under the
-  // pointer. Names, marks and counts still change in place; the rest lands when the pointer leaves.
+  // The threads whose agent works or waits for him, as one string so the list redraws only when
+  // that set changes, not for every step of a run.
+  const activeIds = useStore((d) => Object.keys(d.sessions).filter((id) => isActiveThread(d.sessions[id])).sort().join(' '))
+  // Under a channel, as Discord: the threads that are active or unread (or mention him), and the
+  // open one. The rest are behind "N older".
+  const listedNow = useMemo(() => {
+    const working = new Set(activeIds.split(' '))
+    return indexThreads(state.threads, (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a mute's end (the clock)
+  }, [state, activeIds, lasts, seen, held, mentionCounts, clock])
+  // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they
+  // are: one gone quiet and read, or one he opened and then left for another, does not pull the rows
+  // up under the pointer, and a new one or one turning active or unread does not push them down. Only
+  // the thread he opens joins, as he asked for it. Names, marks and counts change in place; the rest
+  // lands when the pointer leaves. The hold keeps a list drawn with the sessions' states: until the
+  // hub's sessions have been read once no thread is known to be active, and holding that first list
+  // would keep the active ones out for as long as the pointer stayed.
+  const sessionsRead = useStore((d) => d.sessionsRead)
   const [holding, setHolding] = useState(false)
-  const hold = useRef<{ ids: Set<string>; visible: Set<string> } | null>(null)
-  if (!holding) hold.current = null
-  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: listedNow.visible }
+  // The threads he opened while it held are kept apart from those listed for themselves: an unfolded
+  // channel's "Hide older" row stands for the latter, so which thread he opens adds or removes no row.
+  const hold = useRef<{ ids: Set<string>; visible: Set<string>; opened: Set<string> } | null>(null)
+  if (!holding || !sessionsRead) hold.current = null
+  else hold.current ??= { ids: new Set(state.threads.map((t) => t.id)), visible: new Set(listedNow.visible), opened: new Set() }
+  if (hold.current && current) hold.current.opened.add(current)
   const threadList = useMemo(() => {
     const kept = hold.current
-    if (!kept) return listedNow
+    if (!kept) return { ...listedNow, opened: new Set<string>() }
     const byParent = new Map<string, Channel[]>()
     for (const [parent, list] of listedNow.byParent) byParent.set(parent, list.filter((t) => kept.ids.has(t.id) || t.id === current))
-    return { byParent, visible: kept.visible, nextExpiry: listedNow.nextExpiry }
-  }, [listedNow, holding, current])
+    return { byParent, visible: kept.visible, opened: kept.opened }
+  }, [listedNow, holding, sessionsRead, current])
   const holdHandlers = {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
     onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && !e.currentTarget.querySelector(':focus-visible') && setHolding(false),
@@ -1629,9 +1699,9 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     onFocus: (e: React.FocusEvent) => (e.target as Element).matches(':focus-visible') && setHolding(true),
     onBlur: (e: React.FocusEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover') && setHolding(false),
   }
-  // The list redraws when a thread's time in it ends, and when a mute does.
+  // The list redraws when a mute ends.
   const settings = state.notifications?.settings
-  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), threadList.nextExpiry), [settings, threadList.nextExpiry, clock])
+  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), Infinity), [settings, clock])
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return
     const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - Date.now())))
@@ -1715,6 +1785,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     if (moves.length) void api.reorderChannels(guild, moves).then(({ channels }) => channels.forEach((c) => store.apply('CHANNEL_UPDATE', c)), (err: Error) => store.notice(err.message))
   }
   const line = (id: string) => (drop?.id === id ? (drop.after ? ' drop-after' : ' drop-before') : '')
+  // Picked threads that left the hub leave the selection.
+  useEffect(() => selection.keep(new Set(state.threads.map((t) => t.id))), [state.threads])
 
   // A server's menu: from the list's title, and from its icon in the rail (a right click; on a
   // phone "More Options" of what a long press on the icon shows). Settings are the open server's,
@@ -1731,7 +1803,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       title: guilds.find((x) => x.id === gid)?.name ?? state.guild.name,
       groups: [
         [
-          ...(can(P.MANAGE_GUILD, null, gid) ? [{ label: 'Invite people', icon: 'members' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
+          ...(canInvite(gid) ? [{ label: 'Invite people', icon: 'invite' as const, run: () => there(() => sessionActions.settings?.('members')) }] : []),
           ...(can(P.MANAGE_GUILD, null, gid) || can(P.MANAGE_CHANNELS, null, gid) || can(P.MANAGE_ROLES, null, gid) ? [{ label: 'Server settings', icon: 'gear' as const, run: () => there(() => sessionActions.settings?.('server')) }] : []),
           // As Discord's server menu, for people who can manage channels.
           ...(can(P.MANAGE_CHANNELS, null, gid) ? [{ label: 'Create channel', icon: 'plus' as const, run: () => setCreating({ guildId: gid, category: false }) }, { label: 'Create category', icon: 'menu' as const, run: () => setCreating({ guildId: gid, category: true }) }] : []),
@@ -1789,7 +1861,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           <span className="side-title-pill">
             {guild === state.admin_guild_id && <Icon name="shield" size={16} className="admin-mark" />}
             <span>{guildName}</span>
-            <Icon name="down" size={16} />
+            {/* Discord's iOS chevron leads on; a computer's opens a menu under the name. */}
+            <Icon name={desktop ? 'down' : 'chevron'} size={desktop ? 16 : 14} />
           </span>
         </button>
         {guild === state.admin_guild_id && (
@@ -1806,7 +1879,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
               <Icon name="close" size={16} />
             </button>
           )}
-        </label><ThreadFilter key={guild} mask={mask} change={changeMask}/></div>
+        </label>
+          {/* Beside Search, as Discord's iOS list has it: Invite, for who may invite. */}
+          {!desktop && canInvite(guild) && (
+            <button className="icon-button side-tool field-box" onClick={() => sessionActions.settings?.('members')} aria-label="Invite people" title="Invite people">
+              <Icon name="invite" size={20} />
+            </button>
+          )}
+          {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
+          <span className={desktop ? 'side-filter' : 'side-filter side-tool field-box'}><ThreadFilter key={guild} mask={mask} change={changeMask}/></span></div>
       </div>
       <div className="channel-list" ref={listRef} {...holdHandlers}>
         <ListPills list={listRef} edge="top" />
@@ -1834,9 +1915,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             anyKept ||= kept(channel) || matching.length > 0
             if (filtering && !matching.length) return []
             if (q && !hit(channel) && matching.length === 0) return []
-            const listed = (t: Channel) => t.id === current || threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
+            const shown = (t: Channel) => threadList.visible.has(t.id) || (filtering && markBit(states[t.id],unread(t)) !== 16)
+            const listed = (t: Channel) => t.id === current || threadList.opened.has(t.id) || shown(t)
             const live = q ? matching : matching.filter(listed)
             const older = q ? [] : matching.filter((t) => !listed(t))
+            // Unfolded, "Hide older" stays while any thread would hide without the open one counted.
+            const foldable = q ? [] : matching.filter((t) => !shown(t))
             const visible = hidden ? live.filter((t) => t.id === current || unread(t)) : showOlder[channel.id] ? matching : live
             if (hidden && channel.id !== current && !unread(channel) && visible.length === 0) return []
             if (!kept(channel) && visible.length === 0) return []
@@ -1854,7 +1938,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                         <OlderRow threads={older} where={channel.name ?? undefined} unread={unread} mentions={older.reduce((n, t) => n + (mentionCounts[t.id] ?? 0), 0)} onClick={() => setShowOlder({ ...showOlder, [channel.id]: true })} />
                       </OlderThreads>
                     )}
-                    {!hidden && older.length > 0 && showOlder[channel.id] && (
+                    {!hidden && foldable.length > 0 && showOlder[channel.id] && (
                       <button className="channel older" onClick={() => setShowOlder({ ...showOlder, [channel.id]: false })}>
                         <span className="channel-name">Hide older</span>
                       </button>
@@ -1882,6 +1966,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                       title: category.name ?? '',
                       groups: [
                         [{ label: 'Mark as read', icon: 'eye', run: () => store.markAllSeen(channels.flatMap((c) => [c.id, ...(threadList.byParent.get(c.id) ?? []).map((t) => t.id)])) }],
+                        // As Discord's menu of a category: a new channel in it, for who may manage its channels.
+                        ...(can(P.MANAGE_CHANNELS, category) ? [[{ label: 'Create Channel', icon: 'plus' as const, run: () => setCreating({ guildId: guild, category: false, parent: category }) }]] : []),
                         [
                           { label: hidden ? 'Expand category' : 'Collapse category', icon: 'down', run: () => toggle(category.id) },
                           { label: 'Collapse all categories', icon: 'down', run: () => fold(Object.fromEntries(categories.map((c) => [c.id, true]))) },
@@ -1899,13 +1985,15 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
                   {...source(category)}
                 >
                   <Icon name="down" size={14} />
-                  {machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <img className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} alt="" />}
+                  {desktop && machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon') && <img className="category-icon" src={machineIcon(state.machine_icons, machineOf(category)?.name ?? category.name?.replace(/^kimaki\s+/i, ''), 'guild_icon')!} alt="" />}
                   {category.name}
                 </PressButton>
                 </h3>
               )}
-              {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. */}
-              {category && !drag && can(P.MANAGE_CHANNELS, category) && (
+              {/* Discord's "+" on a category: a new channel in it, for who may manage its channels. A
+                  phone's and an iPad's list has none, as Discord's there: it is in the category's own
+                  menu (a long press) and in the server's. */}
+              {category && !drag && desktop && can(P.MANAGE_CHANNELS, category) && (
                 <button className="icon-button category-add" onClick={() => setCreating({ guildId: guild, category: false, parent: category })} aria-label="Create Channel" title="Create Channel">
                   <Icon name="plus" size={16} />
                 </button>
@@ -1916,6 +2004,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
         })}
       </div>
         <ListPills list={listRef} edge="bottom" />
+        <BulkBar kind="threads" onSheet={setSheet} />
       </>
       )}
       </div>
@@ -2056,7 +2145,7 @@ function newDmSheet(state: HubState, at: SheetAt, onOpen: (id: string) => void):
     groups: [
       people.length
         ? people.map((u) => ({ label: displayName(u), sub: `@${u.username}`, icon: 'at' as const, run: () => open({ recipient_id: u.id }) }))
-        : [{ label: 'Invite people', sub: 'No one else is on this hub yet', icon: 'members' as const, run: () => sessionActions.settings?.('members') }],
+        : [{ label: 'Invite people', sub: 'No one else is on this hub yet', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }],
     ],
   }
 }
@@ -2309,7 +2398,6 @@ function Main() {
       else closeDrawer()
     })
   }, [loaded, openDrawer, closeDrawer])
-  const wide = useMediaQuery('(min-width: 2400px)')
   // Scheduled for every server stays as he left it on this device (desktops: on a phone it would
   // cover the screen at start).
   const [panel, setPanel] = useState<{ kind: 'search'; q?: string; channelId?: string; everywhere?: boolean } | { kind: 'pins' | 'links' | 'threads' | 'members' | 'split' | 'workspace' | 'mentions' | 'channel'; channelId: string; modal?: boolean } | { kind: 'services' } | { kind: 'inbox' } | { kind: 'scheduled'; channelId?: string } | null>(() => (!isPhone() && localStorage.getItem(SCHEDULED_KEY) === 'on' ? { kind: 'scheduled' } : null))
@@ -2451,21 +2539,24 @@ function Main() {
     return () => window.clearTimeout(timer)
   }, [shareAgain])
   useEffect(() => {
+    if (!state?.me.id) return
+    let request = 0
     const onHash = (boot?: unknown) => {
+      const read = ++request
       const at = location.hash
       if (at === '#/share' || at === '#/share-again') history.replaceState(null, '', location.pathname + location.search)
       if (at === '#/share-again') setShareAgain(true)
       // A share kept on this device is offered until it is sent or cancelled: again on boot,
       // after a reload or a relaunch with the dialog open.
-      else if (at === '#/share' || boot === true) void readShare().then((s) => s && setShared(s)).catch(() => {})
+      else if (at === '#/share' || boot === true) void readShare().then((s) => { if (read === request) setShared(s) }).catch(() => { if (read === request) setShareAgain(true) })
     }
     onHash(true)
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [])
+    return () => { request++; window.removeEventListener('hashchange', onHash) }
+  }, [state?.me.id, state?.guild.id])
   const endShare = () => {
-    setShared(null)
-    void discardShare().catch(() => {})
+    setShared((now) => now === shared ? null : now)
+    if (shared) void discardShare(shared).catch(() => store.notice('Could not clear the shared files on this device.'))
   }
   useEffect(() => {
     if (current && current !== 'overview' && current !== 'inbox') rememberVisit(current)
@@ -2718,7 +2809,7 @@ function Main() {
   }, [placeName, placeKey, here, activeGuild])
 
   return (
-    <div className={`app${wide ? ' wide-screen' : ''}`}>
+    <div className="app">
       <OfflineNotice />
       {shareAgain && (
         <div className="offline-notice share-again" role="status">
@@ -2733,6 +2824,7 @@ function Main() {
       <Tooltips />
       <WhenHost />
       <RenameHost />
+      <BulkModelHost />
       <Profiler id="sidebar" onRender={rendered}>
         <Sidebar state={state} current={overview ? 'overview' : inbox ? 'inbox' : page ? current : (channel?.id ?? null)} open={drawer} onOpen={open} ctx={ctx} guild={activeGuild} onGuild={pickGuild} onThreads={(channelId) => setPanel({ kind: 'threads', channelId, modal: true })} scheduled={panel?.kind === 'scheduled' && !panel.channelId} railPick={railPick} />
       </Profiler>
@@ -2877,7 +2969,7 @@ function Main() {
       {switcher === 'switcher' && <QuickSwitcher current={channel?.id ?? null} onOpen={open} onGuild={pickGuild} onClose={() => setSwitcher(null)} />}
       {/* Its close lands after its exit: by then Ctrl+K may have put the switcher in its place. */}
       {switcher === 'shortcuts' && <ShortcutSheet onClose={() => setSwitcher((s) => (s === 'shortcuts' ? null : s))} />}
-      {shared && <ShareDialog shared={shared} onClose={endShare} onSent={(id) => { endShare(); open(id) }} />}
+      {shared && shared.owner === `${state.guild.id}:${state.me.id}` && <ShareDialog key={shared.id} shared={shared} onClose={endShare} onSent={(id) => { endShare(); open(id) }} />}
       {modal && modal.channelId === channel?.id && (
         <ModalDialog
           modal={modal}
@@ -2910,10 +3002,18 @@ export function App() {
     checking.current = true
     setTrying(true)
     try {
+      // The state is asked for with the sign-in check, not after its answer: nothing in the request
+      // depends on it, and the hub refuses a device that is not signed in (so nothing of the hub's
+      // reaches a signed-out one; the check then says which screen to show).
+      let state = store.loadState()
+      state.catch(() => {})
       let status = await api.status()
       if (!status.signedIn && status.open) {
         await api.openSignIn()
         status = await api.status()
+        // Signed in only now: the state asked before was refused.
+        state = store.loadState()
+        state.catch(() => {})
       }
       if (!status.signedIn) {
         // Signed out, here or by the hub: the app's icon stops showing the last count, and the
@@ -2923,7 +3023,7 @@ export function App() {
         return setPhase('login')
       }
       signedIn.local = Boolean(status.local)
-      await store.loadState()
+      await state
       setPhase('ready')
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

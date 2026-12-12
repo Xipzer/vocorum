@@ -1,7 +1,7 @@
 // Files with no connection are not lost either: a file that cannot reach the hub waits (not
 // failed) and goes up by itself when the hub can be reached, and Retry tries at once; a message
-// sent while one of its files waits goes when the file is up. The message itself waits for the
-// hub's answer as before, keeping the box and its files (panels: a slow send). Desktop tiles and
+// sent while one of its files waits goes when the file is up. The outbox then keeps the message
+// and its files until the hub answers (panels: a slow send). Desktop tiles and
 // the phone's row both say it is waiting.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 import fs from 'node:fs'
@@ -71,6 +71,11 @@ const back = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event(
 test.skipIf(!ready)('a file that cannot reach the hub waits, not failed, and goes up by itself when the hub is back; Retry tries at once', async () => {
   const { ctx, page } = await open('files-wait')
   try {
+    // The 1s label lives for just one tick. A loaded test runner can miss it
+    // entirely between polls, so advance the page clock one tick at a time.
+    const now = Date.now()
+    await page.clock.install({ time: now })
+    await page.clock.pauseAt(now + 5_000)
     let tries = 0
     await uploads(page, async (route) => { tries++; await route.abort('internetdisconnected') })
     await attach(page, 'chart.png')
@@ -79,23 +84,25 @@ test.skipIf(!ready)('a file that cannot reach the hub waits, not failed, and goe
     expect(await tile.getAttribute('class')).toMatch(/\bwaiting\b/)
     expect(await tile.getAttribute('class')).not.toMatch(/\bfailed\b/)
     expect(await tile.getByText('Upload failed').count()).toBe(0)
-    // Its timer tries again by itself in 3 s, counted down; then once more, by itself.
+    // No second attempt before the three-second deadline.
     const timer = tile.getByRole('timer')
-    expect(await timer.textContent()).toMatch(/^Trying again in [23]s$/)
-    await expect.poll(() => timer.textContent(), { timeout: 2_500 }).toMatch(/^Trying again in 1s$/)
-    const first = tries
-    await expect.poll(() => tries, { timeout: 4_000 }).toBeGreaterThan(first)
-    // The next wait is longer (10 s).
-    await expect.poll(() => timer.textContent()).toMatch(/^Trying again in (10|9)s$/)
-    // Retry tries at once; still no connection, still waiting.
-    const before = tries
+    for (const seconds of [3, 2, 1]) {
+      await expect.poll(() => timer.textContent()).toBe(`Trying again in ${seconds}s`)
+      expect(tries).toBe(1)
+      await page.clock.runFor(1_000)
+    }
+    await expect.poll(() => tries).toBe(2)
+    await expect.poll(() => timer.textContent()).toBe('Trying again in 10s')
+    // Retry must start a third upload even with the clock still paused.
     await tile.getByRole('button', { name: 'Retry' }).click()
-    await expect.poll(() => tries).toBeGreaterThan(before)
-    await page.locator('.upload-tile.waiting').waitFor()
+    await expect.poll(() => tries).toBe(3)
+    await expect.poll(() => timer.textContent()).toBe('Trying again in 30s')
     // The connection is back: it goes up with no click, and is an ordinary file in the box.
     await page.unroute('**/client/uploads')
+    const uploaded = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/client/uploads') && r.ok())
     await back(page)
-    await expect.poll(() => tile.getAttribute('class'), { timeout: 2_000 }).not.toMatch(/\bwaiting\b/)
+    await uploaded
+    await expect.poll(() => tile.getAttribute('class')).not.toMatch(/\b(waiting|failed|busy)\b/)
     await expect.poll(() => tile.locator('.upload-progress').count()).toBe(0)
     expect(await tile.getByText('Waiting for connection').count()).toBe(0)
   } finally { await ctx.close() }

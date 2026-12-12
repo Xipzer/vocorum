@@ -61,6 +61,14 @@ export const sheetMotion = () => ({
   outEase: token('--sheet-out-ease') || 'cubic-bezier(0.3, 0.8, 0.28, 1)',
 })
 
+/** A motion the stylesheet gives `el` in two of its custom properties, a length and a curve, for a
+ *  script that runs it: no length where motion is reduced, as the stylesheet's own would have. */
+export function motionAt(el: Element, length: string, curve: string) {
+  const style = getComputedStyle(el)
+  const reduced = window.matchMedia(QUERY).matches
+  return { ms: reduced ? 0 : ms(style.getPropertyValue(length).trim(), 0), ease: style.getPropertyValue(curve).trim() || 'ease' }
+}
+
 /** Puts a sheet where it rests without sliding it there: `apply` writes its place (a half height
  *  measured after it was drawn), and no transition of it or anything in it runs for that change.
  *  Only a move between two places it has stood at is slid. */

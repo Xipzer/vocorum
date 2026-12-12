@@ -1,7 +1,8 @@
 // Services agents run on the hub's machine: systemd user units and timers that
 // live in the user's own unit directory or were started as transient units.
 // Polled, with every change kept as a history (started, stopped, failed,
-// restarted, new version) and the threads whose commands name the unit.
+// restarted, new version) and the threads whose commands name the unit
+// (found through an index of the messages that may name one: message-units.ts).
 
 import { maskSecrets } from './workspace-board.ts'
 import { HttpError } from './auth.ts'
@@ -11,15 +12,19 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { readReplicaStatus } from './replica-status.ts'
 import { promisify } from 'node:util'
 import type { Hub } from './hub.ts'
 import { kimakiDirs, type Links } from './links.ts'
+import { MessageUnits } from './message-units.ts'
 
 const exec = promisify(execFile)
 // VOCORUM_SYSTEMCTL swaps systemctl for a stand-in (tests), and journalctl too unless
 // VOCORUM_JOURNALCTL names its own.
 const stand = (cmd: string) => (cmd === 'systemctl' ? (process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd === 'journalctl' ? (process.env['VOCORUM_JOURNALCTL'] ?? process.env['VOCORUM_SYSTEMCTL'] ?? cmd) : cmd)
 const run = (cmd: string, args: string[], options: { maxBuffer?: number; timeout?: number } = {}) => exec(stand(cmd), args, options)
+// Every poll is used: the history is the differences between one poll and the next, so fewer
+// polls would be fewer rows in it.
 const POLL_MS = 15_000
 const UNIT = /^[A-Za-z0-9@._:-]+\.(service|timer)$/
 // An agent's name as a page or a call gives it ("voice").
@@ -166,10 +171,18 @@ export class Services {
   private units = new Map<string, ServiceSummary & { fileMtime: number | null }>()
   private timer: NodeJS.Timeout | null = null
   private polling: Promise<void> | null = null
+  private replicaRevision: string | undefined
   private next: Promise<void> | null = null
   private origins = new Map<string, string[]>()
   private agents = new Map<string, string[]>()
   private originsAt = 0
+  // The messages that may name a unit, kept as each is written.
+  readonly named: MessageUnits
+  // The unit names each of them held when the origins were last read, by message.
+  private known = new Map<string, string>()
+  private soon: NodeJS.Timeout | null = null
+  // What the devices were last sent of each unit, as text: a poll sends what differs from it.
+  private sent = new Map<string, string>()
   readonly available: Promise<boolean>
   private userDir = path.join(os.homedir(), '.config/systemd/user')
   // Why a failed run failed, by its invocation: read from the journal once per run.
@@ -180,6 +193,7 @@ export class Services {
     private readonly emit: (event: string, data: unknown) => void,
     private readonly links?: Links,
   ) {
+    this.named = new MessageUnits(hub)
     this.available = run('systemctl', ['--user', '--version']).then(
       () => true,
       () => false,
@@ -188,9 +202,12 @@ export class Services {
 
   async start() {
     if (!(await this.available)) return
+    // The index is made here; messages from before it are read in the background.
+    void this.named.fill()
     // The last state seen before the hub stopped, so changes while it was down are still recorded.
     const saved = await this.hub.store.serviceSnapshots().catch(() => ({}))
     for (const [unit, snap] of Object.entries(saved)) this.units.set(unit, snap as ServiceSummary & { fileMtime: number | null })
+    this.sent = new Map(this.list().map((s) => [s.unit, JSON.stringify(s)]))
     await this.poll(Object.keys(saved).length === 0).catch(() => {})
     this.timer = setInterval(() => void this.poll(false).catch(() => {}), POLL_MS)
     this.timer.unref()
@@ -198,6 +215,8 @@ export class Services {
 
   stop() {
     if (this.timer) clearInterval(this.timer)
+    if (this.soon) clearTimeout(this.soon)
+    this.named.stop()
   }
 
   list(): ServiceSummary[] {
@@ -230,7 +249,8 @@ export class Services {
       const t = await run('systemctl', ['--user', 'list-timers', '--all', '--output=json', '--no-pager'])
       for (const row of JSON.parse(t.stdout) as Array<{ unit: string; next: number | null }>) if (row.next) timers.set(row.unit, Math.round(row.next / 1000))
     } catch {}
-    const seen = new Set<string>()
+    // Each unit on the list now, as the text a device is sent of it.
+    const seen = new Map<string, string>()
     const changed: ServiceSummary[] = []
     const now = Date.now()
     const parsed = parseShow(show.stdout).filter((u) => this.ours(u))
@@ -244,7 +264,6 @@ export class Services {
       // Transient one-shots that finished over an hour ago are clutter.
       if (transient && status === 'stopped' && (!since || now - Date.parse(since) > 3_600_000)) continue
       if (transient && status === 'waiting' && u['SubState'] === 'exited' && since && now - Date.parse(since) > 3_600_000) continue
-      seen.add(unit)
       let fileMtime: number | null = null
       try {
         fileMtime = u['FragmentPath'] ? fs.statSync(u['FragmentPath']).mtimeMs : null
@@ -275,19 +294,31 @@ export class Services {
       const events = this.diff(before, next, first)
       for (const e of events) await this.hub.store.addServiceEvent(e)
       const { fileMtime: _, ...pub } = next
-      const { fileMtime: __, ...prev } = before ?? next
-      if (!before || JSON.stringify(prev) !== JSON.stringify(pub)) changed.push(pub)
+      const text = JSON.stringify(pub)
+      seen.set(unit, text)
+      if (this.sent.get(unit) !== text) changed.push(pub)
     }
-    const removed = [...this.units.keys()].filter((unit) => !seen.has(unit))
-    for (const unit of removed) {
+    for (const unit of [...this.units.keys()].filter((unit) => !seen.has(unit))) {
       this.units.delete(unit)
       await this.hub.store.addServiceEvent({ unit, at: now, kind: 'removed', detail: null })
       // Who said they set it up goes with it: the owners kept are of listed units only.
       await this.hub.store.dropServiceOwners(unit)
     }
+    // Against what the devices were last sent, not what the last poll saw: a poll that failed
+    // after it saw a change (the history or the snapshot could not be written) leaves it to the next.
+    const removed = [...this.sent.keys()].filter((unit) => !seen.has(unit))
     if (changed.length || removed.length) await this.hub.store.saveServiceSnapshots([...this.units.values()])
+    // The copies of the hub's data: a new point or a threshold crossing matters even when no unit
+    // changes, but a second more of age alone is not a change.
+    const replicas = await readReplicaStatus(this.hub.options.paths.root)
+    const revision = JSON.stringify(replicas, (key, value) => key === 'ageSeconds' ? undefined : value)
     // Whole, and as what changed: a window that takes the smaller form is sent only that (hub.ts).
-    if (!first && (changed.length || removed.length)) this.emit('SERVICES', { services: this.list(), changed, removed })
+    if (!first && (changed.length || removed.length || revision !== this.replicaRevision)) {
+      this.emit('SERVICES', { services: this.list(), changed, removed, replicas })
+    }
+    // What the devices have now: only once it was sent (or, at the first look, is what they get on connecting).
+    this.sent = seen
+    this.replicaRevision = revision
   }
 
   // A timer's job's last finished run: when, whether it passed, and if not, why.
@@ -325,27 +356,28 @@ export class Services {
     if (Date.now() - this.originsAt < 5 * 60_000) return
     this.originsAt = Date.now()
     await this.links?.whenReady()
+    // On the first start with the index, until it has the earlier messages (in steps, between
+    // which everything else gets a turn).
+    await this.named.fill()
     const map = new Map<string, string[]>()
     // The machines whose bots wrote the commands, by unit.
     const authors = new Map<string, Set<string>>()
+    const known = new Map<string, string>()
     // Newest first, in pages of 1000 (up to 20000): only unit names are kept, never the text.
     let cursor: string | undefined
     for (let seen = 0; seen < 20_000; ) {
-      const rows = await this.hub.twin.prisma.message.findMany({
-        where: { ...(cursor && { id: { lt: cursor } }), OR: [{ content: { contains: 'systemctl --user' } }, { content: { contains: 'systemd-run --user' } }, { content: { contains: 'systemd/user/' } }] },
-        select: { id: true, channelId: true, content: true, authorId: true, channel: { select: { guildId: true } } },
-        orderBy: { id: 'desc' },
-        take: 1000,
-      })
+      const rows = await this.named.page(cursor, 1000)
       seen += rows.length
       cursor = rows.at(-1)?.id
       for (const row of rows) {
-        for (const name of unitNames(row.content)) {
+        const names = unitNames(row.content)
+        known.set(row.id, [...names].sort().join(' '))
+        for (const name of names) {
           const list = map.get(name) ?? []
           if (!list.includes(row.channelId) && list.length < 5) list.push(row.channelId)
           map.set(name, list)
           const by = authors.get(name) ?? new Set<string>()
-          const machine = this.hub.sessions.machineOfAuthor(row.authorId, row.channel.guildId)
+          const machine = this.hub.sessions.machineOfAuthor(row.authorId, row.guildId)
           if (machine) by.add(machine)
           authors.set(name, by)
         }
@@ -370,6 +402,7 @@ export class Services {
       }
     }
     this.origins = map
+    this.known = known
     this.agents = await this.agentsOf(map, authors)
   }
 
@@ -408,12 +441,23 @@ export class Services {
     return { unit, agent, machine }
   }
 
-  // A thread just ran a unit command: look the origins up again on the next poll.
+  // A thread just ran a unit command (or a message that named a unit changed or went): look the
+  // origins up again, with a poll in half a second. A message that names what it named when the
+  // origins were last read (an agent's text growing after its command) asks for nothing, and
+  // many at once ask for one poll.
   observe(event: string, data: any) {
-    if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && typeof data?.content === 'string' && /systemctl --user|systemd-run --user|systemd\/user\//.test(data.content)) {
-      this.originsAt = 0
-      setTimeout(() => void this.poll(false).catch(() => {}), 500).unref()
-    }
+    if (typeof data?.id !== 'string') return
+    let names = ''
+    if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') {
+      if (typeof data.content !== 'string') return
+      if (/systemctl --user|systemd-run --user|systemd\/user\//.test(data.content)) names = [...unitNames(data.content)].sort().join(' ')
+    } else if (event !== 'MESSAGE_DELETE') return
+    if (names === (this.known.get(data.id) ?? '')) return
+    this.originsAt = 0
+    this.soon ??= setTimeout(() => {
+      this.soon = null
+      void this.poll(false).catch(() => {})
+    }, 500).unref()
   }
 
   async control(unit: string, verb: ServiceVerb) {

@@ -85,6 +85,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .chip-dot {
   flex: none;
@@ -219,6 +220,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .sheet-layer.phone .self-sheet .profile-body {
   padding-top: 58px;

@@ -283,11 +283,12 @@ test.skipIf(!ready)('an archived thread: Unarchive is offered only to who may us
     await theirs.locator('.archived-bar', { hasText: 'This session is archived.' }).waitFor()
     expect(await theirs.locator('.archived-bar').getByRole('button', { name: 'Unarchive' }).count()).toBe(0)
 
-    // The owner may. A refusal is shown, and the next press goes through.
+    // The owner may. A refusal is shown, and the next press goes through. (The hub away, a 502,
+    // 503 or 504, is not a refusal: the press waits for it, hub-away.browser.test.ts.)
     const unarchive = mine.locator('.archived-bar').getByRole('button', { name: 'Unarchive' })
-    await mine.route(`**/client/channels/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The hub is restarting"}' }) : route.continue()))
+    await mine.route(`**/client/channels/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"The thread could not be saved"}' }) : route.continue()))
     await unarchive.click()
-    await mine.locator('.archived-bar [role=alert]', { hasText: 'The hub is restarting' }).waitFor()
+    await mine.locator('.archived-bar [role=alert]', { hasText: 'The thread could not be saved' }).waitFor()
     await mine.unroute(`**/client/channels/${id}`)
     await unarchive.click()
     await mine.locator('.composer textarea').waitFor()
@@ -317,7 +318,7 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
           localStorage.setItem('voice:output', 'desk-speakers')
           localStorage.setItem('voice:mute', '1')
           sessionStorage.setItem('draft:1', 'an older draft')
-          const open = indexedDB.open('vocorum-voice-drafts', 2)
+          const open = indexedDB.open('vocorum-voice-drafts')
           open.onupgradeneeded = () => ['drafts', 'files'].forEach((name) => open.result.objectStoreNames.contains(name) || open.result.createObjectStore(name, { keyPath: 'key' }))
           open.onerror = () => reject(open.error)
           open.onsuccess = () => {
@@ -329,8 +330,12 @@ test.skipIf(!ready)('sign out clears what the browser kept for the account, and 
         }),
     )
     await p.locator('.user-panel-me').click()
-    await p.locator('.menu-pop').getByRole('button', { name: 'Pink' }).click()
-    await p.locator('.menu-pop').getByRole('button', { name: 'Log Out' }).click()
+    const card = p.getByRole('menu', { name: 'Your profile' })
+    const logout = card.getByRole('button', { name: 'Log Out' })
+    await logout.waitFor()
+    await card.getByRole('button', { name: 'Accent colour' }).click()
+    await card.getByRole('button', { name: 'Pink' }).click()
+    await logout.click()
     await p.getByRole('dialog', { name: 'Log Out' }).getByRole('button', { name: 'Log Out' }).click()
     await p.getByLabel('Pairing code').waitFor()
 

@@ -9,13 +9,15 @@ import { JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
+import { TELEMETRY_FEATURE } from './telemetry.ts'
 import { checkForSecrets, SecretRefused } from './vault.ts'
 import fs from 'node:fs'
 import path from 'node:path'
+import { readReplicaStatus } from './replica-status.ts'
 import type http from 'node:http'
 import { ChannelType, MessageFlags, MessageType } from 'discord-api-types/v10'
 import type { APIAttachment, APIMessage } from 'discord-api-types/v10'
-import { generateSnowflake, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
+import { generateSnowflake, SentBefore, withThreads, type DigitalDiscordModalComponent } from 'discord-digital-twin/src'
 import { compareSnowflakes, snowflakeDate } from 'discord-digital-twin/src/snowflake'
 import { channelToAPI, messageToAPI, roleToAPI, userToAPI } from 'discord-digital-twin/src/serializers'
 import { messageSnapshot, THREAD_STARTERS } from 'discord-digital-twin/src/server'
@@ -31,6 +33,7 @@ import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
 import { ACTION_RESULTS, FEATURE, isDelivery, QueueRefused, type Delivery } from './agent-queues.ts'
+import { DELIVERY_STATE_FEATURE } from './inbox.ts'
 import { THREAD_NAMES_FEATURE } from './thread-names.ts'
 import { BRIEFING_FEATURE, SITES_FEATURE, WORKSPACE_FEATURE } from './workspace-items.ts'
 import { RETRYING_FEATURE } from './sessions.ts'
@@ -273,7 +276,7 @@ export class ClientApi {
           if (error instanceof SecretRefused) return send(409, { error: error.message, reason: 'looks_secret', spans: error.spans })
           throw error
         }
-        return send(200, await this.postMessage(v, params['id']!, body))
+        return send(200, await this.hub.inbox.withInbox(v.userId, await this.postMessage(v, params['id']!, body)))
       }
     }
     if (method === 'POST' && (params = match('/client/channels/:id/messages/:mid/threads', pathname))) return send(200, await this.startThread(v, params['id']!, params['mid']!, await readJson(req, TEXT_LIMIT)))
@@ -328,7 +331,7 @@ export class ClientApi {
     }
     // The hub machine's services are the hub owner's alone.
     if (pathname.startsWith('/client/services') && !this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner manages services')
-    if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list() })
+    if (method === 'GET' && pathname === '/client/services') return send(200, { available: await this.hub.sessions.services.available, services: this.hub.sessions.services.list(), replicas: await readReplicaStatus(this.hub.options.paths.root) })
     if ((params = match('/client/services/:unit/events', pathname)) && method === 'GET') return send(200, { events: await this.hub.store.serviceEvents(decodeURIComponent(params['unit']!)) })
     if ((params = match('/client/services/:unit/:verb', pathname)) && method === 'POST') {
       const verb = params['verb']
@@ -359,6 +362,8 @@ export class ClientApi {
     if (scheduled !== undefined) return send(200, scheduled)
     const previewing = await this.hub.linkPreviews.handleClient(req, pathname, v)
     if (previewing !== undefined) return send(200, previewing)
+    const recorded = await this.hub.telemetry.handleClient(req, pathname, v, new URL(req.url ?? '/', 'http://x').searchParams)
+    if (recorded !== undefined) return send(200, recorded)
     const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
     if (copying !== undefined) return send(200, copying)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
@@ -539,14 +544,17 @@ export class ClientApi {
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '')?.toLowerCase()))
     return {
       device: { id: v.device.id, name: v.device.name },
+      history: this.hub.events.history((id) => ((view.channels.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, v.userId),
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
-      // (offered per thread: a session's sendChoice).
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE],
+      // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
+      // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.
+      ...(this.hub.access.isHubOwner(v.userId) && { telemetry: this.hub.telemetry.enabled, telemetry_gen: this.hub.telemetry.generation }),
       // The private Admin server (owner and admin agent only), so the app can mark it apart.
       ...(this.hub.access.isHubOwner(v.userId) && this.hub.options.config.adminGuildId && { admin_guild_id: this.hub.options.config.adminGuildId }),
       bot: { id: config.botUserId },
@@ -611,8 +619,9 @@ export class ClientApi {
   // Sessions in threads the viewer can see; machines only where they can see a category of it.
   async overview(v: Viewer) {
     const visible = await this.hub.access.visibleChannels(v.userId)
-    const machines = await this.hub.sessions.machines()
     const sessions = await this.hub.sessions.forView(visible)
+    // A machine can serve several audiences. Count the same rows the viewer receives.
+    const machines = await this.hub.sessions.machines(sessions)
     const server_time_ms = Date.now()
     if (this.hub.access.isHubOwner(v.userId)) return { machines, sessions, server_time_ms }
     const names = new Set(sessions.map((s) => s.machine?.toLowerCase()))
@@ -788,6 +797,8 @@ export class ClientApi {
     const origins = await this.hub.mirror.origins(rows.map((row) => row.id))
     // The Workspace shows the board; the chat leaves out the message that carries it.
     const carriers = await this.hub.boards.carriers(rows.map((row) => row.id))
+    // Where the viewer's own messages to an agent stand (inbox.ts); nobody else's.
+    const inboxes = await this.hub.inbox.forAuthor(v.userId, rows)
     // The thread started from a message rides on it, as on Discord.
     return withThreads(this.prisma, rows.map((row) => {
       const author = authors.get(row.authorId)
@@ -803,7 +814,7 @@ export class ClientApi {
       const api = messageToAPI(row, author, guildOf(row.channelId))
       const listed = new Set(api.mentions.map((u) => u.id))
       api.mentions = [...api.mentions, ...mentioned(row).flatMap((id) => (authors.has(id) && !listed.has(id) ? [userToAPI(authors.get(id)!)] : []))]
-      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }) }
+      return { ...api, ...(summary.size > 0 && { reactions_summary: [...summary.values()] }), ...origins.get(row.id), ...(carriers.has(row.id) && { board_carrier: true }), ...inboxes.get(row.id) }
     }))
   }
 
@@ -873,27 +884,27 @@ export class ClientApi {
 
   // --- writes
 
-  // Sends in flight per (channel, author, nonce): the same send twice at once makes one message.
-  private sending = new Map<string, Promise<Awaited<ReturnType<ClientApi['post']>>>>()
-
   // With a nonce and enforce_nonce (Discord's), a send this person already made here comes back
   // as that message, and nothing new is made, posted or delivered: an outbox may send again
-  // after a lost answer, a reload or a restart.
+  // after a lost answer, a reload or a restart. The receipt is written with the message itself
+  // (the twin's send-once.ts), so no stop of the hub leaves one without the other; the same send
+  // twice at once is one send.
   async postMessage(v: Viewer, channelId: string, body: Body): Promise<Awaited<ReturnType<ClientApi['post']>>> {
     const nonce = nonceOf(body['nonce'])
-    if (nonce === null || body['enforce_nonce'] !== true) return this.post(v, channelId, body, nonce)
-    const key = `${channelId}\0${v.userId}\0${nonce}`
-    const running = this.sending.get(key)
-    if (running) return running
-    const send = (async () => {
-      const earlier = await this.hub.store.messageByNonce(channelId, v.userId, nonce)
+    if (nonce === null || body['enforce_nonce'] !== true) return this.post(v, channelId, body, nonce, false)
+    const key = { channelId, authorId: v.userId, nonce }
+    return this.hub.twin.joinedSend(key, async () => {
+      const earlier = await this.hub.twin.sentBefore(key)
       if (earlier) return this.sentBefore(v, channelId, earlier)
-      const message = await this.post(v, channelId, body, nonce)
-      await this.hub.store.saveNonce(channelId, v.userId, nonce, message.id)
+      const message = await this.post(v, channelId, body, nonce, true).catch((error) => {
+        if (error instanceof SentBefore) return this.sentBefore(v, channelId, error.messageId)
+        throw error
+      })
+      // A version of the hub from before the receipt was written with the message looks for it in
+      // the hub's own database. Kept there too, so going back to that version does not post twice.
+      await this.hub.store.saveNonce(channelId, v.userId, nonce, message.id).catch((error) => console.error('[hub] receipt for an older version not kept:', error))
       return message
-    })().finally(() => this.sending.delete(key))
-    this.sending.set(key, send)
-    return send
+    })
   }
 
   private async sentBefore(v: Viewer, channelId: string, messageId: string) {
@@ -901,11 +912,13 @@ export class ClientApi {
     const row = await this.prisma.message.findUnique({ where: { id: messageId } })
     // Sent, and deleted since: it is not sent again.
     if (!row) throw new HttpError(410, 'This message was sent and has been deleted since')
+    // Taken in, and never given out (the hub failed at that moment): given now.
+    await this.hub.twin.announceIfOwed(messageId)
     const author = await this.prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
     return messageToAPI(row, author, channel.guildId ?? undefined)
   }
 
-  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null) {
+  private async post(v: Viewer, channelId: string, body: Body, nonce: string | null, once: boolean) {
     const channel = await this.channel(v, channelId)
     // A voice channel has its own chat, as on Discord; Send Messages decides, as in a text channel.
     if (channel.type === ChannelType.GuildCategory) throw new HttpError(400, 'Cannot post here')
@@ -934,7 +947,7 @@ export class ClientApi {
         content: '',
         messageReference: { type: 1, message_id: source.id, channel_id: source.channelId, ...(from?.guildId && { guild_id: from.guildId }) },
         extra: { message_snapshots: [messageSnapshot(source)] },
-        ...(nonce !== null && { nonce }),
+        ...(nonce !== null && { nonce, once }),
       })
       // The forwarder could read the source: its files go with the forward, even to another server, and stay after the source is deleted.
       await this.hub.noteForward(forwarded, true)
@@ -962,7 +975,7 @@ export class ClientApi {
       ...(pinged && { mentions: [userToAPI(pinged)] }),
       ...(replyTo && { type: MessageType.Reply, messageReference: { message_id: replyTo, channel_id: channelId, guild_id: channel.guildId ?? undefined } }),
       ...(delivery && { extra: { delivery } satisfies { delivery: Delivery } }),
-      ...(nonce !== null && { nonce }),
+      ...(nonce !== null && { nonce, once }),
     })
     return sent(message)
   }

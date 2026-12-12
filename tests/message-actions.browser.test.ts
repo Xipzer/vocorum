@@ -134,6 +134,73 @@ test.skipIf(!ready)('Forward: Esc closes it with the focus anywhere, and a place
   await page.context().close()
 })
 
+test.skipIf(!ready)('a refused forward does not silently preselect that destination on reopening', async () => {
+  const from = await chat('source-refusal'), target = await chat('refused-forward')
+  const message = await post(from, 'Pick again')
+  const page = await open({ width: 1584, height: 991 }, false, from)
+  try {
+    const dialog = page.getByRole('dialog', { name: 'Forward To' })
+    const forward = async () => {
+      await page.locator(`#m-${message}`).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Forward' }).click()
+      await dialog.waitFor()
+    }
+    await forward()
+    await dialog.getByRole('textbox', { name: 'Search' }).fill('refused-forward')
+    await dialog.getByRole('option', { name: /refused-forward/ }).click()
+    await dialog.getByLabel('Add an optional message').fill('Original note')
+    await page.route(`**/client/channels/${target}/messages`, (r) => r.fulfill({ status: 403, json: { error: 'Refused here' } }))
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.getByText('Refused here').waitFor()
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'detached' })
+    await forward()
+    expect(await dialog.getByLabel('Add an optional message').inputValue()).toBe('')
+    expect(await dialog.getByRole('option', { selected: true }).count()).toBe(0)
+  } finally { await page.context().close() }
+}, 45_000)
+
+test.skipIf(!ready)('a lost forward and a lost note resume independently across reload at the second destination', async () => {
+  const from = await chat('source-note'), first = await chat('one-note'), second = await chat('two-note')
+  const message = await post(from, 'Read me once')
+  const page = await open({ width: 1584, height: 991 }, false, from)
+  try {
+    const dialog = page.getByRole('dialog', { name: 'Forward To' })
+    const forward = async () => {
+      await page.locator(`#m-${message}`).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Forward' }).click()
+      await dialog.waitFor()
+    }
+    await forward()
+    for (const name of ['one-note', 'two-note']) {
+      await dialog.getByRole('textbox', { name: 'Search' }).fill(name)
+      await dialog.getByRole('option', { name: new RegExp(name) }).click()
+    }
+    const note = dialog.getByLabel('Add an optional message')
+    await note.fill('Read this too')
+    const ids: string[] = []
+    await page.route('**/client/channels/*/messages', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue()
+      ids.push(route.request().postDataJSON().nonce)
+      if (ids.length !== 3 && ids.length !== 5) return route.continue()
+      await route.fetch()
+      return route.fulfill({ status: 503, json: { error: 'Lost answer' } })
+    })
+    for (let i = 0; i < 2; i++) {
+      await dialog.getByRole('button', { name: 'Send' }).click()
+      await dialog.getByText('Lost answer').waitFor({ timeout: 5000 })
+      await page.reload()
+      await forward()
+      expect(await note.inputValue()).toBe('Read this too')
+    }
+    await dialog.getByRole('button', { name: 'Send' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    expect(new Set(ids).size).toBe(4)
+    expect(ids).toEqual([ids[0], ids[1], ids[2], ids[2], ids[4], ids[4]])
+    for (const id of [first, second]) expect((await owner.json(`/client/channels/${id}/messages`)).messages).toHaveLength(2)
+  } finally { await page.context().close() }
+}, 60_000)
+
 test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Thread', async () => {
   const channel = await chat('phone-chat')
   const message = await post(channel, 'Long press me')

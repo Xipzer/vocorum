@@ -1,0 +1,78 @@
+// A channel's own page, as Discord's on a phone and an iPad (a tap on its name in the header): Back;
+// Search, its notifications and its settings at the top right; what it is (its glyph, its name and
+// "Text Channel", or "Thread in #channel"); its topic; then tabs, as Discord's: Members, Media, Pins,
+// Threads, Links, Files (a thread has no Threads). Members, Pins and Threads are the panels
+// themselves, shown without their own frames; Media, Links and Files are the lists Search's tabs of
+// the same names show (Finds.tsx). What else the header's menu held (Workspace, Linked sessions,
+// Scheduled, Select messages and the rest) is under More.
+
+import { useState } from 'react'
+import { E } from './emoji.tsx'
+import { Finds, type FindKind } from './Finds.tsx'
+import { Icon } from './icons.tsx'
+import type { MarkdownContext } from './markdown.tsx'
+import { bellSheet } from './notify.ts'
+import { EmbeddedPanels, MembersPanel, Panel, PanelTabs, PinsPanel, ThreadsPanel, type Jump } from './Panels.tsx'
+import { can, P } from './perms.ts'
+import { below, sessionActions, Sheet, type SheetSpec } from './Sheet.tsx'
+import { store, useStore } from './store.ts'
+import { plain, topicText } from './text.ts'
+
+const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
+type ChannelTab = 'members' | 'pins' | 'threads' | FindKind
+const FINDS = new Set<ChannelTab>(['media', 'links', 'files'])
+
+export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
+  const state = useStore((d) => d.state)
+  const [tab, setTab] = useState<ChannelTab>('members')
+  const [sheet, setSheet] = useState<SheetSpec | null>(null)
+  const thread = state?.threads.find((t) => t.id === channelId)
+  const channel = thread ?? state?.channels.find((c) => c.id === channelId)
+  if (!state || !channel) return null
+  const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined
+  const topic = topicText(channel.topic)
+  const tabs: Array<{ id: ChannelTab; label: string }> = [
+    { id: 'members', label: 'Members' },
+    { id: 'media', label: 'Media' },
+    { id: 'pins', label: 'Pins' },
+    ...(thread ? [] : [{ id: 'threads' as const, label: 'Threads' }]),
+    { id: 'links', label: 'Links' },
+    { id: 'files', label: 'Files' },
+  ]
+  return (
+    <Panel
+      title={null}
+      kind="channel"
+      onClose={onClose}
+      extra={
+        <span className="channel-page-acts">
+          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={22} /></button>
+          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), (text) => store.notice(text), setSheet))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
+          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(channel.id)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={22} /></button>}
+          <button className="icon-button" onClick={onMore} aria-label="More options"><Icon name="more" size={22} /></button>
+        </span>
+      }
+    >
+      <div className="channel-page-id">
+        <span className="channel-page-mark"><Icon name={thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'voiceChannel' : channel.type === 5 ? 'megaphone' : 'hash'} size={24} /></span>
+        <div className="channel-page-names">
+          <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
+          <div className="channel-page-kind">
+            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>#{parent.name}</button> : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
+          </div>
+        </div>
+      </div>
+      {topic && <p className="channel-page-topic">{topic}</p>}
+      <div className="channel-page-tabs">
+        <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
+      </div>
+      <EmbeddedPanels value>
+        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
+        {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={onJump} />}
+        {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={onOpen} onCreate={onCreate} />}
+      </EmbeddedPanels>
+      {FINDS.has(tab) && <Finds key={tab} kind={tab as FindKind} channelId={channelId} onOpen={(r) => onJump(r.channel.id, r.message.id)} />}
+      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
+    </Panel>
+  )
+}

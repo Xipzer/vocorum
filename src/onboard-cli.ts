@@ -304,6 +304,10 @@ const CONFIG_KEYS: Record<string, (value: string) => unknown> = {
     if (v !== 'off' && v !== 'notify' && v !== 'auto') throw new Error('updates: notify (tell the owner, the default), auto (also install when no agent is working) or off (never check)')
     return v === 'notify' ? null : v
   },
+  updatesWhileBusy: (v) => {
+    if (v !== 'on' && v !== 'off') throw new Error('updatesWhileBusy: on (automatic updates install as soon as they are ready, also while agents are working) or off (they wait until no agent is working, the default)')
+    return v === 'on' ? true : null
+  },
   localAccess: (v) => {
     if (v !== 'open' && v !== 'off') throw new Error('localAccess: open (no code or passkey at http://localhost on this computer) or off (every browser pairs)')
     return v === 'open' ? 'open' : null
@@ -396,10 +400,10 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const username = sub?.toLowerCase()
     if (!username) throw new Error(`usage: vocorum ${command} <username>${command === 'invite' ? ' [--server NAME] [--name "Display name"]' : ''}`)
     const { HubAdmin } = await import('./discord/local.ts')
-    const { HubStore } = await import('./store.ts')
+    const { outsideStore } = await import('./store.ts')
     const { FRIENDS_SERVER, invitation } = await import('./friends.ts')
     const admin = new HubAdmin(config, paths)
-    const store = new HubStore(`file:${paths.hubDb}`)
+    const store = outsideStore(paths)
     let code: string
     let server: string
     try {
@@ -614,8 +618,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     if (!config.privateListener) throw new Error(`No other device can reach this hub yet${config.localAccess === 'open' ? ': it is open on this computer only' : ''}. Add your devices with: vocorum setup (it shows the private address it will use, asks, and prints the first pairing link).`)
     const ttlMs = duration(str(flags['ttl']) ?? '30m')
     if (ttlMs > 24 * 3_600_000) throw new Error('A pairing code lives at most 24 hours')
-    const { HubStore } = await import('./store.ts')
-    const store = new HubStore(`file:${paths.hubDb}`)
+    const { outsideStore } = await import('./store.ts')
+    const store = outsideStore(paths)
     await store.migrate()
     let code: string
     try {
@@ -678,8 +682,8 @@ export async function onboardCommand(argv: string[]): Promise<boolean> {
     const config = requireConfig()
     const extra = argv.includes('--') ? argv.slice(argv.indexOf('--') + 1) : []
     const guildNames = str(flags['guild'])?.split(',') ?? []
-    const { HubStore } = await import('./store.ts')
-    const store = new HubStore(`file:${paths.hubDb}`)
+    const { outsideStore } = await import('./store.ts')
+    const store = outsideStore(paths)
     await store.migrate()
     const guilds: string[] = []
     try {

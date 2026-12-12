@@ -1,0 +1,256 @@
+/* A thread row's hover card (ThreadCard.tsx): the tooltip's surface and motion, a card's width.
+   Its text wraps; nothing is cut. One coloured mark (the model's maker), no backdrop. */
+.thread-peek {
+  position: fixed;
+  z-index: 100;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 200px;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: var(--card-pad);
+  border-radius: var(--r-control);
+  border: 1px solid var(--float-line, var(--line-raised));
+  background: var(--float-bg, var(--bg-4));
+  box-shadow: var(--tip-shadow);
+  color: var(--tip-text, var(--text-strong));
+  font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  overflow-wrap: anywhere;
+  transform-origin: left var(--arrow, 50%);
+  animation: tip-in var(--tip-in) var(--pop-ease);
+}
+.thread-peek.out {
+  animation: tip-out var(--tip-out) var(--pop-ease) forwards;
+}
+/* The arrow at the row, as the tooltip's beside a row. */
+.thread-peek::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: var(--arrow, 50%);
+  width: 8px;
+  height: 8px;
+  margin-top: -4px;
+  background: var(--float-bg, var(--bg-4));
+  border-right: 1px solid var(--line-raised);
+  border-bottom: 1px solid var(--line-raised);
+  transform: rotate(135deg);
+}
+.thread-peek-title {
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+.thread-peek-role,
+.thread-peek-was,
+.thread-peek-quiet {
+  margin-top: 2px;
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+}
+.thread-peek-was,
+.thread-peek-quiet {
+  color: var(--text-faint);
+}
+.thread-peek-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-weight: var(--fw-medium);
+  color: var(--text);
+}
+.thread-peek-detail {
+  margin-top: 2px;
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.thread-peek-model {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text);
+  font-weight: var(--fw-medium);
+}
+.thread-peek-model .provider-mark {
+  flex: none;
+}
+.thread-peek-model-name {
+  min-width: 0;
+}
+/* The reasoning level: the run footer's small box, as the model chip has it. */
+.thread-peek-level {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-inline);
+  font: var(--fw-medium) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+}
+.thread-peek-agent {
+  margin-left: auto;
+  padding-left: 8px;
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-faint);
+}
+
+/* A maker's mark (providers.tsx): its maker's own colour, the same in every theme (--maker-*); a
+   mark with no colour of its own is drawn in the text colour and follows the theme. */
+.provider-mark {
+  flex: none;
+  color: var(--text-strong);
+}
+.sheet-item > .provider-mark {
+  color: var(--text-strong);
+}
+.provider-mark.anthropic,
+.sheet-item > .provider-mark.anthropic {
+  color: var(--maker-anthropic);
+}
+.provider-mark.google,
+.sheet-item > .provider-mark.google {
+  color: var(--maker-google);
+}
+.provider-mark.deepseek,
+.sheet-item > .provider-mark.deepseek {
+  color: var(--maker-deepseek);
+}
+.provider-mark.meta,
+.sheet-item > .provider-mark.meta {
+  color: var(--maker-meta);
+}
+.provider-mark .mistral-top {
+  fill: var(--maker-mistral-top);
+}
+.provider-mark .mistral-mid {
+  fill: var(--maker-mistral-mid);
+}
+.provider-mark .mistral-low {
+  fill: var(--maker-mistral-low);
+}
+
+/* Threads picked for a bulk action (bulk.ts): the same faint accent as picked messages. */
+.channel.picked,
+.channel.picked:hover {
+  background: var(--fill-picked);
+  color: var(--text-strong);
+}
+.channel.picked.active {
+  box-shadow: inset 0 0 0 1px rgb(var(--accent-rgb) / 0.35);
+}
+/* The selection's bar docks under the list, above the user panel, in the dock's own look. It
+   comes at its place and size at once, as the dock of Select messages does: the list's unread pill
+   stands clear of it by where it is drawn (ListPills in App.tsx). */
+.side-main > .bulk-bar {
+  flex: none;
+  margin: 8px 8px 0;
+  padding: 4px 4px 4px 12px;
+}
+/* A computer's column gives each of its parts the column's open width (18-columns.css): the bar's
+   is that less its own margins, or its end and its close button are cut off at the column's edge. */
+@media (min-width: 768px) {
+  .side-main > .bulk-bar {
+    width: calc(var(--side-w-open, var(--sidebar)) - 16px);
+  }
+}
+/* A phone: what the list holds starts a page's inset from its sides (Phone rules,
+   01-tokens-base.css), as the list's head and its unread pill do. */
+@media (max-width: 767px) {
+  .side-main > .bulk-bar {
+    margin-inline: var(--page-inset);
+  }
+}
+.bulk-bar .selection-controls {
+  gap: 2px;
+  min-height: 36px;
+}
+.bulk-bar .selection-controls strong {
+  font: var(--fw-semibold) var(--fs-small) / var(--lh-small) var(--font);
+}
+
+/* Change model for many threads. */
+.bulk-model-list {
+  max-height: min(300px, 40vh);
+  overflow-y: auto;
+  border: 1px solid var(--line-card);
+  border-radius: var(--r-control);
+  padding: 4px;
+}
+.bulk-model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--menu-item-h);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-inline);
+  background: none;
+  color: var(--text);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .bulk-model-row:hover:not(:disabled) {
+    background: var(--fill-menu-hover);
+    color: var(--text-strong);
+  }
+}
+.bulk-model-row.on {
+  background: var(--fill-selected);
+  color: var(--text-strong);
+}
+.bulk-model-name {
+  flex: 1;
+  min-width: 0;
+}
+.bulk-model-row .bulk-model-tick {
+  flex: none;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+.bulk-model-maker {
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-faint);
+}
+.bulk-model-loading {
+  padding: 8px;
+  color: var(--text-muted);
+}
+.bulk-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bulk-level {
+  min-height: var(--control);
+  padding: 0 var(--control-pad);
+  border: 1px solid var(--line-raised);
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text);
+  font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
+  cursor: pointer;
+}
+.bulk-level.on {
+  border-color: var(--accent);
+  background: rgb(var(--accent-rgb) / 0.12);
+  color: var(--text-strong);
+}
+.bulk-model .error ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+@media (pointer: coarse) {
+  .bulk-model-row,
+  .bulk-level {
+    min-height: 44px;
+  }
+}

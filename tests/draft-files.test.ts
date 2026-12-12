@@ -106,6 +106,34 @@ test('files added before the reload\'s are read back join them, and are not over
   expect(after.disk.get('draft:a')!.map((k) => k.name)).toEqual(['first.png', 'second.png'])
 })
 
+test('a file beyond the cap is explicitly unsaved until the upload id has been committed', async () => {
+  const s = setup()
+  s.files.add('draft:a', [png('large.png', FILE_KEPT_MAX + 1)])
+  await s.files.flushed()
+  expect(s.files.list('draft:a')[0]?.unsaved).toBe(true)
+  s.waiting[0]!.finish()
+  await s.settle()
+  await s.files.flushed()
+  expect(s.files.list('draft:a')[0]?.unsaved).toBeFalsy()
+  expect(s.disk.get('draft:a')![0]!.attachment).toBeDefined()
+})
+
+test('a failed device write leaves an unsaved attachment and a later successful edit clears the warning', async () => {
+  let full = true
+  const files = createDraftFiles({
+    upload: () => new Promise(() => {}), fetchBack: async () => undefined,
+    keep: { load: async () => [], save: async () => { if (full) throw new Error('full') } },
+  })
+  files.add('draft:a', [text('memo.txt')])
+  await files.flushed()
+  const file = files.list('draft:a')[0]!
+  expect(file.unsaved).toBe(true)
+  full = false
+  files.change('draft:a', file.key, { description: 'my memo' })
+  await files.flushed()
+  expect(files.list('draft:a')[0]?.unsaved).toBeFalsy()
+})
+
 test('bytes are kept up to a cap; a bigger uploaded file comes back from the hub, one the hub lost is dropped, and one never uploaded is not kept', async () => {
   const s = setup()
   const big = new File([new Uint8Array(FILE_KEPT_MAX + 1)], 'big.mov', { type: 'video/quicktime' })

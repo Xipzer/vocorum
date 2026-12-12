@@ -1,7 +1,8 @@
 // Client API + event socket. Cookies carry the device session (same origin).
 // In the app the same paths are served by Rust, which signs in with the device key.
 
-import { appCan, connectNativeEvents, native, sendNativeFocus } from './native.ts'
+import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
+import type { InboxReceipt } from './receipts.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean }
@@ -35,6 +36,7 @@ export type InteractionMeta = { id: string; type: number; name?: string; command
 export type Component = { type: number; [key: string]: any }
 export type Reaction = { emoji: string; count: number; me: boolean }
 export type Message = {
+  inbox?: InboxReceipt
   origin?: string
   voice_note?: { duration_secs?: number; attachment_id?: string }
   id: string
@@ -142,6 +144,7 @@ export type VoiceState = { guild_id?: string; channel_id: string | null; user_id
 // (store.presences, usePresence, usePresences), since it moves whenever anyone's does.
 export type HubStateIn = HubState & { presence?: Record<string, Presence> }
 export type HubState = {
+  history?: { instance: string; versions: Record<string, number> }
   // What this hub can do that an older one cannot (delivery, thread-names, message-nonce).
   features?: string[]
   // Where Workspace pages and the kit are served from; empty for the hub's own origin.
@@ -179,6 +182,10 @@ export type HubState = {
   hub_owner?: boolean
   /** The hub makes link previews for messages sent in Vocorum (feature link-previews). */
   link_previews?: boolean
+  /** The owner's devices record how he uses the app (told to the owner alone). */
+  telemetry?: boolean
+  /** The generation his recordings carry: it moves on at an erase, and what was waiting from before is dropped. */
+  telemetry_gen?: number
   admin_guild_id?: string
   roles?: Record<string, Role[]>
   members?: Record<string, GuildMember[]>
@@ -205,10 +212,13 @@ export type Guild = { id: string; name: string; icon: string | null; owner_id?: 
 // open: the row an open hub signs this computer's browsers in as, with no pairing.
 export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
 export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
+/** A "felt wrong" mark as the hub kept it: when, which device, the app and screens it ran, and each gesture's kind, ms to its first change and frames lost (c). */
+export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number }> }
 export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number } }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export type SessionSummary = {
+  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale' }
   id: string
   title: string
   projectId: string | null
@@ -223,7 +233,10 @@ export type SessionSummary = {
   error?: string
   /** A failed run its machine will try again by itself (feature session-retrying). */
   retrying?: true
+  /** The model its agent runs on, from its bot's own lines; `next`: set by /model, not yet run. */
+  model?: ThreadModel
 }
+export type ThreadModel = { id: string; provider?: string; effort?: string; agent?: string; name?: string; next?: true }
 // What a thread's agent is doing right now (docs/live-runs.md): an event's reasoning replaces the
 // text from `offset` on; the whole state has `offset` 0. `run: null`: no run.
 export type ThreadLive =
@@ -235,6 +248,8 @@ export type InteractionResult = { interactionId: string; acknowledged: boolean; 
 export type HubRelease = { commit: string; date: string; title: string; notes: string[] }
 export type HubUpdate = {
   mode: 'off' | 'notify' | 'auto'
+  // With mode auto: a version is installed as soon as it is ready, also while agents are working.
+  whileBusy?: boolean
   checked: { supported: false; reason: string } | { supported: true; current: HubRelease; checked_at: number; available: HubRelease[]; blocked: string | null } | null
   run: { status: 'running' | 'done' | 'failed'; step: string; error: string | null; started_at: number; finished_at: number | null } | null
   // Where an update's new screens show: browser pages at once; the apps with their own next
@@ -320,6 +335,7 @@ export const api = {
   hubUpdateCheck: () => call<HubUpdate>('/client/hub/update/check', { method: 'POST', json: {} }),
   hubUpdateInstall: () => call<{ started: boolean }>('/client/hub/update', { method: 'POST', json: {} }),
   hubUpdateMode: (mode: 'notify' | 'auto') => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { mode } }),
+  hubUpdateWhileBusy: (whileBusy: boolean) => call<HubUpdate>('/client/hub/update', { method: 'PUT', json: { whileBusy } }),
   // A hub set up as open on this computer: no code or passkey.
   openSignIn: () => call('/client/auth/local', { method: 'POST', json: {} }),
   // name: what this device calls itself, used when the code left the name to the device.
@@ -328,7 +344,9 @@ export const api = {
   loginOptions: () => call<{ challengeId: string; options: any }>('/client/auth/login/options', { method: 'POST', json: {} }),
   login: (challengeId: string, response: unknown) => call('/client/auth/login/verify', { method: 'POST', json: { challengeId, response } }),
   logout: () => call('/client/auth/logout', { method: 'POST', json: {} }),
-  state: () => call<HubStateIn>('/client/state'),
+  // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
+  // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
+  state: () => (native ? Promise.all([call<HubStateIn>('/client/state'), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : call<HubStateIn>('/client/state')),
   messages: (channelId: string, before?: string, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
   messagesAfter: (channelId: string, after: string) =>
@@ -339,8 +357,8 @@ export const api = {
   edit: (channelId: string, messageId: string, content: string, secretOk = false) => call<Message>(`/client/channels/${channelId}/messages/${messageId}`, { method: 'PATCH', json: { content, ...(secretOk && { secret_ok: true }) } }),
   remove: (channelId: string, messageId: string) => call(`/client/channels/${channelId}/messages/${messageId}`, { method: 'DELETE' }),
   // Discord's message forward (message_reference type 1); the hub adds the snapshot.
-  forward: (channelId: string, from: { channel_id: string; message_id: string }) =>
-    call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: { message_reference: { type: 1, ...from } } }),
+  forward: (channelId: string, from: { channel_id: string; message_id: string }, receipt: { nonce: string; enforce_nonce: boolean }) =>
+    call<Message>(`/client/channels/${channelId}/messages`, { method: 'POST', json: { message_reference: { type: 1, ...from }, ...receipt } }),
   startThread: (channelId: string, messageId: string, name: string) => call<Channel>(`/client/channels/${channelId}/messages/${messageId}/threads`, { method: 'POST', json: { name } }),
   bulkDelete: (channelId: string, ids: readonly string[]) => call<{ deleted_ids: string[] }>(`/client/channels/${channelId}/messages/bulk-delete`, { method: 'POST', json: { message_ids: ids } }),
   react: (channelId: string, messageId: string, emoji: string, on: boolean) =>
@@ -383,7 +401,7 @@ export const api = {
   },
   search: (q: string, offset = 0, order: 'newest' | 'oldest' = 'newest') => call<{ total: number; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),
-  services: () => call<{ available: boolean; services: Service[] }>('/client/services'),
+  services: () => call<{ available: boolean; services: Service[]; replicas?: Record<string, { cutAt: number | null; ageSeconds: number | null; level: 'green' | 'amber' | 'red'; verify: { ok: boolean; at: number; seconds: number } | null }> }>('/client/services'),
   serviceEvents: (unit: string) => call<{ events: ServiceEvent[] }>(`/client/services/${encodeURIComponent(unit)}/events`),
   serviceControl: (unit: string, verb: 'start' | 'stop' | 'restart') => call<{ services: Service[] }>(`/client/services/${encodeURIComponent(unit)}/${verb}`, { method: 'POST' }),
   inbox: (scope?: { channelId: string } | { guildId: string }) => call<{ mentions: Mention[] }>(`/client/inbox${scope ? '?' + new URLSearchParams('channelId' in scope ? { channel_id:scope.channelId } : { guild_id:scope.guildId }) : ''}`),
@@ -425,6 +443,11 @@ export const api = {
   patchMe: (body: { global_name?: string | null; color?: number | null; show_presence?: boolean; show_activity?: boolean; status?: ChosenStatus; custom_status?: CustomStatus | null }) => call<Me>('/client/me', { method: 'PATCH', json: body }),
   setAvatar: (image: Blob | null) => call<Me>('/client/me/avatar', image ? { method: 'PUT', body: image } : { method: 'DELETE' }),
   setLinkPreviews: (on: boolean) => call<{ on: boolean }>('/client/link-previews', { method: 'PUT', json: { on } }),
+  // How the owner uses the app, recorded to his hub (docs/telemetry.md): his switch, and erasing what was kept.
+  setTelemetry: (on: boolean) => call<{ on: boolean; gen?: number }>('/client/telemetry/setting', { method: 'PUT', json: { on } }),
+  eraseTelemetry: () => call<{ erased: boolean; gen?: number }>('/client/telemetry', { method: 'DELETE' }),
+  // His "felt wrong" marks, the latest first: each with the gestures of the seconds before it (telemetry.ts).
+  feltMarks: () => call<{ marks: FeltMark[] }>('/client/telemetry/felt'),
   // The Discord copy switch (docs/discord-copy.md): the hub's and each channel's own setting.
   discordCopy: () => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy'),
   setDiscordCopy: (scope: string, copy: boolean | null) => call<{ hub: boolean; channels: Record<string, boolean> }>('/client/discord-copy', { method: 'PUT', json: { scope, copy } }),

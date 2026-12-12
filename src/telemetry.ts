@@ -1,0 +1,351 @@
+// Interaction telemetry: how the hub's owner uses the app (which kinds of screens, which controls,
+// taps, holds, swipes, scrolls), recorded by his own devices (web/src/telemetry.ts) and kept on this
+// hub only, so the most used features, the gestures that go wrong and the gaps to Discord can be
+// seen instead of guessed.
+//
+// Off unless the hub's owner turns it on, and only his devices may send. The hub is the gate for
+// what is kept, not the page: every event is rebuilt here from a fixed list of kinds and fields, and
+// every word in it must come from a fixed vocabulary. A view is one of VIEWS (or a page of this
+// hub's own extensions); a state word one of STATES; a control's name is a path of at most four
+// parts, each an HTML tag from TAGS (any other is kept as "x"), class names that the web app's own
+// stylesheets define (read from the app this hub serves, at start), a role from ROLES and an input
+// type from TYPES. A word that is not in its list is dropped; a name whose shape is not that path is
+// dropped whole. What comes beside the events is rebuilt the same way: the app's label from a version,
+// a build number and a platform out of a list, the session as a mark made here, never the word sent. So a
+// label ("Save draft"), a typed text, a name or an id cannot be stored, whatever a page sends.
+//
+// An erase draws a line: what was recorded before it is gone from every device too. The hub keeps a
+// generation number, tells it to the owner's pages (state, the TELEMETRY event, every answer), and
+// stores a batch only when it carries the current one. Erasing and turning recording off move the
+// number on, so a batch a second device still held, or one on its way when Erase was pressed, is
+// dropped on arrival, and a page that hears the new number throws away what it had waiting.
+//
+// Kept as <root>/telemetry/<device id>/<UTC day>.jsonl, one line per batch with the time the hub
+// received it (films are lined up on that clock), files and folders for the hub's user only, for
+// KEEP_DAYS days and KEEP_BYTES at most. Nothing reads it but the owner (the routes below) and
+// whoever can already read the hub's data folder. It is not part of the Discord copy.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type http from 'node:http'
+import { HttpError } from './auth.ts'
+import { readJson } from './http.ts'
+import type { Hub } from './hub.ts'
+import type { Viewer } from './client-api.ts'
+
+export const TELEMETRY_FEATURE = 'telemetry'
+const FLAG = 'telemetry'
+const GENERATION = 'telemetry_generation'
+const BATCH_BYTES = 256 * 1024
+const BATCH_EVENTS = 500
+const FELT_SHOWN = 20
+export const KEEP_DAYS = 30
+export const KEEP_BYTES = 500 * 1024 * 1024
+// Whether recording is on for a hub whose owner has not yet set it either way: the one place this
+// default is read (start, below). Off, as he asked; true makes it on for his devices from the start.
+export const RECORDING_DEFAULT = false
+
+// How each of his gestures felt (web/src/perf.ts GESTURE_KINDS): from the touch to the first changed
+// frame (ms) and the frames lost while it moved (c). Nothing else is kept of them.
+export const GESTURES = ['mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'drawer-close', 'kb-dismiss-scroll', 'press-sheet', 'sheet-open', 'sheet-drag', 'list-scroll'] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES] as const
+export type Kind = (typeof KINDS)[number]
+const GESTURE_KINDS = new Set<string>(GESTURES)
+// What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
+export const FELT = new Set(['wrong'])
+
+// One event as stored. k: kind. t: the device's clock (ms since 1970). m: ms since its page loaded
+// (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
+// word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
+// how far, in px. ms: how long. c: how many.
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number }
+// ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
+// felt: the batch is a "felt wrong" mark (FELT).
+export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
+
+export const VIEWS = new Set(['home', 'other', 'overview', 'mentions', 'chat', 'channel', 'thread', 'dm', 'voice', 'forum'])
+export const STATES = new Set(['left', 'right', 'up', 'down', 'front', 'back', 'hidden', 'shown', 'resumed', 'online', 'offline', 'changed', 'open', 'none'])
+const TAGS = new Set('a article aside audio blockquote body button canvas code dd details dialog div dl dt em fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr html i iframe img input label legend li main mark menu nav ol option p path picture pre progress section select small span strong summary svg table tbody td textarea tfoot th thead time tr ul video x'.split(' '))
+const ROLES = new Set('alert alertdialog application article banner button cell checkbox columnheader combobox complementary contentinfo dialog document feed figure form grid gridcell group heading img link list listbox listitem log main menu menubar menuitem menuitemcheckbox menuitemradio navigation none note option presentation progressbar radio radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status switch tab table tablist tabpanel textbox timer toolbar tooltip tree treegrid treeitem'.split(' '))
+const TYPES = new Set(['text', 'search', 'password', 'email', 'number', 'checkbox', 'radio', 'range', 'file', 'color', 'date', 'time'])
+const PART = /^([a-z][a-z0-9]{0,11})((?:\.[A-Za-z][A-Za-z0-9_-]{0,39}){0,3})(?:\[role=([a-z]{1,24})\])?(?:\[type=([a-z]{1,12})\])?$/
+
+/** The class names the web app's own stylesheets define: the only ones a control's name may carry. */
+export function classVocabulary(webDir: string): Set<string> {
+  const words = new Set<string>()
+  const sheets = (dir: string): string[] => {
+    try {
+      return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sheets(path.join(dir, e.name)) : e.name.endsWith('.css') ? [path.join(dir, e.name)] : []))
+    } catch {
+      return []
+    }
+  }
+  for (const file of sheets(webDir)) for (const m of fs.readFileSync(file, 'utf8').matchAll(/\.([A-Za-z][A-Za-z0-9_-]{0,39})(?![A-Za-z0-9_-])/g)) words.add(m[1]!)
+  return words
+}
+
+// One part of a path: its tag, the classes the app defines (others are left out), a role, a type.
+function cleanPart(part: string, classes: Set<string>): string | undefined {
+  const m = PART.exec(part)
+  if (!m) return undefined
+  const kept = (m[2] ? m[2].slice(1).split('.') : []).filter((c) => classes.has(c))
+  // A tag that is not one of TAGS is kept as "x": some element, never the word that was sent.
+  return (TAGS.has(m[1]!) ? m[1]! : 'x') + kept.map((c) => `.${c}`).join('') + (m[3] && ROLES.has(m[3]) ? `[role=${m[3]}]` : '') + (m[4] && TYPES.has(m[4]) ? `[type=${m[4]}]` : '')
+}
+
+/** A control's name as it is kept: a path of known words, or nothing. `between`: what joins its parts. */
+export function cleanName(value: unknown, classes: Set<string>, between = ' > '): string | undefined {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 240) return undefined
+  const parts = value.split(between)
+  if (parts.length > (between === ' ' ? 8 : 4)) return undefined
+  const kept = parts.map((part) => cleanPart(part, classes))
+  return kept.every((part) => part !== undefined) ? kept.join(between) : undefined
+}
+
+/** A view as it is kept: one of VIEWS (with ":board"), or a page this hub has. */
+export function cleanView(value: unknown, pages: Set<string>): string | undefined {
+  if (typeof value !== 'string') return undefined
+  if (value.startsWith('page:')) return pages.has(value.slice(5)) ? value : 'page:other'
+  const [view, board, ...rest] = value.split(':')
+  return VIEWS.has(view!) && rest.length === 0 && (board === undefined || board === 'board') ? value : undefined
+}
+const num = (value: unknown, min: number, max: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? Math.round(value * 1000) / 1000 : undefined)
+
+const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
+const BROWSERS = new Set(['Firefox', 'Edg', 'Chrome', 'Safari'])
+/**
+ * Which app drew a batch, as it is kept: the shell's own label rebuilt from its parts ("0.2.70; build
+ * 412; ios": a version of digits, a build of digits, a platform from PLATFORMS), or the browser's family
+ * from BROWSERS. Never the text that was sent: a label of free words is "app" or "browser".
+ */
+export function cleanApp(sent: unknown, agent: string): string {
+  if (typeof sent === 'string' && sent.length <= 80) {
+    const parts = sent.split(';').map((part) => part.trim())
+    const version = /^\d{1,3}\.\d{1,3}\.\d{1,4}(-preview)?$/.exec(parts[0] ?? '')?.[0]
+    const build = parts.map((part) => /^build (\d{1,12})$/.exec(part)?.[1]).find(Boolean)
+    const platform = parts.find((part) => PLATFORMS.has(part))
+    if (version) return [version, build && `build ${build}`, platform].filter(Boolean).join('; ')
+    return 'app'
+  }
+  if (typeof sent === 'string') return 'app'
+  const family = /\b(Firefox|Edg|Chrome|Safari)\b/.exec(agent)?.[1]
+  return family && BROWSERS.has(family) ? family : 'browser'
+}
+
+/**
+ * A page's session as it is kept: not the word the page sent (it could be any word), but a short mark
+ * made from it and the device, the same for every batch of one page load, so they can be told together.
+ */
+export function cleanSession(sent: unknown, device: string): string {
+  if (typeof sent !== 'string' || sent.length === 0 || sent.length > 64) return 'unknown'
+  return crypto.createHash('sha256').update(`${device}\n${sent}`).digest('hex').slice(0, 12)
+}
+
+/** The event as it is kept: only known fields, each checked against its vocabulary; null when it is not one. */
+export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages: Set<string> = new Set()): TelemetryEvent | null {
+  if (!raw || typeof raw !== 'object') return null
+  const e = raw as Record<string, unknown>
+  const k = KINDS.find((kind) => kind === e['k'])
+  const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
+  if (!k || t === undefined || m === undefined) return null
+  const out: TelemetryEvent = { k, t, m }
+  const gesture = GESTURE_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture names nothing.
+  const v = cleanView(e['v'], pages), n = gesture ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  if (v) out.v = v
+  if (n) out.n = n
+  if (!gesture && typeof e['s'] === 'string' && STATES.has(e['s'])) out.s = e['s']
+  for (const [field, min, max] of [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6]] as const) {
+    if (gesture && field !== 'ms' && field !== 'c') continue
+    const value = num(e[field], min, max)
+    if (value !== undefined) out[field] = value
+  }
+  return out
+}
+
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const DEVICE = /^[\w-]{1,64}$/
+
+export class Telemetry {
+  private on = false
+  private gen = 1
+  private pruned = ''
+  // The words a control's name may carry (classVocabulary) and the pages this hub has.
+  classes = new Set<string>()
+  private pages = new Set<string>()
+  // A stand-in for tests.
+  now: () => number = Date.now
+  /** On or off before the owner has chosen (RECORDING_DEFAULT); a test sets it to try the other. */
+  byDefault = RECORDING_DEFAULT
+
+  constructor(private readonly hub: Hub) {}
+
+  get dir() {
+    return path.join(this.hub.options.paths.root, 'telemetry')
+  }
+  get enabled() {
+    return this.on
+  }
+  /** The generation a batch must carry to be kept (see the head of this file). */
+  get generation() {
+    return this.gen
+  }
+
+  async start() {
+    // The hub's on/off settings, one row each (link-previews.ts makes the same table).
+    await this.hub.store.db.execute('CREATE TABLE IF NOT EXISTS hub_flags (name TEXT PRIMARY KEY, value INTEGER NOT NULL)')
+    const [row] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [FLAG] })).rows
+    this.on = row ? Number(row['value']) === 1 : this.byDefault
+    const [gen] = (await this.hub.store.db.execute({ sql: 'SELECT value FROM hub_flags WHERE name = ?', args: [GENERATION] })).rows
+    this.gen = gen ? Number(gen['value']) : 1
+    this.classes = classVocabulary(this.hub.options.webDir ?? path.resolve(import.meta.dirname, '../web/dist'))
+    this.pages = new Set(this.hub.extensions.map((x) => x.id))
+    this.prune()
+  }
+
+  async set(on: boolean) {
+    await this.hub.store.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', args: [FLAG, on ? 1 : 0] })
+    this.on = on
+    // Turned off: what devices still hold from before is not taken when it is turned on again.
+    if (!on) await this.rotate()
+    // His open pages start or stop at once.
+    this.tell()
+    return { on, gen: this.gen }
+  }
+
+  private tell() {
+    this.hub.events.send('TELEMETRY', { on: this.on, gen: this.gen }, { userId: this.hub.options.config.ownerUserId })
+  }
+
+  // The line an erase or a turning off draws: batches of the generation before are no longer kept.
+  private async rotate() {
+    const next = this.gen + 1
+    // In memory first: a batch being read while this runs is checked against the new number.
+    this.gen = next
+    await this.hub.store.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value', args: [GENERATION, next] })
+  }
+
+  async erase() {
+    await this.rotate()
+    fs.rmSync(this.dir, { recursive: true, force: true })
+    this.tell()
+    return { erased: true, gen: this.gen }
+  }
+
+  private files(): { device: string; day: string; file: string; bytes: number }[] {
+    const out: { device: string; day: string; file: string; bytes: number }[] = []
+    let devices: string[] = []
+    try {
+      devices = fs.readdirSync(this.dir)
+    } catch {
+      return out
+    }
+    for (const device of devices.filter((d) => DEVICE.test(d))) {
+      let names: string[] = []
+      try {
+        names = fs.readdirSync(path.join(this.dir, device))
+      } catch {}
+      for (const name of names) {
+        const day = name.replace(/\.jsonl$/, '')
+        if (!name.endsWith('.jsonl') || !DAY.test(day)) continue
+        const file = path.join(this.dir, device, name)
+        out.push({ device, day, file, bytes: fs.statSync(file).size })
+      }
+    }
+    return out
+  }
+
+  // Days older than KEEP_DAYS go; then the oldest days until the whole is under KEEP_BYTES.
+  prune() {
+    const today = dayOf(this.now())
+    this.pruned = today
+    const oldest = dayOf(this.now() - KEEP_DAYS * 86_400_000)
+    const kept = this.files().sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    let total = kept.reduce((sum, f) => sum + f.bytes, 0)
+    for (const f of kept) {
+      if (f.day >= oldest && (total <= KEEP_BYTES || f.day === today)) continue
+      fs.rmSync(f.file, { force: true })
+      total -= f.bytes
+    }
+  }
+
+  private add(v: Viewer, body: Record<string, unknown>, agent: string, ui: string | undefined) {
+    const events = (Array.isArray(body['events']) ? body['events'].slice(0, BATCH_EVENTS) : []).map((e) => cleanEvent(e, this.classes, this.pages)).filter((e): e is TelemetryEvent => e !== null)
+    const felt = typeof body['felt'] === 'string' && FELT.has(body['felt']) ? (body['felt'] as 'wrong') : undefined
+    // A mark with no gesture before it is kept too: that he felt something is the news.
+    if (events.length === 0 && !felt) return
+    const at = this.now()
+    const size = Array.isArray(body['size']) ? body['size'] : []
+    const batch: TelemetryBatch = {
+      at,
+      sent: num(body['sent'], 1.6e12, 1e13) ?? at,
+      session: cleanSession(body['session'], v.device.id),
+      size: [num(size[0], 0, 1e5) ?? 0, num(size[1], 0, 1e5) ?? 0],
+      app: cleanApp(body['app'], agent),
+      ...(ui && { ui }),
+      dropped: num(body['dropped'], 0, 1e9) ?? 0,
+      ...(felt && { felt }),
+      events,
+    }
+    const dir = path.join(this.dir, v.device.id.replace(/[^\w-]/g, ''))
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+    fs.appendFileSync(path.join(dir, `${dayOf(at)}.jsonl`), JSON.stringify(batch) + '\n', { mode: 0o600 })
+    if (this.pruned !== dayOf(at)) this.prune()
+  }
+
+  async handleClient(req: http.IncomingMessage, pathname: string, v: Viewer, query: URLSearchParams): Promise<unknown | undefined> {
+    if (pathname !== '/client/telemetry' && !pathname.startsWith('/client/telemetry/')) return undefined
+    const method = req.method ?? 'GET'
+    if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner records and reads how the app is used')
+    if (method === 'PUT' && pathname === '/client/telemetry/setting') {
+      const body = await readJson(req)
+      if (typeof body['on'] !== 'boolean') throw new HttpError(400, 'on is true or false')
+      return this.set(body['on'])
+    }
+    if (method === 'POST' && pathname === '/client/telemetry') {
+      // Turned off since the page last heard: it stops on this answer.
+      if (!this.on) return { on: false, gen: this.gen }
+      const body = await readJson(req, BATCH_BYTES)
+      const ui = (await this.hub.store.deviceApps()).get(v.device.id)?.ui?.commit
+      // Checked after the body is read, the instant before it is written: a batch from before an erase
+      // (held by another device, or on its way while Erase was pressed) is dropped, and its page told.
+      if (this.on && body['gen'] === this.gen) this.add(v, body, String(req.headers['user-agent'] ?? ''), ui)
+      return { on: this.on, gen: this.gen }
+    }
+    if (method === 'GET' && pathname === '/client/telemetry/days') {
+      const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
+      return { on: this.on, gen: this.gen, days: this.files().map(({ device, day, bytes }) => ({ device, name: names.get(device) ?? null, day, bytes })) }
+    }
+    // His "felt wrong" marks, the latest first, from every device: for the page that shows them.
+    if (method === 'GET' && pathname === '/client/telemetry/felt') {
+      const names = new Map((await this.hub.store.listDevices()).map((d) => [d.id, d.name]))
+      const marks: Array<TelemetryBatch & { device: string; name: string | null }> = []
+      for (const f of this.files().sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))) {
+        if (marks.length >= FELT_SHOWN) break
+        for (const line of fs.readFileSync(f.file, 'utf8').split('\n')) {
+          if (!line.includes('"felt":')) continue
+          const batch = JSON.parse(line) as TelemetryBatch
+          if (batch.felt) marks.push({ device: f.device, name: names.get(f.device) ?? null, ...batch })
+        }
+      }
+      return { marks: marks.sort((a, b) => b.at - a.at).slice(0, FELT_SHOWN) }
+    }
+    if (method === 'GET' && pathname === '/client/telemetry') {
+      const device = query.get('device') ?? '', day = query.get('day') ?? ''
+      if (!DEVICE.test(device) || !DAY.test(day)) throw new HttpError(400, 'device and day (YYYY-MM-DD) are required')
+      let text = ''
+      try {
+        text = fs.readFileSync(path.join(this.dir, device, `${day}.jsonl`), 'utf8')
+      } catch {
+        throw new HttpError(404, 'Nothing was recorded on that device that day')
+      }
+      return { batches: text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as TelemetryBatch) }
+    }
+    if (method === 'DELETE' && pathname === '/client/telemetry') {
+      return this.erase()
+    }
+    throw new HttpError(405, 'Method not allowed')
+  }
+}

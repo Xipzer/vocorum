@@ -469,6 +469,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .footer-line.command-receipt { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; height: auto; font-size: 13px; }
 .command-receipt small { color: var(--text-faint); font-variant-numeric: tabular-nums; }
@@ -776,6 +777,11 @@
   transition-duration: 0ms;
 }
 @media (min-width: 768px) {
+  /* The draft scrolls here on a tablet. While holding the mic there is no
+     textarea, and the hint and lock must be able to rise above the bar. */
+  .composer:has(.rec-lock) {
+    overflow: visible;
+  }
   .rec-tip {
     bottom: calc(100% + 20px);
   }
@@ -795,19 +801,42 @@
   }
 }
 
-/* A file's options on a phone, as Discord's: its picture large and whole under the name (at most
-   40% of the screen's height), then the rows, then Remove file as a full-width red button. */
+/* Reserve the same media area before decoding either source. The preview
+   opens from the thumbnail, rather than riding the sheet's entry as well. */
+.sheet-layer.phone:not([data-leaving]) .sheet:has(.attachment-preview) {
+  animation: none;
+}
 .sheet-preview {
   display: grid;
   place-items: center;
   margin: 4px 0 20px;
 }
-.sheet-preview > :is(img, video) {
+.attachment-preview {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: min(40dvh, max(120px, 92dvh - 290px));
+}
+.attachment-preview > * { grid-area: 1 / 1; }
+.attachment-preview > [role=status] {
+  align-self: end;
+  margin-bottom: 8px;
+  border-radius: var(--r-control);
+  padding: 6px 10px;
+  background: var(--bg-3);
+  color: var(--text);
+}
+.attachment-preview > :is(img, video) {
   display: block;
-  max-width: 100%;
-  max-height: 40dvh;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
   object-fit: contain;
   border-radius: 12px;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .sheet-preview-file {
   display: grid;
@@ -852,8 +881,9 @@
 }
 
 /* The iPhone app's overlay keyboard (keyboard.ts): the window keeps the whole screen and the
-   keyboard lies over it. The box, the line above it and the jump button stand --kb-lift above where
-   they rest, and the chat's list --kb-list above its place, with room --kb-spacer at its end;
+   keyboard lies over it. The chat's foot (the box, the line above it and the jump button, in one
+   box: Chat.tsx) stands --kb-lift above where it rests, and the chat's list --kb-list above its
+   place, with room --kb-spacer at its end;
    keyboard.ts moves them on the keyboard's own clock while it moves. A sheet open over the chat
    rises with the keyboard by a transition. Older apps resize the window instead and never get
    data-kb-overlay.
@@ -873,27 +903,48 @@ html[data-kb-overlay] .chat {
   --kb-lift: var(--kb-rest, 0px);
   --kb-spacer: var(--kb-rest, 0px);
 }
-html[data-kb-overlay] .chat > .footer,
-html[data-kb-overlay] .chat > .jump-dock.bottom {
+html[data-kb-overlay] .chat > .chat-foot {
   --kb-lift: inherit;
   translate: 0 calc(-1 * var(--kb-lift, 0px));
+  /* A box that is moved is a layer of its own, even where it rests: what is inside it (the lists and
+     the drawer that open from the box) is painted with it, however high it is numbered. So the foot
+     itself stands over the chat's header and a wide screen's channel list, which the + drawer
+     crosses, and inside it the jump button and the box's parts keep the order they have in a browser. */
+  position: relative;
+  z-index: var(--z-chat-foot);
 }
 html[data-kb-overlay] .chat > .chat-history {
   --kb-list: inherit;
   --kb-spacer: inherit;
   translate: 0 calc(-1 * var(--kb-list, 0px));
 }
-/* The room at the list's end is the list's own bottom padding, not a box after its last row: the
-   list is styled again when keyboard.ts writes on it, and a box inside it in WebKit was not. */
+/* The room the list trades for its lift is taken off its own box (its bottom margin), so the list
+   ends where the lifted box begins, as it does at rest. (As padding, the list's box ran on under
+   the lifted box: its rows showed in the gap between the box and an iPad's docked keyboard, and
+   under and beside the box on a phone.) On the list itself, not a box after its last row: the list
+   is styled again when keyboard.ts writes on it, and a box inside it in WebKit was not. */
 html[data-kb-overlay] .chat > .chat-history {
-  padding-bottom: calc(16px + var(--kb-spacer, 0px));
+  padding-bottom: 16px;
+  margin-bottom: var(--kb-spacer, 0px);
 }
 /* Rising, the list's top passes under the header, which stays over it. */
 html[data-kb-overlay] .chat > .chat-header {
   position: relative;
   z-index: 5;
 }
-html[data-kb-overlay] .sheet-layer.phone > .sheet {
+/* A sheet open over the chat rises with the keyboard: its whole layer does, on the keyboard's clock
+   (what the layer leaves bare at the foot is under the keyboard). The sheet inside keeps its own
+   place and motion: at its half height it stands lower by a `translate` of its own (Sheet.tsx,
+   styles/13-sheets-menus.css). Written on the sheet, the keyboard's rise was that same property:
+   it replaced the half height, and in the iPhone app a half sheet opened at its whole height. */
+html[data-kb-overlay] .sheet-layer.phone {
   translate: 0 calc(-1 * var(--kb-over, var(--kb-up, 0px)));
-  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+  transition: translate var(--kb-duration, 250ms) var(--kb-curve, cubic-bezier(0.38, 0.7, 0.125, 1));
+}
+/* Any other surface that holds the focused field (a page, a dialog's layer, Settings, search:
+   keyboard.ts marks it) ends at the keyboard's top, as it does in a browser whose window the
+   keyboard makes shorter. A margin and not a height: a layer placed by its insets and a panel
+   stretched in the app's row both end there, and a dialog centred in its layer centres above it. */
+html[data-kb-overlay] [data-kb-room] {
+  margin-bottom: var(--kb-up, 0px);
 }

@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from 'playwright-core'
 import { test, expect } from 'vitest'
 import { Hub } from '../src/hub.ts'
 import { P } from '../src/access.ts'
-import { LOGIN, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
+import { LOGIN, listedThread, pairedDevice, startTestHub, TestDevice, visit } from './helpers.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
 const cache = path.join(os.homedir(), '.cache/ms-playwright')
@@ -51,8 +51,9 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a paste
     await visit(p, `${owner.origin}/#/c/${alpha}`)
     await p.getByPlaceholder('Message "Alpha"').waitFor()
 
-    // A thread clicked in the channel list, then pasted: the text is in its box, which has focus.
-    await p.locator('.sidebar .channel', { hasText: 'Beta' }).click()
+    // A thread clicked in the channel list, then pasted: the text is in its box, which has focus. Beta
+    // is read and idle, so it is behind #general's "N older" (LIST-009): unfolded when not listed.
+    await (await listedThread(p, 'Beta', { channel: 'general' })).click()
     const box = p.getByPlaceholder('Message "Beta"')
     await box.waitFor()
     expect(await inBox(p)).toBe(false)

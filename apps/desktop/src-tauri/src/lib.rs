@@ -3,10 +3,13 @@
 mod approval;
 mod bundles;
 mod events;
+mod felt;
 mod hub;
+mod page;
 mod pairing;
 mod photos;
 mod protocol;
+mod reports;
 mod secrets;
 mod sites;
 #[cfg(desktop)]
@@ -54,6 +57,9 @@ pub struct State {
   resume: Mutex<Option<updates::Resume>>,
   show_update_check: std::sync::atomic::AtomicBool,
   bundles: bundles::Bundles,
+  // The page's process when the system ends it (page.rs), and what the app tells the hub of it (reports.rs).
+  page: page::Page,
+  reports: reports::Reports,
   uploads: uploads::Uploads,
   voice: voice::Voice,
   sockets: sockets::Sockets,
@@ -215,6 +221,16 @@ fn percent_decode(text: &str) -> String {
 }
 
 pub fn show_main(app: &AppHandle) {
+  // From here a UI bundle on trial has a window to draw in (bundles.rs).
+  app.state::<State>().bundles.shown();
+  // He is opening the app: if the hub's stream is down and waiting out a retry, it is tried now.
+  let front = app.clone();
+  tauri::async_runtime::spawn(async move {
+    let state = front.state::<State>();
+    if state.hub().is_some_and(|hub| !hub.config.signed_out) && !state.events.connected().await {
+      let _ = state.refresh(&front).await;
+    }
+  });
   if let Some(window) = app.get_webview_window(MAIN) {
     #[cfg(desktop)]
     let _ = window.unminimize();
@@ -339,6 +355,10 @@ fn build_main(app: &AppHandle) -> tauri::Result<()> {
       }
     });
   }
+  #[cfg(windows)]
+  page::watch(&window);
+  #[cfg(windows)]
+  felt::watch(&window);
   #[cfg(windows)]
   {
     let target = window.clone();
@@ -540,6 +560,7 @@ fn ui_apply(app: AppHandle) -> Result<u64, String> {
 
 #[tauri::command]
 async fn ui_loaded(app: AppHandle) -> Result<(), String> {
+  page::loaded(&app).await;
   bundles::loaded(&app).await;
   Ok(())
 }
@@ -737,8 +758,16 @@ async fn set_alerts(app: AppHandle, state: tauri::State<'_, State>, on: bool) ->
       return Ok(format!("Notifications for Vocorum are off in {settings}. Turn them on there first."));
     }
   }
-  state.events.set_notify(on).await;
+  events::set_alerts(&state.dir, on).map_err(|_| "The choice could not be saved on this device.")?;
   Ok(if on { "Notifications are on for this device." } else { "Notifications are off for this device." }.into())
+}
+
+/// Whether this device shows the hub's alerts now: his choice, kept by the app (events.rs), and the
+/// system's permission. Feature "alerts": the hub cannot know either, so the page asks here.
+#[tauri::command]
+async fn alerts_on(app: AppHandle, state: tauri::State<'_, State>) -> Result<bool, String> {
+  use tauri_plugin_notification::{NotificationExt, PermissionState};
+  Ok(events::alerts(&state.dir) && app.notification().permission_state().map_err(|e| e.to_string())? == PermissionState::Granted)
 }
 
 #[cfg(desktop)]
@@ -940,10 +969,12 @@ pub fn run() {
       let menu = Menu::default(app)?;
       if let Some(MenuItemKind::Submenu(application)) = menu.items()?.first() {
         application.insert(&MenuItem::with_id(app, "app-check-updates", "Check for Updates…", true, None::<&str>)?, 1)?;
+        application.insert(&MenuItem::with_id(app, felt::MENU_ID, "Something Felt Wrong", true, Some(felt::ACCELERATOR))?, 2)?;
       }
       Ok(menu)
     }).on_menu_event(|app, event| {
       if event.id().as_ref() == "app-check-updates" { open_update_check(app); }
+      if event.id().as_ref() == felt::MENU_ID { felt::mark(app); }
     });
   }
   #[cfg(desktop)]
@@ -964,6 +995,12 @@ pub fn run() {
   {
     builder = builder.plugin(vocorum_photos::init());
   }
+  // The system ended the page's process: the page is loaded again in place (page.rs). Windows hears of
+  // it from WebView2 instead (page::watch).
+  #[cfg(any(target_os = "macos", target_os = "ios"))]
+  {
+    builder = builder.on_web_content_process_terminate(|webview| page::lost(webview, "content process ended".into()));
+  }
   builder
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_notification::init())
@@ -972,7 +1009,7 @@ pub fn run() {
     .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
     .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| protocol::handle(ctx.app_handle(), request, responder))
     .register_asynchronous_uri_scheme_protocol(workspace::SCHEME, |ctx, request, responder| workspace::handle(ctx.app_handle(), request, responder))
-    .invoke_handler(tauri::generate_handler![pair, pair_by_code, pair_advanced, photos::scan_qr, sign_in, approve_request, confirm_secret, confirm_step_up, hub_socket_open, hub_socket_send, hub_socket_close, hub_fresh, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
+    .invoke_handler(tauri::generate_handler![pair, pair_by_code, pair_advanced, photos::scan_qr, sign_in, approve_request, confirm_secret, confirm_step_up, hub_socket_open, hub_socket_send, hub_socket_close, hub_fresh, forget_hub, events_subscribe, events_unsubscribe, voice_open, voice_send, voice_close, copy_image, workspace_origin, site_frame, set_focus, set_alerts, alerts_on, window_control, window_maximized, window_title, take_update_check, check_app_update, install_app_update, auto_update, ui_pending, ui_apply, ui_loaded, photos::photos_status, photos::photos_request, photos::photos_manage, photos::photos_settings, photos::photos_recent, photos::photos_get, photos::photos_pick, photos::photos_upload, photos::photos_upload_cancel, photos::haptic, photos::haptic_prepare])
     .setup(|app| {
       let dir = match data_dir() {
         Some(dir) => dir.join("config"),
@@ -983,6 +1020,8 @@ pub fn run() {
         last_alert: Mutex::new(None),
         show_update_check: Default::default(),
         bundles: bundles::Bundles::new(&dir, &app.package_info().version.to_string()),
+        page: Default::default(),
+        reports: Default::default(),
         uploads: Default::default(),
         voice: Default::default(),
         sockets: Default::default(),
@@ -1061,6 +1100,8 @@ pub fn run() {
       }
       // On every platform: on a phone it is the only way a new interface arrives without a reinstall.
       bundles::start(handle.clone());
+      #[cfg(target_os = "ios")]
+      photos::memory_warnings(&handle);
       // After an update the app comes back as it was (see updates::Resume): the update
       // restarts it with the arguments of its first start, which may no longer hold.
       let hidden = std::env::args().any(|a| a == "--hidden");
@@ -1087,6 +1128,10 @@ pub fn run() {
         #[cfg(desktop)]
         updates::install_if_automatic(app);
       }
+      // He is back at the app: a page that was left after it kept losing its process gets another try.
+      RunEvent::WindowEvent { label, event: WindowEvent::Focused(true), .. } if label == MAIN => page::front(app),
+      #[cfg(mobile)]
+      RunEvent::WindowEvent { label, event: WindowEvent::Resumed, .. } if label == MAIN => page::front(app),
       RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
       #[cfg(target_os = "macos")]
       RunEvent::Reopen { .. } => show_main(app),

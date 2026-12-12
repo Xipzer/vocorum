@@ -1,16 +1,14 @@
 /* The Workspace as a plane: once a board carries typed blocks it widens beside the chat and its
    sections lay blocks out in columns. A plain Markdown board keeps 400px.
    From 1101px it is one of the wide panels (styles/59-wide.css, "A wide panel never crushes the chat"):
-   docked at 40% of the window, or at what the window can give while the chat keeps --chat-min,
-   and never under 400px; where even that does not fit it lies over the chat's right side.
+   docked at 40% of the window (of any window: no ceiling), or at what the window can give while the
+   chat keeps --chat-min, and never under 400px; where even that does not fit it lies over the
+   chat's right side.
    From 768px to 1100px it lies over the chat and leaves 40px of it showing. A phone gets the
    whole screen. */
 .app .side-panel.workspace:has(.board-block) { --plane-room: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar))); }
 @media (min-width: 1101px) {
-  .app .side-panel.workspace:has(.board-block) { --panel-min: 400px; --panel-pref: clamp(400px, 40vw, 960px); width: var(--panel-w); }
-}
-@media (min-width: 2400px) {
-  .app .side-panel.workspace:has(.board-block) { --panel-pref: clamp(960px, 40vw, 1320px); }
+  .app .side-panel.workspace:has(.board-block) { --panel-min: 400px; --panel-pref: max(400px, 40vw); width: var(--panel-w); }
 }
 @media (max-width: 1100px) and (min-width: 768px) {
   .app .side-panel.workspace:has(.board-block) { width: clamp(360px, var(--plane-room) - 40px, 680px); }

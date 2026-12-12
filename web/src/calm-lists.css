@@ -5,7 +5,11 @@
   --cm-meta: 92px;
   --cm-jump: 60px;
   --cm-act: calc(28px + 4px + var(--cm-jump));
-  max-width: 760px;
+  /* One width, as one rule: 760px up to a 1920px window, then it grows with the window in a
+     straight line until it is 48.26% of the lane it sits in (the chat container: 1080px in the
+     2238px lane of a 2574px window) and stays that share of any larger lane (1691px at 3840px), so
+     it is never a strip in an empty lane. */
+  max-width: clamp(760px, 760px + var(--past-1920) * 0.489297, 48.26cqw);
   margin: 0 auto;
   padding-top: 8px;
 }
@@ -259,7 +263,9 @@
   grid-column: 1 / -1;
   padding: 0 8px 10px 32px;
 }
+/* Opened text keeps the 760px reading width however wide the column is. */
 .cm-body {
+  max-width: 760px;
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -267,6 +273,7 @@
   color: var(--text);
 }
 .cm-repeats {
+  max-width: 760px;
   margin: 10px 0 0;
   padding: 0;
   list-style: none;
@@ -422,26 +429,14 @@
 .cm-toast {
   left: 50%;
   right: auto;
-  bottom: 24px;
+  /* Clear of the home bar where a device has one. */
+  bottom: max(24px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   width: max-content;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - 2 * var(--page-inset));
 }
 .cm-hidden {
   margin: 20px 8px 0 28px;
   font: 400 13px/18px var(--font);
   color: var(--text-faint);
-}
-
-/* A very wide lane (2000px and up, a 2400px window): the column widens to 1080px, so it does not
-   sit as a strip in an empty lane and each line shows more before it is cut. Opened text keeps
-   the 760px reading width. */
-@container chat (min-width: 2000px) {
-  .mentions-page {
-    max-width: 1080px;
-  }
-  .cm-body,
-  .cm-repeats {
-    max-width: 760px;
-  }
 }

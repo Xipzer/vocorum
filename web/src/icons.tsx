@@ -31,6 +31,7 @@ const PATHS = {
   tag: 'M3.5 4.5v6.8l9.2 9.2 7.8-7.8-9.2-9.2H4.5a1 1 0 0 0-1 1ZM8 8.5h.01',
   arrowDown: 'M12 5v14M5.5 12.5 12 19l6.5-6.5',
   search: 'M10.5 3.3a7.2 7.2 0 1 0 0 14.4 7.2 7.2 0 0 0 0-14.4ZM15.6 15.6l6.1 6.1',
+  inbox: 'M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5',
   bell: 'M5.5 15.8V9.5a6.5 6.5 0 0 1 13 0v6.3l1.5 2.2H4zM9.8 19.8a2.2 2.2 0 0 0 4.4 0',
   // Discord's silent-message mark: a bell with a small z.
   silent: 'M3.5 17V11.5a6.5 6.5 0 0 1 9.6-5.7V7.5h1.8l-.9 1A6.5 6.5 0 0 1 16.5 11.5V17l1.5 2H2zM7.8 20.5h4.4a2.2 2.2 0 0 1-4.4 0zM15 1.5h6v1.7l-3.3 3.6H21v1.7h-6V6.8l3.3-3.6H15z',
@@ -64,6 +65,10 @@ const PATHS = {
   accessibility: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.4h.01M7.5 9.6l4.5 1 4.5-1M12 10.6v3M9.6 17.6l2.4-4 2.4 4',
   palette: 'M12 3.5a8.5 8.5 0 0 0 0 17c1.1 0 1.9-.8 1.9-1.8 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4.5 4.5 0 0 0 4.5-4.5C21.5 6.4 17.2 3.5 12 3.5ZM7.6 11.6h.01M9.2 7.6h.01M14 6.9h.01M17.4 10h.01',
   more: 'M5 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM12 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3ZM19 10.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z',
+  // Discord's Invite: a person with a plus at their side.
+  invite: 'M9.5 10.65a3.9 3.9 0 1 0 0-7.8 3.9 3.9 0 0 0 0 7.8ZM2.85 21.15c.6-4 3.2-6.4 6.65-6.4 1.5 0 2.8.45 3.85 1.3M18.5 13.5v7M15 17h7',
+  // The server owner's mark beside their name in a member list (filled).
+  crown: 'M2.5 7.2l4.6 3.6L12 4l4.9 6.8 4.6-3.6-1.9 10.3H4.4zM4.6 19.3h14.8V21H4.6z',
   members: 'M9.5 10.65a3.9 3.9 0 1 0 0-7.8 3.9 3.9 0 0 0 0 7.8ZM2.85 21.15c.6-4 3.2-6.4 6.65-6.4s6.05 2.4 6.65 6.4M16.6 3.2a3.9 3.9 0 0 1 0 7.2M18.6 14.9c1.6.7 2.4 2.6 2.55 6.25',
   threads: 'M1.65 1.65h15.18v11.04H8.55l-4.83 4.14v-4.14H1.65zM16.83 7.17h5.52v11.04h-2.07v4.14l-4.83-4.14h-6.9v-2.76',
   gear: 'M10.22 6.17L10.44 3.95A8.2 8.2 0 0 1 13.56 3.95L13.78 6.17A6.1 6.1 0 0 1 14.86 6.61L16.59 5.20A8.2 8.2 0 0 1 18.80 7.41L17.39 9.14A6.1 6.1 0 0 1 17.83 10.22L20.05 10.44A8.2 8.2 0 0 1 20.05 13.56L17.83 13.78A6.1 6.1 0 0 1 17.39 14.86L18.80 16.59A8.2 8.2 0 0 1 16.59 18.80L14.86 17.39A6.1 6.1 0 0 1 13.78 17.83L13.56 20.05A8.2 8.2 0 0 1 10.44 20.05L10.22 17.83A6.1 6.1 0 0 1 9.14 17.39L7.41 18.80A8.2 8.2 0 0 1 5.20 16.59L6.61 14.86A6.1 6.1 0 0 1 6.17 13.78L3.95 13.56A8.2 8.2 0 0 1 3.95 10.44L6.17 10.22A6.1 6.1 0 0 1 6.61 9.14L5.20 7.41A8.2 8.2 0 0 1 7.41 5.20L9.14 6.61A6.1 6.1 0 0 1 10.22 6.17ZM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2Z',
@@ -105,11 +110,17 @@ const PATHS = {
   filter: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   retry: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v5h-5',
   hangup: 'M3.5 14c4.7-4.3 12.3-4.3 17 0l-1.8 2.8-3.7-1.3v-2.7a11 11 0 0 0-6 0v2.7l-3.7 1.3z',
+  // A private channel's glyphs, as Discord's: a small lock at the top right, where the # (the
+  // megaphone, the speaker's waves) gives way to it.
+  // The lock's body is drawn thinner than the line is wide, so it reads solid at any size.
+  'hash-lock': 'M9.5 4 8 20M15.3 11.5 14.5 20M4.5 9h7M4 15h15M16 7.25h4.5V9H16zM17 7.25V5.6a1.25 1.25 0 0 1 2.5 0v1.65',
+  'megaphone-lock': 'M4 9.5v5h3l8 5v-15l-8 5zM7 14.5l1 5h3l-1-4.2M17 7.25h4.5V9H17zM18 7.25V5.6a1.25 1.25 0 0 1 2.5 0v1.65',
+  'voice-lock': 'M2 8h4.4l5-4.8c.6-.6 1.6-.2 1.6.7v16.2c0 .9-1 1.3-1.6.7l-5-4.8H2zM15 7.5h7V12h-7zM16.3 7.5V6a2.2 2.2 0 0 1 4.4 0v1.5h-1.4V6a.8.8 0 0 0-1.6 0v1.5z',
 } as const
 
 export type IconName = keyof typeof PATHS
 
-const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps'])
+const FILLED = new Set<IconName>(['play', 'pause', 'more', 'threadCrumb', 'voiceChannel', 'silent', 'bookmarked', 'apps', 'crown', 'voice-lock'])
 
 // The tick inside a checked box.
 export const Tick = () => (

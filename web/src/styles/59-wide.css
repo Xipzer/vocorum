@@ -12,9 +12,11 @@
   .app {
     --panel-room: calc(100vw - var(--rail-w, 72px) - var(--side-w, var(--sidebar)) - var(--chat-min));
   }
+  /* 38% of the window up to 560px, and never narrower than a docked column (15-side-panels.css):
+     on a large window it grows with them. */
   .side-panel.split-panel {
     --panel-min: 380px;
-    --panel-pref: clamp(380px, 38vw, 560px);
+    --panel-pref: max(clamp(380px, 38vw, 560px), var(--dock-w));
   }
   .side-panel.workspace.look {
     --panel-min: 560px;
@@ -33,51 +35,3 @@
       0 calc(var(--panel-floats) * 28) calc(var(--panel-floats) * 64) calc(var(--panel-floats) * -16) rgb(0 0 0 / 0.8);
   }
 }
-
-/* Wide screens (.wide-screen from 2400px, App.tsx): docked side columns grow with the screen, and
-   chat text runs the whole lane as at every other width, as in Discord. The rule is for docked
-   columns only: popouts keep Discord's fixed widths, an output at full size keeps its own, and
-   the member list keeps its 264px (a roster of names gains nothing from width, and the chat
-   header runs on over exactly that column). The split view never narrows where the screen widens.
-   The exceptions are named inside :where(), so the rule weighs what it always did. */
-.app.wide-screen .side-panel:where(:not(.popout, .look, .split-panel, .members-panel)) { width: clamp(440px, 22vw, 860px); }
-.app.wide-screen .side-panel.split-panel { --panel-pref: clamp(560px, 22vw, 860px); }
-/* Search results are a list of messages read one by one: they keep about Discord's column. */
-.app.wide-screen .side-panel.search-panel { width: 420px; }
-
-/* Voice on 2400px screens and up: the call fills the stage it has (to the height that leaves
-   room for the controls) instead of a 720px tile in the middle of it. */
-@media (min-width: 2400px) {
-  .voice-tiles {
-    max-width: min(100%, calc((100vh - 300px) * 16 / 9));
-  }
-  .voice-tiles.n1 .voice-tile {
-    max-width: none;
-  }
-  .voice-tile .avatar {
-    width: 128px;
-    height: 128px;
-    font-size: 48px;
-  }
-}
-
-/* Centred dialogs on 2400px screens and up: the switcher shows longer names, and the shortcut
-   list sits in two columns instead of one long 480px list. */
-@media (min-width: 2400px) {
-  .switcher {
-    width: min(960px, 100%);
-    max-height: min(70dvh, 800px);
-  }
-  .modal.shortcuts {
-    max-width: 1040px;
-  }
-  .shortcuts .modal-body {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 48px;
-  }
-  .shortcuts .shortcut-row:nth-last-child(2):nth-child(odd) {
-    border-bottom: 0;
-  }
-}
-

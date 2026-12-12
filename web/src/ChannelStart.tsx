@@ -1,0 +1,142 @@
+// The top of a channel or thread, as Discord's welcome: its glyph in a disc (a lock on the # of a
+// private channel), "Welcome to #name!", what it is, Add members or roles and Edit Channel for who
+// may manage it, and for a private channel who can see it: its members' pictures and its roles.
+// A DM's start is its own (Chat.tsx). Sizes: 20-chat-start-thread-cards.css, channel-start.css.
+
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import type { Channel } from './api.ts'
+import { Avatar } from './Avatar.tsx'
+import { FirstSteps } from './FirstSteps.tsx'
+import { Icon } from './icons.tsx'
+import { bits, can, channelIcon, isPrivate, P } from './perms.ts'
+import { sessionActions } from './Sheet.tsx'
+import { THREAD_TYPES, useStore } from './store.ts'
+import { displayName } from './text.ts'
+
+// Settings opened at a section (Settings.tsx SettingsHost takes one); the action's own type names the channel alone.
+const openSettings = (id: string, section?: string) => {
+  const open: ((id: string, section?: string) => void) | undefined = sessionActions.channelSettings
+  open?.(id, section)
+}
+
+export function ChannelStart({ channel, title, topic, started, parentName, firstRun }: { channel: Channel; title: string; topic?: string | null; started?: string; parentName?: string; firstRun: boolean }) {
+  const thread = THREAD_TYPES.has(channel.type)
+  const locked = !thread && isPrivate(channel)
+  const manage = !thread && can(P.MANAGE_CHANNELS, channel)
+  return (
+    <div className={`channel-start${locked ? ' private' : ''}`}>
+      <span className="start-icon">
+        <Icon name={thread ? 'thread' : channelIcon(channel)} size={28} />
+      </span>
+      <h2>{thread ? title : `Welcome to #${title}!`}</h2>
+      <p>
+        {thread ? `Started${started ? ` ${started}` : ''}${parentName ? ` in #${parentName}` : ''}.` : locked ? <>This is the start of the #{title} <b>private</b> channel.</> : `This is the start of the #${title} channel.`}
+        {!thread && topic ? ` ${topic}` : ''}
+      </p>
+      {manage && (
+        <div className="start-actions">
+          {/* Discord's: who can see it is changed in its Permissions, where members and roles are added. */}
+          <button className="button small start-add" onClick={() => openSettings(channel.id, can(P.MANAGE_ROLES, channel) ? 'permissions' : undefined)}>
+            <Icon name="invite" size={16} /> <span>Add members or roles</span>
+          </button>
+          {/* Discord's "Edit Channel". */}
+          <button className="button small start-edit" onClick={() => openSettings(channel.id)}>
+            {/* A phone, as Discord's iPhone app: a small link worded "Edit channel" (24-metrics-phone.css). */}
+            <Icon name="pencil" size={14} /> <span className="wide-words">Edit Channel</span><span className="phone-words">Edit channel</span>
+          </button>
+        </div>
+      )}
+      {locked && <WhoCanSee channel={channel} />}
+      {firstRun && !thread && (
+        <div className="start-steps">
+          <p>Agents post here once a machine is connected. For the steps on a computer, paste the instructions to your AI agent there.</p>
+          <FirstSteps />
+        </div>
+      )}
+    </div>
+  )
+}
+
+type Seer = { kind: 'member'; id: string; name: string; avatar?: string | null } | { kind: 'role'; id: string; name: string; color: string | null }
+
+// Who may see a private channel, as Discord's row under its start: the members let in (and the
+// server's owner) as overlapping pictures, then each role let in as a pill in its colour.
+function WhoCanSee({ channel }: { channel: Channel }) {
+  const seers = useStore((d): Seer[] => {
+    const state = d.state
+    if (!state) return []
+    const guildId = channel.guild_id ?? state.guild.id
+    const sees = (o: { allow: string }) => (bits(o.allow) & P.VIEW_CHANNEL) !== 0n
+    const overwrites = channel.permission_overwrites ?? []
+    const owner = state.guilds?.find((g) => g.id === guildId)?.owner_id
+    const ids = [...new Set([...(owner ? [owner] : []), ...overwrites.filter((o) => o.type === 1 && sees(o)).map((o) => o.id)])]
+    const members = state.members?.[guildId] ?? []
+    const roles = state.roles?.[guildId] ?? []
+    return [
+      ...ids.map((id): Seer => {
+        const user = state.users.find((u) => u.id === id)
+        return { kind: 'member', id, name: members.find((m) => m.user_id === id)?.nick ?? displayName(user), avatar: user?.avatar }
+      }),
+      ...overwrites.flatMap((o): Seer[] => {
+        const role = o.type === 0 && o.id !== guildId && sees(o) ? roles.find((r) => r.id === o.id) : undefined
+        return role ? [{ kind: 'role', id: role.id, name: role.name, color: role.color ? `#${role.color.toString(16).padStart(6, '0')}` : null }] : []
+      }),
+    ]
+  }, sameSeers)
+  const row = useRef<HTMLDivElement>(null)
+  // As many as fit on one line, then "+N" for the rest: each one's right edge is measured with all
+  // of them drawn, then the row keeps those that end before its width (less the count's room).
+  const [fit, setFit] = useState<number | null>(null)
+  const ends = useRef<number[]>([])
+  const key = seers.map((s) => `${s.id}:${s.name}`).join()
+  useLayoutEffect(() => setFit(null), [key])
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el) return
+    if (fit === null) {
+      const left = el.getBoundingClientRect().left
+      ends.current = [...el.querySelectorAll<HTMLElement>('[data-seer]')].map((s) => s.getBoundingClientRect().right - left)
+    }
+    const place = () => {
+      const all = ends.current
+      const width = el.clientWidth
+      if (!all.length || all.at(-1)! <= width) return setFit(all.length)
+      let n = all.length - 1
+      while (n > 0 && all[n - 1]! + MORE_ROOM > width) n--
+      setFit(n)
+    }
+    place()
+    const watch = new ResizeObserver(place)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [fit === null, key])
+  if (!seers.length) return null
+  const shown = fit === null ? seers : seers.slice(0, fit)
+  const members = shown.filter((s) => s.kind === 'member')
+  const roles = shown.filter((s) => s.kind === 'role')
+  return (
+    <div className="start-who" ref={row} aria-label="Who can see this channel" role="group">
+      {members.length > 0 && (
+        <span className="start-who-members">
+          {members.map((m) => (
+            <span key={m.id} className="start-who-member" data-seer="" tabIndex={0} role="img" aria-label={m.name}>
+              <Avatar id={m.id} name={m.name} size="inline" version={m.avatar} />
+            </span>
+          ))}
+        </span>
+      )}
+      {roles.map((r) => (
+        <span key={r.id} className="start-who-role" data-seer="" style={r.kind === 'role' && r.color ? ({ '--role': r.color } as CSSProperties) : undefined}>
+          <i aria-hidden="true" />
+          <span>{r.name}</span>
+        </span>
+      ))}
+      {fit !== null && fit < seers.length && <span className="start-who-more">+{seers.length - fit}</span>}
+    </div>
+  )
+}
+
+// The room "+N" takes at the end of the row.
+const MORE_ROOM = 44
+
+const sameSeers = (a: Seer[], b: Seer[]) => a.length === b.length && a.every((s, i) => JSON.stringify(s) === JSON.stringify(b[i]))

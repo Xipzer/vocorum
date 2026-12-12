@@ -13,6 +13,7 @@ import type { Duplex } from 'node:stream'
 import { ChannelType } from 'discord-api-types/v10'
 import { DigitalDiscord, generateSnowflake } from 'discord-digital-twin/src'
 import { AgentQueues } from './agent-queues.ts'
+import { Inbox } from './inbox.ts'
 import { AttachmentStore } from './attachments.ts'
 import { BOARD_FILE, BOARD_UPLOAD, WorkspaceBoards } from './workspace-board.ts'
 import { HttpError, HubAuth } from './auth.ts'
@@ -20,6 +21,8 @@ import { ClientApi } from './client-api.ts'
 import { ClientEvents, type Audience } from './events.ts'
 import { RESUME, Sessions } from './sessions.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { holdFolder, releaseFolder } from './folder-owner.ts'
+import { portOpening } from './switch-fence.ts'
 import { readJson, sendError, sendJson } from './http.ts'
 import { botTokenKey, HubStore, type DeviceRow, type GuildRow } from './store.ts'
 import { serveStatic } from './static.ts'
@@ -48,6 +51,7 @@ import { Schedules } from './schedules.ts'
 import { Vault } from './vault.ts'
 import { DiscordCopySwitch } from './discord-copy.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
+import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
 import { Routines } from './routines.ts'
 import { ThreadNames } from './thread-names.ts'
@@ -90,6 +94,9 @@ function sameSecret(a: string, b: string) {
 const FILES = { id: true, attachments: true, extra: true, messageReference: true, channel: { select: { guildId: true } } } as const
 
 const DEBUG = Boolean(process.env['VOCORUM_DEBUG'])
+// A stop: how long requests in flight have to be answered, and sockets to answer their close frame.
+const DRAIN_MS = 2_000
+const GRACE_MS = 500
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost'])
 
@@ -112,6 +119,8 @@ export type HubOptions = {
   extensions?: HubExtensionFactory[]
   // Web Push: VAPID contact and which endpoints may be called (tests use a local one).
   push?: { subject?: string; allowEndpoint?: (url: URL) => boolean; thinkingTtlMs?: number }
+  // How long a bot's gateway connection may take to identify. Default: the twin's (tests pass less).
+  gatewayIdentifyTimeoutMs?: number
 }
 
 export class Hub {
@@ -121,6 +130,7 @@ export class Hub {
   readonly attachments: AttachmentStore
   readonly boards: WorkspaceBoards
   readonly queues: AgentQueues
+  readonly inbox: Inbox
   readonly files: MessageFiles
   readonly events: ClientEvents
   readonly privateListener: PrivateListener | null
@@ -139,6 +149,7 @@ export class Hub {
   readonly vault: Vault
   readonly discordCopy: DiscordCopySwitch
   readonly linkPreviews: LinkPreviews
+  readonly telemetry: Telemetry
   readonly apps: AppReleases
   readonly routines: Routines
   extensions: HubExtension[]
@@ -176,6 +187,7 @@ export class Hub {
     this.store = new HubStore(`file:${paths.hubDb}`)
     this.boards = new WorkspaceBoards(this)
     this.queues = new AgentQueues(this)
+    this.inbox = new Inbox(this)
     this.files = new MessageFiles(this)
     this.adminToken = readSecret(paths.adminToken)
     this.attachments = new AttachmentStore(paths.attachments, readSecret(paths.signingKey), this.store, () => this.attachmentBaseUrl)
@@ -193,8 +205,11 @@ export class Hub {
       gatewayProxy: true,
       // Voice channels: bots join through the twin's voice server; people through /client/voice.
       voice: true,
+      gatewayIdentifyTimeoutMs: options.gatewayIdentifyTimeoutMs,
       // Bot secrets are stored hashed; the twin looks clients up by this key.
       gatewayClientKey: botTokenKey,
+      // A person's message to an agent waits for its bot's answer (inbox.ts).
+      obligations: { owner: (message) => this.inbox.owner(message), machineOf: (key) => this.inbox.machineOf(key), given: (obligation) => this.inbox.given(obligation) },
       // What bots see as a member's permissions in interactions: the hub's own answer.
       memberPermissions: async (userId, channelId) => String(await this.access.channel(userId, channelId)),
       // Direct messages reach only the bot of the machine they were opened with.
@@ -281,9 +296,9 @@ export class Hub {
       if (event === 'SERVICES') {
         // The list changes often (a unit starts, a timer moves on) and is large: a window that said
         // it takes the change alone gets SERVICES_CHANGED {changed, removed}; the rest get the list.
-        const { services, changed, removed } = data as { services: unknown[]; changed: unknown[]; removed: string[] }
-        this.events.send('SERVICES_CHANGED', { changed, removed }, { hubOwner: true, takes: 'services-delta' })
-        this.events.send('SERVICES', { services }, { hubOwner: true, lacks: 'services-delta' })
+        const { services, changed, removed, replicas } = data as { services: unknown[]; changed: unknown[]; removed: string[]; replicas?: unknown }
+        this.events.send('SERVICES_CHANGED', { changed, removed, replicas }, { hubOwner: true, takes: 'services-delta' })
+        this.events.send('SERVICES', { services, replicas }, { hubOwner: true, lacks: 'services-delta' })
       } else this.events.send(event, event === 'SESSION_STATE' && !state.removed ? { ...state, server_time_ms: Date.now() } : data, audience)
       if (event === 'SESSION_STATE') void this.threadNames.sessionChanged(state.id).catch((error) => console.error('[thread-names]', error))
       this.notifications.hubEvent(event, data)
@@ -300,6 +315,7 @@ export class Hub {
     this.vault = new Vault(this)
     this.discordCopy = new DiscordCopySwitch(this)
     this.linkPreviews = new LinkPreviews(this)
+    this.telemetry = new Telemetry(this)
     this.apps = new AppReleases(paths.apps)
     this.routines = new Routines(this)
     this.machineIcons = new MachineIconStore(this)
@@ -404,6 +420,9 @@ export class Hub {
   }
 
   async start() {
+    // The folder is this hub's before anything in it is touched (folder-owner.ts): what asks whether
+    // a hub runs here finds it while its port is still closed, and a second hub stops here.
+    holdFolder(this.options.paths)
     fs.mkdirSync(this.options.paths.attachments, { recursive: true, mode: 0o700 })
     // With VOCORUM_DEBUG=1, how long each start step took (remote machines wait for the last one).
     const timed = async (name: string, step: () => unknown) => {
@@ -416,11 +435,18 @@ export class Hub {
       await this.store.migrateOwnerData(this.options.config.ownerUserId)
       await this.boards.init()
       await this.queues.init()
+      await this.inbox.init()
       await this.threadNames.start()
       await this.workspace.init()
       await this.planUsage.init()
     })
-    await timed('twin', () => this.twin.start())
+    // The port opens further down, once the hub knows its bots, devices and sign-ins: before that it
+    // could only refuse them, and a refusal is final to an app's outbox (what was typed is dropped)
+    // and to discord.js (4004: the agent's bot stays offline). A closed port is tried again by both.
+    await timed('twin', () => this.twin.prepare())
+    // Receipts of sends were kept in the hub's own database before they were written with the
+    // message: those made then, or by an older version this hub went back to for a while, count.
+    await this.twin.adoptReceipts(await this.store.receipts())
     this.queues.start()
     // The file index is made here; messages from before it are read in the background.
     await timed('file index', () => this.files.init())
@@ -434,13 +460,25 @@ export class Hub {
     })
     this.events.start()
     this.voice.start()
+    // During an update's switch, said on the disk first (switch-fence.ts): until a hub opens its
+    // port nothing can have been taken in, and a failed switch may then be undone. If it cannot be
+    // said, the port stays closed and the start fails.
+    await timed('port', () => (portOpening(this.options.paths), this.twin.listen()))
     await timed('sessions', () => this.sessions.start())
     await timed('search', () => this.search.start())
     await timed('presence', () => this.presence.start())
     await this.notifications.start()
     await timed('link previews', () => this.linkPreviews.start())
+    await timed('telemetry', () => this.telemetry.start())
     this.unobserveForwards = this.twin.observeDispatches((event, data) => {
       if (event === 'MESSAGE_CREATE') void this.noteForward(data as Parameters<Hub['noteForward']>[0]).catch((error) => console.error('[forwards]', error))
+    })
+    // A message taken in before the last stop and never given out (the hub stopped in between) is
+    // given now: everything that listens for messages does by this line, and an agent that is not
+    // back yet has it kept for its return.
+    await timed('messages owed', async () => {
+      const owed = await this.twin.announceOwed()
+      if (owed) console.log(`[hub] ${owed} message${owed === 1 ? '' : 's'} taken before the last stop given out now`)
     })
     this.updates.start()
     this.uiBundles.start()
@@ -467,6 +505,13 @@ export class Hub {
   }
 
   async stop() {
+    // The doors first, so a restart drops nothing it had taken in: no new connections, requests in
+    // flight get DRAIN_MS to be answered, and devices and bots get a close frame (GRACE_MS to answer
+    // it), all before anything a request uses is taken down. With nothing in flight this is a few
+    // milliseconds. (Sockets that are cut, and requests cut half-way, read as a fault on the other
+    // side: a bot drops what it was sending, an app waits its longest retry delay.)
+    await Promise.all([this.privateListener?.pause(DRAIN_MS), this.twin.closeDoors({ drainMs: DRAIN_MS })])
+    await Promise.all([this.events.close(GRACE_MS), this.twin.closeDoors({ graceMs: GRACE_MS })])
     for (const extension of [...this.extensions].reverse()) {
       try {
         await extension.stop?.()
@@ -483,7 +528,7 @@ export class Hub {
     await this.files.stop()
     this.siteRelay.close()
     await this.privateListener?.stop()
-    this.search.stop()
+    await this.search.stop()
     this.notifications.stop()
     this.unobserveForwards?.()
     this.linkPreviews.stop()
@@ -497,6 +542,7 @@ export class Hub {
     // Closes twin.db: Windows cannot move or delete a file that is still open.
     await this.twin.prisma.$disconnect()
     this.store.close()
+    releaseFolder(this.options.paths)
   }
 
   // Applies bots and device revocations written by the CLI to the running hub.
@@ -744,7 +790,8 @@ export class Hub {
         if (pathname === '/hub/secrets' || pathname.startsWith('/hub/secrets/')) return sendJson(res, 200, await this.vault.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/usage/')) return sendJson(res, 200, await this.planUsage.handleBot(req, pathname, machine))
         if (pathname.startsWith('/hub/services/')) return sendJson(res, 200, await this.sessions.services.handleBot(req, pathname, machine))
-        if (pathname === '/hub/hello' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
+        if (pathname.startsWith('/hub/delivery/')) return sendJson(res, 200, await this.inbox.handleBot(req, pathname, machine))
+        if (pathname === '/hub/hello' || pathname === '/hub/activity' || pathname === '/hub/queues' || pathname.startsWith('/hub/queues/')) return sendJson(res, 200, await this.queues.handleBot(req, pathname, machine))
         return sendJson(res, 200, await this.machineIcons.handleBot(req, pathname, machine))
       }
       if (pathname.startsWith('/attachments/')) {

@@ -41,7 +41,7 @@ export type LibraryItem = { id: string; kind: 'image' | 'video'; width: number; 
  *  `progress`: the part of a library item sent so far, 0 to 1. `waiting`: its upload could not
  *  reach the hub; it goes again by itself when the hub can be reached, and a send waits for it.
  *  `retryAt`: while it waits, when its timer tries again by itself (ms since 1970). */
-export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean; retryAt?: number }
+export type DraftFile = { key: string; file?: File; library?: LibraryItem; name: string; description: string; spoiler: boolean; preview?: string; attachment?: Attachment; error?: string; progress?: number; waiting?: boolean; retryAt?: number; unsaved?: boolean }
 /** What a reload finds of it. No bytes: too big to keep, it comes back from the hub. */
 export type KeptFile = { key: string; name: string; description: string; spoiler: boolean; file?: { name: string; type: string; lastModified: number }; blob?: Blob; attachment?: Attachment; library?: LibraryItem }
 /** The photo library as the draft needs it (photos.ts): a thumbnail's address, which ids are
@@ -86,6 +86,7 @@ export function createDraftFiles(deps: {
   const restored = new Map<string, Promise<void>>()
   const listeners = new Set<() => void>()
   const writes = new Map<string, Promise<void>>()
+  const unreadable = new Set<string>()
   // A file waiting for the hub: the send that waits on it is handed its next upload, and a timer
   // tries again in case the connection's return goes unnoticed (a hub restart behind a live link).
   const later = new Map<string, (next: Promise<Attachment | null>) => void>()
@@ -112,7 +113,22 @@ export function createDraftFiles(deps: {
   // One write at a time per draft, in order, each with the draft as it is by then; never
   // before the reload's files have been read back.
   const persist = (draft: string) => {
-    const next = Promise.all([writes.get(draft), restored.get(draft)]).then(() => deps.keep.save(draft, kept(list(draft)))).catch(() => {})
+    const next = Promise.all([writes.get(draft), restored.get(draft)]).then(async () => {
+      if (writes.get(draft) !== next) return
+      const files = kept(list(draft))
+      const saved = new Set<string>()
+      if (!unreadable.has(draft)) {
+        try {
+          await deps.keep.save(draft, files)
+          for (const file of files) saved.add(file.key)
+        } catch { /* a failed write leaves the draft in memory only */ }
+      }
+      if (writes.get(draft) !== next) return
+      const current = list(draft)
+      if (current.some((u) => !!u.unsaved === saved.has(u.key))) {
+        set(draft, current.map((u) => ({ ...u, unsaved: !saved.has(u.key) })), false)
+      }
+    })
     writes.set(draft, next)
   }
   const set = (draft: string, files: DraftFile[], save = true) => {
@@ -237,7 +253,8 @@ export function createDraftFiles(deps: {
       let done = restored.get(draft)
       if (done) return done
       done = (async () => {
-        const saved = await deps.keep.load(draft).catch(() => undefined)
+        // A failed read is not permission to replace an older draft.
+        const saved = await deps.keep.load(draft).catch(() => { unreadable.add(draft); return undefined })
         if (!saved?.length) return
         let back = (await Promise.all(saved.map((k) => revive(draft, k)))).filter((u): u is DraftFile => u !== null)
         // Photos deleted from the library, or no longer shared with the app, since they were ticked.

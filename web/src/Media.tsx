@@ -2,7 +2,7 @@
 // lightbox, video and audio players, text-file previews, file cards, embeds (rich cards, link
 // previews, video and gif embeds), forwards, stickers and polls.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type VideoHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { highlight } from './highlight.tsx'
@@ -17,6 +17,7 @@ import { isPhone } from './viewport.ts'
 import { installPinch } from './pinch.ts'
 import { fromHub, PreviewInfo } from './preview-info.tsx'
 import { listen } from './perf.ts'
+import { onReconnect, useFailed } from './hub-away.ts'
 
 const IS_VOICE = 1 << 13
 const IS_SPOILER = 1 << 3
@@ -60,7 +61,7 @@ export type Viewable = { url: string; name: string; alt?: string; size?: number;
 /** Who posted what the viewer shows, and when: Discord's line at the viewer's top left. Forward is the message's own. */
 export type Posted = { name: string; avatar?: ReactNode; at: string; forward?: () => void }
 
-export function Lightbox({ items, start, onClose: closed, posted }: { items: Viewable[]; start: number; onClose: () => void; posted?: Posted }) {
+export function Lightbox({ items, start, onClose: closed, posted, onSize }: { items: Viewable[]; start: number; onClose: () => void; posted?: Posted; onSize?: (size: { index: number; pixels: number }) => void }) {
   const [index, setIndex] = useState(start)
   const layer = useRef<HTMLDivElement>(null)
   const onClose = () => leave(layer.current, closed, 130, true)
@@ -71,6 +72,22 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
   const stage = useRef<HTMLDivElement>(null)
   const close = useRef<HTMLButtonElement>(null)
   const item = items[index] ?? items[0]!
+  useLayoutEffect(() => {
+    const box = stage.current
+    if (!box || !onSize || !item.width || !item.height) return
+    const ratio = item.width / item.height
+    const observer = new ResizeObserver(() => {
+      const width = zoom?.width ?? Math.min(box.clientWidth, box.clientHeight * ratio)
+      if (width) onSize({ index, pixels: Math.ceil(width * devicePixelRatio) })
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [index, zoom, item.width, item.height, onSize])
+  useLayoutEffect(() => {
+    const img = picture.current
+    if (img) img.src = item.url
+    return () => img?.removeAttribute('src')
+  }, [item.url])
   const step = (by: number) => setIndex((i) => (i + by + items.length) % items.length)
   const image = useImageMenu(item.video ? null : item)
   // The top layer while open: Esc closes, the arrows step, Tab stays inside, and focus goes
@@ -254,7 +271,6 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
             key={item.url}
             ref={picture}
             style={zoom ? { width: zoom.width, height: 'auto' } : undefined}
-            src={item.url}
             alt={item.alt || item.name}
             {...image.press}
             onPointerDown={(e) => ((touched.current = e.pointerType === 'touch'), (image.press['onPointerDown'] as (e: React.PointerEvent<HTMLElement>) => void | undefined)?.(e))}
@@ -290,8 +306,8 @@ export function Lightbox({ items, start, onClose: closed, posted }: { items: Vie
 
 // Message images ask the hub for a copy about as wide as they show: an original photo
 // decodes to tens of megabytes. The lightbox still opens the original.
-function previewUrl(url: string, width: number | null | undefined, shownWidth: number) {
-  const want = Math.ceil(shownWidth * Math.min(window.devicePixelRatio || 1, 2))
+export function previewUrl(url: string, width: number | null | undefined, shownWidth: number) {
+  const want = Math.min(1920, Math.ceil(shownWidth * (window.devicePixelRatio || 1)))
   if (!url.startsWith('/attachments/') || (width && width <= want)) return url
   return `${url}${url.includes('?') ? '&' : '?'}width=${want}`
 }
@@ -299,16 +315,99 @@ function previewUrl(url: string, width: number | null | undefined, shownWidth: n
 // A picture not yet loaded is marked until it is, so the stylesheet can fade it in. One already
 // there (from the cache) is never marked: it is simply shown.
 function fadeIn(img: HTMLImageElement | null) {
-  if (!img || img.complete || 'loading' in img.dataset) return
+  // Before visibility and sizing run, a sourceless img reports complete. Hide it from
+  // its first paint so setting src cannot start a backwards transition from opaque.
+  if (!img || (img.hasAttribute('src') && img.complete) || 'loading' in img.dataset) return
   img.dataset['loading'] = ''
   const done = () => delete img.dataset['loading']
   img.addEventListener('load', done, { once: true })
   img.addEventListener('error', done, { once: true })
 }
 
+// Keep the element (its place, focus and accessible name), not the decoder or decoded bitmap.
+const visibility = new WeakMap<Element, (visible: boolean) => void>()
+let observer: IntersectionObserver | undefined
+function watch(el: Element, change: (visible: boolean) => void) {
+  observer ??= new IntersectionObserver(entries => {
+    for (const e of entries) visibility.get(e.target)?.(e.isIntersecting)
+  })
+  visibility.set(el, change)
+  observer.observe(el)
+  return () => {
+    visibility.delete(el)
+    observer?.unobserve(el)
+  }
+}
+
+export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttributes<HTMLVideoElement>) {
+  const ref = useRef<HTMLVideoElement>(null)
+  useLayoutEffect(() => {
+    const video = ref.current!
+    let position = 0
+    let started = false
+    const release = () => {
+      if (!video.hasAttribute('src')) return
+      position = video.currentTime
+      // A recording with no dimensions from the hub acquired its shape from metadata.
+      if (video.videoWidth && !video.style.aspectRatio) {
+        video.width = video.videoWidth
+        video.height = video.videoHeight
+      }
+      video.pause()
+      video.removeAttribute('src')
+      video.removeAttribute('poster')
+      video.load()
+    }
+    const unwatch = watch(video, visible => {
+      if (!visible) return release()
+      if (!src || video.hasAttribute('src')) return
+      if (poster) video.poster = poster
+      video.autoplay = !!autoPlay && (!started || video.loop)
+      video.src = src
+      if (position && !video.loop) video.currentTime = position
+      started = true
+    })
+    // A video that would not load while the hub was away loads again once it is back.
+    const again = onReconnect(() => void (video.error && video.hasAttribute('src') && video.load()))
+    return () => { again(); unwatch(); release() }
+  }, [src, poster, autoPlay])
+  return <video ref={ref} {...props} />
+}
+
+export function Thumbnail({ url, width, alt, style, onLoad, onError, intrinsic }: {
+  url: string; width?: number | null; alt: string; style?: CSSProperties; intrinsic?: boolean
+  onLoad?: React.ReactEventHandler<HTMLImageElement>; onError?: () => void
+}) {
+  const ref = useRef<HTMLImageElement>(null)
+  useLayoutEffect(() => {
+    const img = ref.current!
+    fadeIn(img)
+    if (intrinsic) return
+    const resize = new ResizeObserver(() => {
+      const w = img.clientWidth
+      if (!w) return
+      const src = previewUrl(url, width, w)
+      if (img.getAttribute('src') !== src) {
+        img.src = src
+        fadeIn(img)
+      }
+    })
+    const unwatch = watch(img, visible => {
+      if (visible) resize.observe(img)
+      else {
+        resize.disconnect()
+        img.removeAttribute('src')
+      }
+    })
+    return () => { resize.disconnect(); unwatch() }
+  }, [url, width, intrinsic])
+  // Unknown single-image sizes need an intrinsic size before they have a box to observe.
+  return <img ref={ref} src={intrinsic ? previewUrl(url, width, 550) : undefined} alt={alt} style={style} decoding="async" loading="lazy" onLoad={onLoad} onError={onError} />
+}
+
 function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable; spoiler?: boolean; onOpen: () => void; fit?: { maxW: number; maxH: number }; onWorkspace?: () => void }) {
   const [shown, setShown] = useState(!spoiler)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useFailed()
   // A lone image keeps its shape inside Discord's box; known sizes reserve the space.
   let style: CSSProperties | undefined
   if (fit && item.width && item.height) {
@@ -331,7 +430,7 @@ function MediaCell({ item, spoiler, onOpen, fit, onWorkspace }: { item: Viewable
   return (
     <div className={`media-cell${fit ? ' single' : ''}${shown ? '' : ' spoiler'}`} style={style}>
       <button className="media-open" onClick={() => (shown ? onOpen() : setShown(true))} aria-label={shown ? `Open ${item.name}` : 'Show spoiler'} {...image.press}>
-        {item.video ? <video src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <img src={previewUrl(item.url, item.width, typeof style?.width === 'number' ? style.width : 400)} alt={item.alt || item.name} loading="lazy" decoding="async" ref={fadeIn} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
+        {item.video ? <InlineVideo src={`${item.url}#t=0.1`} muted playsInline preload="metadata" /> : <Thumbnail url={item.url} width={item.width} intrinsic={!!fit && !style} alt={item.alt || item.name} style={cap} onLoad={fit || own ? undefined : (e) => setLoaded({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })} onError={() => setFailed(true)} />}
         {item.video && shown && (
           <span className="media-play">
             <Icon name="play" size={20} />
@@ -396,7 +495,7 @@ function WorkspaceButton({ run, size = 20 }: { run: () => void; size?: number })
 }
 const workspaceRun = (a: Attachment) => (showsInWorkspace(a.filename, a.content_type) ? () => openInWorkspace(a.id) : undefined)
 
-function FileGlyph({ kind }: { kind: string }) {
+export function FileGlyph({ kind }: { kind: string }) {
   return (
     <span className={`file-glyph ${kind}`} aria-hidden="true">
       <svg width="30" height="40" viewBox="0 0 24 32" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinejoin="round">
@@ -557,7 +656,7 @@ function VideoAttachment({ a, onOpen }: { a: Attachment; onOpen: () => void }) {
   return (
     <div className={`video-attachment${shown ? '' : ' spoiler'}`} style={style}>
       {/* #t=0.1 asks for the first frame as the poster. */}
-      <video src={`${a.url}#t=0.1`} controls={shown} preload="metadata" playsInline />
+      <InlineVideo src={`${a.url}#t=0.1`} controls={shown} preload="metadata" playsInline />
       {shown ? (
         <button className="video-expand icon-button" onClick={onOpen} aria-label="Open full screen" title="Open in viewer">
           <Icon name="external" size={16} />
@@ -691,7 +790,7 @@ function EmbedVideo({ e, onOpen }: { e: Embed; onOpen: () => void }) {
         {iframe ? (
           <iframe src={`${raw}${raw.includes('?') ? '&' : '?'}autoplay=1&auto_play=1`} title={e.title ?? 'Video'} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
         ) : (
-          <video src={src} controls autoPlay playsInline />
+          <InlineVideo src={src} controls autoPlay playsInline />
         )}
       </div>
     )
@@ -833,7 +932,7 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
           if (e.type === 'gifv' && media(e.video))
             return (
               <div key={i} className={fromHub(media(e.video)) ? 'embed-gifv' : 'embed-gifv embed-remote'}>
-              <video
+              <InlineVideo
                 className="gifv"
                 src={media(e.video)}
                 poster={media(e.thumbnail)}
@@ -849,7 +948,7 @@ export function Embeds({ embeds, ctx }: { embeds: Embed[]; ctx: MarkdownContext 
           if (e.type === 'video')
             return (
               <div key={i} className="video-attachment">
-                <video src={media(e.video)} controls preload="metadata" playsInline />
+                <InlineVideo src={media(e.video)} controls preload="metadata" playsInline />
               </div>
             )
           const m = e.thumbnail ?? e.image!

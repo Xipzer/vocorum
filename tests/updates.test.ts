@@ -1,17 +1,41 @@
-// Hub updates: what a hub learns from the place it was cloned from, and who
-// may see and start an update. Installing (packages, build, restart, going back
-// on failure) is exercised against real checkouts outside this suite.
+// Hub updates: what a hub learns from the place it was cloned from, who may see
+// and start an update, and what an install does to the backups and, when the
+// switch fails, to the data. Packages, the build and the restart of a real hub
+// are exercised against real checkouts outside this suite; here they have
+// stand-ins, and git moves a real checkout.
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { hubPaths } from '../src/config.ts'
 import { updateSources } from '../src/extensions.ts'
 import { backstage } from '../src/git.ts'
-import { check, staleBuild } from '../src/updates.ts'
+import { apply, check, installsNow, staleBuild, waitsFor, type UpdateSource } from '../src/updates.ts'
+import { claimFolder, releaseFolder } from '../src/folder-owner.ts'
+import { portOpening } from '../src/switch-fence.ts'
 import { pairedDevice, startTestHub, TestDevice, waitFor } from './helpers.ts'
+
+// The updater's own steps on a real checkout (git moves it for real), with stand-ins for what
+// needs a machine: the package manager, the trial start on a copy, and the restart of the hub.
+const machine = vi.hoisted(() => ({
+  pnpm: null as null | ((args: string[], cwd: string) => void),
+  restart: null as null | (() => Promise<void>),
+}))
+vi.mock('../bin/pnpm.mjs', () => ({ pnpmPath: () => process.env['PATH'] ?? '' }))
+vi.mock('../src/git.ts', async (original) => {
+  const real = await original<typeof import('../src/git.ts')>()
+  return { ...real, run: (cmd: string, args: string[], cwd: string, ...rest: [number?, string?]) => (machine.pnpm && cmd === 'pnpm' ? Promise.resolve().then(() => machine.pnpm!(args, cwd)).then(() => '') : real.run(cmd, args, cwd, ...rest)) }
+})
+vi.mock('../src/setup.ts', async (original) => {
+  const real = await original<typeof import('../src/setup.ts')>()
+  return { ...real, restartHub: (...args: Parameters<typeof real.restartHub>) => (machine.restart ? machine.restart().then(() => ({ unit: 'test', seconds: 0 })) : real.restartHub(...args)) }
+})
+vi.mock('../src/update-stage.ts', async (original) => {
+  const real = await original<typeof import('../src/update-stage.ts')>()
+  return { ...real, rehearse: (...args: Parameters<typeof real.rehearse>) => (machine.restart ? Promise.resolve() : real.rehearse(...args)) }
+})
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-updates-'))
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -175,6 +199,26 @@ test('only the hub owner sees or starts updates, and nothing can be installed wh
     expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: { mode: 'weekly' } })).status).toBe(400)
     expect((await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto' } })).mode).toBe('auto')
     expect(JSON.parse(fs.readFileSync(t.paths.config, 'utf8')).updates).toBe('auto')
+    // Automatic installs wait for agents unless the owner says not to; the choice outlives the mode.
+    expect(await owner.json('/client/hub/update')).toMatchObject({ mode: 'auto', whileBusy: false })
+    expect(installsNow(t.hub.options.config, [{ state: 'idle' }, { state: 'busy' }])).toBe(false)
+    expect(installsNow(t.hub.options.config, [{ state: 'waiting' }, { state: 'done' }])).toBe(true)
+    expect(await owner.json('/client/hub/update', { method: 'PUT', json: { whileBusy: true } })).toMatchObject({ mode: 'auto', whileBusy: true })
+    expect(JSON.parse(fs.readFileSync(t.paths.config, 'utf8'))).toMatchObject({ updates: 'auto', updatesWhileBusy: true })
+    expect(installsNow(t.hub.options.config, [{ state: 'idle' }, { state: 'busy' }])).toBe(true)
+    // What the hub updates from may ask an install by itself to hold off (a version still being
+    // watched): asked again in a minute. Agents at work, where they are waited for: in five.
+    const busy = [{ state: 'busy' }]
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, {}, '.')).toBe(0)
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, { holdOff: async () => 'The last version is still being watched.' }, '.')).toBe(60_000)
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, { holdOff: async () => null }, '.')).toBe(0)
+    expect(await waitsFor({ updatesWhileBusy: true }, busy, { holdOff: () => Promise.reject(new Error('unreadable')) }, '.')).toBe(0)
+    expect(await waitsFor({}, busy, { holdOff: async () => null }, '.')).toBe(5 * 60_000)
+    expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: { whileBusy: 'yes' } })).status).toBe(400)
+    expect((await owner.fetch('/client/hub/update', { method: 'PUT', json: {} })).status).toBe(400)
+    expect(await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })).toMatchObject({ mode: 'notify', whileBusy: true })
+    expect(await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'auto', whileBusy: false } })).toMatchObject({ mode: 'auto', whileBusy: false })
+    expect(JSON.parse(fs.readFileSync(t.paths.config, 'utf8')).updatesWhileBusy).toBeNull()
     expect((await owner.json('/client/hub/update', { method: 'PUT', json: { mode: 'notify' } })).mode).toBe('notify')
 
     const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'sam' } })
@@ -218,5 +262,411 @@ test('an offer that is gone (installed by other means) is withdrawn from the dev
   } finally {
     updateSources.pop()
     await t.cleanup()
+  }
+})
+
+test('a source that backs the databases up at every install gets a whole-hub backup only now and then', async () => {
+  const t = await startTestHub()
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const handed: string[] = []
+  const from: UpdateSource = {
+    runs: () => true,
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target: 'b'.repeat(40), available: [release('b'.repeat(40), 'A new thing')], blocked: null }),
+    install: async (_paths, _repo, _found, _step, backup) => void handed.push(backup),
+  }
+  updateSources.push(from)
+  const folder = path.join(t.paths.root, 'backups')
+  const backups = () => fs.readdirSync(folder).filter((d) => d.startsWith('pre-update-')).sort()
+  const install = async () => {
+    const lines: string[] = []
+    expect(await apply(t.paths, t.paths.root, { log: (line) => lines.push(line) })).toMatchObject({ status: 'done' })
+    // Backup folders are named to the millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    return lines
+  }
+  try {
+    // An ordinary source: the whole hub at every install, and the install is handed that backup.
+    expect((await install())[0]).toBe('Backing up the hub')
+    expect((await install())[0]).toBe('Backing up the hub')
+    expect(backups()).toHaveLength(2)
+    expect(handed).toEqual(backups().map((d) => path.join(folder, d)))
+    // One that backs the databases up itself: the backup of a moment ago serves.
+    from.ownBackup = true
+    const lines = await install()
+    expect(lines).not.toContain('Backing up the hub')
+    expect(lines.at(-1)).toBe(`Updated. The last whole backup is in ${path.join(folder, backups()[1]!)}`)
+    expect(backups()).toHaveLength(2)
+    expect(handed[2]).toBe(handed[1])
+    // Seven hours on, the whole hub is backed up again.
+    const then = new Date(Date.now() - 7 * 3_600_000).toISOString().replace(/[-:.]/g, '').slice(0, 18)
+    backups().forEach((d, i) => fs.renameSync(path.join(folder, d), path.join(folder, `pre-update-${then.slice(0, -1)}${i}`)))
+    expect((await install())[0]).toBe('Backing up the hub')
+    expect(backups()).toHaveLength(3)
+  } finally {
+    updateSources.pop()
+    await t.cleanup()
+  }
+})
+
+
+test('a whole-hub backup that was interrupted is never taken for one: not reused, removed, and not one of the three kept', async () => {
+  const t = await startTestHub()
+  const release = (commit: string, title: string) => ({ commit, date: '2026-12-01T11:00:00+00:00', title, notes: [] })
+  const handed: string[] = []
+  const from: UpdateSource = {
+    runs: () => true,
+    ownBackup: true,
+    look: async () => ({ current: release('a'.repeat(40), 'Old'), source: 'test', target: 'b'.repeat(40), available: [release('b'.repeat(40), 'A new thing')], blocked: null }),
+    install: async (_paths, _repo, _found, _step, backup) => void handed.push(backup),
+  }
+  updateSources.push(from)
+  const folder = path.join(t.paths.root, 'backups')
+  const kept = () => fs.readdirSync(folder).sort()
+  const named = (ago: number) => `pre-update-${new Date(Date.now() - ago).toISOString().replace(/[-:.]/g, '').slice(0, 18)}`
+  const install = async () => {
+    const lines: string[] = []
+    const run = await apply(t.paths, t.paths.root, { log: (line) => lines.push(line) })
+    // Backup folders are named to the millisecond.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    return { run, lines }
+  }
+  try {
+    // The copy stops half-way: both databases are written, the keys and the files are not.
+    const copy = vi.spyOn(fs, 'copyFileSync').mockImplementationOnce(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+    const stopped = await install()
+    copy.mockRestore()
+    expect(stopped.run).toMatchObject({ status: 'failed', error: expect.stringMatching(/no space left/) })
+    expect(handed).toEqual([])
+    // A minute later, well inside six hours: what it left is not "the last whole backup".
+    const next = await install()
+    expect(next.run).toMatchObject({ status: 'done' })
+    expect(next.lines[0]).toBe('Backing up the hub')
+    const whole = handed[0]!
+    for (const file of ['manifest.json', 'hub.db', 'twin.db', 'admin-token', 'config.json']) expect(fs.existsSync(path.join(whole, file)), file).toBe(true)
+    // Nothing of the interrupted one is left, under any name.
+    expect(kept()).toEqual([path.basename(whole)])
+
+    // A hub that lost power half-way ran no clean-up. What that leaves: a folder still under its
+    // working name, and (from a version before this one) a folder under a final name without its
+    // manifest. And a whole backup whose name is dated an hour from now (the clock was wrong).
+    const unfinished = path.join(folder, `${named(0)}.partial`)
+    const unmarked = path.join(folder, named(0))
+    const ahead = path.join(folder, named(-3_600_000))
+    fs.cpSync(whole, unfinished, { recursive: true })
+    fs.rmSync(path.join(unfinished, 'manifest.json'))
+    fs.cpSync(unfinished, unmarked, { recursive: true })
+    fs.cpSync(whole, ahead, { recursive: true })
+    const reused = await install()
+    expect(reused.run).toMatchObject({ status: 'done' })
+    expect(reused.lines).not.toContain('Backing up the hub')
+    expect(reused.lines.at(-1)).toBe(`Updated. The last whole backup is in ${whole}`)
+    expect(handed[1]).toBe(whole)
+    expect(kept()).toEqual([path.basename(whole), path.basename(ahead)])
+
+    // A database cut short under a manifest (a copy of the folder that stopped half-way) is no backup either.
+    const short = path.join(folder, named(0))
+    fs.cpSync(whole, short, { recursive: true })
+    fs.truncateSync(path.join(short, 'twin.db'), fs.statSync(path.join(short, 'twin.db')).size - 4096)
+    expect((await install()).lines.at(-1)).toBe(`Updated. The last whole backup is in ${whole}`)
+    expect(kept()).toEqual([path.basename(whole), path.basename(ahead)])
+
+    // Seven hours on there are three whole backups and one interrupted one. The new backup and the
+    // two newest whole ones are kept: the interrupted one takes no place among the three.
+    const aged = [7, 8, 9].map((hours) => path.join(folder, named(hours * 3_600_000)))
+    fs.renameSync(whole, aged[0]!)
+    for (const older of aged.slice(1)) fs.cpSync(aged[0]!, older, { recursive: true })
+    const stale = path.join(folder, named(3_600_000))
+    fs.cpSync(aged[0]!, stale, { recursive: true })
+    fs.rmSync(path.join(stale, 'manifest.json'))
+    const fresh = await install()
+    expect(fresh.lines[0]).toBe('Backing up the hub')
+    expect(kept()).toEqual([path.basename(aged[1]!), path.basename(aged[0]!), path.basename(handed.at(-1)!), path.basename(ahead)])
+    expect(fs.existsSync(path.join(handed.at(-1)!, 'manifest.json'))).toBe(true)
+  } finally {
+    vi.restoreAllMocks()
+    updateSources.pop()
+    await t.cleanup()
+  }
+})
+
+test('a failed install keeps everything the hub took in: the previous version comes back on the data as it is', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { beforeStart, setAside } = await import('../src/update-stage.ts')
+  const { initHub } = await import('../src/config.ts')
+  const t = await startTestHub()
+  // Its config names the port it really had: the default one may belong to a hub on this machine.
+  initHub(t.paths, { port: t.hub.port })
+  await t.hub.stop()
+  const said = (text: string) => {
+    for (const name of ['hub.db', 'twin.db']) {
+      const db = new DatabaseSync(path.join(t.paths.root, name))
+      db.exec('CREATE TABLE IF NOT EXISTS said (v TEXT)')
+      db.prepare('INSERT INTO said VALUES (?)').run(text)
+      db.close()
+    }
+  }
+  const held = (dir = t.paths.root, suffix = '') => ['hub.db', 'twin.db'].map((name) => {
+    const db = new DatabaseSync(path.join(dir, `${name}${suffix}`))
+    try {
+      return db.prepare('SELECT v FROM said ORDER BY rowid').all().map((row) => row['v'])
+    } finally {
+      db.close()
+    }
+  })
+  // A hub of its own, cloned from a place that then publishes a new version.
+  const source = path.join(work, 'switch-upstream')
+  const published = path.join(work, 'switch-origin.git')
+  const repo = path.join(work, 'switch-hub')
+  fs.mkdirSync(source)
+  git(source, 'init', '-q', '-b', 'main')
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(source, 'version.txt'), `${title}\n`)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', `${title}\n\n- ${title}.`)
+  }
+  release('First release')
+  execFileSync('git', ['clone', '-q', '--bare', source, published])
+  git(source, 'remote', 'add', 'origin', published)
+  execFileSync('git', ['clone', '-q', published, repo])
+  const before = git(repo, 'rev-parse', 'HEAD')
+  release('A version that does not start')
+  git(source, 'push', '-q', 'origin', 'main')
+  const copies = () => fs.readdirSync(path.join(t.paths.root, 'backups')).filter((name) => name.startsWith('pre-switch-'))
+  try {
+    said('before the update')
+    // The build takes minutes, and the hub goes on taking messages in.
+    machine.pnpm = (args, cwd) => {
+      if (args[0] !== 'build') return
+      for (const out of ['dist/hub.mjs', 'web/dist/index.html']) {
+        fs.mkdirSync(path.dirname(path.join(cwd, out)), { recursive: true })
+        fs.writeFileSync(path.join(cwd, out), 'the new build')
+      }
+      said('sent during the build')
+    }
+    // Each restart is a start of whatever version the checkout holds: it does what `vocorum start`
+    // does before it opens the databases. The new version then takes a message in and stops
+    // answering. The previous version, put back, starts on the data as it is.
+    const starts: string[] = []
+    let previousRuns = (_start: number) => true
+    machine.restart = async () => {
+      const did = await beforeStart(t.paths)
+      const version = git(repo, 'rev-parse', 'HEAD') === before ? 'previous' : 'new'
+      starts.push(`${version}${did.map((line) => `, ${line.split(' ').slice(0, 3).join(' ')}`).join('')}`)
+      if (version === 'new') said('taken in by the version that failed')
+      if (version === 'new' || !previousRuns(starts.length)) throw new Error('The hub did not come back within 30 s.')
+    }
+    const first = await apply(t.paths, repo)
+    expect(first).toMatchObject({ status: 'failed', error: expect.stringMatching(/did not come back/) })
+    expect(starts).toEqual(['new, databases copied to', 'previous'])
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(before)
+    const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
+    expect(held()).toEqual([everything, everything])
+    // Nothing was put back, so nothing was set aside. The copy made as the hub stopped is kept.
+    expect(setAside(t.paths)).toEqual([])
+    expect(copies()).toHaveLength(1)
+    expect(held(path.join(t.paths.root, 'backups', copies()[0]!))).toEqual([everything.slice(0, 2), everything.slice(0, 2)])
+
+  } finally {
+    machine.pnpm = machine.restart = null
+    await t.cleanup()
+  }
+})
+
+// A hub of its own that is switched to a new version which fails, and the starts that follow, each
+// what `vocorum start` does before it opens the databases (beforeStart). `newVersion` is what the
+// new version does after that; `previous` how the previous version's start ends.
+async function failedSwitch() {
+  const { DatabaseSync } = await import('node:sqlite')
+  const stage = (await import('../src/update-stage.ts')) as typeof import('../src/update-stage.ts') & { DATA_SHAPE?: number }
+  const { initHub } = await import('../src/config.ts')
+  const t = await startTestHub()
+  initHub(t.paths, { port: t.hub.port })
+  await t.hub.stop()
+  const each = (act: (db: InstanceType<typeof DatabaseSync>) => void) => {
+    for (const name of ['hub.db', 'twin.db']) {
+      const db = new DatabaseSync(path.join(t.paths.root, name))
+      try {
+        act(db)
+      } finally {
+        db.close()
+      }
+    }
+  }
+  const said = (text: string) => each((db) => (db.exec('CREATE TABLE IF NOT EXISTS said (v TEXT)'), db.prepare('INSERT INTO said (v) VALUES (?)').run(text)))
+  const held = (dir = t.paths.root, suffix = '') => ['hub.db', 'twin.db'].map((name) => {
+    const db = new DatabaseSync(path.join(dir, `${name}${suffix}`))
+    try {
+      return db.prepare('SELECT v FROM said ORDER BY rowid').all().map((row) => row['v'])
+    } finally {
+      db.close()
+    }
+  })
+  // What the new version's own start does to the data: a migration (a column, a table) and the
+  // shape it writes, which a previous version does not know.
+  const migrate = () => {
+    each((db) => db.exec('ALTER TABLE said ADD COLUMN at INTEGER; CREATE TABLE threads_v2 (id TEXT)'))
+    const db = new DatabaseSync(path.join(t.paths.root, 'hub.db'))
+    db.exec(`PRAGMA user_version = ${(stage.DATA_SHAPE ?? 0) + 1}`)
+    db.close()
+  }
+  const name = `switch-${Math.random().toString(36).slice(2, 8)}`
+  const source = path.join(work, `${name}-upstream`)
+  const published = path.join(work, `${name}-origin.git`)
+  const repo = path.join(work, name)
+  fs.mkdirSync(source)
+  git(source, 'init', '-q', '-b', 'main')
+  const release = (title: string) => {
+    fs.writeFileSync(path.join(source, 'version.txt'), `${title}\n`)
+    git(source, 'add', '-A')
+    git(source, 'commit', '-q', '-m', `${title}\n\n- ${title}.`)
+  }
+  release('First release')
+  execFileSync('git', ['clone', '-q', '--bare', source, published])
+  git(source, 'remote', 'add', 'origin', published)
+  execFileSync('git', ['clone', '-q', published, repo])
+  const before = git(repo, 'rev-parse', 'HEAD')
+  release('A version that does not start')
+  git(source, 'push', '-q', 'origin', 'main')
+  said('before the update')
+  machine.pnpm = (args, cwd) => {
+    if (args[0] !== 'build') return
+    for (const out of ['dist/hub.mjs', 'web/dist/index.html']) {
+      fs.mkdirSync(path.dirname(path.join(cwd, out)), { recursive: true })
+      fs.writeFileSync(path.join(cwd, out), 'the new build')
+    }
+    said('sent during the build')
+  }
+  const starts: string[] = []
+  const run = { newVersion: () => {}, previous: 'runs' as 'runs' | 'times out' | 'service fails' }
+  machine.restart = async () => {
+    const version = git(repo, 'rev-parse', 'HEAD') === before ? 'previous' : 'new'
+    if (version === 'previous' && run.previous === 'service fails') {
+      starts.push('previous, the service command failed')
+      throw new Error('systemctl failed: Failed to restart vocorum.service. Is the service installed? vocorum setup')
+    }
+    let did: string[]
+    try {
+      // The start has the folder while it runs (cli.ts start).
+      claimFolder(t.paths)
+      did = await stage.beforeStart(t.paths)
+    } catch (error) {
+      starts.push(`${version}, refused: ${(error as Error).message.split('. ')[0]}`)
+      // A start that throws is a hub that does not come back: the updater sees the time run out.
+      throw new Error('The hub did not come back within 60 s.')
+    } finally {
+      releaseFolder(t.paths)
+    }
+    starts.push(`${version}${did.map((line) => `, ${line.split(' ').slice(0, 3).join(' ')}`).join('')}`)
+    if (version === 'new') run.newVersion()
+    if (version === 'new' || run.previous !== 'runs') throw new Error('The hub did not come back within 60 s.')
+  }
+  // The new version's hub opens its port (what it does right before: switch-fence.ts).
+  const opens = () => portOpening(t.paths)
+  const leftovers = () => fs.readdirSync(t.paths.root).filter((file) => /-on-start\.json|\.restoring$|restore-claimed|restoring\.pid/.test(file))
+  const done = async () => {
+    machine.pnpm = machine.restart = null
+    await t.cleanup()
+  }
+  return { t, said, held, migrate, opens, starts, run, leftovers, done, stage, repo, before }
+}
+
+test('a restart that fails before the hub stopped (its service command failed) never leaves the databases to be put back at a later start', async () => {
+  const s = await failedSwitch()
+  try {
+    s.run.newVersion = () => s.said('taken in by the version that failed')
+    s.run.previous = 'service fails'
+    const lines: string[] = []
+    const result = await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })
+    expect(result).toMatchObject({ status: 'failed' })
+    expect(git(s.repo, 'rev-parse', 'HEAD')).toBe(s.before)
+    expect(s.leftovers()).toEqual([])
+    // Days later the hub is restarted for some other reason, and has taken more in since.
+    s.said('sent the next day')
+    expect(await s.stage.beforeStart(s.t.paths)).toEqual([])
+    const everything = ['before the update', 'sent during the build', 'taken in by the version that failed', 'sent the next day']
+    expect(s.held()).toEqual([everything, everything])
+    expect(s.stage.setAside(s.t.paths)).toEqual([])
+    expect(s.leftovers()).toEqual([])
+  } finally {
+    await s.done()
+  }
+})
+
+test('a previous version that only takes too long to come back is no reason to put the databases back: what the new one took in stays', async () => {
+  const s = await failedSwitch()
+  try {
+    s.run.newVersion = () => s.said('taken in by the version that failed')
+    s.run.previous = 'times out'
+    const lines: string[] = []
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(s.starts).toEqual(['new, databases copied to', 'previous'])
+    const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
+    expect(s.held()).toEqual([everything, everything])
+    expect(s.stage.setAside(s.t.paths)).toEqual([])
+    expect(s.leftovers()).toEqual([])
+    expect(lines.join('\n')).toMatch(/The previous version did not start: The hub did not come back within 60 s\. The databases are left as they are/)
+  } finally {
+    await s.done()
+  }
+})
+
+test('when the previous version refuses the data in the shape the new one left, and the new one never opened its port, the databases are put back as the hub stopped', async () => {
+  const s = await failedSwitch()
+  try {
+    s.run.newVersion = s.migrate
+    s.run.previous = 'runs'
+    const lines: string[] = []
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(s.starts).toEqual(['new, databases copied to', expect.stringMatching(/^previous, refused: hub\.db was written by a newer version/), 'previous, databases put back'])
+    const stopped = ['before the update', 'sent during the build']
+    expect(s.held()).toEqual([stopped, stopped])
+    expect(s.stage.setAside(s.t.paths)).toHaveLength(1)
+    expect(lines.join('\n')).toMatch(/The previous version does not run on the data in the shape the new one left it \(data shape \d+; it knows up to \d+\), and the new one never opened its port, so took nothing in: putting the databases back[\s\S]*What the version that failed left is kept in .* as \*\.failed-\d/)
+    expect(s.leftovers()).toEqual([])
+  } finally {
+    await s.done()
+  }
+})
+
+test('when the previous version refuses the data and the new one took messages in, nothing is put back: the hub stays down with all of it, and says what to do', async () => {
+  const s = await failedSwitch()
+  try {
+    s.run.newVersion = () => (s.migrate(), s.opens(), s.said('taken in by the version that failed'))
+    s.run.previous = 'runs'
+    const lines: string[] = []
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(s.starts).toEqual(['new, databases copied to', expect.stringMatching(/^previous, refused: hub\.db was written by a newer version/)])
+    const everything = ['before the update', 'sent during the build', 'taken in by the version that failed']
+    expect(s.held()).toEqual([everything, everything])
+    expect(s.stage.setAside(s.t.paths)).toEqual([])
+    expect(s.leftovers()).toEqual([])
+    expect(lines.join('\n')).toMatch(/The previous version does not run on the data in the shape the new one left it \(data shape \d+; it knows up to \d+\), and the databases are not put back: the new version opened its port, and may have taken messages in\. Nothing is lost[\s\S]*vocorum update --yes/)
+    // Later starts of the previous version still refuse, and change nothing.
+    await expect(s.stage.beforeStart(s.t.paths)).rejects.toThrow(/hub\.db was written by a newer version/)
+    expect(s.held()).toEqual([everything, everything])
+  } finally {
+    await s.done()
+  }
+})
+
+test('when the previous version refuses the data and the new one opened its port, nothing is put back even if nothing was written', async () => {
+  const s = await failedSwitch()
+  try {
+    s.run.newVersion = () => (s.migrate(), s.opens())
+    s.run.previous = 'runs'
+    const lines: string[] = []
+    expect(await apply(s.t.paths, s.repo, { log: (line) => lines.push(line) })).toMatchObject({ status: 'failed' })
+    expect(s.starts).toEqual(['new, databases copied to', expect.stringMatching(/^previous, refused: hub\.db was written by a newer version/)])
+    const everything = ['before the update', 'sent during the build']
+    expect(s.held()).toEqual([everything, everything])
+    expect(s.stage.setAside(s.t.paths)).toEqual([])
+    expect(s.leftovers()).toEqual([])
+    expect(lines.join('\n')).toMatch(/the databases are not put back: the new version opened its port/)
+    // What an update leaves for a switch is gone with it.
+    expect(fs.readdirSync(s.t.paths.root).filter((file) => /switch-seen|port-opened|writer-/.test(file))).toEqual([])
+  } finally {
+    await s.done()
   }
 })

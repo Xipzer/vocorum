@@ -67,10 +67,22 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
     await p.getByPlaceholder('Message "Alpha"').waitFor()
 
     // Thread A: some text, a pasted screenshot with alt text, and a picked file marked as a spoiler.
+    const byteWrites = () => p.evaluate(() => (window as Window & { bytes?: number }).bytes)
+    await p.evaluate(() => {
+      const stats = Object.assign(window, { bytes: 0 })
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (value instanceof Blob) stats.bytes += value.size
+        else if (Array.isArray(value?.files)) for (const file of value.files) stats.bytes += file.blob?.size ?? 0
+        return put.call(this, value, key)
+      }
+    })
     await box.fill('the dialog from earlier')
     await paste(p, 'screenshot.png')
     await p.locator('.composer input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('steps to reproduce\n') })
     await expect.poll(() => p.locator('.composer-box .upload-tile:not(.busy)').count()).toBe(2)
+    await expect.poll(byteWrites).toBeGreaterThan(0)
+    const originalBytes = await byteWrites()
     await tiles.nth(0).getByRole('button', { name: 'Modify Attachment' }).click()
     await p.getByPlaceholder('Add a description').fill('the error dialog')
     await p.getByRole('button', { name: 'Save', exact: true }).click()
@@ -81,6 +93,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('each th
       { name: 'SPOILER_notes.txt', preview: 'none', alt: null, busy: false, failed: false },
     ] }
     expect(await draft(p)).toEqual(inA)
+    expect(await byteWrites()).toBe(originalBytes)
 
     // Thread B: its own text and a file whose upload is still going when he leaves.
     await go(b, 'Beta')
@@ -218,7 +231,9 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('the + m
     await box.press('Enter')
     await expect.poll(() => tiles.count()).toBe(0)
     // What was sent is a file holding exactly the words.
-    const sent = ((await owner.json(`/client/channels/${general.id}/messages`)).messages as Array<{ content: string; attachments: Array<{ filename: string; url: string; content_type?: string }> }>).at(-1)!
+    const findPost = async () => ((await owner.json(`/client/channels/${general.id}/messages`)).messages as Array<{ content: string; attachments: Array<{ filename: string; url: string; content_type?: string }> }>).find((m) => m.attachments?.[0]?.filename === 'message.txt')
+    await expect.poll(findPost).toBeDefined()
+    const sent = (await findPost())!
     expect([sent.content, sent.attachments.map((a) => a.filename)]).toEqual(['', ['message.txt']])
     expect(await p.evaluate((url) => fetch(url).then((r) => r.text()), sent.attachments[0]!.url)).toBe(words)
   } finally { await browser.close(); await t.cleanup() }

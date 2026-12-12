@@ -4,17 +4,18 @@ import path from 'node:path'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
+import type { Locator, Page } from 'playwright-core'
 
 export const LOGIN = 'owner@example.com'
 
-export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions'] } = {}) {
+export async function startTestHub({ tailscaleLogin = LOGIN, push, extensions, gatewayIdentifyTimeoutMs }: { tailscaleLogin?: string | null; push?: HubOptions['push']; extensions?: HubOptions['extensions']; gatewayIdentifyTimeoutMs?: number } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-test-'))
   const paths = hubPaths(root)
   const config = initHub(paths, { tailscaleLogin })
   const webDir = path.join(root, 'web')
   fs.mkdirSync(webDir)
   fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>hub</title>')
-  const hub = new Hub({ paths, config, port: 0, webDir, push, extensions })
+  const hub = new Hub({ paths, config, port: 0, webDir, push, extensions, gatewayIdentifyTimeoutMs })
   await hub.start()
   return {
     hub,
@@ -91,6 +92,20 @@ export async function waitFor<T>(fn: () => T | Promise<T>, { timeout = 10_000 } 
     if (Date.now() > deadline) throw new Error('waitFor timed out')
     await new Promise((resolve) => setTimeout(resolve, 30))
   }
+}
+
+// A thread's row in the channel list, by name. A channel lists only its working, waiting, unread or
+// open threads (LIST-009); the rest are behind its "N older" row, which is labelled "N older threads
+// in #channel" while folded and becomes an unlabelled "Hide older" once unfolded. This waits for the
+// list, then unfolds only when the row is not listed: the given channel's older row, or else each
+// folded one in turn until the row shows. An unfolded channel is never clicked again, as that folds it.
+export async function listedThread(page: Page, name: string, { channel, timeout = 10_000 }: { channel?: string; timeout?: number } = {}): Promise<Locator> {
+  const row = page.locator('.sidebar .channel[data-thread-row][data-nav]', { hasText: name }).first()
+  const folded = page.locator(channel ? `.sidebar .channel.older[aria-label$=" in #${channel}"], .sidebar .channel.older[aria-label*=" in #${channel}:"]` : '.sidebar .channel.older[aria-label]').first()
+  await row.or(folded).first().waitFor({ timeout })
+  while (!(await row.count()) && (await folded.count())) await folded.click()
+  await row.waitFor({ timeout })
+  return row
 }
 
 // To a page of the app by its address. A freshly paired app with a session waiting takes itself

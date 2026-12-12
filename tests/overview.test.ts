@@ -4,7 +4,8 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import WebSocket from 'ws'
-import { LOGIN, pairedDevice, startTestHub, waitFor, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, startTestHub, waitFor, TestDevice } from './helpers.ts'
+import { P } from '../src/access.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
@@ -74,4 +75,30 @@ test('favourites round trip', async () => {
   expect((await laptop.json<{ favourites: string[] }>('/client/state')).favourites).toEqual([demo.thread.id])
   await phone.fetch(`/client/favourites/${demo.thread.id}`, { method: 'DELETE' })
   expect((await laptop.json<{ favourites: string[] }>('/client/state')).favourites).toEqual([])
+})
+
+test('a shared machine counts only the threads its viewer can read, including after revocation', async () => {
+  const starter = await demo.website.send('A shared task')
+  const shared = await starter.startThread({ name: 'shared task' })
+  await shared.send('Done')
+  const login = 'reader@example.com'
+  const invite = await phone.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: login })
+  await t.hub.reload()
+  const reader = new TestDevice(t.hub, { 'tailscale-user-login': login })
+  await reader.pair(invite.code)
+  const visible = await waitFor(async () => {
+    const overview = await reader.json<Overview>('/client/overview')
+    return overview.sessions.some((s) => s.id === shared.id) && overview.sessions.some((s) => s.id === demo.thread.id) ? overview : null
+  })
+  const machine = visible.sessions.find((s) => s.id === shared.id)!.machine
+  expect(machine).toBeTruthy()
+  expect(visible.sessions.find((s) => s.id === demo.thread.id)?.machine).toBe(machine)
+  await phone.json(`/client/channels/${demo.kimaki.id}/permissions/${invite.user.id}`, { method: 'PUT', json: { type: 1, deny: String(P.VIEW_CHANNEL), allow: '0' } })
+  await phone.json(`/client/channels/${demo.thread.id}/messages`, { method: 'POST', json: { content: 'Another task' } })
+  await waitFor(() => t.hub.sessions.summaryOf(demo.thread.id)?.state === 'busy')
+  const restricted = await reader.json<Overview>('/client/overview')
+  expect(restricted.sessions.some((s) => s.id === demo.thread.id)).toBe(false)
+  expect(restricted.machines.find((m) => m.name === machine)).toMatchObject({ running: 0, waiting: 0, failed: 0 })
+  expect((await phone.json<Overview>('/client/overview')).machines.find((m) => m.name === machine)).toMatchObject({ running: 1 })
 })

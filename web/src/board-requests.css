@@ -6,7 +6,7 @@
 /* Each count stays whole; a narrow plane wraps between counts. */
 .bb-req-summary { display: flex; flex-wrap: wrap; column-gap: 0.3em; font: 400 13px/18px var(--font); color: var(--text-muted); }
 .bb-req-summary b { font-weight: 600; color: var(--text-strong); }
-.bb-req-summary > * { white-space: nowrap; }
+.bb-req-summary > * { white-space: nowrap; flex-shrink: 0; }
 .bb-req-bar { display: flex; height: 4px; gap: 2px; margin: 6px 0 4px; border-radius: 2px; overflow: hidden; }
 .bb-req-bar > i { min-width: 3px; background: var(--line-raised); }
 .bb-req-bar [data-state='done'] { background: var(--ok); }

@@ -63,6 +63,10 @@
 .message.thread-created .message-time {
   margin-left: 6px;
 }
+/* The spine into the card is drawn on a computer (23-metrics-desktop.css). */
+.thread-spine {
+  display: none;
+}
 .thread-card {
   display: flex;
   flex-direction: column;

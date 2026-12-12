@@ -110,11 +110,20 @@ export function atNextFrame(fn: () => void, frame: (cb: () => void) => unknown =
   timer(once, 1000)
 }
 
+// The app's own tree has committed (main.tsx says so from inside it). What is in #root says nothing:
+// index.html carries a splash there before any script runs, and a tree that threw leaves it empty.
+let mounted = () => {}
+const whenMounted = new Promise<void>((resolve) => (mounted = resolve))
+export const uiMounted = () => mounted()
+
+/** Runs `tell` once the app's own tree has committed, then drawn (or a second passed with no frame). */
+export function onceMounted(tell: () => void, next: (fn: () => void) => void = atNextFrame) {
+  void whenMounted.then(() => next(tell))
+}
+
 // Tells the desktop shell this page's own code ran and mounted. On screen that is after a frame; in a
-// window that is not shown (the app started in the background) the second stands in: the shell takes
-// silence for a page that never started and goes back to the interface before.
+// window that is not shown the second stands in: the shell takes silence for a page that never
+// started and goes back to the interface before.
 function drawn() {
-  const root = document.getElementById('root')
-  const wait = () => (root && root.childElementCount > 0 ? atNextFrame(() => void invoke('ui_loaded').catch(() => {})) : atNextFrame(wait))
-  atNextFrame(wait)
+  onceMounted(() => void invoke('ui_loaded').catch(() => {}))
 }

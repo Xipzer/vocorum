@@ -109,7 +109,10 @@ export class Mirror {
         const rows = await this.prisma.message.findMany({ where: { OR: mention.flatMap((m) => [{ embeds: { contains: m } }, { components: { contains: m } }]) }, take: 500 })
         const changed = rows.filter((r) => this.rewriteMentions(r.embeds) !== r.embeds || this.rewriteMentions(r.components) !== r.components)
         if (changed.length === 0) break
-        for (const r of changed) await this.prisma.message.update({ where: { id: r.id }, data: { embeds: this.rewriteMentions(r.embeds), components: this.rewriteMentions(r.components) } })
+        for (const r of changed) {
+          await this.prisma.message.update({ where: { id: r.id }, data: { embeds: this.rewriteMentions(r.embeds), components: this.rewriteMentions(r.components) } })
+          this.hub.events.importedHistory(r.channelId)
+        }
         await this.hub.search.writeMany(changed.map((r) => ({ ...r, embeds: this.rewriteMentions(r.embeds), components: this.rewriteMentions(r.components) })))
         fixed += changed.length
       }
@@ -368,7 +371,10 @@ export class Mirror {
       },
       { quiet, extra: { origin: 'discord' } },
     )
-    if (quiet) this.hub.search.queueIndex(message.id)
+    if (quiet) {
+      this.hub.events.importedHistory(starter ? before!.channelId : message.channel_id)
+      this.hub.search.queueIndex(message.id)
+    }
     return { change: created ? 'created' : 'updated' }
   }
 
@@ -410,7 +416,10 @@ export class Mirror {
         if (!message) return
         const stored: DiscordAttachment[] = JSON.parse(message.attachments)
         const all = withComponentFiles({ attachments: stored, components: JSON.parse(message.components) })
-        if (all.length !== stored.length) await prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(all) } })
+        if (all.length !== stored.length) {
+          await prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(all) } })
+          this.hub.events.importedHistory(channelId)
+        }
         for (const a of all) if (!a.missing && isDiscordCdn(a.url)) files.push({ message_id: id, id: a.id, url: a.url!, size: a.size ?? null })
       })
     }
@@ -480,13 +489,17 @@ export class Mirror {
       // Also a copy from before the files its components show were kept (mirror-files.ts).
       return before && (before.content !== r.content || (before.editedTimestamp?.getTime() ?? null) !== (r.editedTimestamp?.getTime() ?? null) || before.pinned !== r.pinned || (before.extra ?? null) !== r.extra || componentFiles(JSON.parse(r.components)).some((f) => !before.attachments.includes(`"${f.id}"`)))
     })
-    if (fresh.length) await prisma.message.createMany({ data: fresh })
+    if (fresh.length) {
+      await prisma.message.createMany({ data: fresh })
+      for (const id of new Set(fresh.map(r => r.channelId))) this.hub.events.importedHistory(id)
+    }
     // Files already copied to the hub keep their hub links.
     for (const r of changed) {
       const attachments = keepCopies(existing.get(r.id)!.attachments, r.attachments)
       // A changed copy stays in the channel the hub has it in (a thread's first prompt sits in its thread).
       const { channelId: _channel, ...data } = r
-      await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
+      const saved = await prisma.message.update({ where: { id: r.id }, data: { ...data, attachments, components: JSON.stringify(pointAtCopies(JSON.parse(r.components), JSON.parse(attachments))) } })
+      this.hub.events.importedHistory(saved.channelId)
     }
     for (const [channelId, channel] of channels) {
       const added = fresh.filter((r) => r.channelId === channelId)
@@ -526,6 +539,7 @@ export class Mirror {
     for (const row of rows) {
       if (!copies.has(row.id) || row.pinned === wanted.has(row.id)) continue
       await this.hub.twin.simulateUserPin({ channelId, messageId: row.id, userId: this.hub.options.config.ownerUserId, pinned: wanted.has(row.id), quiet: true })
+      this.hub.events.importedHistory(channelId)
       changed++
     }
     return { changed }
@@ -587,6 +601,7 @@ export class Mirror {
           if (!voice?.file) throw new HttpError(400, 'Invalid voice attachment')
           list[index] = voice.file
           await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), extra: JSON.stringify({ ...extra, voice_note: voice.note }) } })
+          this.hub.events.importedHistory(message.channelId)
           return voice.note.attachment_id ? { url: voice.file.url } : { missing: true }
         }
         if (!missing) {
@@ -594,6 +609,7 @@ export class Mirror {
           list[index] = { ...original, url: saved.url, proxy_url: saved.url, size: saved.size }
         } else list[index] = { ...original, url: '', proxy_url: '', missing: true }
         await this.prisma.message.update({ where: { id }, data: { attachments: JSON.stringify(list), components: JSON.stringify(pointAtCopies(JSON.parse(message.components), list)) } })
+        this.hub.events.importedHistory(message.channelId)
         return missing ? { missing: true } : { url: list[index]!.url }
       })
     }

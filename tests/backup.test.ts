@@ -3,23 +3,32 @@
 // hub by accident; export writes plain files with only the owner's own direct
 // messages; uninstall lists before it acts and keeps data unless told.
 
+import { spawn } from 'node:child_process'
 import crypto from 'node:crypto'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { DatabaseSync } from 'node:sqlite'
 import { createClient } from '@libsql/client'
-import { afterAll, beforeAll, expect, test } from 'vitest'
-import { backup, restore } from '../src/backup.ts'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { backup, restore, wholeDatabase } from '../src/backup.ts'
 import { hubPaths, initHub } from '../src/config.ts'
 import { exportHub, uninstall } from '../src/leave.ts'
 import { pairedDevice, startTestHub } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>
+// A process that takes a hub folder as a hub's start does (argv: the module, the folder), and says so.
+const CLAIM = "const { claimFolder } = await import(process.argv[1]); if (claimFolder({ root: process.argv[2] })) process.exit(3); console.log('claimed'); setInterval(() => {}, 1000)"
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-backup-'))
 let fileHash = ''
 
 beforeAll(async () => {
   t = await startTestHub()
+  // Its config names the port it really listens on: restore asks there whether a hub runs, and the
+  // default port may belong to a hub that runs on this machine.
+  initHub(t.paths, { port: t.hub.port })
   await pairedDevice(t.hub, 'phone')
   await t.hub.store.addBot('desk')
   const general = (await t.hub.twin.prisma.channel.findFirst({ where: { guildId: t.config.guildId, type: 0 } }))!
@@ -65,6 +74,62 @@ test('a backup restores into an empty folder with everything, and checks itself 
   expect(fs.existsSync(path.join(target.root, 'manifest.json'))).toBe(false)
 })
 
+test('a backup has its name only once it is whole, and restore says so when it is given one that is not', async () => {
+  const named = (start: string) => fs.readdirSync(work).filter((name) => name.startsWith(start))
+  // While it is written it is beside its name, not under it.
+  const copyFile = fs.copyFileSync
+  let during: string[] = []
+  const copy = vi.spyOn(fs, 'copyFileSync').mockImplementationOnce((...args) => {
+    during = named('b2')
+    return copyFile(...args)
+  })
+  try {
+    await backup(t.paths, path.join(work, 'b2'))
+    expect(during).toEqual(['b2.partial'])
+    expect(named('b2')).toEqual(['b2'])
+    // One that stops half-way (the disk is full) leaves nothing that could be taken for a backup.
+    copy.mockImplementationOnce(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+    await expect(backup(t.paths, path.join(work, 'cut'))).rejects.toThrow(/no space left/)
+    expect(named('cut')).toEqual([])
+    // A folder made beforehand is filled in place, and is empty again when the backup stops.
+    fs.mkdirSync(path.join(work, 'made'))
+    copy.mockImplementationOnce(() => {
+      throw new Error('ENOSPC: no space left on device')
+    })
+    await expect(backup(t.paths, path.join(work, 'made'))).rejects.toThrow(/no space left/)
+    expect(fs.readdirSync(path.join(work, 'made'))).toEqual([])
+    await backup(t.paths, path.join(work, 'made'))
+    expect(named('made')).toEqual(['made'])
+    expect((await restore(hubPaths(path.join(work, 'restored-made')), path.join(work, 'made'))).problems).toEqual([])
+  } finally {
+    copy.mockRestore()
+  }
+  // A database is whole when it is as long as it says itself.
+  const db = path.join(work, 'b2', 'hub.db')
+  const short = path.join(work, 'short.db')
+  expect(wholeDatabase(db)).toBe(true)
+  fs.copyFileSync(db, short)
+  fs.truncateSync(short, fs.statSync(short).size - 1)
+  expect(wholeDatabase(short)).toBe(false)
+  fs.appendFileSync(short, Buffer.alloc(4097))
+  expect(wholeDatabase(short)).toBe(false)
+  for (const none of [path.join(work, 'b2', 'config.json'), path.join(work, 'not-there.db')]) expect(wholeDatabase(none)).toBe(false)
+  // One that does not say (written by a SQLite from before 2010) is whole when it is whole pages.
+  const head = fs.readFileSync(db)
+  head.writeUInt32BE(head.readUInt32BE(24) + 1, 92)
+  fs.writeFileSync(short, head)
+  expect(wholeDatabase(short)).toBe(true)
+  fs.truncateSync(short, head.length - 1)
+  expect(wholeDatabase(short)).toBe(false)
+  // What a power cut left (no manifest), or a copy of a backup that stopped in a database.
+  fs.rmSync(path.join(work, 'made', 'manifest.json'))
+  expect((await restore(hubPaths(path.join(work, 'restored-unfinished')), path.join(work, 'made'))).problems).toEqual([expect.stringMatching(/was not finished/)])
+  fs.truncateSync(path.join(work, 'b2', 'hub.db'), fs.statSync(path.join(work, 'b2', 'hub.db')).size - 4096)
+  expect((await restore(hubPaths(path.join(work, 'restored-short')), path.join(work, 'b2'))).problems).toEqual([expect.stringMatching(/was not finished/)])
+})
+
 test('restore refuses a running hub and a folder in use, and --replace moves the old one aside', async () => {
   await expect(restore(t.paths, path.join(work, 'b1'))).rejects.toThrow(/is running/)
   const busy = hubPaths(path.join(work, 'busy'))
@@ -74,6 +139,35 @@ test('restore refuses a running hub and a folder in use, and --replace moves the
   expect(replaced.moved_aside).toMatch(/busy\.before-restore-/)
   expect(fs.existsSync(path.join(replaced.moved_aside!, 'config.json'))).toBe(true)
   await expect(restore(busy, work)).rejects.toThrow(/not a Vocorum backup/)
+})
+
+test('a hub that crashed does not hold its folder: its process is gone, or its pid now belongs to another process', async () => {
+  const left = hubPaths(path.join(work, 'crashed'))
+  initHub(left, { port: 1 })
+  const owner = path.join(left.root, 'owner.pid')
+  // A hub process that took the folder, as every start does first.
+  const crashed = spawn(process.execPath, ['--input-type=module', '-e', CLAIM, pathToFileURL(path.resolve('src/folder-owner.ts')).href, left.root], { stdio: ['ignore', 'pipe', 'ignore'] })
+  expect(String((await once(crashed.stdout!, 'data'))[0])).toMatch(/claimed/)
+  // While it lives the folder is its own, though nothing answers on its port.
+  await expect(restore(left, path.join(work, 'b1'), { replace: true })).rejects.toThrow(/A hub is running from .*\(pid \d+\)/)
+  crashed.kill('SIGKILL')
+  await once(crashed, 'exit')
+  const kept = JSON.parse(fs.readFileSync(owner, 'utf8')) as { pid: number }
+  expect(kept.pid).toBe(crashed.pid)
+  const first = await restore(left, path.join(work, 'b1'), { replace: true })
+  expect(first.moved_aside).toMatch(/crashed\.before-restore-/)
+  expect(fs.existsSync(owner)).toBe(false)
+
+  // The same file, its pid since given to a process that is no hub.
+  const reused = hubPaths(path.join(work, 'reused'))
+  initHub(reused, { port: 1 })
+  const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  try {
+    fs.writeFileSync(path.join(reused.root, 'owner.pid'), JSON.stringify({ ...kept, pid: other.pid }))
+    expect((await restore(reused, path.join(work, 'b1'), { replace: true })).moved_aside).toMatch(/reused\.before-restore-/)
+  } finally {
+    other.kill()
+  }
 })
 
 test('export: plain files with every channel, the owner\'s own direct messages only, and the files', async () => {
@@ -101,4 +195,178 @@ test('uninstall lists before it acts, and keeps data unless told', async () => {
   await uninstall(null, gone, { execute: true, deleteData: true, repo: '/nowhere' })
   expect(fs.existsSync(gone.root)).toBe(false)
   expect(plan.by_hand.join(' ')).toMatch(/certificate/)
+})
+
+test('a file someone stored is in the backup whatever it is called; logs, locks and earlier backups are left out only where the hub keeps its own', async () => {
+  const h = await startTestHub()
+  try {
+    // Names the hub uses for what a backup leaves out, given to files by a person.
+    const names = ['build.log', 'server.pid', 'backups', 'updates', 'telemetry', 'notes.db-wal', 'lock-port', 'hub.db.failed']
+    const stored = names.map((name, i) => ({ name, id: String(1575200000000000001n + BigInt(i)) }))
+    for (const { name, id } of stored) await h.hub.attachments.save({ id, filename: name, contentType: 'text/plain', data: Buffer.from(`stored as ${name}`), uploadedBy: 'test' })
+    const root = h.paths.root
+    const put = (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+      fs.writeFileSync(path.join(root, file), text)
+    }
+    // The hub's Kimaki keeps the files people sent it, and the folders its agents work in.
+    put('kimaki-data/attachments/1575200000000000100/0-build.log', 'sent to an agent')
+    put('kimaki-data/worktrees/abc/updates/notes.md', 'a folder of a project')
+    put('kimaki-data/worktrees/abc/telemetry/lock-token', 'a file of a project')
+    // What is the hub's own, and its Kimaki's own: a backup does not carry it.
+    const own = ['hub.log', 'update.log', 'hub.pid', 'restore-on-start.json', 'telemetry/2026-12-01.jsonl', 'updates/build/readme', 'kimaki-data/kimaki.log', 'kimaki-data/lock-port', 'kimaki-data/lock-token']
+    for (const file of own) put(file, 'own')
+    const to = path.join(work, 'names')
+    await backup(h.paths, to)
+    const kept = (dir: string) => [
+      ...stored.map(({ name, id }) => [`attachments/${id}/${name}`, `stored as ${name}`]),
+      ['kimaki-data/attachments/1575200000000000100/0-build.log', 'sent to an agent'],
+      ['kimaki-data/worktrees/abc/updates/notes.md', 'a folder of a project'],
+      ['kimaki-data/worktrees/abc/telemetry/lock-token', 'a file of a project'],
+    ].filter(([file, text]) => !fs.existsSync(path.join(dir, file!)) || fs.readFileSync(path.join(dir, file!), 'utf8') !== text).map(([file]) => file)
+    expect(kept(to), 'missing from the backup').toEqual([])
+    expect(own.filter((file) => fs.existsSync(path.join(to, file))), 'not part of a backup').toEqual([])
+    // And all of it comes back.
+    const restored = hubPaths(path.join(work, 'names-restored'))
+    expect((await restore(restored, to)).problems).toEqual([])
+    expect(kept(restored.root), 'missing after a restore').toEqual([])
+  } finally {
+    await h.cleanup()
+  }
+})
+
+test('every database is copied by SQLite as one whole: what was written last is in the backup, and no side file is', async () => {
+  const h = await startTestHub()
+  const writers: DatabaseSync[] = []
+  try {
+    // A program that has its database open in write-ahead mode: its last write is in the log
+    // beside the file, not in the file.
+    const writer = (file: string) => {
+      const db = new DatabaseSync(file)
+      writers.push(db)
+      db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE said (v TEXT); INSERT INTO said VALUES ('first'); PRAGMA wal_checkpoint(TRUNCATE); INSERT INTO said VALUES ('latest')")
+    }
+    fs.mkdirSync(path.join(h.paths.root, 'kimaki-data'))
+    // An extension's database beside the hub's two, and the record the hub's Kimaki keeps of its steps.
+    const databases = ['usage.db', 'kimaki-data/workspace-steps.sqlite']
+    for (const file of databases) writer(path.join(h.paths.root, file))
+    const to = path.join(work, 'databases')
+    await backup(h.paths, to, { files: false })
+    const sides = databases.flatMap((file) => ['-wal', '-shm', '-journal'].map((side) => `${file}${side}`)).filter((file) => fs.existsSync(path.join(to, file)))
+    const said = (file: string) => {
+      const copy = new DatabaseSync(path.join(to, file))
+      try {
+        return copy.prepare('SELECT v FROM said ORDER BY rowid').all().map((row) => row['v'])
+      } finally {
+        copy.close()
+      }
+    }
+    expect({ sides, said: databases.map((file) => [file, said(file)]) }).toEqual({ sides: [], said: databases.map((file) => [file, ['first', 'latest']]) })
+    // A file that starts as a database but is not one SQLite can read (a damaged copy someone left
+    // beside the hub's own, or in its Kimaki's folder) does not stop the backup: it is kept as it is.
+    const damaged = Buffer.concat([Buffer.from('SQLite format 3\0'), crypto.randomBytes(5000)])
+    for (const file of ['twin.db.copy-of-march', 'kimaki-data/old.sqlite']) fs.writeFileSync(path.join(h.paths.root, file), damaged)
+    const again = path.join(work, 'databases-damaged')
+    await backup(h.paths, again, { files: false })
+    for (const file of ['twin.db.copy-of-march', 'kimaki-data/old.sqlite']) expect(fs.readFileSync(path.join(again, file)).equals(damaged), file).toBe(true)
+    // A hub without one of its two databases is not backed up as if it were whole.
+    await h.hub.stop()
+    fs.renameSync(h.paths.twinDb, `${h.paths.twinDb}.away`)
+    await expect(backup(h.paths, path.join(work, 'no-twin'), { files: false })).rejects.toThrow(/twin\.db/)
+    expect(fs.existsSync(h.paths.twinDb)).toBe(false)
+    // Nor one whose own database is damaged: that is not copied as if it were sound.
+    fs.writeFileSync(h.paths.twinDb, damaged)
+    await expect(backup(h.paths, path.join(work, 'bad-twin'), { files: false })).rejects.toThrow(/not a database|malformed/)
+    fs.renameSync(`${h.paths.twinDb}.away`, h.paths.twinDb)
+  } finally {
+    for (const db of writers) db.close()
+    await h.cleanup()
+  }
+})
+
+test('an earlier backup keeps what it held when a picture, a growing list or a file a bot saved changes afterwards; stored files still take no second place on the disk', async () => {
+  const h = await startTestHub()
+  try {
+    const root = h.paths.root
+    const png = (text: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(text)])
+    const pictures = async (text: string) => {
+      await h.hub.settings.setMirroredAvatar(h.config.ownerUserId, png(text))
+      await h.hub.settings.setGuildIcon(h.config.guildId, png(text))
+      await h.hub.machineIcons.set('desk', 'avatar', png(text), { anyName: true })
+      await h.hub.community.saveEmoji(h.config.guildId, '1575300000000000001', 'wave', false, png(text))
+    }
+    await pictures('as it was')
+    // A list a job adds lines to, over a megabyte; and a file the hub's Kimaki saved for an agent.
+    fs.mkdirSync(path.join(root, 'purge'))
+    fs.writeFileSync(path.join(root, 'purge', 'done-1.txt'), '1575300000000000002\n'.repeat(60_000))
+    fs.mkdirSync(path.join(root, 'kimaki-data', 'attachments', '1575300000000000003'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'kimaki-data', 'attachments', '1575300000000000003', '0-plan.pdf'), 'as it was '.repeat(200_000))
+    // A stored file with a preview, an upload that is still arriving, and a release being published.
+    const data = crypto.randomBytes(20_000)
+    await h.hub.attachments.save({ id: '1575300000000000004', filename: 'photo.tmp.webp', contentType: 'image/webp', data, uploadedBy: 'test' })
+    const file = (...parts: string[]) => path.join(h.paths.attachments, ...parts)
+    fs.mkdirSync(file('1575300000000000004', '.previews'))
+    fs.writeFileSync(file('1575300000000000004', '.previews', '640.webp'), 'a preview')
+    fs.writeFileSync(file('1575300000000000004', '.previews', '960.webp.1.abcd1234.tmp.webp'), 'half a prev')
+    fs.mkdirSync(file('.incoming'), { recursive: true })
+    fs.writeFileSync(file('.incoming', '1575300000000000005-abcdef123456'), 'half an upl')
+    fs.mkdirSync(path.join(h.paths.apps, '.publish-AbCdEf'), { recursive: true })
+    fs.writeFileSync(path.join(h.paths.apps, '.publish-AbCdEf', 'Vocorum.AppImage'), 'half a rel')
+
+    const to = path.join(work, 'earlier')
+    await backup(h.paths, to)
+    const held = () => Object.fromEntries(fs.readdirSync(to, { recursive: true }).map(String).filter((name) => /^(media|purge|kimaki-data.attachments)\b/.test(name) && fs.statSync(path.join(to, name)).isFile()).sort().map((name) => [name, crypto.createHash('sha256').update(fs.readFileSync(path.join(to, name))).digest('hex')]))
+    const before = held()
+    expect(Object.keys(before)).toHaveLength(6)
+
+    await pictures('changed since, and longer')
+    fs.appendFileSync(path.join(root, 'purge', 'done-1.txt'), '1575300000000000006\n')
+    fs.writeFileSync(path.join(root, 'kimaki-data', 'attachments', '1575300000000000003', '0-plan.pdf'), 'saved again')
+    expect(held()).toEqual(before)
+
+    // What never changes once it has its name is one file on the disk, in the hub and in the backup.
+    if (process.platform !== 'win32') {
+      for (const parts of [['1575300000000000004', 'photo.tmp.webp'], ['1575300000000000004', '.previews', '640.webp']]) expect(fs.statSync(path.join(to, 'attachments', ...parts)).ino, parts.join('/')).toBe(fs.statSync(file(...parts)).ino)
+    }
+    // What is still being written is no part of it.
+    for (const unfinished of ['attachments/.incoming', 'attachments/1575300000000000004/.previews/960.webp.1.abcd1234.tmp.webp', 'apps/.publish-AbCdEf']) expect(fs.existsSync(path.join(to, unfinished)), unfinished).toBe(false)
+
+    // A restored hub's pictures are its own too: changing one there leaves the backup as it was.
+    const restored = hubPaths(path.join(work, 'earlier-restored'))
+    expect((await restore(restored, to)).problems).toEqual([])
+    fs.writeFileSync(path.join(restored.media, `avatar-${h.config.ownerUserId}.png`), png('changed in the restored hub'))
+    expect(held()).toEqual(before)
+  } finally {
+    await h.cleanup()
+  }
+})
+
+test('a backup made before pictures were copied holds them as links, and keeps them when a picture changes', async () => {
+  const h = await startTestHub()
+  try {
+    const png = (text: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(text)])
+    const pictures = async (text: string, viaTheApp: boolean) => {
+      if (viaTheApp) {
+        const owner = await pairedDevice(h.hub, 'laptop')
+        expect((await owner.fetch('/client/me/avatar', { method: 'PUT', headers: { 'content-type': 'image/png' }, body: png(text) })).status).toBe(200)
+      } else await h.hub.settings.setMirroredAvatar(h.config.ownerUserId, png(text))
+      await h.hub.settings.setGuildIcon(h.config.guildId, png(text))
+      await h.hub.machineIcons.set('desk', 'avatar', png(text), { anyName: true })
+      await h.hub.community.saveEmoji(h.config.guildId, '1575400000000000001', 'wave', false, png(text))
+    }
+    await pictures('as it was', false)
+    const earlier = path.join(work, 'linked-pictures')
+    fs.mkdirSync(earlier)
+    const names = fs.readdirSync(h.paths.media).sort()
+    expect(names).toHaveLength(4)
+    for (const name of names) fs.linkSync(path.join(h.paths.media, name), path.join(earlier, name))
+    await pictures('changed since, and longer', false)
+    await pictures('and changed in the app', true)
+    expect(names.filter((name) => !fs.readFileSync(path.join(earlier, name)).equals(png('as it was'))), 'changed in the earlier backup').toEqual([])
+    // The hub has the new ones, and nothing else is left in the folder.
+    expect(fs.readdirSync(h.paths.media).sort()).toEqual(names)
+    for (const name of names) expect(fs.readFileSync(path.join(h.paths.media, name)).equals(png('and changed in the app')), name).toBe(true)
+  } finally {
+    await h.cleanup()
+  }
 })

@@ -34,10 +34,13 @@ import type {
 } from 'discord-api-types/v10'
 import { createPrismaClient, type PrismaClient } from './db.js'
 import { generateSnowflake } from './snowflake.js'
+import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
+import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
 import {
   createServer,
   startServer,
+  quiesceServer,
   stopServer,
   type ServerComponents,
   type TypingEventRecord,
@@ -189,6 +192,11 @@ export interface DigitalDiscordOptions {
   // that may see one, or null when the channel is not a direct message.
   // Without it, events of guildless channels go to every client.
   directAudience?: (channelId: string) => ReadonlySet<string> | null
+  // How long a gateway connection may take to identify before it is closed
+  // (4003). Default 15 s, room for discord.js's own Identify pacing.
+  gatewayIdentifyTimeoutMs?: number
+  // Messages a bot owes an answer for (obligations.ts). Without it, none are.
+  obligations?: ObligationHooks
 }
 
 const isThreadType = (type: number) => type === 10 || type === 11 || type === 12
@@ -262,6 +270,7 @@ function compareSnowflakeDesc(a: string, b: string): number {
 
 export class DigitalDiscord {
   prisma: PrismaClient
+  private once: SendOnce
   botToken: string
   botUserId: string
   // First guild ID for backward compatibility
@@ -281,6 +290,7 @@ export class DigitalDiscord {
   constructor(options: DigitalDiscordOptions = {}) {
     this.options = options
     this.prisma = createPrismaClient(options.dbUrl)
+    this.once = new SendOnce(this.prisma, options.obligations ?? null)
     this.botUserId = options.botUser?.id ?? generateSnowflake()
     // Shaped like a real bot token: the first segment is base64(application id),
     // so clients that derive the app ID from the token work against the twin.
@@ -308,6 +318,14 @@ export class DigitalDiscord {
   }
 
   async start(): Promise<void> {
+    await this.prepare()
+    await this.listen()
+  }
+
+  // Everything start() does but open the port: the database, the voice server and the server
+  // that will answer. A host that must know who may come in before anyone can calls listen()
+  // once it does; until then a client finds the port closed, as during a restart, and tries again.
+  async prepare(): Promise<void> {
     await this.prisma.$executeRawUnsafe('PRAGMA busy_timeout = 5000')
     await this.prisma.$executeRawUnsafe('PRAGMA journal_mode = WAL')
     // A bounded page cache (8 MB): reads of a large history must not keep the whole database in memory.
@@ -342,6 +360,7 @@ export class DigitalDiscord {
     this.server = createServer({
       voice: this.voiceServer ?? undefined,
       prisma: this.prisma,
+      once: this.once,
       botUserId: this.botUserId,
       gatewayProxy: Boolean(this.options.gatewayProxy),
       authorize: (token) => {
@@ -356,10 +375,19 @@ export class DigitalDiscord {
       tokenKey: this.options.gatewayClientKey,
       directAudience: this.options.directAudience,
       clientUser: (token) => this.gatewayClientUsers.get(this.options.gatewayClientKey ? this.options.gatewayClientKey(token) : token) ?? null,
+      gatewayIdentifyTimeoutMs: this.options.gatewayIdentifyTimeoutMs,
     })
+  }
 
-    const port = await startServer(this.server, { port: this.options.port, host: this.options.host })
-    this.server.port = port
+  async listen(): Promise<void> {
+    if (!this.server) throw new Error('DigitalDiscord is not prepared')
+    this.server.port = await startServer(this.server, { port: this.options.port, host: this.options.host })
+  }
+
+  // Before stop(): stops taking connections, lets requests in flight be answered (drainMs) and
+  // closes gateway sockets with a close frame (graceMs to answer it). Everything else still works.
+  async closeDoors(options: { drainMs?: number; graceMs?: number } = {}): Promise<void> {
+    if (this.server) await quiesceServer(this.server, options)
   }
 
   async stop(): Promise<void> {
@@ -935,6 +963,7 @@ export class DigitalDiscord {
     flags = 0,
     extra,
     nonce,
+    once = false,
   }: {
     // A forum post's opening message has its thread's id, as on Discord.
     id?: string
@@ -957,13 +986,16 @@ export class DigitalDiscord {
     extra?: Record<string, unknown>
     // Discord's nonce: the sender's own id for the message, echoed in MESSAGE_CREATE.
     nonce?: string
+    // With a nonce: the send happens once (Discord's enforce_nonce). A send made before throws
+    // SentBefore with the message it made then.
+    once?: boolean
   }): Promise<APIMessage> {
     if (!this.server) {
       throw new Error('Server not started')
     }
     const messageId = id ?? generateSnowflake()
-    await this.prisma.message.create({
-      data: {
+    const row = await this.once.commit(
+      {
         id: messageId,
         channelId,
         authorId: userId,
@@ -981,39 +1013,56 @@ export class DigitalDiscord {
           : null,
         extra: extra ? JSON.stringify(extra) : null,
       },
-    })
-    await this.prisma.channel.update({
-      where: { id: channelId },
-      data: {
-        lastMessageId: messageId,
-        messageCount: { increment: 1 },
-        totalMessageSent: { increment: 1 },
-      },
-    })
-    const dbMessage = await this.prisma.message.findUniqueOrThrow({
-      where: { id: messageId },
-    })
-    const author = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-    })
-    const channel = await this.prisma.channel.findUnique({
-      where: { id: channelId },
-    })
-    const guildId = channel?.guildId ?? undefined
-    const member = guildId
-      ? await this.prisma.guildMember.findUnique({
-          where: { guildId_userId: { guildId, userId } },
-          include: { user: true },
-        })
-      : null
-    const apiMessage = messageToAPI(
-      dbMessage,
-      author,
-      guildId,
-      member ?? undefined,
+      once && nonce !== undefined ? { channelId, authorId: userId, nonce } : null,
     )
-    this.server.gateway.broadcastMessageCreate(apiMessage, guildId ?? '')
-    return apiMessage
+    return this.once.announce(this.server.gateway, row)
+  }
+
+  // The message an earlier send with this key made (it may be deleted since), or null.
+  sentBefore(key: SendKey): Promise<string | null> {
+    return this.once.sentBefore(key)
+  }
+
+  // The same send twice at once is one send: the second waits for the first and has its answer.
+  joinedSend<T>(key: SendKey, send: () => Promise<T>): Promise<T> {
+    return this.once.joined(key, send)
+  }
+
+  // A written message whose broadcast failed or never happened is broadcast now. For the same
+  // send arriving again: it makes nothing new, and what was owed for the first is given.
+  async announceIfOwed(messageId: string): Promise<void> {
+    if (!this.server || !(await this.once.owes(messageId))) return
+    const row = await this.prisma.message.findUnique({ where: { id: messageId } })
+    if (row) await this.once.announce(this.server.gateway, row)
+  }
+
+  // Every message written before a stop and never broadcast. Called by the owner once its
+  // observers listen and its clients are registered, so nobody misses them.
+  async announceOwed(): Promise<number> {
+    if (!this.server) throw new Error('Server not started')
+    return this.once.announceOwed(this.server.gateway)
+  }
+
+  // Messages bots owe an answer for, and their answers.
+  get obligations(): Obligations {
+    return this.once.obligations
+  }
+
+  // A machine's unanswered messages, again, to one client key's connections not given them yet.
+  giveOwedObligations(machine: string, clientKey: string): Promise<number> {
+    if (!this.server) throw new Error('Server not started')
+    return this.once.giveOwed(this.server.gateway, machine, clientKey)
+  }
+
+  // A message given out anew to `machine`: its obligation's next revision.
+  reviseObligation(messageId: string, machine: string): Promise<Obligation | null> {
+    if (!this.server) throw new Error('Server not started')
+    return this.once.revise(this.server.gateway, messageId, machine)
+  }
+
+  // Receipts of sends kept in another store before: known here from now on.
+  adoptReceipts(receipts: readonly Receipt[]): Promise<void> {
+    return this.once.adopt(receipts)
   }
 
   // A user renames a thread in the Discord UI: THREAD_UPDATE, then a
@@ -1678,7 +1727,7 @@ export class DigitalDiscord {
           .replace(/^CREATE\s+INDEX\b(?!\s+IF)/i, 'CREATE INDEX IF NOT EXISTS'),
       )
 
-    for (const statement of statements) {
+    for (const statement of [...statements, ...SEND_ONCE_TABLES, ...OBLIGATION_TABLES]) {
       await this.prisma.$executeRawUnsafe(statement)
     }
     // Columns added after a database was created (CREATE TABLE IF NOT EXISTS leaves old tables as they are).
@@ -2478,8 +2527,11 @@ export class ScopedUserActor {
   }
 }
 
-export { DiscordGateway } from './gateway.js'
+export { DiscordGateway, closeGently } from './gateway.js'
+export { KEEP_ALIVE_MS, trackRequests, type RequestsInFlight } from './server.js'
 export { compareSnowflakes, generateSnowflake, snowflakeDate, sqlSnowflakeNewer } from './snowflake.js'
 export type { GatewayState } from './gateway.js'
+export { SentBefore, NONCE_MAX, type Receipt, type SendKey } from './send-once.js'
+export type { Obligation, ObligationHooks, ObligationState } from './obligations.js'
 export { resolveRouteScope, withThreads } from './server.js'
 export type { RouteScope } from './server.js'

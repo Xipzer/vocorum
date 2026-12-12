@@ -35,6 +35,11 @@ test('a window that takes the change gets only what changed; one that does not s
   expect(newer.some((f) => f.t === 'SERVICES')).toBe(false)
   expect(older.find((f) => f.t === 'SERVICES')!.d).toEqual({ services })
   expect(older.some((f) => f.t === 'SERVICES_CHANGED')).toBe(false)
+  const replicas = { spare: { cutAt: null, ageSeconds: null, level: 'red', verify: null } }
+  emit('SERVICES', { services, changed: [], removed: [], replicas })
+  await waitFor(() => newer.some((f) => f.t === 'SERVICES_CHANGED' && f.d['replicas']) && older.some((f) => f.t === 'SERVICES' && f.d['replicas']))
+  expect(newer.find((f) => f.t === 'SERVICES_CHANGED' && f.d['replicas'])!.d).toEqual({ changed: [], removed: [], replicas })
+  expect(older.find((f) => f.t === 'SERVICES' && f.d['replicas'])!.d).toEqual({ services, replicas })
   // Only what it named, and only names that look like one.
   expect([...t.hub.events.connections().find((c) => c.takes.size)!.takes]).toEqual(['services-delta'])
   a.close()

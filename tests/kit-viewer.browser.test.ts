@@ -78,7 +78,7 @@ function contentHandler(req: http.IncomingMessage, res: http.ServerResponse) {
   res.setHeader('content-security-policy', CSP(contentOrigin))
   // An opaque-origin page loads module scripts and fonts with CORS, so the content host allows any origin.
   res.setHeader('access-control-allow-origin', '*')
-  const page = /^\/page-(v[12])\.html$/.exec(url)
+  const page = /^\/page-(v\d+)\.html$/.exec(url)
   if (page) return void res.setHeader('content-type', 'text/html').end(PAGE(page[1]!))
   const file = url.startsWith('/kit/') ? path.join(kitDir, url.slice('/kit/'.length)) : ''
   if (!file || !file.startsWith(kitDir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return void res.writeHead(404).end()
@@ -107,7 +107,7 @@ afterAll(async () => {
 })
 
 
-async function open(v: 'v1' | 'v2', phone = false) {
+async function open(v: 'v1' | 'v2' | 'v3', phone = false) {
   const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : { viewport: { width: 1280, height: 900 } })
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
@@ -135,7 +135,7 @@ async function pinch(page: Page, x: number, y: number, by: number) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
 
-for (const v of ['v2'] as const) {
+for (const v of ['v2', 'v3'] as const) {
   check(`kit ${v}, desktop: a dense picture opens on a click, zooms to its own pixels by the wheel and a double click, moves by a drag, closes by Escape and a click beside it`, async () => {
     const { context, frame, page, errors } = await open(v)
     // A picture in a link is not taken over.

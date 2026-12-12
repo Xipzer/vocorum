@@ -12,6 +12,8 @@
 
 import { useEffect, useState } from 'react'
 import { useLiveActive } from './live-run.ts'
+import { activityState, isWorking } from './activity.ts'
+import type { SessionState } from './api.ts'
 import { elapsedRun } from './run-clock.ts'
 import { authorName, machineOf, store, useAgentName, useStore, useTyping } from './store.ts'
 
@@ -63,7 +65,7 @@ export type Work = {
   elapsed: () => number
 }
 
-export function useWork(channelId: string): Work {
+export function useWork(channelId: string, row = false): Work {
   const typers = useTypers(channelId)
   // The summary's state only: its other fields change with every message.
   // The summary's busy counts where a run backs it: the run's clock, or a step the agent posted
@@ -87,10 +89,12 @@ export function useWork(channelId: string): Work {
     return () => window.clearTimeout(id)
   }, [stepFresh, stepUntil])
   const summaryBusy = clocked || stepFresh
-  const live = useLiveActive(channelId)
+  const hasActivity = useStore((d) => Boolean(d.sessions[channelId]?.activity))
+  const live = useLiveActive(row && hasActivity ? '' : channelId)
   const agent = useAgentName(channelId)
   const bots = typers.filter((t) => t.bot)
-  const busy = Boolean(channelId) && (summaryBusy || live || bots.length > 0)
+  const evidence = summaryBusy || live || bots.length > 0
+  const busy = useStore((d) => Boolean(channelId) && isWorking(d.sessions[channelId], evidence))
   if (!busy) seenSince.delete(channelId)
   else if (!seenSince.has(channelId)) seenSince.set(channelId, Date.now())
   const names = bots.length ? typers.map((t) => t.name) : busy ? [agent ?? 'The agent'] : typers.map((t) => t.name)
@@ -108,3 +112,11 @@ export function useWork(channelId: string): Work {
 
 /** The thread's agent works, as the line above the box says it. */
 export const useAgentBusy = (channelId: string) => useWork(channelId).busy
+
+// A row never needs the contents of tools or reasoning. Only fall back to
+// those subscriptions on hubs that don't publish the compact activity fact.
+export function useRowState(id: string, state: SessionState | undefined): SessionState {
+  const active = useStore((d) => d.sessions[id]?.activity)
+  const fallback = useWork(active?.source === 'agent' ? '' : id, true).busy
+  return activityState(state, active?.source === 'agent' ? active.working : fallback)
+}

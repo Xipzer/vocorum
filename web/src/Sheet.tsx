@@ -10,14 +10,14 @@ import { Switch } from './Switch.tsx'
 import { DESKTOP, PHONE, useMediaQuery } from './viewport.ts'
 import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
-import { handling, listen } from './perf.ts'
+import { handling, listen, mark } from './perf.ts'
 import { longPress, SLOP } from './gesture.ts'
 import { settleAtOnce, sheetMotion } from './motion.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
  *  beside the item and keeps this one open (null: none now, so a click runs `run`); phones run `run`. */
-export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null); /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
+export type SheetAction = { label: string; icon?: IconName; run: () => void; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
 export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
@@ -83,7 +83,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   const layer = useRef<HTMLDivElement>(null)
   const closing = useRef(false)
   const ended = useRef(false)
-  const drag = useRef<{ y: number; t: number; dy: number; row?: boolean } | null>(null)
+  const drag = useRef<{ y: number; t: number; dy: number; row?: boolean; moved?: boolean } | null>(null)
   // Where a finger has the sheet (null: let go) is written straight to it, not through a render:
   // what is inside, an emoji grid at its largest, would be rendered again at each move. A sheet
   // with a half height also says how far (--sheet-dy), for what it keeps at the foot of the screen.
@@ -99,6 +99,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   // no taller than that half has nothing to draw up. `room`: how far below its whole height it stands.
   const [half, setHalf] = useState(Boolean(spec.half))
   const room = useRef(0)
+  // How it felt (perf.ts): from the touch that opened it to its first frame.
+  useLayoutEffect(() => mark('sheet-open', { shown: true }), [])
   const [pos, setPos] = useState<{ left: number; top: number } | { left: number; bottom: number } | null>(null)
   // A picked action runs once the Back that closes this sheet has landed, so an action
   // that navigates (or opens another sheet) is not undone by it.
@@ -126,6 +128,15 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const sub = submenu(action)
     if (!sub) return false
     setFlyPos(null)
+    // A second menu whose items load: "Loading…" in its place until they come, if it is still the open one.
+    if (sub instanceof Promise) {
+      setFly({ label: action.label, spec: { title: action.label, groups: [[{ label: 'Loading…', disabled: true, run: () => {} }]] }, item, keyed })
+      void sub.then(
+        (spec) => setFly((f) => (f?.label === action.label && f.item === item ? (spec ? { ...f, spec } : null) : f)),
+        () => setFly((f) => (f?.label === action.label && f.item === item ? { ...f, spec: { title: action.label, groups: [[{ label: 'Could not load', disabled: true, run: () => {} }]] } } : f)),
+      )
+      return true
+    }
     setFly({ label: action.label, spec: sub, item, keyed })
     return true
   }
@@ -327,6 +338,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         aria-haspopup={more ? 'menu' : undefined}
         aria-expanded={more ? fly?.label === action.label : undefined}
         data-more={more ? action.label : undefined}
+        disabled={action.disabled}
         onPointerEnter={inFly || isPhone ? undefined : (e) => {
           if (e.pointerType !== 'mouse') return
           window.clearTimeout(flyTimer.current)
@@ -338,7 +350,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           finish(action.run)
         }}
       >
-        {action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} />}
+        {action.art ?? (action.icon && <Icon name={action.icon} size={isPhone ? 22 : 18} />)}
         <span className="sheet-item-text">
           {action.label}
           {action.sub && <span className="sheet-sub-label">{action.sub}</span>}
@@ -399,6 +411,11 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
           }
           // At half height it follows a finger up too, as far as its whole height.
           d.dy = atHalf ? Math.max(-room.current, dy) : Math.max(0, dy)
+          // The first move that takes it: from there to the frame it follows the finger in.
+          if (d.dy && !d.moved) {
+            d.moved = true
+            mark('sheet-drag', { at: e, shown: true })
+          }
           follow(d.dy)
         })}
         onPointerUp={(e) => {
@@ -461,7 +478,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
 // The menu opens under the finger, so the tap the browser makes when the finger lifts
 // would land on a menu item (Delete, say). Swallow that tap: everything up to its click,
 // or until shortly after the lift when no click comes.
-function swallowRelease() {
+export function swallowRelease() {
   const kinds = ['click', 'mousedown', 'mouseup'] as const
   let done = false
   const stop = () => {
@@ -512,6 +529,7 @@ export function usePress(onPress: (at: { x: number; y: number }) => void) {
         fired.current = true
         swallowRelease()
         haptic('medium')
+        mark('press-sheet')
         onPress(at)
       }, { lost: cancel })
     },

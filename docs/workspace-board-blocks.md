@@ -64,7 +64,7 @@ Wide kinds (`step`, `steps`, `diff`, `table`, `chart`, `log`, `preview`, `action
 
 | Window | Workspace |
 |---|---|
-| 1101px or wider | 40% of the window, up to 960px (up to 1320px from 2400px). Beside the chat while the chat column keeps 480px, narrowing to no less than the 400px of a plain board; where that does not fit, over the right side of the chat. With the default side columns it lies over the chat up to 1215px, is beside it from 1216px, and reaches 40% from 1360px. |
+| 1101px or wider | 40% of the window, at any window size. Beside the chat while the chat column keeps 480px, narrowing to no less than the 400px of a plain board; where that does not fit, over the right side of the chat. With the default side columns it lies over the chat up to 1215px, is beside it from 1216px, and reaches 40% from 1360px. |
 | 768px to 1100px | Over the chat, up to 680px, leaving at least 40px of the chat showing. |
 | Under 768px (phones) | A full-screen sheet that only opens when the person opens it. |
 

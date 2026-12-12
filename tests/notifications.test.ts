@@ -225,6 +225,16 @@ test('Web Push: mentions and needs-you reach the device, encrypted; levels, mute
   t.hub.notifications.hubEvent('SESSION_STATE', { id: thread.id, title: 'Pick a database', machine: 'desktop', state: 'waiting' })
   await settle()
   expect(received).toEqual([])
+  // A question asked before this hub started (it was restarted since) is not told again when the
+  // hub learns of it; one asked since is.
+  const older = await general.threads.create({ name: 'Asked before the restart' })
+  await new Promise((r) => setTimeout(r, REPEAT_GAP))
+  t.hub.notifications.hubEvent('SESSION_STATE', { id: older.id, title: 'Asked before the restart', machine: 'desktop', state: 'waiting', since: new Date(Date.now() - 3_600_000).toISOString(), ask: { text: 'Still open?', messageId: '2' } })
+  await settle()
+  expect(received).toEqual([])
+  const newer = await general.threads.create({ name: 'Asked since' })
+  t.hub.notifications.hubEvent('SESSION_STATE', { id: newer.id, title: 'Asked since', machine: 'desktop', state: 'waiting', since: new Date().toISOString(), ask: { text: 'And this?', messageId: '3' } })
+  expect((await expectPush('needs_you')).payload).toMatchObject({ title: 'Needs you: Asked since (desktop)', channel_id: newer.id })
 
   // "Nothing" silences mentions too.
   await phone.json(`/client/notifications/${general.id}`, { method: 'PUT', json: { level: 'nothing', muted_until: null } })

@@ -84,6 +84,7 @@ import './styles/63-preview-info.css'
 import './styles/64-secret-guard.css'
 import './styles/65-job-card.css'
 import './styles/66-dashboard.css'
+import './styles/67-thread-card-bulk.css'
 // 2. Surfaces.
 import './media.css'
 import './composer.css'
@@ -92,6 +93,8 @@ import './image-editor.css'
 import './settings.css'
 // The chat on a phone, measured against Discord's iPhone app: after the surfaces it adjusts.
 import './phone-chat.css'
+// The channel list on a phone (the You bar, the list's head), measured the same way.
+import './phone-list.css'
 // 3. Components.
 import './threads-panel.css'
 import './thread-filter.css'
@@ -110,6 +113,11 @@ import './board-requests.css'
 import './resume.css'
 import './rename-thread.css'
 import './calm-lists.css'
+import './inbox-cards.css'
+import './self-card.css'
+import './history-buttons.css'
+import './replicas.css'
+import './channel-start.css'
 // 4. Themes: Discord's Dark, then its Ash, Onyx and Light.
 import './theme-discord-dark.css'
 import './theme-discord-ash.css'

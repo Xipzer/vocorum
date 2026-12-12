@@ -36,16 +36,21 @@ git clone https://github.com/Xipzer/vocorum ~/vocorum && cd ~/vocorum
 node bin/vocorum.js setup --open
 ```
 
-Otherwise use the install script, which gets Node.js too. Download it, read it, then run it:
+Otherwise use the install script, which gets Node.js too. Three steps, never joined into one
+command: download it, read the whole file, then run it.
 
 ```bash
 # Linux and macOS
-curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh && sh install.sh --no-browser
+curl -fsSLO https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.sh
+cat install.sh                      # read it before the next line
+sh install.sh --no-browser
 ```
 
 ```powershell
 # Windows (PowerShell)
-irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1 -NoBrowser
+irm https://raw.githubusercontent.com/Xipzer/vocorum/main/scripts/install.ps1 -OutFile install.ps1
+Get-Content install.ps1             # read it before the next line
+powershell -ExecutionPolicy Bypass -File install.ps1 -NoBrowser
 ```
 
 On a computer that never installed it, the first run downloads about 290 MB of packages and

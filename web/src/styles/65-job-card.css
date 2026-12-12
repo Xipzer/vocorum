@@ -30,6 +30,20 @@
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
   color: var(--danger-text);
 }
+/* The bar does not step from one report to the next: the fill is the track's whole width, moved into
+   place, and the move takes as long as the job took between its last two reports (--job-glide, from
+   JobCard.tsx), at an even pace, so it is still moving when the next one comes. A move and not a width:
+   it costs no layout while it runs. Before two reports were seen, and into Done, it is a short move. */
+.job-card .job-track > i {
+  width: 100%;
+  transform: translateX(calc(var(--job-at, 0%) - 100%));
+  transition: transform var(--job-glide, var(--move)) linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .job-card .job-track > i {
+    transition: none;
+  }
+}
 .job-card.stalled {
   border-color: color-mix(in srgb, var(--warn) 45%, var(--line-card));
 }
@@ -72,6 +86,17 @@
 }
 .job-line:disabled {
   opacity: 1;
+}
+/* Beside the agent's words (JobLines `beside`, item 89): the line is the agent's. Each job is its mark
+   and its percent, the same height as its words, and never shrinks: the agent's words take the rest
+   of the line whole. The first mark goes to the line's end (in the send strip, the strip's own gap
+   already puts it there, before the count). Words wider than all the line has left wrap, the line
+   growing upward over the chat, never over the box; they are never cut. */
+.job-line.beside {
+  flex: none;
+}
+.footer-line > :not(.job-line.beside) + .job-line.beside {
+  margin-left: auto;
 }
 .job-ring {
   flex: none;

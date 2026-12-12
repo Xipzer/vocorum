@@ -3,10 +3,10 @@ import { ApiError, call } from './api.ts'
 import { admit, fenceOf, LIVE_KINDS, parseBlock, WIDE, type Block, type ChoiceRefusal, type Parsed } from '../../src/board-blocks.ts'
 import { clearLive, setLive, useLiveBlock } from './board-live.ts'
 import { BoardBlock, showDiff, type BlockContext } from './BoardBlocks.tsx'
-import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
+import { BOARD_CORRECT, BOARD_UPDATED, boardChanges, boardReadFailure, boardSections, boardTask, type BoardCorrection, type BoardPage } from './board-document.ts'
 import { Icon } from './icons.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
-import { useStore } from './store.ts'
+import { store, useStore } from './store.ts'
 
 type Board = NonNullable<BoardPage['board']>
 
@@ -19,6 +19,9 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, childr
     const abort = new AbortController()
     let reading = false, dirty = false
     const load = async () => {
+      // Off the hub (it restarts, the network drops) there is nothing to ask and nothing wrong with
+      // the board: what is shown stays, and it is read again when the hub is back (`online` below).
+      if (!online) return
       if (reading) { dirty = true; return }
       reading = true
       do {
@@ -32,7 +35,10 @@ export function AgentBoard({ thread, ctx, writable, onCorrect, onCarrier, childr
           setPage(p); setError('')
         } catch (e) {
           if (abort.signal.aborted) return
-          setPage(null); setError(e instanceof ApiError && (e.status === 404 || e.status === 403) ? '' : 'The board could not be loaded.')
+          // What a failed read means is one rule (board-document.ts): gone, the hub away, or an error.
+          const failure = boardReadFailure(e instanceof ApiError ? e.status : null, store.data.online)
+          if (failure === 'gone') { setPage(null); setError('') }
+          else if (failure === 'error') setError('The board could not be loaded.')
         }
       } while (dirty && !abort.signal.aborted)
       reading = false

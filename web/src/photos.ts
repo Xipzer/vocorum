@@ -31,6 +31,8 @@ export type PhotoLibrary = {
   get(ids: string[]): Promise<Photo[]>
   /** A JPEG an <img> can show, its shorter side `size` px (up to 512), not cropped. */
   thumb(id: string, size: number): string
+  /** Local playback with range requests, available only on supporting shells. */
+  video?: (id: string) => string
   /** A photo at a size to edit (up to 4096 on its long side), as a file the page holds: only in
    *  an app that lists `photos-edit`. */
   edit?: (id: string, name: string) => Promise<File>
@@ -87,6 +89,7 @@ function library(features?: string[]): PhotoLibrary {
     get: async (ids) => (ids.length ? photos(await invoke(COMMANDS.get, { ids })) : []),
     ...(features?.includes('photos-pick') && { pick: async () => photos(await invoke(COMMANDS.pick)) }),
     thumb: thumbUrl,
+    ...(features?.includes('photos-video') && { video: (id: string) => `/app/photos/video/${encodeURIComponent(id)}` }),
     ...(appCan('photos-edit') && {
       async edit(id: string, name: string) {
         const r = await fetch(`/app/photos/thumb/${encodeURIComponent(id)}?edit=1&w=4096`)

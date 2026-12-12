@@ -9,6 +9,7 @@
 // library of 150 drawn photos. Screenshots go to $HUB_SCREENSHOTS.
 
 import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -403,7 +404,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       const listed = await shellState(page, (s) => s.listed)
       await plus(page).tap()
       await expect.poll(() => photos.count()).toBe(60)
-      expect(await shellState(page, (s) => s.listed)).toBe(listed + 1)
+      // The cached first page can be visible before the refresh has started.
+      await expect.poll(() => shellState(page, (s) => s.listed)).toBe(listed + 1)
       expect(await photos.evaluateAll((all) => all.slice(0, 3).map((el) => el.getAttribute('aria-pressed')))).toEqual(['true', 'true', 'false'])
 
       // Send: both go up from the app, their progress on the thumbnails and on Send; the message
@@ -805,40 +807,215 @@ test.skipIf(!ready)('the iPhone app: the system asks once; limited access offers
 test.skipIf(!ready)('the iPhone app: a photo held in the grid opens its sheet, as Discord\'s: the picture, Edit Image, and a green Add file', async () => {
   const viewport = { width: 390, height: 844 }
   const id = await thread('Peek')
-  const context = await phone(viewport, true, ['photos', 'photos-edit'])
+  const context = await phone(viewport, true, ['photos', 'photos-edit', 'keyboard', 'keyboard-overlay'])
   const page = await open(context, id, 'Peek')
   try {
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
     const photos = page.locator('.attach-grid > li > .attach-tile:not(.camera):not(.more)')
     await plus(page).tap()
     await expect.poll(() => photos.count()).toBe(60)
-    const tile = await rect(page, '.attach-tile', 1)
     const cdp = await context.newCDPSession(page)
-    const at = { x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 }
+    const held = page.locator('.sheet-layer .sheet:has(.sheet-preview)')
     const hold = async () => {
+      const tile = (await photos.first().boundingBox())!
+      const at = { x: tile.x + tile.width / 2, y: tile.y + tile.height / 2 }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] })
-      await page.waitForTimeout(650)
+      await held.waitFor()
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     }
     await hold()
-    const held = page.locator('.sheet-layer .sheet:has(.attach-held)')
     await held.waitFor()
-    // Not ticked by the hold; the sheet offers Edit Image and the green Add file.
+    const geometry = async () => {
+      await held.locator('img').evaluate((image: HTMLImageElement) => image.decode())
+      return Promise.all(['.sheet-layer.phone .sheet', '.sheet-preview img', '.sheet-wide', '.attach-sheet'].map((s) => rect(page, s)))
+    }
+    const gridPreview = await geometry()
+    expect(await held.locator('.sheet-title').isVisible()).toBe(false)
+    // Opening a preview is not a selection. An action on it may add the file.
     expect(await photos.first().getAttribute('aria-pressed')).toBe('false')
-    expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Edit Image', 'Add file'])
+    expect(await held.getByRole('menuitem').allInnerTexts().then((all) => all.map((s) => s.trim()))).toEqual(['Image Description', 'Edit Image', 'Add file'])
+    await held.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).waitFor()
     expect(await held.locator('.sheet-wide').evaluate((el) => el.classList.contains('green'))).toBe(true)
     await still(page, 'sheet-390x844-held')
     await held.getByRole('menuitem', { name: 'Add file' }).tap()
     await expect.poll(() => photos.first().getAttribute('aria-pressed')).toBe('true')
+    await page.locator('.upload-thumb-open').first().tap()
+    await held.waitFor()
+    expect(await geometry()).toEqual(gridPreview)
+    expect(await held.locator('.sheet-title').isVisible()).toBe(false)
+    await held.getByRole('menuitemcheckbox', { name: 'Mark as spoiler' }).tap()
+    await held.waitFor({ state: 'detached' })
     // Held again, now in the message: Remove file, red.
     await hold()
     await held.waitFor()
     expect(await held.locator('.sheet-wide').innerText()).toBe('Remove file')
+    expect(await held.getByRole('menuitemcheckbox').getAttribute('aria-checked')).toBe('true')
     // Edit Image: the editor opens on it.
     await held.getByRole('menuitem', { name: 'Edit Image' }).tap()
     await page.getByRole('dialog', { name: 'Edit image' }).waitFor()
     await page.locator('.image-editor canvas').waitFor()
   } finally { await context.close() }
 }, 90_000)
+
+for (const theme of ['vocorum', 'dark'] as const) test.skipIf(!ready || !shots)(`app: preview comparison in ${theme}`, async () => {
+  const context = await phone({ width: 440, height: 956 }, true, ['photos', 'photos-edit', 'keyboard', 'keyboard-overlay'])
+  try {
+    await context.addInitScript((name) => localStorage.setItem('theme', name), theme)
+    const page = await open(context, await thread('Preview'), 'Preview')
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    expect(await page.evaluate(() => document.documentElement.dataset['theme'] ?? 'vocorum')).toBe(theme)
+    await plus(page).tap()
+    const tile = page.locator('.attach-tile:not(.camera):not(.more)').first()
+    await tile.tap()
+    const thumb = page.locator('.upload-thumb-open').first()
+    await thumb.waitFor()
+    const panel = page.locator('.sheet-layer.phone .sheet:has(.sheet-preview)')
+    const cdp = await context.newCDPSession(page)
+    for (const path of ['grid', 'draft']) {
+      if (path === 'grid') {
+        await tile.tap({ trial: true })
+        const r = (await tile.boundingBox())!
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }] })
+        await panel.waitFor()
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      } else await thumb.tap()
+      await panel.locator('.sheet-preview img').evaluate((el: HTMLImageElement) => el.decode())
+      await still(page, `attachment-${theme}-${path}`)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+    }
+  } finally { await context.close() }
+}, 45_000)
+
+test.skipIf(!ready)('app: the preview starts at the pressed thumbnail and the drawer stays still behind it', async () => {
+  const context = await phone({ width: 440, height: 956 }, true, ['photos', 'photos-edit', 'keyboard', 'keyboard-overlay'])
+  try {
+    const page = await open(context, await thread('Attachment motion'), 'Attachment motion')
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await plus(page).tap()
+    const tile = page.locator('.attach-tile:not(.camera):not(.more)').first()
+    await tile.tap()
+    const thumbnail = page.locator('.upload-thumb-open').first()
+    await thumbnail.waitFor()
+    await page.waitForFunction(() => document.querySelector('.chat-foot')!.getAnimations({ subtree: true }).every(a => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity))
+    const from = (await thumbnail.boundingBox())!
+    const drawer = await rect(page, '.attach-sheet')
+    // Read the actual opening frames even on a machine too busy to sample
+    // the first frame via a Playwright round trip.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const panel = document.querySelector<HTMLElement>('.sheet-layer.phone .sheet:has(.sheet-preview)')
+        if (!panel) return
+        observer.disconnect()
+        const animations = panel.getAnimations()
+        for (const a of animations) { a.pause(); a.currentTime = 0 }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
+    await page.touchscreen.tap(from.x + from.width / 2, from.y + from.height / 2)
+    const panel = page.locator('.sheet-layer.phone .sheet')
+    await panel.waitFor()
+    const start = await rect(page, '.sheet-preview img')
+    expect(Math.abs(start.x + start.w / 2 - from.x - from.width / 2)).toBeLessThan(1)
+    expect(Math.abs(start.y + start.h / 2 - from.y - from.height / 2)).toBeLessThan(1)
+    await panel.evaluate((el) => el.getAnimations().forEach((a) => a.finish()))
+    expect((await rect(page, '.sheet-preview img')).h).toBeGreaterThan(start.h)
+    expect(await rect(page, '.attach-sheet')).toEqual(drawer)
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+    expect(await rect(page, '.attach-sheet')).toEqual(drawer)
+    expect(await tile.getAttribute('aria-pressed')).toBe('true')
+  } finally { await context.close() }
+}, 45_000)
+
+test.skipIf(!ready)('app: grid and attached video both play muted with scrubbing, leaving the drawer and upload queue alone', async () => {
+  const context = await phone({ width: 390, height: 844 }, true, ['photos', 'photos-video', 'keyboard', 'keyboard-overlay'])
+  try {
+    const page = await open(context, await thread('Video preview'), 'Video preview')
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    // The app serves a silent, seekable MP4. Some Chromium builds lack H.264;
+    // use a seekable WebM there to exercise the identical media controls.
+    const mp4 = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"'))
+    const format = mp4 ? 'mp4' : 'webm'
+    const file = path.join(t.paths.root, `test-preview.${format}`)
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=144x192:rate=10', '-t', '4', '-an', '-pix_fmt', 'yuv420p', '-c:v', mp4 ? 'libx264' : 'libvpx', '-threads', '1', ...(mp4 ? ['-movflags', '+faststart'] : []), file], { timeout: 30_000 })
+    const clip = fs.readFileSync(file)
+    const visible = (shown: boolean) => page.evaluate(shown => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: !shown })
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: shown ? 'visible' : 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, shown)
+    let interrupt = false
+    await context.route('**/app/photos/video/**', async (r) => {
+      if (interrupt) {
+        interrupt = false
+        await visible(false)
+        return r.fulfill({ status: 503, headers: { 'retry-after': '1', 'cache-control': 'no-store' }, body: '' })
+      }
+      const range = /^bytes=(\d+)-(\d*)$/.exec(r.request().headers()['range'] ?? '')
+      const start = Number(range?.[1] ?? 0), end = Math.min(Number(range?.[2] || clip.length - 1), clip.length - 1, start + 4 * 1024 * 1024 - 1)
+      if (start > end) return r.fulfill({ status: 416, headers: { 'content-range': `bytes */${clip.length}` } })
+      const partial = range || end < clip.length - 1
+      const headers = { 'accept-ranges': 'bytes', ...(partial && { 'content-range': `bytes ${start}-${end}/${clip.length}` }) }
+      return r.fulfill({ status: partial ? 206 : 200, headers, body: clip.subarray(start, end + 1), contentType: `video/${format}` })
+    })
+    await plus(page).tap()
+    const tile = page.locator('.attach-tile:has(.attach-length)').first()
+    await tile.waitFor()
+    const box = (await tile.boundingBox())!
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] })
+    const video = page.locator('.sheet-preview video')
+    await video.waitFor({ timeout: 3000 })
+    expect(await video.getAttribute('src')).toBe('/app/photos/video/P004-L0-001')
+    expect(await video.getAttribute('poster')).toBe('/app/photos/thumb/P004-L0-001?w=512')
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    for (const action of ['Add file', 'Remove file']) {
+      if (action === 'Remove file') {
+        // iOS cancels an unfinished preparation on backgrounding. The same
+        // preview must recover on return without another tap or upload.
+        interrupt = true
+        await page.evaluate(() => document.addEventListener('error', e => {
+          if (e.target instanceof HTMLVideoElement) document.body.dataset['interrupted'] = 'yes'
+        }, true))
+        await page.locator('.upload-thumb-open').first().tap()
+        await page.waitForFunction(() => document.body.dataset['interrupted'] === 'yes')
+        await visible(true)
+        await video.waitFor({ timeout: 3000 })
+      }
+      await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.muted && el.playsInline && el.controls && el.currentTime > 0)).toBe(true)
+      await video.evaluate((el: HTMLVideoElement) => { el.pause(); el.currentTime = 1.5 })
+      await expect.poll(() => video.evaluate((el: HTMLVideoElement) => !el.seeking && Math.abs(el.currentTime - 1.5) < 0.1)).toBe(true)
+      await page.getByRole('menuitem', { name: action, exact: true }).tap()
+      await video.waitFor({ state: 'detached' })
+      await sheet(page).waitFor()
+      expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
+    }
+    await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
+  } finally { await context.close() }
+}, 60_000)
+
+test.skipIf(!ready)('app: an unavailable local video leaves the poster and actions usable without an upload', async () => {
+  const context = await phone({ width: 390, height: 844 }, true, ['photos', 'photos-video', 'keyboard', 'keyboard-overlay'])
+  try {
+    let requests = 0
+    await context.route('**/app/photos/video/**', (r) => { requests++; return r.fulfill({ status: 404, body: '' }) })
+    const page = await open(context, await thread('Video offline'), 'Video offline')
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    await plus(page).tap()
+    await page.locator('.attach-tile:has(.attach-length)').first().tap()
+    await page.locator('.upload-thumb-open').first().tap()
+    const preview = page.locator('.sheet-preview')
+    await preview.getByText('Video preview unavailable').waitFor({ timeout: 4000 })
+    await preview.locator('img').evaluate((el: HTMLImageElement) => el.decode())
+    expect(await preview.locator('video').count()).toBe(0)
+    await page.getByRole('menuitem', { name: 'Remove file', exact: true }).tap()
+    await expect.poll(() => page.locator('.upload-thumb').count()).toBe(0)
+    expect(requests).toBe(1)
+    expect(await shellState(page, (s) => s.uploads.length)).toBe(0)
+  } finally { await context.close() }
+}, 45_000)
 
 test.skipIf(!ready)('the iPhone app with photos-edit: a library photo in the row opens in Edit Image, and once edited it goes up from the page as a file', async () => {
   const viewport = { width: 390, height: 844 }

@@ -16,7 +16,8 @@
 :root[data-messages='compact'] .message-head .author {
   line-height: calc(var(--chat-font, 16px) * 1.375);
 }
-:root[data-messages='compact'] .message-head .author-avatar {
+:root[data-messages='compact'] .message-head .author-avatar,
+:root[data-messages='compact'] .message:not(.system) .thread-spine {
   display: none;
 }
 :root[data-messages='compact'] .message-head .message-time {

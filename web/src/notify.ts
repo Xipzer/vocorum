@@ -4,12 +4,13 @@ import { useEffect } from 'react'
 import { api, reportFocus, type Channel, type HubState, type NotifyLevel } from './api.ts'
 import { sessionActions, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { byId, store, THREAD_TYPES } from './store.ts'
-import { native, setNativeAlerts } from './native.ts'
+import { native, nativeAlertsOn, setNativeAlerts } from './native.ts'
 
 // The app shows alerts itself from its own connection; the hub needs no push subscription.
 async function nativeAlerts(on: boolean): Promise<string> {
   const text = await setNativeAlerts(on)
-  store.setPushSubscribed(on)
+  // What holds now is the app's to say: turning them on changes nothing while the system refuses them.
+  store.setPushSubscribed((await nativeAlertsOn()) ?? on)
   return text
 }
 

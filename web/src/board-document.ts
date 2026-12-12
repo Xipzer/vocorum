@@ -67,3 +67,13 @@ export function boardTask(line: string) {
 export function correctedDraft(existing: string, { v, quote }: BoardCorrection) {
   return `${existing}${existing ? '\n\n' : ''}Board v${v}:\n${quote.trim().split('\n').map(line => `> ${line}`).join('\n')}\n\nCorrection: `
 }
+
+/** What a failed read of a thread's board means. The hub saying it is not there, or not his to
+ *  see (404, 403): it is gone, and nothing is shown. The hub away (it restarts after an update,
+ *  the network drops): a reconnect, not an error; the board on screen stays and is read again
+ *  when the hub is back. Anything else while the hub is there: an error, said in a line, which
+ *  never takes away a board already on screen. */
+export function boardReadFailure(status: number | null, online: boolean): 'gone' | 'away' | 'error' {
+  if (status === 404 || status === 403) return 'gone'
+  return online ? 'error' : 'away'
+}

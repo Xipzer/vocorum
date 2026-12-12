@@ -26,8 +26,14 @@
 .list-pill-dock.top .list-pill {
   top: 4px;
 }
+/* Over the user panel (or the voice strip above it): clear of it by --pill-gap, ending where the
+   panel ends. The script says where the panel is (--pill-lift, --pill-right on the dock, App.tsx ListPills). */
+.list-pill-dock {
+  --pill-gap: 6px;
+}
 .list-pill-dock.bottom .list-pill {
-  bottom: 8px;
+  bottom: calc(var(--pill-gap) + var(--pill-lift, 2px));
+  right: var(--pill-right, 0px);
 }
 .list-pill.mentions {
   color: #fff;

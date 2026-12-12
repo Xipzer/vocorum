@@ -96,7 +96,10 @@
 }
 .member-name b {
   color: var(--text-strong);
+  overflow-wrap: anywhere;
 }
+/* Discord's crown beside the server owner's name. */
+.owner-crown { display: inline-grid; place-items: center; flex: none; color: var(--owner-crown); }
 .member-note {
   flex-basis: 100%;
   color: var(--text-muted);
@@ -106,6 +109,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 @media (min-width: 768px) {
   .chat-title {

@@ -7,7 +7,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
+import http2 from 'node:http2'
 import https from 'node:https'
+import { KEEP_ALIVE_MS, trackRequests, type RequestsInFlight } from 'discord-digital-twin/src'
 import net from 'node:net'
 import { createSecureContext } from 'node:tls'
 import { EventEmitter } from 'node:events'
@@ -282,16 +284,35 @@ ${code ? installersSection(code, installers) : ''}
 
 // --- the listener
 
+type Server = http.Server | https.Server | http2.Http2SecureServer
+
+// An HTTP/2 request names its host in :authority; Node sets Host only for HTTP/1.1. The hub's
+// handlers read Host (which names are ours, the origin a passkey is for, the gateway a bot is
+// sent to), some from the raw headers, so it is filled in here for both.
+function withHost(req: http.IncomingMessage) {
+  const authority = req.headers[':authority']
+  if (req.headers.host !== undefined || typeof authority !== 'string') return
+  req.headers.host = authority
+  req.rawHeaders.push('host', authority)
+}
+
 export class PrivateListener {
   readonly files: CaFiles
-  private servers: Array<http.Server | https.Server> = []
+  private servers: Server[] = []
   // Servers waiting for the address to exist (after a boot, before the tailnet is up).
-  private unbound: Array<{ server: http.Server | https.Server; port: number }> = []
+  private unbound: Array<{ server: Server; port: number }> = []
   private retry: NodeJS.Timeout | null = null
   private waiting = false
+  // Set once the servers have stopped listening (pause): resolves when their connections are gone.
+  private closed: Promise<void[]> | null = null
+  // What each server is answering right now, for a stop to wait for.
+  private requests: RequestsInFlight[] = []
   // Every accepted socket, upgraded WebSockets included: close() would wait for them.
   private open = new Set<net.Socket>()
-  private sockets = new WeakSet<object>()
+  // HTTP/2 connections, closed gracefully on a stop: no new requests, the ones in flight answered.
+  private sessions = new Set<http2.ServerHttp2Session>()
+  // Requests that arrived here. Not by socket: an HTTP/2 request's socket is a stand-in object.
+  private mine = new WeakSet<object>()
   // The same listener on this computer's loopback, for a Vocorum app on the hub's own computer
   // (and the Windows side of a WSL hub, which reaches WSL's loopback but not its tailnet
   // address). It adds no way in: loopback already reaches the hub, and these connections
@@ -358,7 +379,7 @@ export class PrivateListener {
 
   // Requests that arrived on this listener (not loopback).
   owns(req: http.IncomingMessage) {
-    return this.sockets.has(req.socket)
+    return this.mine.has(req)
   }
 
   private allowed(socket: net.Socket) {
@@ -403,13 +424,25 @@ export class PrivateListener {
       const contexts = { legacy: createSecureContext({ ...legacy, minVersion: 'TLSv1.2' }), current: createSecureContext({ ...current, minVersion: 'TLSv1.2' }) }
       options = { ...(legacyByAddress ? legacy : current), minVersion: 'TLSv1.2', SNICallback: (name, done) => done(null, legacyNames.has(name.toLowerCase()) ? contexts.legacy : contexts.current) }
     }
-    const tls = https.createServer(options)
+    // HTTP/2 for the apps that offer it in ALPN, HTTP/1.1 for everything else (WebSockets too).
+    // The compatibility request and response stand in for http's, so every handler is the same.
+    const tls = http2.createSecureServer({ ...options, allowHTTP1: true })
+    // An HTTP/1.1 connection is kept for longer than the 30 s an app keeps one, so the hub is never
+    // the one to let go first and an app in use does not pay for a TLS handshake again. Node's
+    // HTTP/1.1 handling of this server reads it from the server, as for an https one.
+    ;(tls as unknown as { keepAliveTimeout: number }).keepAliveTimeout = KEEP_ALIVE_MS
+    this.requests.push(trackRequests(tls))
     this.guard(tls)
-    tls.on('secureConnection', (socket) => this.sockets.add(socket))
+    tls.on('session', (session) => {
+      this.sessions.add(session)
+      session.once('close', () => this.sessions.delete(session))
+    })
     // DoH here; everything else goes to the hub's normal handlers.
     const relay = new EventEmitter()
     this.hooks.attach(relay)
     tls.on('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
+      this.mine.add(req)
+      withHost(req)
       const pathname = pathOf(req.url)
       if (pathname === null) return void res.writeHead(400).end()
       res.once('finish', () => debug(`${req.socket.remoteAddress} ${req.method} ${pathname} ${res.statusCode}`))
@@ -417,10 +450,13 @@ export class PrivateListener {
       else if (pathname === '/setup/ok.svg') res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cross-origin-resource-policy': 'cross-origin' }).end(OK_SVG)
       else relay.emit('request', req, res)
     })
-    tls.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => relay.emit('upgrade', req, socket, head))
+    tls.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+      this.mine.add(req)
+      relay.emit('upgrade', req, socket, head)
+    })
     this.unbound.push({ server: tls, port: this.config.port })
     if (this.config.httpPort !== null) {
-      const plain = http.createServer((req, res) => {
+      const plain = http.createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (req, res) => {
         this.enrol(req, res).catch((error: { status?: number }) => {
           if (!res.headersSent) res.writeHead(typeof error?.status === 'number' ? error.status : 500).end()
         })
@@ -480,7 +516,7 @@ export class PrivateListener {
   private sites = new Map<number, https.Server>()
   async listenSite(port: number, onRequest: (req: http.IncomingMessage, res: http.ServerResponse) => void, onUpgrade: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => void) {
     if (this.sites.has(port)) return
-    const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2' })
+    const server = https.createServer({ key: fs.readFileSync(this.files.key), cert: fs.readFileSync(this.files.cert), minVersion: 'TLSv1.2', keepAliveTimeout: KEEP_ALIVE_MS })
     this.guard(server)
     server.on('request', onRequest)
     server.on('upgrade', onUpgrade)
@@ -509,17 +545,29 @@ export class PrivateListener {
     return this.config.sitePorts ?? [47500, 47999]
   }
 
-  async stop() {
-    for (const port of [...this.sites.keys()]) await this.closeSite(port)
+  // Before stop(): no new connections. The open ones stay, so a request in flight can be answered
+  // (resolves when none is left, or after drainMs) and a socket closed with a frame; connections
+  // with nothing in flight go at once.
+  async pause(drainMs = 0) {
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     this.unbound = []
-    const closed = Promise.all([...this.servers, ...this.loopback].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
+    this.closed ??= Promise.all([...this.servers, ...this.loopback].map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
+    for (const server of this.servers) if ('closeIdleConnections' in server) server.closeIdleConnections()
+    for (const session of this.sessions) session.close()
+    await Promise.all(this.requests.map((requests) => requests.idle(drainMs)))
+  }
+
+  async stop() {
+    for (const port of [...this.sites.keys()]) await this.closeSite(port)
+    await this.pause()
     for (const socket of this.open) socket.destroy()
     this.open.clear()
-    await closed
+    await this.closed
+    this.closed = null
     this.servers = []
     this.loopback = []
+    this.requests = []
   }
 
   private records() {

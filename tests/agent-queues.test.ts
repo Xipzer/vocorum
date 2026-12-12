@@ -94,6 +94,8 @@ test('the choice is offered only after the bot says it takes it on a live connec
   expect(summary(thread.id)).not.toHaveProperty('sendChoice')
   const said = await hello()
   expect(await said.json()).toEqual({ features: ['delivery'], limits: { message: null } })
+  // A send that happens once (nonce with enforce_nonce) is said when the bot asks for it.
+  expect(await (await hello(token, ['delivery', 'send-once', 'not-a-feature'])).json()).toEqual({ features: ['delivery', 'send-once'], limits: { message: null } })
   await waitFor(() => summary(thread.id)?.sendChoice === true)
   // A channel that is not a session, and a forward, never take one.
   expect((await send(parent.id, { content: 'x', delivery: 'queue' })).status).toBe(409)
@@ -153,8 +155,11 @@ test('a queued send reaches the bot beside its text, keeps it through an edit, a
   expect((await report(thread.id, { seq: 2, items: [], left: [{ id: 'q-1', messageId: sent.id, outcome: 'removed' }] }, peer)).status).toBe(200)
   expect((await message(thread.id, sent.id)).extra).not.toHaveProperty('delivery_outcome')
   // Left as delivered: kept on its message. An item gone with no outcome says nothing.
+  const version = async () => (await owner.json('/client/state')).history.versions[thread.id]
+  const beforeOutcome = await version()
   expect((await report(thread.id, { seq: 12, items: [], left: [{ id: 'q-1', outcome: 'delivered' }] })).status).toBe(200)
   expect((await message(thread.id, sent.id)).extra).toMatchObject({ delivery: 'queue', delivery_outcome: 'delivered' })
+  expect(await version()).toBeGreaterThan(beforeOutcome)
   // Readers get the whole message (they replace theirs with it) and the list.
   const update = await waitFor(() => frames.find((f) => f.t === 'MESSAGE_UPDATE' && f.d['id'] === sent.id && f.d['delivery_outcome']))
   expect(update.d).toMatchObject({ content: 'run the tests after this, all of them', delivery: 'queue', delivery_outcome: 'delivered', author: { id: t.config.ownerUserId } })
@@ -165,6 +170,20 @@ test('a queued send reaches the bot beside its text, keeps it through an edit, a
   const plain = (await send(thread.id, { content: 'a plain interrupt' }).then((r) => r.json())) as Sent
   expect((await report(thread.id, { seq: 13, items: [], left: [{ id: 'p', messageId: plain.id, outcome: 'removed' }] })).status).toBe(200)
   expect((await message(thread.id, plain.id)).extra).not.toHaveProperty('delivery_outcome')
+})
+
+test("a sleep's reason reaches the app whole, while an undelivered note keeps its short cap", async () => {
+  const thread = await session('long-sleep-reason')
+  await hello()
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const now = Date.now()
+  const reason = `usage limit reached, resets at the hour; ${'r'.repeat(250)}`.slice(0, 250)
+  const res = await report(thread.id, { seq: 1, items: [{ id: 'u-1', text: 'waiting', queuedAt: now, undelivered: 'u'.repeat(250) }], sleep: { until: now + 3_600_000, reason } })
+  expect(res.status).toBe(200)
+  const list = await queue(thread.id)
+  expect(list.sleep.reason).toBe(reason)
+  expect(summary(thread.id)?.sleep?.reason).toBe(reason)
+  expect([...list.items[0].undelivered]).toHaveLength(QUEUE_CAPS.undelivered)
 })
 
 test('a fork records its thread once the bot reports it, only a thread of the same server', async () => {
@@ -303,6 +322,33 @@ test('when the bot disconnects its lists are only as of a time, nothing is offer
   expect(summary(thread.id)).not.toHaveProperty('queued')
   // The number still only grows.
   expect((await report(thread.id, { seq: 5, items: [] })).status).toBe(409)
+})
+
+test('a sweep does not empty a thread that reported while the sweep was being taken', async () => {
+  const listed = await session('sweep-listed')
+  const late = await session('sweep-late')
+  const now = Date.now()
+  // The sweep is held at its first thread; the other thread's own report arrives meanwhile.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const queues = t.hub.queues as unknown as { thread: (machine: string, id: string) => Promise<string> }
+  const thread = queues.thread.bind(queues)
+  const spy = vi.spyOn(queues, 'thread').mockImplementationOnce(async (machine, id) => {
+    await held
+    return thread(machine, id)
+  })
+  const sweep = hub('/hub/queues', 'PUT', { threads: [{ thread: listed.id, seq: 1, items: [{ id: 's-1', text: 'listed', queuedAt: now }] }] })
+  await waitFor(() => spy.mock.calls.length >= 1)
+  expect((await report(late.id, { seq: 1, items: [{ id: 'l-1', text: 'said after the sweep left', queuedAt: now }] })).status).toBe(200)
+  release()
+  expect((await sweep).status).toBe(200)
+  spy.mockRestore()
+  expect(await queue(listed.id)).toMatchObject({ vouched: true, total: 1, items: [{ id: 's-1' }] })
+  // Newer than the sweep: it stands. A thread the sweep left out and that said nothing since is emptied, as before.
+  expect(await queue(late.id)).toMatchObject({ vouched: true, total: 1, items: [{ id: 'l-1' }] })
+  const next = await hub('/hub/queues', 'PUT', { threads: [{ thread: listed.id, seq: 2, items: [] }] })
+  expect(next.status).toBe(200)
+  expect(await queue(late.id)).toMatchObject({ vouched: true, total: 0, items: [] })
 })
 
 test('a scheduled message keeps its delivery, and is refused when it comes due where it cannot be honoured', async () => {

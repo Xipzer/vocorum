@@ -1,6 +1,7 @@
-// Wide screens in the built PWA: no layout of their own. No Activity column, no Workspace column (it
-// floats over the chat: workspace-popover.browser.test.ts), and the Dashboard keeps its one layout,
-// grown with the window. Needs `pnpm build:web` and a Playwright Chromium.
+// Wide screens in the built PWA: no layout of their own and no wide mode. No Activity column, no
+// Workspace column (it floats over the chat: workspace-popover.browser.test.ts), and the Dashboard
+// keeps its one layout, grown with the window. What grows with the window is measured in
+// no-wide-mode.browser.test.ts. Needs `pnpm build:web` and a Playwright Chromium.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -58,11 +59,12 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('from 2400px the conversation keeps its own layout: docked panels grow, text runs the lane, no extra columns', async () => {
+test.skipIf(!ready)('at 2560px the conversation keeps its own layout: no wide mode, text runs the lane, no extra columns', async () => {
   const p = await open(2560, 1440)
   try {
     await visit(p, `${origin}/#/c/${ask.id}`)
     await p.locator('.composer textarea').waitFor()
+    expect(await p.locator('.wide-screen').count()).toBe(0)
     expect(await p.locator('.chat-header').getByRole('button', { name: 'Activity', exact: true }).count()).toBe(0)
     expect(await p.getByRole('complementary', { name: 'Workspace' }).count()).toBe(0)
     expect(await p.locator('.message > .message-body').first().evaluate((el) => getComputedStyle(el).maxWidth)).toBe('none')
@@ -87,7 +89,7 @@ test.skipIf(!ready)('at 3440px a session opens with no column beside it, even wi
   }
 }, 60_000)
 
-test.skipIf(!ready)('below 2400px the Dashboard keeps its rows', async () => {
+test.skipIf(!ready)('at 1280px the Dashboard keeps its rows', async () => {
   const p = await open(1280, 800)
   try {
     await visit(p, `${origin}/#/c/${ask.id}`)

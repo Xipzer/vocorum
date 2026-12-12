@@ -7,7 +7,6 @@
 // keeps what the hub says, so a role taken away on the hub is never handed back
 // by the next import. What differs is counted for the report.
 
-import fs from 'node:fs'
 import type http from 'node:http'
 import path from 'node:path'
 import { generateSnowflake } from 'discord-digital-twin/src'
@@ -16,7 +15,7 @@ import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
 import type { Hub } from './hub.ts'
-import { imageType } from './settings.ts'
+import { imageType, writeImage } from './settings.ts'
 
 const FORUMS = new Set([15, 16])
 const WELCOME_TTL_MS = 24 * 3600_000
@@ -172,8 +171,7 @@ export class Community {
     if (!this.hub.guildIds.has(guildId)) throw new HttpError(404, 'Unknown guild')
     if (!ID.test(id) || !/^\w{1,64}$/.test(name)) throw new HttpError(400, 'Bad emoji')
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, GIF or WebP image')
-    fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(this.emojiFile(id), data, { mode: 0o600 })
+    writeImage(this.emojiFile(id), data)
     await this.db.execute({ sql: 'INSERT INTO guild_emoji (id, guild_id, name, animated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, animated = excluded.animated', args: [id, guildId, name, animated ? 1 : 0] })
     return { id, name }
   }

@@ -114,6 +114,49 @@ test('the hub calls a job stalled when nothing came for stale_after_s, and runni
   await put(thread.id, 'copy', { state: 'done' })
 })
 
+test('a job that sets no stale_after_s is called stalled after three of its longest recent gaps, from 10 s up to 120 s', async () => {
+  const thread = await session('pace')
+  // The hub's clock moves only when the test says, so the gaps between reports are exact.
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+  try {
+    const state = async (id: string) => (await jobs(thread.id)).find((j) => j.id === id)!.state
+    // Reports the job's PUTs `gaps` seconds apart, then says when it is first called stalled.
+    const stalledAfter = async (id: string, gaps: number[], first: Record<string, unknown> = {}) => {
+      expect((await put(thread.id, id, { label: id, value: 0, ...first })).status).toBe(200)
+      for (const [i, gap] of gaps.entries()) {
+        vi.setSystemTime(Date.now() + gap * 1000)
+        expect((await put(thread.id, id, { value: i + 1 })).status).toBe(200)
+      }
+      const last = Date.now()
+      let s = 1
+      for (; s <= 400; s++) {
+        await t.hub.jobs.sweep(last + s * 1000)
+        if ((await state(id)) === 'stalled') break
+      }
+      return s
+    }
+    // 3 x 2 s is under the floor of 10 s.
+    expect(await stalledAfter('every-2s', [2, 2, 2, 2, 2, 2])).toBe(10)
+    expect(await stalledAfter('every-30s', [30, 30, 30])).toBe(90)
+    // Uneven: the longest recent gap counts, not the last.
+    expect(await stalledAfter('uneven', [2, 20, 2])).toBe(60)
+    // A gap older than the last five no longer counts.
+    expect(await stalledAfter('settled', [30, 4, 4, 4, 4, 4])).toBe(12)
+    expect(await stalledAfter('slow', [60, 60])).toBe(120)
+    expect(await stalledAfter('single', [])).toBe(120)
+    expect(await stalledAfter('explicit', [2, 2, 2], { stale_after_s: 300 })).toBe(300)
+    expect((await jobs(thread.id)).find((j) => j.id === 'every-2s')!.stale_after_s).toBe(120)
+
+    // A stalled job that reports again is running again.
+    vi.setSystemTime(Date.now() + 15_000)
+    expect(((await (await put(thread.id, 'every-2s', { value: 9 })).json()) as { job: Job }).job.state).toBe('running')
+    expect(await state('every-2s')).toBe('running')
+    for (const id of ['every-2s', 'every-30s', 'uneven', 'settled', 'slow', 'single', 'explicit']) await put(thread.id, id, { state: 'done' })
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('a job outlives a hub restart, and the wait for its next word starts then', async () => {
   const thread = await session('restart')
   const { job } = (await (await put(thread.id, 'train', { label: 'Training', value: 3, max: 9, stale_after_s: 10 })).json()) as { job: Job }

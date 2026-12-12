@@ -1,19 +1,10 @@
 /* ===== Review pass. Last in the file on purpose:
    these settle conflicts with earlier blocks. ===== */
 @media (min-width: 768px) {
-  /* One 49px header row (border included, Discord's) across list, chat and side panel; one surface. */
-  .side-title,
-  .panel-head {
-    height: var(--header);
-  }
-  /* What starts at the top of the screen keeps the room of an iPad's status bar above what it
-     shows (0 on a computer): the chat's header is its row under that room, which its own padding
-     keeps (04-chat-header.css), and a panel that is a column of the app keeps it as the list
-     does (.side-main). Given the flat 49px too, the header ended under the clock with its title
-     pushed out of it and the messages showing beneath, while the list's title ended lower. */
-  .chat-header {
-    height: calc(var(--header) + env(safe-area-inset-top));
-  }
+  /* A panel that is a column of the app keeps the room of an iPad's status bar above what it
+     shows (0 on a computer), as the list does (.side-main) and the chat's header does in its own
+     height (04-chat-header.css). The header rows' heights are with their components: the chat's
+     in 04-chat-header.css, a panel's in 15-side-panels.css, the list's title in 22-desktop-frame.css. */
   .app > .side-panel:not(.popout, .members-panel) {
     padding-top: env(safe-area-inset-top);
   }
@@ -207,6 +198,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 @media (hover: hover) {
   .side-title:hover .side-title-pill {
@@ -231,6 +223,7 @@ html[data-side-collapsed='true'][data-rail-collapsed='true'] .chat {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The gear on a channel row: shown on hover or when selected, like Discord's. */

@@ -64,5 +64,12 @@ export function authorColor(state: HubState, channel: Channel | undefined, userI
 export const messageAuthorColor = (state: HubState | null | undefined, channel: Channel | undefined, author: { id: string; bot?: boolean }) =>
   state ? authorColor(state, channel, author.id, author.bot ? machineOf(state, channel) : null) : undefined
 
+/** Who owns the server a channel is in (Discord's crown in its member list); no one in a direct message. */
+export function ownerOf(state: HubState, channel: Channel | undefined): string | undefined {
+  if (!channel || isDm(channel)) return undefined
+  const id = guildOf(state, channel)
+  return state.guilds?.find((g) => g.id === id)?.owner_id
+}
+
 /** Whether `other` is in the same place as `channel`: the same server, or the direct messages. */
 export const sameGuild = (state: HubState, channel: Channel | undefined, other: Channel) => !channel || guildOf(state, channel) === guildOf(state, other)

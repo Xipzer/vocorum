@@ -1,0 +1,296 @@
+// A person's message to an agent is an obligation the agent's bot acknowledges (docs/delivery.md),
+// not a frame written into a socket that may be dead. Raw gateway sockets here, so a socket can
+// die right after the hub wrote to it, before the bot read a byte.
+import os from 'node:os'
+import path from 'node:path'
+import { ChannelType } from 'discord.js'
+import WebSocket from 'ws'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { Hub } from '../src/hub.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub, waitFor } from './helpers.ts'
+
+type Frame = { op: number; t?: string; s?: number; d?: Record<string, any> }
+type Inbox = { state: string; machine: string; at: number; revision: number; reason?: string }
+type Ack = { messageId?: unknown; threadId?: unknown; sessionId?: unknown; revision?: unknown; outcome?: unknown; reason?: unknown }
+
+const V1 = 'fixture-v1', OLD = 'fixture-old', OTHER = 'fixture-other'
+let t: Awaited<ReturnType<typeof startTestHub>>
+let owner: TestDevice, reader: TestDevice
+const credentials: Record<string, string> = {}
+const channels: Record<string, string> = {}
+const sockets: WebSocket[] = []
+let ownerFrames: Frame[] = [], readerFrames: Frame[] = []
+
+// A bot connection as discord.js makes one: Identify, READY, then its hello on /hub/.
+async function connect(machine: string, features: string[] | null = ['delivery-v1']) {
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/gateway`)
+  sockets.push(ws)
+  const frames: Frame[] = []
+  // A dead bot reads nothing more, whatever reaches its socket.
+  let dead = false
+  ws.on('message', (raw) => !dead && frames.push(JSON.parse(String(raw))))
+  ws.on('error', () => {})
+  await waitFor(() => frames.some((f) => f.op === 10))
+  ws.send(JSON.stringify({ op: 2, d: { token: credentials[machine], intents: 1 | 512 | 32768, properties: { os: 'linux', browser: 'test', device: 'test' } } }))
+  await waitFor(() => frames.some((f) => f.t === 'READY'))
+  if (features) await waitFor(async () => (await hello(machine, features)).status === 200)
+  const creates = (id?: string) => frames.filter((f) => f.t === 'MESSAGE_CREATE' && (!id || f.d?.['id'] === id))
+  // The copies given with an obligation.
+  const owed = (id: string) => creates(id).filter((f) => f.d?.['obligation'])
+  const die = () => {
+    dead = true
+    ;(ws as unknown as { _socket: { pause(): void } })._socket.pause()
+  }
+  return { ws, frames, creates, owed, die }
+}
+const hub = (pathname: string, method: string, body: unknown, machine = V1) =>
+  fetch(`${t.hub.localUrl}${pathname}`, { method, headers: { authorization: `Bot ${credentials[machine]}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const hello = (machine: string, features: string[]) => hub('/hub/hello', 'POST', { features }, machine)
+const ack = (id: string, body: Ack, machine = V1) => hub(`/hub/delivery/${encodeURIComponent(id)}/ack`, 'POST', body, machine)
+const send = async (machine: string, content: string, device = owner) => {
+  const res = await device.fetch(`/client/channels/${channels[machine]}/messages`, { method: 'POST', json: { content } })
+  expect(res.status).toBe(200)
+  return (await res.json()) as { id: string; channel_id: string; inbox?: Inbox }
+}
+const history = async (machine: string, device = owner) => (await device.json(`/client/channels/${channels[machine]}/messages?limit=100`)).messages as Array<{ id: string; inbox?: Inbox }>
+const deliveries = (frames: Frame[], id: string) => frames.filter((f) => f.t === 'MESSAGE_DELIVERY' && f.d?.['id'] === id).map((f) => f.d!['inbox'] as Inbox)
+const events = (device: TestDevice, login: string) => {
+  const frames: Frame[] = []
+  const ws = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: device.origin, cookie: device.cookie!, 'tailscale-user-login': login } })
+  sockets.push(ws)
+  ws.on('message', (raw) => frames.push(JSON.parse(String(raw))))
+  return waitFor(() => frames.some((f) => f.t === 'HELLO')).then(() => frames)
+}
+const obligationOf = (frame: Frame | undefined) => frame?.d?.['obligation'] as { id: string; revision: number } | undefined
+const accepted = (message: { id: string; channel_id: string }, obligation: { revision: number }, extra: Ack = {}): Ack => ({ messageId: message.id, threadId: message.channel_id, sessionId: 'ses-1', revision: obligation.revision, outcome: 'accepted', ...extra })
+
+// A project channel under the machine's category, made by the machine's bot.
+async function project(machine: string) {
+  const api = (route: string, body: unknown) =>
+    fetch(`${t.hub.localUrl}/api/v10${route}`, { method: 'POST', headers: { authorization: `Bot ${credentials[machine]}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<{ id: string }>)
+  const category = await api(`/guilds/${t.config.guildId}/channels`, { name: `Kimaki ${machine}`, type: ChannelType.GuildCategory })
+  channels[machine] = (await api(`/guilds/${t.config.guildId}/channels`, { name: `${machine}-project`, type: ChannelType.GuildText, parent_id: category.id })).id
+}
+
+beforeAll(async () => {
+  vi.stubEnv('VOCORUM_KIMAKI_DIRS', path.join(os.tmpdir(), 'no-workspace-peers-fixture'))
+  vi.stubEnv('VOCORUM_SYSTEMCTL', '/bin/false')
+  t = await startTestHub({ extensions: [] })
+  owner = await pairedDevice(t.hub)
+  const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
+  for (const machine of [V1, OLD, OTHER]) {
+    const minted = await t.hub.store.addBot(machine)
+    credentials[machine] = `${minted.clientId}:${minted.secret}`
+  }
+  await t.hub.reload()
+  reader = new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' })
+  await reader.pair(invite.code)
+  for (const machine of [V1, OLD, OTHER]) await project(machine)
+  ownerFrames = await events(owner, LOGIN)
+  readerFrames = await events(reader, 'reader@example.test')
+})
+
+afterAll(async () => {
+  try {
+    for (const ws of sockets) ws.terminate()
+    if (t) await t.cleanup()
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
+
+test('the app is told the hub keeps delivery state, and a bot that says delivery-v1 is answered with it', async () => {
+  expect((await owner.json('/client/state')).features).toContain('delivery-state')
+  const bot = await connect(V1, null)
+  const answer = (await (await hello(V1, ['delivery', 'delivery-v1'])).json()) as { features: string[] }
+  expect(answer.features).toContain('delivery-v1')
+  bot.ws.terminate()
+})
+
+test('a message written into a socket that died silently is given again at the next hello, with the same id and revision, and accepted once', async () => {
+  const first = await connect(V1)
+  // The bot stops reading: what the hub writes from now on never reaches it.
+  first.die()
+  const message = await send(V1, 'lost in a dead socket')
+  expect(message.inbox).toMatchObject({ state: 'committed', machine: V1, revision: 1 })
+  first.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  expect(first.creates(message.id)).toHaveLength(0)
+
+  const second = await connect(V1)
+  const given = await waitFor(() => second.creates(message.id)[0])
+  const obligation = obligationOf(given)!
+  expect(obligation).toEqual({ id: expect.any(String), revision: 1 })
+  expect(given.d).toMatchObject({ content: 'lost in a dead socket', channel_id: channels[V1] })
+  // A hello again on the same live connection gives nothing twice.
+  expect((await hello(V1, ['delivery-v1'])).status).toBe(200)
+  expect((await ack(obligation.id, accepted(message, obligation))).status).toBe(200)
+  expect(second.creates(message.id)).toHaveLength(1)
+  // Accepted: a later connection is not given it again.
+  second.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  const third = await connect(V1)
+  const marker = await send(V1, 'after the accepted one')
+  await waitFor(() => third.creates(marker.id)[0])
+  expect(third.creates(message.id)).toHaveLength(0)
+  third.ws.terminate()
+})
+
+test('the ack rules: the same ack again is fine, another outcome or a stale revision is refused, an unknown id is not found, a wrong message is a bad request', async () => {
+  const bot = await connect(V1)
+  const message = await send(V1, 'rules')
+  const obligation = obligationOf(await waitFor(() => bot.creates(message.id)[0]))!
+  const body = accepted(message, obligation)
+  expect((await ack(obligation.id, { ...body, messageId: '1234' })).status).toBe(400)
+  expect((await ack(obligation.id, { ...body, threadId: channels[OLD] })).status).toBe(400)
+  expect((await ack(obligation.id, { ...body, outcome: 'maybe' })).status).toBe(400)
+  expect((await ack(obligation.id, { ...body, revision: 'one' })).status).toBe(400)
+  expect((await ack('no-such-obligation', body)).status).toBe(404)
+  // Another machine's bot cannot answer for this one.
+  expect((await ack(obligation.id, body, OLD)).status).toBe(404)
+  expect((await ack(obligation.id, { ...body, revision: obligation.revision + 1 })).status).toBe(409)
+  expect((await ack(obligation.id, body)).status).toBe(200)
+  // The answer was lost and the bot says it again.
+  expect((await ack(obligation.id, body)).status).toBe(200)
+  expect((await ack(obligation.id, { ...body, outcome: 'undelivered', reason: 'changed my mind' })).status).toBe(409)
+  expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'accepted', revision: 1 })
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('the author sees committed then accepted, in the reply, the event and history; another reader of the channel sees the message and never its inbox', async () => {
+  const bot = await connect(V1)
+  const message = await send(V1, 'who sees what')
+  expect(message.inbox).toMatchObject({ state: 'committed', machine: V1, revision: 1, at: expect.any(Number) })
+  const created = (frames: Frame[], id: string) => waitFor(() => frames.find(f => f.t === 'MESSAGE_CREATE' && f.d?.['id'] === id)?.d)
+  expect((await created(ownerFrames, message.id))['inbox']).toEqual(message.inbox)
+  expect(await created(readerFrames, message.id)).not.toHaveProperty('inbox')
+  await waitFor(() => deliveries(ownerFrames, message.id).length)
+  expect(deliveries(ownerFrames, message.id)[0]).toMatchObject({ state: 'committed', revision: 1 })
+  const checkpoint = async (device: TestDevice) => (await device.json('/client/state')).history.versions[message.channel_id]
+  const [before, other] = await Promise.all([checkpoint(owner), checkpoint(reader)])
+  const obligation = obligationOf(await waitFor(() => bot.creates(message.id)[0]))!
+  expect((await ack(obligation.id, accepted(message, obligation))).status).toBe(200)
+  await waitFor(() => deliveries(ownerFrames, message.id).some((i) => i.state === 'accepted'))
+  expect(await checkpoint(owner)).toBe(before + 1)
+  expect(await checkpoint(reader)).toBe(other)
+  expect(ownerFrames.find((f) => f.t === 'MESSAGE_DELIVERY' && f.d?.['id'] === message.id)?.d).toMatchObject({ channel_id: channels[V1], id: message.id })
+  expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'accepted', machine: V1, revision: 1 })
+
+  // The other reader has the message, live and in history, with no inbox.
+  const read = (await history(V1, reader)).find((m) => m.id === message.id)
+  expect(read).toBeDefined()
+  expect(read).not.toHaveProperty('inbox')
+  expect(deliveries(readerFrames, message.id)).toHaveLength(0)
+  for (const f of [...readerFrames, ...ownerFrames]) if (f.t === 'MESSAGE_CREATE') expect(f.d).not.toHaveProperty('obligation')
+  // The reader's own message to the agent is the reader's: the owner never sees its inbox.
+  const theirs = await send(V1, 'from the reader', reader)
+  expect(theirs.inbox).toMatchObject({ state: 'committed' })
+  expect((await created(readerFrames, theirs.id))['inbox']).toEqual(theirs.inbox)
+  expect(await created(ownerFrames, theirs.id)).not.toHaveProperty('inbox')
+  await waitFor(() => deliveries(readerFrames, theirs.id).length)
+  expect((await history(V1)).find((m) => m.id === theirs.id)).not.toHaveProperty('inbox')
+  expect(deliveries(ownerFrames, theirs.id)).toHaveLength(0)
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('a lost ack and a hello again leave one durable state for the author: accepted once', async () => {
+  const bot = await connect(V1)
+  const message = await send(V1, 'ack lost on the way back')
+  const obligation = obligationOf(await waitFor(() => bot.creates(message.id)[0]))!
+  expect((await ack(obligation.id, accepted(message, obligation))).status).toBe(200)
+  // The bot never saw that 200: it reconnects, says hello and sends its saved receipt again.
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+  const again = await connect(V1)
+  expect((await ack(obligation.id, accepted(message, obligation))).status).toBe(200)
+  await waitFor(() => deliveries(ownerFrames, message.id).some((i) => i.state === 'accepted'))
+  expect(again.creates(message.id)).toHaveLength(0)
+  expect(deliveries(ownerFrames, message.id).map((i) => i.state)).toEqual(['committed', 'accepted'])
+  const rows = (await history(V1)).filter((m) => m.id === message.id)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.inbox).toMatchObject({ state: 'accepted', revision: 1 })
+  again.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('an explicit refusal is failed, with its reason cleaned and any secret in it masked', async () => {
+  const bot = await connect(V1)
+  const message = await send(V1, 'refused please')
+  const obligation = obligationOf(await waitFor(() => bot.creates(message.id)[0]))!
+  const secret = `sk-${'q1w2e3r4'.repeat(4)}`
+  const reason = `No session.\n\u0007Key ${secret} rejected ${'x'.repeat(400)}`
+  expect((await ack(obligation.id, { ...accepted(message, obligation), sessionId: null, outcome: 'undelivered', reason })).status).toBe(200)
+  const failed = await waitFor(() => deliveries(ownerFrames, message.id).find((i) => i.state === 'failed'))
+  for (const inbox of [failed, (await history(V1)).find((m) => m.id === message.id)!.inbox!]) {
+    expect(inbox.state).toBe('failed')
+    expect(inbox.reason).toMatch(/^No session\. Key /)
+    expect(inbox.reason).not.toContain(secret)
+    expect(inbox.reason).not.toMatch(/[\x00-\x1f]/)
+    expect([...inbox.reason!].length).toBeLessThanOrEqual(200)
+  }
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('a fenced replacement is a new revision of the same obligation: the old revision is refused and changes nothing; a retry keeps both', async () => {
+  const bot = await connect(V1)
+  const other = await connect(OTHER)
+  const message = await send(V1, 'moved to another machine')
+  const first = obligationOf(await waitFor(() => bot.creates(message.id)[0]))!
+  await t.hub.inbox.reassign(message.id, OTHER)
+  // The other machine's bot had the message as everyone in the server does, without an obligation.
+  expect(other.owed(message.id)).toHaveLength(0)
+  const moved = obligationOf(await waitFor(() => other.owed(message.id)[0]))!
+  expect(moved).toEqual({ id: first.id, revision: first.revision + 1 })
+  await waitFor(() => deliveries(ownerFrames, message.id).some((i) => i.revision === 2))
+  expect(deliveries(ownerFrames, message.id).at(-1)).toMatchObject({ state: 'committed', machine: OTHER, revision: 2 })
+  // The first machine answers late, with the old revision: refused, and nothing moves.
+  expect((await ack(first.id, accepted(message, first), V1)).status).toBe(404)
+  expect((await ack(first.id, accepted(message, first), OTHER)).status).toBe(409)
+  expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'committed', machine: OTHER, revision: 2 })
+  // A retry of the new revision after a reconnect keeps id and revision.
+  other.ws.terminate()
+  await waitFor(() => t.hub.twin.connectedGatewayTokens().size === 1)
+  const back = await connect(OTHER)
+  expect(obligationOf(await waitFor(() => back.owed(message.id)[0]))).toEqual(moved)
+  expect((await ack(moved.id, accepted(message, moved), OTHER)).status).toBe(200)
+  expect((await ack(first.id, { ...accepted(message, first), outcome: 'undelivered', reason: 'late' }, OTHER)).status).toBe(409)
+  expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'accepted', machine: OTHER, revision: 2 })
+  bot.ws.terminate()
+  back.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('a bot without delivery-v1 works as before: no obligation, no inbox anywhere', async () => {
+  const bot = await connect(OLD, ['delivery'])
+  const message = await send(OLD, 'to an older bot')
+  expect(message).not.toHaveProperty('inbox')
+  const given = await waitFor(() => bot.creates(message.id)[0])
+  expect(given.d).not.toHaveProperty('obligation')
+  expect((await history(OLD)).find((m) => m.id === message.id)).not.toHaveProperty('inbox')
+  await waitFor(() => ownerFrames.some((f) => f.t === 'MESSAGE_CREATE' && f.d?.['id'] === message.id))
+  expect(deliveries(ownerFrames, message.id)).toHaveLength(0)
+  bot.ws.terminate()
+  await waitFor(() => !t.hub.twin.connectedGatewayTokens().size)
+})
+
+test('the hub restarts between the commit and the ack: the obligation survives and is given again', async () => {
+  // Written while the bot is away; the hub stops before anyone acknowledged it.
+  const message = await send(V1, 'across a restart')
+  const before = (await history(V1)).find((m) => m.id === message.id)!.inbox!
+  await t.hub.stop()
+  t.hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir: path.join(t.paths.root, 'web'), extensions: [] })
+  await t.hub.start()
+  owner = Object.assign(new TestDevice(t.hub), { cookie: owner.cookie })
+  const bot = await connect(V1)
+  const given = await waitFor(() => bot.creates(message.id)[0])
+  const obligation = obligationOf(given)!
+  expect(obligation.revision).toBe(before.revision)
+  expect(bot.creates(message.id)).toHaveLength(1)
+  expect((await ack(obligation.id, accepted(message, obligation))).status).toBe(200)
+  expect((await history(V1)).find((m) => m.id === message.id)?.inbox).toMatchObject({ state: 'accepted', revision: before.revision })
+  bot.ws.terminate()
+})

@@ -117,6 +117,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .settings-nav-item {
   display: flex;
@@ -305,8 +306,14 @@
 .settings-layer.dialog {
   position: relative;
   inset: auto;
-  width: min(1400px, calc(100vw - 80px));
-  height: min(912px, calc(100vh - 80px));
+  /* 1400x912 up to a 2400px window, then it grows with the window (1617x1001 at 2574px, 2400x1320
+     at 3200px, 3200x1646 at 3840px), always 40px clear of the window's edges. Every page stays one
+     centred column of the reading width, as Discord caps and centres its settings. Its height is
+     bounded by the scrim's (the window less the title bar's room, given back): where the app's
+     keyboard lies over the page the scrim ends at the keyboard (keyboard.ts), and the card is then
+     as tall as a window the keyboard made shorter would have it. */
+  width: min(max(1400px, 1400px + (100vw - 2400px) * 1.25), 100vw - 80px);
+  height: min(max(912px, 912px + (100vw - 2400px) * 0.51), 100% + var(--window-top, 0px) - 80px);
   border: 1px solid var(--float-line, var(--line-card));
   border-radius: var(--r-float);
   overflow: hidden;
@@ -1019,6 +1026,7 @@ select.settings-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .settings-channel.category .settings-label {
   font: 500 14px/18px var(--font);
@@ -1206,6 +1214,7 @@ select.settings-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .settings-phone-list {
   flex: 1;
@@ -1233,7 +1242,7 @@ select.settings-input {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--sheet-row-h);
   padding: 0 12px 0 16px;
   font: 500 16px/22px var(--font);
   color: var(--text);
@@ -1473,6 +1482,7 @@ select.settings-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 @media (hover: hover) {
   .settings-target:hover {
@@ -1603,16 +1613,6 @@ select.settings-input {
 .request-outcome {
   margin-top: 8px;
   color: var(--text);
-}
-
-/* 2400px and up. The user dialog grows with the window: from the 1400x912 it has up to 2399px
-   (no jump at the breakpoint) to 2400x1320 at 3200px. Every page stays one centred column of
-   the reading width, as Discord caps and centres its settings. */
-@media (min-width: 2400px) {
-  .settings-layer.dialog {
-    width: min(2400px, 1400px + (100vw - 2400px) * 1.25, 100vw - 80px);
-    height: min(1320px, 912px + (100vw - 2400px) * 0.51, 100vh - 80px);
-  }
 }
 
 /* Discord's marked slider: labels above, a tick per mark, a 4px track filled up to a 16px

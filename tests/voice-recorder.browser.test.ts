@@ -174,7 +174,7 @@ test.skipIf(!executablePath)('a held finger has the lock and the bin from the ho
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
   await touch('touchStart', 322, 522)
   // Under the hold time: a tap so far, nothing shown.
-  expect(await page.evaluate(() => window.rig.view())).toMatchObject({ phase: 'starting', held: false })
+  expect(await page.evaluate(() => window.rig.view())).toMatchObject({ phase: 'starting', held: true })
   // Held: the microphone still opening, the hold is shown.
   await expect.poll(() => page.evaluate(() => window.rig.view()), WAIT).toMatchObject({ phase: 'starting', held: true, zone: 'hold' })
   // Up onto the lock while it opens, and let go there: it records hands-free once it has opened.

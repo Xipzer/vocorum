@@ -50,7 +50,8 @@ for (const size of [{ width: 1376, height: 1032 }, { width: 834, height: 1210 }]
     expect(await sheet.getByRole('menuitem', { name: 'Threads' }).count()).toBe(1)
     await p.keyboard.press('Escape')
     await expect.poll(() => p.locator('.sheet-layer').count()).toBe(0)
-    // A thread's row.
+    // A thread's row. Read and idle, it is behind #kimaki's "N older" (LIST-009): unfolded first.
+    await p.locator('.sidebar .channel.older[aria-label*="#kimaki"]').tap()
     await hold(p, cdp, `.sidebar [data-nav="${thread}"]`)
     expect(await card(p)).toEqual(shape)
     expect(await sheet.locator('.sheet-title').innerText()).toBe('Live deal board')

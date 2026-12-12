@@ -1,19 +1,14 @@
 /* Desktop, as Discord: the rail sits on the base; the list and the chat form one
-   framed workspace (1px rule on top and left, 12px top-left corner) with a 1px
+   framed workspace (1px rule on top and left, 12px top-left corner: --list-panel-r) with a 1px
    rule between them; one header row; composer and user panel float, both 12px. */
 @media (min-width: 768px) {
   .sidebar {
     border-right: 0;
   }
   .sidebar .rail {
-    border-right: 0;
     padding-top: 8px;
   }
-  .side-main {
-    border-top: 1px solid var(--frame-line, var(--line-strong));
-    border-left: 1px solid var(--frame-line, var(--line-strong));
-    border-top-left-radius: var(--r-control);
-  }
+  /* The list's own edge is the panel's (02-rail-sidebar.css); with no rail beside it, none at the left. */
   .sidebar:not(.with-rail) .side-main {
     border-left: 0;
     border-top-left-radius: 0;
@@ -22,8 +17,8 @@
     border-top: 1px solid var(--frame-line, var(--line-strong));
   }
   html[data-side-collapsed='true'] .chat {
-    border-left: 1px solid var(--frame-line, var(--line-strong));
-    border-top-left-radius: var(--r-control);
+    border-left: 1px solid var(--list-panel-line);
+    border-top-left-radius: var(--list-panel-r);
   }
   html[data-side-collapsed='true'] .side-main {
     border: 0;
@@ -36,7 +31,9 @@
     padding: 0 8px 8px;
     gap: 8px;
   }
+  /* The list's title is the header row of its column: the same height as the chat's and a panel's. */
   .side-title {
+    height: var(--header);
     margin: 0 -8px;
     padding: 0 16px;
     border-bottom: 1px solid var(--line);

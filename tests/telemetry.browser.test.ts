@@ -1,0 +1,224 @@
+// Interaction telemetry in a real page (web/src/telemetry.ts to src/telemetry.ts): with recording on,
+// what the owner does on a desktop and on a phone reaches his hub as kinds of view, named controls,
+// taps, swipes and counts of keys, never the words he typed or which thread he was in; and turning it
+// off on the hub stops the page at once.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { chromium, type Browser, type Page } from 'playwright-core'
+import { LOGIN, pairedDevice, visit, waitFor, type TestDevice } from './helpers.ts'
+import type { Hub } from '../src/hub.ts'
+import type { TelemetryBatch, TelemetryEvent } from '../src/telemetry.ts'
+import { composerScene } from './composer-insets.ts'
+
+const webDir = path.resolve(import.meta.dirname, '../web/dist')
+const cache = path.join(os.homedir(), '.cache/ms-playwright')
+const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).filter((s) => /^chromium-\d+$/.test(s)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9))).map((s) => path.join(cache, s, 'chrome-linux64/chrome')).find((p) => fs.existsSync(p)) : undefined)
+const ready = Boolean(executablePath && fs.existsSync(path.join(webDir, 'index.html')))
+
+let scene: Awaited<ReturnType<typeof composerScene>>
+let hub: Hub
+let owner: TestDevice
+let browser: Browser
+
+beforeAll(async () => {
+  if (!ready) return
+  scene = await composerScene(webDir)
+  hub = scene.hub
+  owner = await pairedDevice(hub, 'chromium')
+  browser = await chromium.launch({ executablePath })
+}, 120_000)
+
+afterAll(async () => {
+  if (!ready) return
+  await browser?.close()
+  await scene?.stop()
+})
+
+async function open(size: 'desktop' | 'phone', channel: string): Promise<Page> {
+  const phone = size === 'phone'
+  const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone && { isMobile: true, hasTouch: true }), serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const origin = `http://localhost:${hub.port}`
+  const split = owner.cookie!.indexOf('=')
+  await context.addCookies([{ name: owner.cookie!.slice(0, split), value: owner.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  await visit(page, `${origin}/#/c/${channel}`)
+  await page.locator('.composer textarea').waitFor()
+  return page
+}
+
+const dir = () => path.join(hub.options.paths.root, 'telemetry')
+const raw = () => (fs.existsSync(dir()) ? fs.readdirSync(dir(), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.jsonl')).map((f) => fs.readFileSync(path.join(dir(), f), 'utf8')).join('') : '')
+const events = (): TelemetryEvent[] => raw().split('\n').filter(Boolean).flatMap((line) => (JSON.parse(line) as TelemetryBatch).events)
+// The page sends when it goes to the back; the test says so instead of waiting ten seconds.
+const sendNow = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
+
+test.skipIf(!ready)('nothing is recorded or marked until the owner turns it on', async () => {
+  const p = await open('desktop', scene.plain)
+  try {
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await p.waitForTimeout(500)
+    expect(await p.evaluate(() => document.documentElement.dataset['recording'] ?? null)).toBeNull()
+    expect(raw()).toBe('')
+  } finally {
+    await p.context().close()
+  }
+})
+
+test.skipIf(!ready)('a desktop and a phone: views by kind, named controls, taps, a swipe and key counts reach the hub, never the words', async () => {
+  await hub.telemetry.set(true)
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await p.locator('.composer textarea').click()
+    await p.keyboard.type('Hello there, a secret plan')
+    await p.waitForTimeout(1200)
+    await p.evaluate((id) => void (location.hash = `#/c/${id}`), scene.busy)
+    await p.locator('.composer .inline-ways').waitFor()
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'view' && e.v === 'thread'))
+  } finally {
+    await p.context().close()
+  }
+  const desktop = events()
+  expect(desktop.find((e) => e.k === 'view')?.v).toBe('channel')
+  const tap = desktop.find((e) => e.k === 'tap')!
+  expect(tap.n).toMatch(/textarea/)
+  expect(tap.x).toBeGreaterThan(0)
+  expect(tap.x).toBeLessThan(1)
+  expect(desktop.find((e) => e.k === 'focus')?.n).toMatch(/textarea/)
+  expect(desktop.find((e) => e.k === 'keys')).toMatchObject({ c: 'Hello there, a secret plan'.length })
+
+  const phone = await open('phone', scene.plain)
+  try {
+    await waitFor(() => phone.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    // A finger across the chat, left to right.
+    await phone.evaluate(() => {
+      const fire = (type: string, x: number, t: number) => document.querySelector('.composer')!.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: 400, bubbles: true }))
+      fire('pointerdown', 40, 0)
+      fire('pointermove', 140, 50)
+      fire('pointerup', 260, 120)
+    })
+    await sendNow(phone)
+    await waitFor(() => events().some((e) => e.k === 'swipe'))
+  } finally {
+    await phone.context().close()
+  }
+  expect(events().find((e) => e.k === 'swipe')).toMatchObject({ s: 'right', dx: 220, v: 'channel' })
+  // Nothing he typed, no thread name, no id of a channel or thread.
+  expect(raw()).not.toMatch(/Hello|secret plan|Speed up cold start|sample-project/)
+  expect(raw()).not.toContain(scene.plain)
+  expect(raw()).not.toContain(scene.busy)
+  const batches = raw().split('\n').filter(Boolean).map((line) => JSON.parse(line) as TelemetryBatch)
+  expect(batches.map((b) => b.size)).toEqual(expect.arrayContaining([[1440, 900], [390, 844]]))
+}, 90_000)
+
+// The stall log's picture of what the page holds (perf.ts scene, for laying GPU memory measured from
+// outside beside what was on screen): counts and sizes, never which chat.
+test.skipIf(!ready)('the page says what it holds: rows, pictures by decoded and by drawn size, the kind of view', async () => {
+  const p = await open('desktop', scene.busy)
+  try {
+    await p.locator('.message').first().waitFor()
+    // A picture far larger than it is drawn: 400x300 decoded, drawn at 40x30.
+    await p.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 400; canvas.height = 300
+      const img = new Image()
+      img.src = canvas.toDataURL()
+      img.style.cssText = 'width:40px;height:30px;position:fixed;left:0;top:0'
+      document.body.append(img)
+      await img.decode()
+    })
+    const s = await p.evaluate(() => (window as unknown as { perfLog(): { scene: Record<string, number | string> } }).perfLog().scene)
+    expect(s).toMatchObject({ view: 'chat', w: 1440, h: 900, canvases: 0, videos: 0 })
+    expect(s['rows']).toBeGreaterThan(0)
+    expect(s['nodes']).toBeGreaterThan(100)
+    expect(s['imgsOver2x']).toBeGreaterThanOrEqual(1)
+    expect(Number(s['imgsDecodedMB'])).toBeGreaterThanOrEqual(0.4)
+    expect(Number(s['imgsShownMB'])).toBeLessThan(Number(s['imgsDecodedMB']))
+    expect(JSON.stringify(s)).not.toContain(scene.busy)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('erased on the hub, an open page drops what it had waiting and goes on recording', async () => {
+  await hub.telemetry.set(true)
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await sendNow(p)
+    await waitFor(() => raw().length > 0)
+    // Something he does waits on the page, unsent, when he erases from another device.
+    await p.locator('.composer textarea').click()
+    await hub.telemetry.erase()
+    await p.waitForTimeout(500)
+    await sendNow(p)
+    await p.waitForTimeout(800)
+    expect(raw()).toBe('')
+    // What he does after the erase is recorded again.
+    await p.locator('.composer textarea').click()
+    await p.waitForTimeout(100)
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'tap'))
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('turned off on the hub, an open page stops at once', async () => {
+  await hub.telemetry.set(true)
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await sendNow(p)
+    await p.waitForTimeout(300)
+    const before = raw().length
+    await hub.telemetry.set(false)
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === undefined))
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await p.waitForTimeout(500)
+    expect(raw().length).toBe(before)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+// A scroll is recorded only when it is his: one his wheel or finger began on that list, not one the
+// page made itself after something else he did (a list kept at its end when he taps the box). Such
+// a scroll landing after an erase was taken for something he did that the erase had missed.
+test.skipIf(!ready)('a scroll is recorded when he scrolls a list, not when the page moves it', async () => {
+  await hub.telemetry.set(true)
+  await hub.telemetry.erase()
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    const list = p.locator('.chat-history')
+    // The scene's channel is short: room to scroll, standing in for a long one.
+    await list.evaluate((el) => { const room = document.createElement('div'); room.style.height = '3000px'; el.prepend(room); el.scrollTop = el.scrollHeight })
+    await p.waitForTimeout(400)
+    // He taps the box; the page then moves the list by itself.
+    await p.locator('.composer textarea').click()
+    await list.evaluate((el) => { el.scrollTop = Math.max(0, el.scrollTop - 200) })
+    await p.waitForTimeout(400)
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight })
+    await p.waitForTimeout(400)
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'tap'))
+    expect(events().filter((e) => e.k === 'scroll')).toEqual([])
+    // His own wheel on the list is.
+    const box = (await list.boundingBox())!
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await p.mouse.wheel(0, -300)
+    await p.waitForTimeout(500)
+    await sendNow(p)
+    await waitFor(() => events().some((e) => e.k === 'scroll'))
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)

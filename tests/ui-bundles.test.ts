@@ -4,8 +4,9 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, expect, test } from 'vitest'
-import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
+import { cleanReason } from '../src/ui-bundles.ts'
+import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-ui-'))
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
@@ -20,6 +21,16 @@ function publish(seq: number, bytes: Buffer, { sign = true } = {}) {
   fs.writeFileSync(path.join(dir, 'manifests', `${seq}.json`), manifest)
   if (sign) fs.writeFileSync(path.join(dir, 'manifests', `${seq}.sig`), crypto.sign(null, Buffer.from(manifest), privateKey).toString('base64'))
   return { sha, manifest }
+}
+
+// Someone invited to the hub, who does not run it.
+async function memberDevice() {
+  const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
+  await t.hub.reload()
+  const member = new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' })
+  await member.pair(invite.code)
+  return member
 }
 
 beforeAll(async () => {
@@ -64,6 +75,53 @@ test('devices report what they run; a refusal is kept for the owner', async () =
   await owner.json('/client/ui/report', { method: 'POST', json: { seq: 3, status: 'refused', reason: 'signature does not match' } })
   const seen = await owner.json('/client/ui/reports')
   expect(seen.reports).toEqual([expect.objectContaining({ name: 'owner-laptop', seq: 3, status: 'refused', reason: 'signature does not match' })])
+})
+
+test('the shell reports a lost page and a memory warning; the reason is kept as plain words, 20 a device, for the owner alone', async () => {
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const phone = await pairedDevice(t.hub, 'phone')
+  for (const [status, reason] of [['page-lost', 'content process ended; reload 1'], ['page-recovered', 'reload 1 drew after 840 ms'], ['gave-up', 'content process ended; 2 reloads in 60 s did not load'], ['process-failed', 'gpu exited code -1073741819 crashed'], ['memory-warning', 'footprint 812 MB, available 140 MB']] as const) {
+    expect((await phone.fetch('/client/ui/report', { method: 'POST', json: { status, reason, seq: 9 } })).status, status).toBe(200)
+  }
+  let seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
+  expect(seen.map((r: { status: string }) => r.status)).toEqual(['page-lost', 'page-recovered', 'gave-up', 'process-failed', 'memory-warning'])
+  expect(seen[4]).toMatchObject({ seq: 9, reason: 'footprint 812 MB, available 140 MB' })
+  expect(warned.mock.calls.map((c) => c[0])).toContain('[ui] phone: memory-warning: footprint 812 MB, available 140 MB')
+
+  // A reason is a device's own text: no line break, markup or quote reaches the log or the owner, and it is short.
+  await phone.json('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 1 MB\n[ui] owner-laptop: refused <script>"x"</script> \u001b[31m' + 'y'.repeat(400) } })
+  seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
+  expect(seen.at(-1).reason).toBe(('footprint 1 MB ui owner-laptop: refused scriptxscript 31m' + 'y'.repeat(400)).slice(0, 200))
+  expect(warned.mock.calls.every((c) => !/[\n<>"\u001b]/.test(String(c[0])))).toBe(true)
+  expect(cleanReason('   ')).toBeNull()
+  expect(cleanReason(7)).toBeNull()
+
+  // One that waited on the device says how long ago it happened.
+  const before = Date.now()
+  await phone.json('/client/ui/report', { method: 'POST', json: { status: 'page-lost', reason: 'content process ended; reload 1', ago: 90 } })
+  const waited = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone').at(-1)
+  expect(waited.at).toBeGreaterThanOrEqual(before - 90_000)
+  expect(waited.at).toBeLessThanOrEqual(Date.now() - 90_000)
+
+  // The next `loaded` does not take the warning away; the 21st report takes the oldest.
+  for (let i = 0; i < 13; i++) await phone.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 100 + i } })
+  seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
+  expect(seen).toHaveLength(20)
+  expect(seen[0]).toMatchObject({ status: 'page-lost', reason: 'content process ended; reload 1' })
+  expect(seen.some((r: { status: string }) => r.status === 'memory-warning')).toBe(true)
+  await phone.json('/client/ui/report', { method: 'POST', json: { status: 'loaded', seq: 113 } })
+  seen = (await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'phone')
+  expect(seen).toHaveLength(20)
+  expect(seen[0].status).toBe('page-recovered')
+  expect(seen.at(-1)).toMatchObject({ status: 'loaded', seq: 113 })
+  // The owner's own device still has its one report from before.
+  expect((await owner.json('/client/ui/reports')).reports.filter((r: { name: string }) => r.name === 'owner-laptop')).toHaveLength(1)
+
+  // Someone who is not the hub's owner may report, and reads nothing.
+  const member = await memberDevice()
+  expect((await member.fetch('/client/ui/report', { method: 'POST', json: { status: 'memory-warning', reason: 'footprint 2 MB, available 3 MB' } })).status).toBe(200)
+  expect((await member.fetch('/client/ui/reports')).status).toBe(403)
+  warned.mockRestore()
 })
 
 test('a device without a session gets nothing', async () => {

@@ -56,6 +56,18 @@ test('a page in a window that is not shown still tells the app it loaded', async
   }
 })
 
+test('a page tells the app it loaded only once its own tree has committed', async () => {
+  const { onceMounted, uiMounted } = await import('../web/src/fresh.ts')
+  // The splash in index.html is in #root before any script runs: it is not the app.
+  let told = 0
+  onceMounted(() => told++, (fn) => fn())
+  await new Promise((r) => setTimeout(r, 20))
+  expect(told).toBe(0)
+  uiMounted()
+  await new Promise((r) => setTimeout(r, 0))
+  expect(told).toBe(1)
+})
+
 test('a page moves to a newer build only when that costs the person nothing', async () => {
   const { entryOf, mayReload } = await import('../web/src/fresh.ts')
   expect(entryOf('<head><script src="/theme.js"></script><script type="module" crossorigin src="/assets/index-AbC123.js"></script></head>')).toBe('/assets/index-AbC123.js')
@@ -102,4 +114,23 @@ test("a message head shows its time as Discord's does: the time today, Yesterday
   expect(headTime(at(before), now)).toBe(`${shortDate(before)} ${clock(at(before))}`)
   // Across a month and a year.
   expect(headTime(at(new Date(2026, 11, 31, 23, 0)), new Date(2027, 0, 1, 1, 0))).toMatch(/^Yesterday at /)
+})
+
+test("a message's links: from its words and its components, named by their words or their preview, never from code", async () => {
+  const { linksOf } = await import('../web/src/text.ts')
+  const base = { content: '', embeds: [], components: [] }
+  expect(linksOf({ ...base, content: 'See https://example.com/a, then <https://example.com/b> and [the **docs**](https://example.com/c). Again https://example.com/a' })).toEqual([
+    { url: 'https://example.com/a' },
+    { url: 'https://example.com/b' },
+    { url: 'https://example.com/c', title: 'the docs' },
+  ])
+  // An address written as code is not a link.
+  expect(linksOf({ ...base, content: 'Run `curl http://127.0.0.1:8080/app/` or\n```\nhttp://localhost:3000\n```\nthen open https://example.com/live' })).toEqual([{ url: 'https://example.com/live' }])
+  // An agent's message keeps its words in components.
+  expect(linksOf({ ...base, components: [{ type: 17, components: [{ type: 10, content: 'Report: https://example.com/report' }] }] } as never)).toEqual([{ url: 'https://example.com/report' }])
+  // Its preview lends the title and the picture; an embed's own address counts when the words have none.
+  expect(linksOf({ ...base, content: 'https://example.com/post', embeds: [{ url: 'https://example.com/post', title: 'A post', thumbnail: { url: 'https://example.com/t.png', proxy_url: '/attachments/1/2/t.png?hm=x' } }, { url: 'https://example.com/other', title: 'Other' }] })).toEqual([
+    { url: 'https://example.com/post', title: 'A post', picture: '/attachments/1/2/t.png?hm=x' },
+    { url: 'https://example.com/other', title: 'Other' },
+  ])
 })

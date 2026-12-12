@@ -43,11 +43,6 @@
   transform: translateY(var(--attach-down));
   will-change: transform;
 }
-.attach-sheet.held,
-.attach-sheet.held .attach-bar,
-.attach-sheet.held::after {
-  transition: none;
-}
 /* Going, on the sheets' way out. */
 .attach-sheet.leaving {
   --attach-move: var(--sheet-out);
@@ -274,6 +269,10 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   --attach-down: inherit;
   translate: -50% calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
   transition: translate var(--attach-move) var(--attach-ease);
+  /* A layer of its own from the start, moved in the same frames as the drawer's: when the photos
+     arrive the grid becomes a scroller over which WebKit then had to lift the bar, and it was gone
+     for a few frames meanwhile (his recording, item 69). */
+  will-change: translate;
   width: max-content;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
 }
@@ -287,6 +286,15 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   pointer-events: none;
   translate: 0 calc(-1 * min(var(--attach-down), var(--attach-limit, 0px)));
   transition: translate var(--attach-move) var(--attach-ease);
+}
+/* While a finger holds the drawer it follows with no easing, and so do the bar and the shade, which
+   stand up by as much as it stands down: eased, they lagged behind it, carried up with the drawer
+   drawn up and pushed off the screen with it drawn down, then sliding back (his recording, item 69).
+   After their own rules, which would otherwise win. */
+.attach-sheet.held,
+.attach-sheet.held .attach-bar,
+.attach-sheet.held::after {
+  transition: none;
 }
 
 /* The emoji picker opened from the box (EmojiDrawer), as Discord's iPhone one: in the keyboard's
@@ -377,16 +385,6 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
   display: none;
 }
 
-/* A photo held in the grid: its sheet's picture (AttachSheet), whole, its corners the sheet's. */
-.attach-held {
-  display: block;
-  width: 100%;
-  max-height: 42vh;
-  object-fit: contain;
-  border-radius: 12px;
-  -webkit-touch-callout: none;
-  user-select: none;
-}
 
 /* A touch tablet (an iPad), as Discord's: the drawer from the screen's left edge to its right, under
    the channel list as well (--attach-reach: where the chat's column starts). */

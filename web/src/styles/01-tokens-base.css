@@ -41,6 +41,8 @@
   /* State fills: white overlays, so they read the same on any surface (Discord's steps). */
   --fill-hover: rgb(255 255 255 / 0.06);
   --fill-selected: rgb(255 255 255 / 0.1);
+  /* A row picked for a bulk action (messages, threads): the accent, faint. */
+  --fill-picked: rgb(var(--accent-rgb) / 0.1);
   --fill-press: rgb(255 255 255 / 0.13);
   --fill-control-hover: rgb(255 255 255 / 0.1);
   --fill-control-press: rgb(255 255 255 / 0.16);
@@ -80,6 +82,8 @@
      than the ground, with a hairline on its top and left and a round top-left corner. */
   --list-panel: var(--bg-2);
   --list-panel-line: var(--line-card);
+  /* The list panel's top-left corner: 12 on Discord's desktop app (measured 12 Dec), 24 on a phone. */
+  --list-panel-r: 12px;
   --list-selected: var(--fill-selected);
   --list-text: var(--text-quiet);
   --category-text: var(--text-quiet);
@@ -127,6 +131,8 @@
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), and the backing
      of a text file's preview. */
   --warn-text: var(--warn);
+  /* The server owner's crown in member lists: the theme's own yellow. */
+  --owner-crown: var(--warn);
   --text-file-bg: #050507;
   /* Code colours: keywords, literals, strings, numbers, comments, functions, types, properties, tags and
      attributes, and a diff's added and removed lines with their tints. */
@@ -196,6 +202,15 @@
   /* A document's page (a PDF's, PdfPages.tsx): white in every theme, as a printed page is. Set here
      only, never per theme; pdf.ts fills its canvas from it, so the page and its drawing cannot differ. */
   --paper: #ffffff;
+  /* A model maker's mark (providers.tsx): the maker's own colour, the same in every theme, as a
+     logo is. Set here only, never per theme; a mark with none is drawn in the text colour. */
+  --maker-anthropic: #d97757;
+  --maker-google: #4e8df5;
+  --maker-mistral-top: #f7d046;
+  --maker-mistral-mid: #f2a73b;
+  --maker-mistral-low: #ee792f;
+  --maker-deepseek: #4d6bfe;
+  --maker-meta: #0a7cff;
   /* Discord's channel and server headers: 49 (--custom-channel-header-height). */
   --header: 49px;
   --sidebar: 264px;
@@ -236,6 +251,12 @@
   --button-pad: var(--control-pad);
   --button-pad-md: 16px;
   --button-font: var(--fw-button) var(--fs-small) / var(--lh-small) var(--font);
+  /* How far the window is past 1920px, 0 up to there. A view that grows with a large window says
+     so in one rule on this: its own size plus a share of it (and, where it has one, the share of
+     the window it settles at). The shares are what brings each to its size at a 2574px window, to
+     the pixel (280px over those 654px is 0.428135). There is no wide layout and no size at which a
+     view stops growing. */
+  --past-1920: max(0px, 100vw - 1920px);
   /* Dialogs: 442 wide, 16 24 0 over the title, 8 24 0 round the body, 16 24 under it. */
   --dialog-w: 442px;
   --dialog-pad-head: 16px 24px 0;
@@ -256,11 +277,35 @@
   --tooltip-h: 32px;
   --tooltip-pad: 7px 11px;
   --tooltip-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
+  /* The shadow under a tooltip, and under a thread row's hover card, which stands in its place. */
+  --tip-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
   /* Desktop autocomplete (people, channels, emoji): 32 rows of 14/16 medium, 5 and 3 corners. */
   --suggest-font: var(--fw-medium) var(--fs-small) / 16px var(--font);
   --suggest-row-h: 32px;
   --suggest-r: 5px;
   --suggest-row-r: 3px;
+  /* What floats at the foot of the list (the user panel, the voice strip over it): how far it
+     stands from the sides and from the bottom, and its corners. From the bottom it stands on the
+     home bar's inset where a device has one, else 8. A phone has its own (Phone rules, below). */
+  --float-edge: 8px;
+  --float-foot: max(8px, env(safe-area-inset-bottom));
+  --float-r: var(--r-control);
+  /* The chat's foot where it is a layer of its own (the iPhone and iPad app, composer.css): over the
+     chat's header (5) and a wide screen's channel list (6), under a phone's list (30), a chat
+     pushed over it (31) and the side panels (35). */
+  --z-chat-foot: 7;
+  /* The numbers of the Phone rules (below, in the phone block) that had no token yet, for what a
+     phone and an iPad share with Discord's iOS app. The rest of the rules are tokens that were
+     here already: corners --r-control 8, --r-group 12, --r-sheet-top and --list-panel-r 24; a
+     row --sheet-row-h 56; a button --button-h-touch 40. */
+  --page-inset: 16px;
+  --phone-tool: 32px;
+  --phone-mark: 48px;
+  --phone-gap: 12px;
+  --phone-group-gap: 24px;
+  /* A sheet's grabber, the same on every sheet. */
+  --grab-w: 36px;
+  --grab-h: 4px;
   /* The user panel: 56 tall with a 16 name (its stylesheet says 14; Discord's screen draws 16), the
      same on a phone. */
   --panel-h: 56px;
@@ -305,6 +350,11 @@
   --sheet-out: 440ms;
   --sheet-out-ease: cubic-bezier(0.3, 0.8, 0.28, 1);
   --sheet-ease: cubic-bezier(0.3, 0.5, 0.1, 1);
+  /* A panel that grows out of what opened it and goes back into it (the waiting list above the box),
+     on the sheets' clock: as slow out of its start as into its end and even between, so it is its
+     own reverse, and its steps are under 5% of the way a frame (the sheet curve's are up to 12%: a
+     300pt panel moved 36pt a frame). */
+  --grow-ease: cubic-bezier(0.25, 0.1, 0.75, 0.9);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;
@@ -390,6 +440,28 @@
     --control-pad: 16px;
     /* Discord's iPhone list panel (1943/001): 24pt top-left corner. */
     --list-panel-r: 24px;
+    /* Phone rules: how Discord's iPhone app places and shapes things, measured on a 440pt phone
+       (parity ledger, size-phone-discord.md; his capture of 12 Dec). Ours follow these in our own
+       colours, and a new phone surface takes its numbers from here, not from a guess.
+       Edges. What a page holds starts 16pt from the screen's sides (a message's picture, the
+       message box, a sheet's groups, a settings card, the head of the list). A card floating over
+       a page stands further in, 24pt, and well clear of the home bar: its foot is the bar's own
+       inset. Nothing floats closer to a side than a page's own 16.
+       Corners, by what a thing is: 8 a control (a field, a button, a selected row: --r-control),
+       12 a card among others (a group of rows, a thread card: --r-group), 16 a bar that floats
+       (the You bar, the message box: --float-r), 24 a surface that covers the page (a sheet's
+       top, the list's panel: --r-sheet-top, --list-panel-r).
+       Sizes: 32 a small control beside a field (--phone-tool), 40 a button or a field alone
+       (--button-h-touch), 48 a round or square mark (a server, a reaction: --phone-mark), 56 a
+       row of a list one acts on and a floating bar (--sheet-row-h, --panel-h).
+       Gaps: 12 between controls side by side and from a picture to its words (--phone-gap), 24
+       between groups (--phone-group-gap). A sheet's grabber is 36 by 4 (--grab-w, --grab-h). */
+    --float-edge: 24px;
+    --float-r: 16px;
+    /* The You bar: a 60pt picture on the 56pt card, his status dot 14pt in a 3pt ring. */
+    --you-face: 60px;
+    --you-dot: 14px;
+    --you-dot-ring: 3px;
     --box-dock-inset: 0px;
     /* Discord's iPhone emoji grid (2130/007, on 440pt): rows of 41 with a 33pt emoji, ten across
        at a 43.5pt pitch, which needs the grid 14pt wider each side than the sheet's own inset. */
@@ -406,6 +478,12 @@
     --chat-title-font: var(--fw-bold) 18px / 22px var(--font);
     --dm-name-font: var(--fw-medium) var(--fs-body) / 20px var(--font);
     --chat-sub-font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  }
+}
+/* On a computer the list panel's hairline is the frame's, the line along the chat's top too. */
+@media (min-width: 768px) {
+  :root {
+    --list-panel-line: var(--frame-line, var(--line-strong));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -451,6 +529,27 @@ body,
   background: var(--bg-1);
   color: var(--text);
   overflow: hidden;
+}
+/* The app is an app, not a document to zoom. One finger scrolls what scrolls, up and down or
+   sideways; two fingers do not pinch the page larger or smaller, wherever they land: a touch's
+   zoom needs the leave of everything from the element under it up to the root, so the root's word
+   covers every page, sheet and layer, a page an edition adds too. What zooms does it itself, from
+   its own touches (pinch.ts: the picture viewer, and the Workspace kit's viewer in its frame). The
+   viewport line in index.html says the same to a shell that asks the page: an app's web view then
+   has no zoom at all, and no smaller scale to spring back from. A browser's own zoom (Ctrl or Cmd
+   with + and -, a trackpad's) is not a touch's and stays. */
+html {
+  touch-action: pan-x pan-y;
+}
+/* Nor can the document be wider or taller than the screen. A positioned box held by nothing above
+   it (a popover placed before it is measured, a mark hung off a row) was laid out against the
+   page itself, past every clip, and one of those past the screen's side made the whole document
+   that wide: the engine then has a scale below 1 to shrink to, the app in the top left corner of
+   an empty page. The body holds such a box, so the body's own overflow: hidden cuts it at the
+   screen. (Not overflow: clip, which would also keep a script from scrolling the body to it:
+   under it Chromium loads no picture that waits until it is near the screen.) */
+body {
+  position: relative;
 }
 button {
   font: inherit;
@@ -502,5 +601,18 @@ a {
 }
 .num {
   font-variant-numeric: tabular-nums;
+}
+/* One line that ends in an ellipsis where its box ends: for text of any length (a name, a title, a path,
+   a command, what someone typed) in a row beside other things. Put it on the element that holds the text
+   itself: a flex or grid container draws no ellipsis for its children. In a column whose children are not
+   stretched, the element also needs max-width: 100%. A line that must never shrink (a count, a time, a
+   badge, a button's word) says flex: none instead, and tests/truncation.test.ts holds every nowrap rule
+   to one or the other. It is the first sheet's and one class strong, so a component's own rule, in any
+   later sheet, changes a property of it on purpose (two lines instead of one: white-space: normal). */
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 

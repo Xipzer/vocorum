@@ -12,6 +12,7 @@ import { promisify } from 'node:util'
 import { createClient } from '@libsql/client'
 import { openSqlite } from './sqlite.ts'
 import { loadConfig, readSecret, type HubConfig, type HubPaths } from './config.ts'
+import { folderOwner } from './folder-owner.ts'
 import { launchdLabel, launchdState, listeningSockets, NODE_MIN, nodeSupported, taskName, taskState, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
@@ -135,7 +136,12 @@ export async function doctor(paths: HubPaths, { repo = path.resolve(import.meta.
     add('service', state === 'Running' ? 'ok' : 'warn', state ? `Task Scheduler task ${taskName(unit)} is ${state.toLowerCase()}` : `no Task Scheduler task ${taskName(unit)}`, state === 'Running' ? undefined : `${again} (installs and starts it), or vocorum restart`)
   }
   const latency = await hubLatency(config, paths)
-  if (latency === null) add('hub', 'fail', 'the hub does not answer on loopback', manager === 'systemd' ? `vocorum restart; then journalctl --user -u ${unit} -n 50` : `vocorum restart; then ${WINDOWS ? 'read the end of' : 'tail -50'} ${path.join(paths.root, 'hub.log')}`)
+  // One that has the folder is starting: its port opens once it knows its bots and sign-ins.
+  const starting = latency === null ? folderOwner(paths) : null
+  const minutes = starting ? Math.floor((Date.now() - Date.parse(starting.at)) / 60_000) : 0
+  if (starting?.what === 'hub' && minutes < 2) add('hub', 'warn', `starting (pid ${starting.pid}): its port opens once it knows its bots and sign-ins`, 'vocorum doctor again in a moment')
+  else if (starting?.what === 'hub') add('hub', 'fail', `started ${minutes} minutes ago (pid ${starting.pid}) and does not answer on loopback yet`, `vocorum restart; then ${WINDOWS ? 'read the end of' : 'tail -50'} ${path.join(paths.root, 'hub.log')}${manager === 'systemd' ? ` or journalctl --user -u ${unit} -n 50` : ''}`)
+  else if (latency === null) add('hub', 'fail', 'the hub does not answer on loopback', manager === 'systemd' ? `vocorum restart; then journalctl --user -u ${unit} -n 50` : `vocorum restart; then ${WINDOWS ? 'read the end of' : 'tail -50'} ${path.join(paths.root, 'hub.log')}`)
   else if (latency === 'other') add('hub', 'fail', `port ${config.port} is held by something else (another hub?)`, `vocorum config get port; give this hub its own port with: vocorum init --port <free port>`)
   else add('hub', latency > 300 ? 'warn' : 'ok', `answers in ${latency} ms`, latency > 300 ? 'Something is keeping it busy (often an import). vocorum discord status' : undefined)
   if (typeof latency === 'number') {

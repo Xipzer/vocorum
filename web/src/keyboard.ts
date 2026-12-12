@@ -12,6 +12,24 @@ import { sheetMotion } from './motion.ts'
 
 const THRESHOLD = 120
 const WINDOW_MS = 900
+/** The chat's foot (Chat.tsx): the jump button's dock and the bar the chat ends in, whichever it is
+ *  (the message box, or the bar of a chat that has none), in one box. A chat with no jump button
+ *  may have the bar itself as its foot. What a keyboard lying over the page
+ *  lifts, and where the chat's list ends. */
+export const FOOT = '.chat-foot'
+const BAR = ':is(.footer, .archived-bar, .output-bar)'
+// What a keyboard lying over the page moves itself (installKeyboardOverlay): the chat, by its foot
+// and list, and a phone's sheets, by their layer.
+const MOVED = '.chat, .sheet-layer.phone'
+// The app's frame: the page, its root and the app, which keep the whole screen. Each surface (the
+// chat, a page, a panel, a dialog's layer, Settings) is one of their children.
+const FRAME = 'body, #root, .app'
+// The room the chat's bar keeps for the home bar (its bottom padding; 10 with none). The foot around
+// a bar has no padding of its own, so it is read from the bar.
+const homeRoom = (foot: Element | null | undefined) => {
+  const bar = foot?.matches(BAR) ? foot : foot?.querySelector(`:scope > ${BAR}`)
+  return bar ? parseFloat(getComputedStyle(bar).paddingBottom) || 10 : 10
+}
 
 // For a sheet that takes the keyboard's place (the + sheet): how tall the last keyboard was
 // (0 before any), and a way to say the keyboard was sent away from code, so the layout follows
@@ -63,11 +81,12 @@ const px = (name: string) => {
 const curve = () => document.documentElement.style.getPropertyValue('--kb-curve').trim() || getComputedStyle(document.documentElement).getPropertyValue('--kb-curve').trim()
 /** How far the message box stands lifted over the keyboard, where the keyboard lies over the page:
  *  the keyboard's height less the home bar's room the box already keeps (0 elsewhere). */
-export function keyboardLift(height = keyboardOverlay() ? px('--kb-height') : 0) {
-  if (!height) return 0
-  const footer = document.querySelector<HTMLElement>('.app .chat > .footer')
-  const rest = footer ? parseFloat(getComputedStyle(footer).paddingBottom) || 10 : 10
-  return Math.max(0, Math.round(height - rest + 10))
+const liftFor = (foot: Element | null, height: number) => Math.max(0, height - Math.max(0, homeRoom(foot) - 10))
+const footOf = (chat: Element) => chat.querySelector<HTMLElement>(`:scope > ${FOOT}`)
+const covered = (chat: Element, height: number) => chat === standFor ? Math.max(height, stand) : height
+export function keyboardLift(inside: Element) {
+  const chat = inside.closest('.chat')
+  return chat && keyboardOverlay() ? liftFor(footOf(chat), covered(chat, px('--kb-height'))) : 0
 }
 export const KEYBOARD_EVENT = 'vocorum:keyboard'
 
@@ -77,9 +96,17 @@ export const KEYBOARD_EVENT = 'vocorum:keyboard'
 // is the box's move and nothing is laid out, and a keyboard that goes to leave the sheet in its
 // place, or comes back over it, moves nothing at all: the box stays where it is.
 let stand = 0
+let standFor: Element | null = null
 let yielding = 0
 let follow = () => {}
 let lead = () => false
+/** How much of the chat list's height is given up to what stands under the box (the keyboard, or
+ *  a sheet in its place): the list's own room, with nothing up, is its height and this. Where the
+ *  keyboard lies over the page it is the room the list has traded for its lift (its bottom margin,
+ *  composer.css); elsewhere the window itself is shorter by the keyboard. */
+export const keyboardTakes = (chat: Element) => keyboardOverlay()
+  ? parseFloat(getComputedStyle(chat).getPropertyValue('--kb-spacer')) || 0
+  : keyboardUp() ? keyboardHeight() : 0
 /** The page is about to let go of the box itself (dropKeyboard): with the iPhone app's overlay the
  *  box sets off down now, and the blur comes two frames later (the caller), so the page's frame is
  *  already on screen when the keyboard sets off. Going down, a page frame reached the screen about
@@ -87,9 +114,11 @@ let lead = () => false
  *  then jumped. False where nothing moves: blur at once. */
 export const keyboardLeads = () => lead()
 /** The sheet's height while it is open, 0 when it closes (ignored while it waits for the keyboard). */
-export function keyboardStandIn(height: number) {
-  if (!keyboardOverlay() || (height === 0 && yielding) || height === stand) return
+export function keyboardStandIn(height: number, drawer?: Element) {
+  const chat = drawer?.closest('.chat') ?? null
+  if (!keyboardOverlay() || (!height && (yielding || (chat && chat !== standFor))) || (height === stand && chat === standFor)) return
   if (height > 0) { window.clearTimeout(yielding); yielding = 0 }
+  standFor = height ? chat : null
   stand = height
   follow()
 }
@@ -97,7 +126,7 @@ export function keyboardStandIn(height: number) {
  *  If none comes (a hardware keyboard), the box comes down. */
 export function keyboardStandInYield() {
   if (!keyboardOverlay() || !stand || yielding) return
-  yielding = window.setTimeout(() => { yielding = 0; stand = 0; follow() }, 700)
+  yielding = window.setTimeout(() => { yielding = 0; keyboardStandIn(0) }, 700)
 }
 // How long before its first move the keyboard's curve, rising, is in effect begun (traces).
 const KEYBOARD_LEAD = 28
@@ -105,9 +134,9 @@ const KEYBOARD_LEAD = 28
 // The iPhone app's overlay keyboard (its app info lists "keyboard-overlay"): asked for with a meta
 // the app reads, the web view keeps the whole screen (100dvh and the window stay as they are) and
 // before every keyboard move the app sets --kb-height (its final height on screen, 0px when down),
-// --kb-duration, --kb-curve and data-kb on the root. The box (with the line above it and the jump
-// button) and the chat's list move by transforms on the keyboard's own clock and curve, the box
-// always 10pt above the keyboard once the keyboard is past the home bar's room it already keeps;
+// --kb-duration, --kb-curve and data-kb on the root. The chat's foot (the box with the line above it
+// and the jump button) and the chat's list move by transforms on the keyboard's own clock and curve, the box
+// covering the same fraction of its travel, from its home inset to 10pt above the keyboard;
 // nothing is laid out while the keyboard moves. The list trades its lift for room at its end (a
 // spacer) when the keyboard has come up, or before it goes down, in one frame with its scroll, so
 // what he was reading stays in view: at the end it stays at the end, scrolled up the same line
@@ -118,7 +147,7 @@ const KEYBOARD_LEAD = 28
 // what the page does first is
 // kept small. --kb-height is registered as not inherited (composer.css), so the app's write styles
 // the root alone, and where the parts stand is written on each chat as --kb-lift, --kb-list and
-// --kb-spacer, not inherited either: only the chat's box, list and jump button are styled again.
+// --kb-spacer, not inherited either: only the chat's foot and list are styled again.
 // Inherited from the root, each of these had every element of the page styled again, five times
 // over before the box could start. And the box's move is dated from when the app announced the
 // keyboard, not from when the page was ready: its first frame drawn is where the keyboard is by
@@ -128,27 +157,21 @@ export function installKeyboardOverlay() {
   // What the box stands over (the keyboard, or a sheet in its place, whichever is taller), and
   // the keyboard's own height.
   let shown = 0
+  let drawerChat: Element | null = null
   let keyboard = 0
   let move = 0
-  // Where the parts stand under any running move.
-  const at = { lift: 0, list: 0, spacer: 0 }
   const chats = () => [...document.querySelectorAll<HTMLElement>('.app .chat')]
-  const boxes = () => [...document.querySelectorAll<HTMLElement>('.app .chat > .footer, .app .chat > .jump-dock.bottom')]
-  const lists = () => [...document.querySelectorAll<HTMLElement>('.app .chat > .chat-history')]
-  const lifted = (el: HTMLElement | undefined) => {
+  const lifted = (el: HTMLElement | null) => {
     const t = el ? getComputedStyle(el).translate : 'none'
     return t === 'none' ? 0 : Math.max(0, -(parseFloat(t.split(' ')[1] ?? '0') || 0))
   }
-  const place = (next: Partial<typeof at>) => {
-    Object.assign(at, next)
+  const place = (el: HTMLElement, lift: number, spacer: number) => {
     // On the chat and on the parts that take them by name (pass-down.ts: WebKit does not style
     // them again otherwise, so the room traded for the lift was never laid out and the box kept
     // an old lift).
-    for (const el of chats()) {
-      passDown(el, '--kb-lift', `${at.lift}px`)
-      passDown(el, '--kb-list', `${at.list}px`)
-      passDown(el, '--kb-spacer', `${at.spacer}px`)
-    }
+    passDown(el, '--kb-lift', `${lift}px`)
+    passDown(el, '--kb-list', `${lift - spacer}px`)
+    passDown(el, '--kb-spacer', `${spacer}px`)
   }
   // A chat or a sheet drawn later with the keyboard still up (a new thread opened from the box)
   // stands where the others rest: composer.css gives it these. They are on the root and
@@ -159,21 +182,49 @@ export function installKeyboardOverlay() {
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, restRule]
   let restText = ''
   const rested = () => {
-    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone > .sheet { --kb-rest: ${at.spacer}px; --kb-up: ${keyboard}px; }`
+    const rest = keyboard ? liftFor(document.querySelector(`.app .chat > ${FOOT}`), keyboard) : 0
+    const text = `html[data-kb-overlay] .chat, html[data-kb-overlay] .sheet-layer.phone, html[data-kb-overlay] [data-kb-room] { --kb-rest: ${rest}px; --kb-up: ${keyboard}px; }`
     if (text !== restText) restRule.replaceSync((restText = text))
   }
+  // Every other surface that holds the focused field (a page, a dialog's layer, Settings, search)
+  // ends at the keyboard's top, as it does in a browser whose window the keyboard makes shorter:
+  // what scrolls in it then scrolls to its end above the keyboard, and a dialog centred in it is
+  // centred in the room above the keyboard. The surface is the field's ancestor that stands in the
+  // app's frame (FRAME), found at focus time and marked data-kb-room; composer.css gives it the
+  // keyboard's height at its foot. The chat and a phone's sheets are moved by the keyboard
+  // themselves (above) and are not given it twice. Once the keyboard has settled, the field is
+  // brought into view above it: the app keeps the whole screen, so WebKit sees nothing to scroll.
+  let roomed: HTMLElement | null = null
+  const room = (reveal: boolean) => {
+    const field = document.activeElement
+    let surface: HTMLElement | null = null
+    if (keyboard > 0 && field instanceof HTMLElement && field !== document.body && !field.closest(MOVED)) {
+      for (let el: HTMLElement | null = field; el?.parentElement; el = el.parentElement) {
+        if (el.parentElement.matches(FRAME)) { surface = el.matches(FRAME) ? null : el; break }
+      }
+    }
+    if (surface !== roomed) {
+      roomed?.removeAttribute('data-kb-room')
+      surface?.setAttribute('data-kb-room', '')
+      roomed = surface
+    }
+    if (surface && reveal) field!.scrollIntoView({ block: 'nearest' })
+  }
+  // A field focused while the keyboard is up (the next field of a form): the keyboard does not move.
+  const focused = () => { if (keyboard > 0) room(true) }
   // A sheet open over the chat rises with the keyboard (composer.css): its layer is given the height.
   const sheets = (height: number) => {
     for (const el of document.querySelectorAll<HTMLElement>('.sheet-layer.phone')) el.style.setProperty('--kb-over', `${height}px`)
   }
   // Room at the list's end and the list's own lift, set together; the scroll keeps the reader's
   // place (at the end, at the end).
-  const trade = (spacer: number, list: number) => {
-    const was = lifted(lists()[0])
-    const ends = lists().map((el) => ({ el, end: el.scrollHeight - el.clientHeight - el.scrollTop <= 3 }))
-    for (const a of lists()) for (const x of a.getAnimations()) if (x.id === 'kb-move') x.cancel()
-    place({ spacer, list })
-    for (const { el, end } of ends) el.scrollTop = end ? el.scrollHeight : el.scrollTop + was - list
+  const trade = (chat: HTMLElement, list: HTMLElement | null, from: number, to: number, spacer: number) => {
+    const was = lifted(list)
+    const top = list?.scrollTop ?? 0
+    const end = list && list.scrollHeight - list.clientHeight - top <= 3
+    for (const x of list?.getAnimations() ?? []) if (x.id === 'kb-move') x.cancel()
+    place(chat, to, spacer)
+    if (list) list.scrollTop = end ? list.scrollHeight : top + was - (from - spacer)
   }
   const go = (early = false) => {
     // When this page heard of the move, on the clock its animations run on: taken before anything
@@ -184,9 +235,9 @@ export function installKeyboardOverlay() {
     const wall = Date.now()
     const kb = early ? 0 : px('--kb-height')
     // The keyboard has set off back over a sheet that was waiting for it.
-    if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0 }
+    if (kb > 0 && yielding) { window.clearTimeout(yielding); yielding = 0; stand = 0; standFor = null }
     const height = Math.max(kb, stand)
-    if (kb === keyboard && height === shown) return
+    if (kb === keyboard && height === shown && standFor === drawerChat) return
     // The sheet's own move (the keyboard has not changed) runs on the sheet's clock.
     const own = kb === keyboard
     if (!own) {
@@ -196,30 +247,31 @@ export function installKeyboardOverlay() {
     }
     window.dispatchEvent(new Event(KEYBOARD_EVENT))
     // The keyboard left a sheet of its height in its place, or came back over one: nothing moves.
-    if (height === shown) return rested()
+    const same = height === shown && standFor === drawerChat
+    if (same && chats().length <= 1) return void (rested(), room(false))
+    drawerChat = standFor
     shown = height
     const mine = ++move
     start = null
-    const footer = document.querySelector<HTMLElement>('.app .chat > .footer') ?? undefined
-    const rest = footer ? Math.max(0, (parseFloat(getComputedStyle(footer).paddingBottom) || 10) - 10) : 0
-    const from = lifted(footer), to = Math.max(0, height - rest)
-    const kbFrom = from > 0 ? from + rest : 0
-    // The lift along the keyboard's own progress: still until the keyboard passes the home bar's
-    // room, then with it. The curve is the whole move's, so these are exact at every moment.
-    const frames: Array<{ offset: number; lift: number }> = [{ offset: 0, lift: from }]
-    const kink = height === kbFrom ? -1 : (rest - kbFrom) / (height - kbFrom)
-    if (kink > 0 && kink < 1) frames.push({ offset: kink, lift: 0 })
-    frames.push({ offset: 1, lift: to })
-    const spacer = Math.min(from, to)
-    const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
-    for (const el of boxes()) for (const a of el.getAnimations()) if (a.id === 'kb-move') a.cancel()
-    trade(spacer, from - spacer)
-    place({ lift: to, list: to - spacer })
+    // Read every starting position before moving anything. A reversal starts
+    // at the displayed lift, including a partially completed list trade.
+    const moves = chats().map(chat => {
+      const foot = footOf(chat), list = chat.querySelector<HTMLElement>(':scope > .chat-history')
+      const from = lifted(foot), to = liftFor(foot, covered(chat, kb))
+      return { chat, foot, list, from, to, spacer: Math.min(from, to) }
+    })
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const runs = still ? [] : [
-      ...boxes().map((el) => el.animate(frames.map((f) => ({ offset: f.offset, translate: `0 ${-f.lift}px` })), timing)),
-      ...lists().map((el) => el.animate(frames.map((f) => ({ offset: f.offset, translate: `0 ${spacer - f.lift}px` })), timing)),
-    ]
+    const runs: Animation[] = []
+    for (const { chat, foot, list, from, to, spacer } of moves) {
+      for (const a of foot?.getAnimations() ?? []) if (a.id === 'kb-move') a.cancel()
+      trade(chat, list, from, to, spacer)
+      if (still || from === to) continue
+      const timing: KeyframeAnimationOptions = { ...(own ? (to < from ? { duration: sheetMotion().out, easing: sheetMotion().outEase } : { duration: sheetMotion().move, easing: sheetMotion().ease }) : { duration: px('--kb-duration') || 250, easing: curve() || 'ease' }), fill: 'backwards', id: 'kb-move' }
+      // The keyboard and the two layers share the fraction of travel, not a
+      // constant gap. Their resting insets differ at the two ends.
+      if (foot) runs.push(foot.animate([from, to].map(lift => ({ translate: `0 ${-lift}px` })), timing))
+      if (list) runs.push(list.animate([from, to].map(lift => ({ translate: `0 ${spacer - lift}px` })), timing))
+    }
     // The keyboard set off when the app announced it, some milliseconds before this page heard:
     // the app says when (data-kb-at, in Date.now() terms), and the box's move is dated from then,
     // so it is drawn first where the keyboard already is. An announcement from long ago (the
@@ -233,7 +285,7 @@ export function installKeyboardOverlay() {
     // (data-kb-moving) has the box wait for that, still, and set off on the same curve from the
     // same moment, so the box is never ahead of it. Going down the keyboard keeps to its
     // announcement, and so does the box. With no word within 150 ms it goes as announced.
-    const waits = !own && runs.length > 0 && height > from && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
+    const waits = !own && runs.length > 0 && moves.some(m => m.to > m.from) && appCan('keyboard-moving') && said > 0 && !(Number(root.dataset['kbMoving']) >= said)
     if (!waits) for (const a of runs) a.startTime = began
     else {
       for (const a of runs) { a.pause(); a.currentTime = 0 }
@@ -250,8 +302,9 @@ export function installKeyboardOverlay() {
     }
     const done = () => {
       if (move !== mine) return
-      if (to > spacer) trade(to, 0)
+      for (const { chat, list, to, spacer } of moves) if (to > spacer && chat.isConnected) trade(chat, list, to, to, to)
       rested()
+      room(true)
     }
     if (!runs.length) return done()
     void Promise.all(runs.map((a) => a.finished)).then(done, () => {})
@@ -271,8 +324,10 @@ export function installKeyboardOverlay() {
     document.head.append(meta)
     root.dataset['kbOverlay'] = ''
     shown = keyboard = px('--kb-height')
-    const lift = keyboardLift(shown)
-    place({ lift, list: 0, spacer: lift })
+    for (const chat of chats()) {
+      const lift = liftFor(footOf(chat), keyboard)
+      place(chat, lift, lift)
+    }
     rested()
     follow = go
     lead = () => {
@@ -283,8 +338,9 @@ export function installKeyboardOverlay() {
       return true
     }
     watch.observe(root, { attributes: true, attributeFilter: ['style', 'data-kb', 'data-kb-moving'] })
+    document.addEventListener('focusin', focused)
   })
-  return () => { watch.disconnect(); follow = () => {}; lead = () => false }
+  return () => { watch.disconnect(); document.removeEventListener('focusin', focused); follow = () => {}; lead = () => false; standFor = null; stand = 0; window.clearTimeout(yielding); yielding = 0 }
 }
 
 export function installKeyboardDock() {
@@ -404,8 +460,9 @@ export function installKeyboardDock() {
 // On his iPad the box, the chat's header and the user panel were gone after a switch from
 // Discord: what holds the app's frame had kept a keyboard's height or been scrolled for it.
 // The app's frame never scrolls itself (only the lists in it do): the page, the app, a chat and
-// the channel list are put back at their origin, and kept there.
-const FRAMES = 'html, body, .app, .app > .chat, .app > section, .app > .sidebar, .chat > .footer'
+// the channel list are put back at their origin, and kept there, and so are the chat's foot and
+// the message box in it.
+const FRAMES = `html, body, .app, .app > .chat, .app > section, .app > .sidebar, .chat > ${FOOT}, ${FOOT} > .footer`
 export function installResume(settle: () => void) {
   const pin = (el: Element) => { if (el.scrollTop || (el.scrollLeft && !el.matches('.app'))) { el.scrollTop = 0; if (!el.matches('.app')) el.scrollLeft = 0 } }
   const all = () => {

@@ -13,8 +13,9 @@
   flex-direction: column;
 }
 @media (min-width: 768px) {
+  /* 400px, and never narrower than a docked column (15-side-panels.css). */
   .side-panel.voice-chat {
-    width: 400px;
+    width: max(400px, var(--dock-w));
   }
 }
 .voice-chat > .chat {

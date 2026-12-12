@@ -1,0 +1,12 @@
+.titlebar .history-buttons { position: absolute; left: 8px; top: 4px; display: flex; gap: 8px; }
+:root[data-chrome=mac] .history-buttons { left: 82px; }
+.history-buttons button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--text-muted); }
+.history-buttons button:disabled { opacity: .35; cursor: default; }
+.history-buttons button:enabled:hover { background: var(--fill-hover); color: var(--text-strong); }
+.history-buttons button:last-child svg { transform: rotate(180deg); }
+.window-tools { position: absolute; right: 12px; top: 0; }
+html[data-chrome=windows] .window-tools { right: 146px; }
+.window-tools, #desktop-alerts { display: flex; align-items: center; height: 32px; gap: 6px; }
+.window-tools .titlebar-update, #desktop-alerts .icon-button { position: relative; inset: auto; width: 28px; height: 28px; }
+#desktop-alerts .hub-update-badge { color: var(--ok); }
+#desktop-alerts .inbox-button .count-badge { position: absolute; right: -4px; bottom: 0; height: 14px; min-width: 14px; line-height: 14px; font-size: 10px; }

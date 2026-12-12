@@ -2,14 +2,15 @@
 // <server>" with Recent, Members, Channels, Media, Pins, Links, Files; from a channel an "in:"
 // chip and Members, Media, Pins, Threads, Links, Files. Recent keeps past searches on this device,
 // each with ×, and Clear all; Suggested channels say when they were last active. The monospace
-// from:/in:/has: line is gone. FOLD_SHOTS takes the phone in both themes.
+// from:/in:/has: line is gone. An iPad's search stands beside the chat with its field in the panel.
+// FOLD_SHOTS takes the phone in both themes.
 
 import fs from 'node:fs'
 import path from 'node:path'
 import { AttachmentBuilder } from 'discord.js'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { appKeyboard, behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold, type Size } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -26,9 +27,14 @@ afterAll(async () => { if (f) await f.stop() })
 const field = (p: Page) => p.getByRole('textbox', { name: 'Search messages' })
 const tabs = (p: Page) => p.locator('.search-tab').allInnerTexts()
 
+// Each test of a phone or an iPad runs twice: in a browser's window, and as the iPhone and iPad app, where the
+// keyboard lies over the page and the message box carries a transform (what his devices run).
+const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
+
 // From the server (the Overview's search) or, on a phone, from a channel's header.
-async function open(from: 'server' | 'channel', theme: 'vocorum' | 'dark' = 'vocorum', recent: string[] = []) {
-  const p = await f.page('phone', theme === 'dark' ? { theme: 'dark' } : {})
+const IPAD = { width: 1376, height: 1032 }
+async function open(from: 'server' | 'channel', { app = {}, theme = 'vocorum', recent = [], size = 'phone' }: { app?: AppMode; theme?: 'vocorum' | 'dark'; recent?: string[]; size?: Size } = {}) {
+  const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
   await p.addInitScript((list) => localStorage.setItem('recent-searches', JSON.stringify(list)), recent)
   await f.go(p, from === 'server' ? '#/overview' : `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-header [aria-label="Search messages"]:visible').first().tap()
@@ -36,8 +42,8 @@ async function open(from: 'server' | 'channel', theme: 'vocorum' | 'dark' = 'voc
   return p
 }
 
-test.skipIf(!behaviour)('from a server: full screen, the field focused and named for the server, its tabs, no hint line', async () => {
-  const p = await open('server')
+inBoth('from a server: full screen, the field focused and named for the server, its tabs, no hint line', async (app) => {
+  const p = await open('server', { app })
   const box = (await p.locator('.side-panel.search-panel').boundingBox())!
   expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, 390, 844])
   await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
@@ -50,8 +56,8 @@ test.skipIf(!behaviour)('from a server: full screen, the field focused and named
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('Recent: a search is kept on this device, each with ×, and Clear all', async () => {
-  const p = await open('server')
+inBoth('Recent: a search is kept on this device, each with ×, and Clear all', async (app) => {
+  const p = await open('server', { app })
   await field(p).fill('flamingo')
   await p.locator('.result', { hasText: 'flamingo' }).first().waitFor()
   await field(p).press('Enter')
@@ -73,8 +79,8 @@ test.skipIf(!behaviour)('Recent: a search is kept on this device, each with ×, 
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('Members and Channels narrow as he types; a person searches from: them, a channel scopes to it', async () => {
-  const p = await open('server')
+inBoth('Members and Channels narrow as he types; a person searches from: them, a channel scopes to it', async (app) => {
+  const p = await open('server', { app })
   await p.getByRole('tab', { name: 'Channels' }).click()
   await field(p).fill('webs')
   expect(await p.locator('.search-place b').allInnerTexts()).toEqual(['website'])
@@ -83,16 +89,16 @@ test.skipIf(!behaviour)('Members and Channels narrow as he types; a person searc
   expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   // Links in that channel: the hub's has:link there.
   await p.getByRole('tab', { name: 'Links' }).click()
-  await p.locator('.result', { hasText: 'flamingo docs' }).waitFor()
-  expect(await p.locator('.result', { hasText: 'migration finished' }).count()).toBe(0)
+  await p.locator('.find-row', { hasText: 'https://example.com/flamingo' }).waitFor()
+  expect(await p.locator('.find-row').count()).toBe(1)
   // Members: a pick narrows to what they wrote.
   await p.getByRole('tab', { name: 'Members' }).click()
   await p.locator('.search-head', { hasText: /^Members — \d+$/ }).waitFor()
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('from a channel: an in: chip, the channel tabs, and × widens it to the server', async () => {
-  const p = await open('channel')
+inBoth('from a channel: an in: chip, the channel tabs, and × widens it to the server', async (app) => {
+  const p = await open('channel', { app })
   await p.locator('.search-chip', { hasText: '#kimaki' }).waitFor()
   expect(await tabs(p)).toEqual(['Members', 'Media', 'Pins', 'Threads', 'Links', 'Files'])
   await p.getByRole('tab', { name: 'Threads' }).click()
@@ -107,18 +113,17 @@ test.skipIf(!behaviour)('from a channel: an in: chip, the channel tabs, and × w
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('Recent shows the newest Photos & Media; View all opens Media; Files lists the other files', async () => {
-  const p = await open('server')
+inBoth('Recent shows the newest Photos & Media; View all opens Media; Files lists the other files', async (app) => {
+  const p = await open('server', { app })
   await p.locator('.search-head', { hasText: 'Photos & Media' }).waitFor()
   expect(await p.locator('.search-media-tile').count()).toBe(2)
   await p.getByRole('button', { name: 'View all' }).click()
   expect(await p.getByRole('tab', { name: 'Media' }).getAttribute('aria-selected')).toBe('true')
   await expect.poll(() => p.locator('.search-media-tile').count()).toBe(2)
   await p.getByRole('tab', { name: 'Files' }).click()
-  await p.locator('.result', { hasText: 'release notes' }).waitFor()
-  // A hub that tells them apart (search-media) keeps pictures out of Files; an older one lists every file.
-  const apart = await p.evaluate(async () => ((await (await fetch('/client/state')).json()) as { features?: string[] }).features?.includes('search-media'))
-  expect(await p.locator('.result', { hasText: 'harbour' }).count()).toBe(apart ? 0 : 1)
+  await p.locator('.find-row', { hasText: 'release-notes.pdf' }).waitFor()
+  // A hub that tells them apart (search-media) keeps pictures out of Files.
+  expect(await p.locator('.find-row', { hasText: 'harbour' }).count()).toBe(0)
   await p.context().close()
 }, 90_000)
 
@@ -148,8 +153,8 @@ test.skipIf(!behaviour)('scope: a server search asks only that server; Ctrl+F th
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('filters: typing from:, in: or has: suggests values; the options button starts one; Retry after an error', async () => {
-  const p = await open('server')
+inBoth('filters: typing from:, in: or has: suggests values; the options button starts one; Retry after an error', async (app) => {
+  const p = await open('server', { app })
   await field(p).fill('from:own')
   await p.locator('.search-suggest .search-place', { hasText: 'owner' }).click()
   expect(await field(p).inputValue()).toBe('from:owner ')
@@ -173,8 +178,8 @@ test.skipIf(!behaviour)('filters: typing from:, in: or has: suggests values; the
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour)('from a channel, typing from: lists the people once, each with picture, name and username: no empty Members group under them', async () => {
-  const p = await open('channel')
+inBoth('from a channel, typing from: lists the people once, each with picture, name and username: no empty Members group under them', async (app) => {
+  const p = await open('channel', { app })
   await field(p).fill('from:')
   await p.locator('.search-suggest .search-place').first().waitFor()
   expect(await p.locator('.search-head').allInnerTexts()).toEqual(['from:'])
@@ -185,6 +190,54 @@ test.skipIf(!behaviour)('from a channel, typing from: lists the people once, eac
   expect(await row.locator('.search-sub').innerText()).toBe('owner')
   await p.context().close()
 })
+
+// With the keyboard up, the results end above it: scrolled to their end, the last one is read.
+// In a browser's window the keyboard makes the window shorter, and the page with it. In the app the keyboard
+// lies over the page and the window keeps its height: there the page itself must end at the keyboard.
+// (Only the chat and a phone's sheets were told of the keyboard: a page outside the chat kept the whole
+// screen, and what was at its foot stayed under the keyboard. keyboard.ts now gives the surface that holds
+// the focused field the keyboard's room; tests/app-keyboard-room.browser.test.ts has Settings and a dialog.)
+const KEYBOARD = 336
+let ospreys = false
+for (const [mode, app] of MODES) {
+  test.skipIf(!behaviour)(`a phone, the keyboard up: scrolled to their end, the last result is read above the keyboard (as ${mode})`, async () => {
+    if (!ospreys) for (let i = 1; i <= 12; i++) await f.demo.website.send(`Osprey count ${i}: two birds over the estuary at first light.`)
+    ospreys = true
+    await f.hub.search.flush()
+    const p = await open('server', { app })
+    try {
+      await field(p).fill('osprey')
+      await expect.poll(() => p.locator('.result').count()).toBe(12)
+      if (app.ios) await appKeyboard(p, KEYBOARD)
+      else await p.setViewportSize({ width: 390, height: 844 - KEYBOARD })
+      const top = await p.evaluate((k) => innerHeight - k, app.ios ? KEYBOARD : 0)
+      await p.waitForTimeout(300)
+      await p.locator('.search-body').evaluate((el) => { el.scrollTop = el.scrollHeight })
+      const last = await p.locator('.result').last().evaluate((el) => el.getBoundingClientRect().bottom)
+      expect(last, 'the last result ends above the keyboard').toBeLessThanOrEqual(top + 0.5)
+    } finally { await p.context().close() }
+  }, 90_000)
+}
+
+// An iPad's header is the phone's (the name, and Search alone at its end): it has no field of its own for the
+// panel to put its field in, so the panel keeps the field, as it does on a phone. (It was put in the header's
+// hidden field: search opened beside the chat with its tabs and nothing to type in.)
+inBoth('an iPad: search opens beside the chat with its field in the panel, focused, and what is typed there is searched', async (app) => {
+  const p = await open('channel', { app, size: IPAD })
+  await expect.poll(() => p.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Search messages')
+  const panel = (await p.locator('.side-panel.search-panel').boundingBox())!, typed = (await field(p).boundingBox())!
+  expect(typed.x >= panel.x && typed.x + typed.width <= panel.x + panel.width && typed.y >= panel.y).toBe(true)
+  // The panel stands beside the chat, which stays; its tabs are under the field.
+  expect(panel.x).toBeGreaterThan(IPAD.width / 2)
+  expect(await p.locator('.chat-header .chat-title').isVisible()).toBe(true)
+  expect((await p.locator('.search-tabs').boundingBox())!.y).toBeGreaterThanOrEqual(typed.y + typed.height)
+  await field(p).fill('flamingo')
+  await p.locator('.search-panel .result', { hasText: 'migration finished' }).waitFor()
+  // Its own close leaves search for the chat.
+  await p.locator('.search-panel').getByRole('button', { name: /^Close/ }).tap()
+  await p.locator('.search-panel').waitFor({ state: 'detached' })
+  await p.context().close()
+}, 90_000)
 
 test.skipIf(!behaviour)('a direct message: its header search is "Search in @name", scoped to that conversation', async () => {
   const p = await f.page('desktop')
@@ -203,11 +256,11 @@ test.skipIf(!behaviour)('a direct message: its header search is "Search in @name
 
 for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: phone search, ${theme} theme`, async () => {
-    const p = await open('server', theme, ['flamingo', 'deploy from:owner', 'has:link heron'])
+    const p = await open('server', { theme, recent: ['flamingo', 'deploy from:owner', 'has:link heron'] })
     await p.locator('.search-head', { hasText: 'Suggested' }).waitFor()
     await still(p, `search-server-${theme}`)
     await p.context().close()
-    const c = await open('channel', theme)
+    const c = await open('channel', { theme })
     await c.locator('.search-head', { hasText: /^Members/ }).waitFor()
     await still(c, `search-channel-${theme}`)
     await c.context().close()

@@ -28,6 +28,14 @@ export function imageType(data: Buffer): string | null {
   return null
 }
 
+// A picture into the media folder: written beside its name and renamed, never in place. The file
+// is then never half written, and a backup that holds the earlier picture as a hard link keeps it.
+export function writeImage(file: string, data: Buffer) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  fs.writeFileSync(`${file}.tmp`, data, { mode: 0o600 })
+  fs.renameSync(`${file}.tmp`, file)
+}
+
 const text = (value: unknown, field: string, max: number) => {
   if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} must be a non-empty string`)
   if (value.length > max) throw new HttpError(400, `${field} is longer than ${max} characters`)
@@ -182,8 +190,7 @@ export class Settings {
     let hash: string | null = null
     if (data) {
       if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
-      fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(file, data, { mode: 0o600 })
+      writeImage(file, data)
       hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
     } else {
       fs.rmSync(file, { force: true })
@@ -203,8 +210,7 @@ export class Settings {
   async setMirroredAvatar(userId: string, data: Buffer) {
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
     if (!(await this.prisma.user.findUnique({ where: { id: userId } }))) throw new HttpError(404, 'Unknown user')
-    fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(this.mediaFile('avatar', userId), data, { mode: 0o600 })
+    writeImage(this.mediaFile('avatar', userId), data)
     this.hub.events.send('USER_UPDATE', await this.profile(userId), { users: await this.hub.access.peers(userId) })
     return { user_id: userId }
   }
@@ -213,8 +219,7 @@ export class Settings {
   async setGuildIcon(guildId: string, data: Buffer) {
     if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
     const file = this.mediaFile('guild-icon', guildId)
-    fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file, data, { mode: 0o600 })
+    writeImage(file, data)
     await this.hub.store.setGuildIcon(guildId, crypto.createHash('sha256').update(data).digest('hex').slice(0, 32))
     await this.hub.refreshGuilds()
     return this.hub.guilds.find((g) => g.id === guildId)

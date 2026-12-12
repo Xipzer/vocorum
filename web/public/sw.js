@@ -15,22 +15,38 @@ self.addEventListener('activate', (event) => {
 })
 
 // The share sheet POSTs here (see share_target in the manifest). The hub never sees it:
-// the files stay in Cache Storage and the app opens on its "Share to…" screen. A body that
-// cannot be read keeps nothing, and the app asks for the share again.
+// Publish one pointer only after every new file is readable. Until then the
+// previous share is still whole, even if the worker dies or storage runs out.
 async function stashShare(request) {
-  const form = await request.formData().catch(() => null)
-  await caches.delete(SHARE)
-  if (!form) return Response.redirect(new URL('/#/share-again', self.location.origin).href, 303)
-  const cache = await caches.open(SHARE)
-  const files = form.getAll('files').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name))
-  await Promise.all(
-    files.map((file, i) =>
-      cache.put(`/share/file/${i}`, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name || `file-${i + 1}`) } })),
-    ),
-  )
-  const field = (name) => String(form.get(name) ?? '')
-  await cache.put('/share/meta', new Response(JSON.stringify({ title: field('title'), text: field('text'), url: field('url'), files: files.length }), { headers: { 'content-type': 'application/json' } }))
-  return Response.redirect(new URL('/#/share', self.location.origin).href, 303)
+  const redirect = (at) => Response.redirect(new URL(`/#/${at}`, self.location.origin).href, 303)
+  const stash = async () => {
+    const form = await request.formData()
+    const files = form.getAll('files').filter((f) => typeof f !== 'string' && (f.size > 0 || f.name))
+    const field = (name) => String(form.get(name) ?? '')
+    const id = crypto.randomUUID()
+    const meta = { id, title: field('title'), text: field('text'), url: field('url'), files: files.length }
+    if (!files.length && ![meta.title, meta.text, meta.url].some((v) => v.trim())) return redirect('share-again')
+    const cache = await caches.open(SHARE)
+    const previous = await cache.keys()
+    const staged = []
+    try {
+      for (const [i, file] of files.entries()) {
+        const path = `/share/file/${id}/${i}`
+        staged.push(path)
+        await cache.put(path, new Response(file, { headers: { 'content-type': file.type || 'application/octet-stream', 'x-name': encodeURIComponent(file.name || `file-${i + 1}`) } }))
+        const item = await cache.match(path)
+        if (!item || (await item.blob()).size !== file.size) throw new Error('Incomplete share')
+      }
+      await cache.put('/share/meta', Response.json(meta))
+    } catch {
+      await Promise.allSettled(staged.map((path) => cache.delete(path)))
+      return redirect('share-again')
+    }
+    await Promise.allSettled(previous.filter((r) => new URL(r.url).pathname.startsWith('/share/file/')).map((r) => cache.delete(r)))
+    return redirect('share')
+  }
+  try { return await (navigator.locks ? navigator.locks.request(SHARE, stash) : stash()) }
+  catch { return redirect('share-again') }
 }
 
 self.addEventListener('fetch', (event) => {

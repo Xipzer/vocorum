@@ -50,6 +50,25 @@
   color: var(--text);
 }
 
+/* A session that needs him, in the inbox: its question (or what failed) in up to two lines under
+   its name, in the body colour; where it is (channel, machine) is the quiet line under that. */
+:is(.side-panel, .threads-modal) .thread-row .needs-ask {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding-left: 16px;
+  font: 400 14px/18px var(--font);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+:is(.side-panel, .threads-modal) .thread-row .needs-ask.failed {
+  color: var(--danger-text);
+}
+:is(.side-panel, .threads-modal) .thread-row .needs-ask + .result-where {
+  color: var(--text-muted);
+}
+
 /* A confirming menu keeps its question on desktop: the title says what the one item does. */
 @media (min-width: 768px) {
   .sheet.confirm .sheet-head {
@@ -116,6 +135,7 @@
   margin: 0 0 0 var(--r-control);
   font-weight: 400;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .cm-row.aged .cm-author {
   flex: none;

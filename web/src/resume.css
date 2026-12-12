@@ -91,6 +91,7 @@
   font: 500 12px/20px var(--font);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .wait-badge.strong {
   background: color-mix(in srgb, var(--danger) 20%, transparent);

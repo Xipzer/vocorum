@@ -1,0 +1,105 @@
+// The model a thread's agent runs on, read from what its bot already posts (oldest first):
+//   "-# *using anthropic/claude-opus-5-5 high ⋅ build*"       a run starts: provider, model, level, agent
+//   "Model set for this session:\n…\n`provider/model (level)`" /model: the model of its next step
+//   "-# Switched model to Claude Opus 5.5 (high)"              its friendly name
+//   "-# *main ⋅ 2m 30s ⋅ 31% ⋅ claude-opus-5-5#high ⋅ plan*"  a run ends: model, level, agent
+// The newest of these says which model; a line with a provider names its provider.
+
+export type ThreadModel = {
+  id: string
+  provider?: string
+  effort?: string
+  agent?: string
+  name?: string
+  // Set by /model after its last run: the model of the next step, not yet run.
+  next?: true
+}
+
+type Seen = { id: string; provider?: string; effort?: string; agent?: string; name?: string; next?: true }
+
+// The one reading of Kimaki's model lines, for the hub (a thread's model) and the app (the run
+// footer's chip, the /model receipt): web/src/ModelBadge.tsx imports these.
+
+const USING = /^-# \*using ([\w.\-:]+)\/([\w.\-:/]+?)(?: ([\w-]+))?(?: ⋅ ([\w.\-]+))?\*\s*$/
+const ELAPSED = /^(?:\d+h\s*)?(?:\d+m\s*)?(?:<?\d+(?:\.\d+)?s)?$/
+
+/** A run footer's items ("main", "2m 30s", "31%", "model#level", "agent"): where the model is and what it says. */
+export function footerItems(items: string[]): { at: number; id: string; effort?: string; source: string; agent?: string } | null {
+  const elapsed = items.findIndex((v) => ELAPSED.test(v) && /\d/.test(v))
+  if (elapsed < 0) return null
+  const at = elapsed + (/^\d+(?:\.\d+)?%$/.test(items[elapsed + 1] ?? '') ? 2 : 1)
+  const source = items[at]
+  const m = source && /^([\w.\-/:]+)(?:#([\w-]+))?$/.exec(source)
+  if (!m || (!m[2] && !/[-.:/\d]/.test(m[1]!))) return null
+  const agent = items[at + 1]
+  return { at, id: m[1]!, ...(m[2] && { effort: m[2] }), source: source!, ...(agent && /^[a-z][\w-]*$/i.test(agent) && { agent }) }
+}
+
+/** A whole run footer line: "-# *main ⋅ 2m 30s ⋅ 31% ⋅ model#level ⋅ agent*", or its "> *…* <@owner>" form. */
+export function footerModel(content: string): Seen | null {
+  const m = /^(?:-#|>) [*_]([^*\n]+)[*_](?:\s*<@!?\d+>)?\s*$/.exec(content.trim())
+  if (!m) return null
+  const found = footerItems(m[1]!.replace(/\\_/g, '_').split(/\s+[⋅·•]\s+/))
+  return found && { id: found.id, ...(found.effort && { effort: found.effort }), ...(found.agent && { agent: found.agent }) }
+}
+
+/** Kimaki follows a switch with "-# Switched model to Claude Opus 5.5 (high)". */
+export function switchedLine(text: string) {
+  const m = /^-# Switched model to (.+?)(?: \(([\w-]+)\))?$/.exec(text.trim())
+  return m ? { name: m[1]!, effort: m[2] } : null
+}
+
+export const RECEIPT_SCOPES = {
+  'Model set for this session:': 'session',
+  'Model preference set for this channel:': 'channel',
+  'Model preference set for all channels:': 'global',
+} as const
+
+/** A finished /model reply whose display and raw id agree; anything else (errors, wizard steps) is null. */
+export function parseReceipt(text: string) {
+  const lines = text.trim().split('\n')
+  if (lines.length !== 4) return null
+  const scope = RECEIPT_SCOPES[lines[0] as keyof typeof RECEIPT_SCOPES]
+  const display = /^\*\*([^*]+)\*\* \/ \*\*([^*]+)\*\*(?: \(([\w-]+)\))?$/.exec(lines[1]!)
+  const raw = /^`([^`]+)`$/.exec(lines[2]!)?.[1]
+  if (!scope || !display || !raw || !raw.endsWith(`/${display[2]}${display[3] ? ` (${display[3]})` : ''}`) || !lines[3]) return null
+  return { scope, provider: raw.slice(0, raw.indexOf('/')), id: display[2]!, effort: display[3], raw, note: lines[3], text: lines.join('\n') }
+}
+
+/** A line that names a thread's model: a run's start, a session /model receipt, a run footer. */
+export function modelLine(content: string): Seen | null {
+  const text = content.trim().replace(/\\_/g, '_')
+  const using = USING.exec(text)
+  if (using) return { provider: using[1]!, id: using[2]!, ...(using[3] && { effort: using[3] }), ...(using[4] && { agent: using[4] }) }
+  const receipt = parseReceipt(text)
+  if (receipt?.scope === 'session') return { provider: receipt.provider, id: receipt.id, ...(receipt.effort && { effort: receipt.effort }), next: true }
+  return footerModel(text)
+}
+
+// `contents`: a thread's messages from its bots, oldest first. `known`: what an older look found.
+export function threadModel(contents: string[], known?: ThreadModel | null): ThreadModel | null {
+  let found: ThreadModel | null = null
+  let name: string | undefined
+  for (let i = contents.length - 1; i >= 0; i--) {
+    const text = contents[i]!
+    const switched = switchedLine(text)
+    if (switched && !found) name ??= switched.name
+    const seen = modelLine(text)
+    if (!seen) continue
+    if (!found) {
+      found = { ...seen }
+      if (name && seen.next) found.name = name
+      continue
+    }
+    // Older lines fill in what the newest left out, for the same model.
+    if (seen.id !== found.id) break
+    found = { provider: seen.provider, agent: seen.agent, ...pick(found) } as ThreadModel
+    found = pick(found)
+  }
+  if (!found) return known ?? null
+  if (known && known.id === found.id) found = { ...pick(known), ...pick(found) }
+  return found
+}
+
+// Only the fields that hold something: no key set to undefined.
+const pick = (m: ThreadModel): ThreadModel => Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as ThreadModel

@@ -45,9 +45,9 @@ async function freePair() {
   throw new Error('no two free ports next to each other')
 }
 
-export async function launchLinux({ app, link, env = {} }: Launch): Promise<AppRun> {
+export async function launchLinux({ app, link, env = {}, profile, args = ['--pair', link] }: Launch): Promise<AppRun> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-e2e-'))
-  const dataDir = path.join(dir, 'profile')
+  const dataDir = profile ?? path.join(dir, 'profile')
   const monitor = path.join(dir, 'notifications.log')
   // Two free ports next to each other (tauri-driver and WebKitWebDriver); a random pick sometimes
   // landed on a port in use, and the app never started.
@@ -62,12 +62,13 @@ export async function launchLinux({ app, link, env = {} }: Launch): Promise<AppR
   let session: string | null = null
   for (let i = 0; i < 50 && !session; i++) {
     await sleep(200)
-    const r = await fetch(`${base}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ capabilities: { alwaysMatch: { 'tauri:options': { application: app, args: ['--pair', link] } } } }) }).catch(() => null)
+    const r = await fetch(`${base}/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ capabilities: { alwaysMatch: { 'tauri:options': { application: app, args } } } }) }).catch(() => null)
     if (r?.ok) session = ((await r.json()) as { value: { sessionId: string } }).value.sessionId
   }
   if (!session) throw new Error(`tauri-driver did not start the app (see ${dir}/driver.log)`)
   return {
     dir,
+    profile: dataDir,
     async eval<T>(expression: string): Promise<T> {
       const script = `const done = arguments[arguments.length - 1]; Promise.resolve().then(async () => (${expression})).then((v) => done({ v }), (e) => done({ e: String(e) }))`
       const r = await fetch(`${base}/session/${session}/execute/async`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ script, args: [] }) })
@@ -89,6 +90,27 @@ export async function launchLinux({ app, link, env = {} }: Launch): Promise<AppR
       const pid = findPid(dataDir)
       if (pid) process.kill(pid)
       await sleep(500)
+    },
+  }
+}
+
+// The app as a login item starts it: in the background, with no window and so no page, and no
+// driver (WebDriver needs a page). Its state is read from its profile and from the hub.
+export async function startLinuxHidden({ app, profile, env = {} }: { app: string; profile: string; env?: Record<string, string> }) {
+  const log = path.join(path.dirname(profile), 'hidden.log')
+  const child = spawn(wrap[0] ?? 'dbus-run-session', [...wrap.slice(1), ...(wrap.length ? ['dbus-run-session'] : []), '--', app, '--hidden'], {
+    env: { ...process.env, ...display, VOCORUM_DATA_DIR: profile, VOCORUM_NO_APPROVAL_KEY: '1', ...env },
+    stdio: ['ignore', 'ignore', fs.openSync(log, 'a')],
+  })
+  for (let i = 0; i < 50 && !findPid(profile); i++) await sleep(200)
+  if (!findPid(profile)) throw new Error(`the app did not start in the background (see ${log})`)
+  return {
+    log,
+    async stop() {
+      const pid = findPid(profile)
+      if (pid) process.kill(pid)
+      child.kill()
+      for (let i = 0; i < 25 && findPid(profile); i++) await sleep(200)
     },
   }
 }

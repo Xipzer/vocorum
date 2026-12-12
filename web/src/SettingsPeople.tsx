@@ -10,7 +10,7 @@ import { api, type Channel, type Guild, type GuildMember, type HubState, type Ov
 import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
-import { bits, can, P, PERMISSION_GROUPS } from './perms.ts'
+import { bits, can, isPrivate, P, PERMISSION_GROUPS } from './perms.ts'
 import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { store, THREAD_TYPES, usePresence } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
@@ -620,7 +620,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
   const put = (t: { id: string; type: 0 | 1 }, a: bigint, d: bigint) => api.setOverwrite(channel.id, t.id, { type: t.type, allow: String(a), deny: String(d) }).then(applyResult)
   const set = (bit: bigint, v: Tri) => void feedback.run(() => put(target, v === 'allow' ? allow | bit : allow & ~bit, v === 'deny' ? deny | bit : deny & ~bit))
   const everyoneOw = overwrites.find((o) => o.id === guildId)
-  const isPrivate = (bits(everyoneOw?.deny) & P.VIEW_CHANNEL) !== 0n
+  const privateNow = isPrivate(channel)
   // Private: you keep access first, then @everyone loses View channel.
   const setPrivate = (on: boolean) =>
     void feedback.run(async () => {
@@ -650,7 +650,7 @@ export function ChannelPermissionsPage({ state, channel }: { state: HubState; ch
     <Page title="Permissions">
       <Group>
         <Item label="Private channel" note={channel.type === 4 ? 'Only the roles and members you pick can see this category and channels that follow it.' : 'Only the roles and members you pick can see this channel.'}>
-          <Switch label="Private channel" checked={isPrivate} disabled={!editable} onChange={setPrivate} />
+          <Switch label="Private channel" checked={privateNow} disabled={!editable} onChange={setPrivate} />
         </Item>
         {!editable && <p className="settings-note">You need Manage roles in this channel to change its permissions.</p>}
         <Feedback text={feedback.text} />

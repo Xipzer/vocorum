@@ -32,6 +32,10 @@ const FEATURE = 'jobs'
 const NONE: Job[] = []
 const lists = new Map<string, Job[]>()
 const asked = new Set<string>()
+// How long each job took between its last two reports (hub clock both, so no clock of this device in it),
+// learned as the reports arrive: the time its bar takes to reach the newer one.
+const gaps = new Map<string, number>()
+const gapKey = (j: Pick<Job, 'thread_id' | 'id'>) => `${j.thread_id}/${j.id}`
 const listeners = new Set<() => void>()
 const tell = () => {
   for (const l of listeners) l()
@@ -60,8 +64,15 @@ if (typeof window !== 'undefined')
     if (type !== 'THREAD_JOB') return
     const d = data as { thread_id: string; job?: Job; id?: string; deleted?: boolean }
     const now = lists.get(d.thread_id) ?? NONE
-    if (d.deleted) lists.set(d.thread_id, now.filter((j) => j.id !== d.id))
-    else if (d.job) lists.set(d.thread_id, order([d.job, ...now.filter((j) => j.id !== d.job!.id)]))
+    if (d.deleted) {
+      lists.set(d.thread_id, now.filter((j) => j.id !== d.id))
+      if (d.id) gaps.delete(gapKey({ thread_id: d.thread_id, id: d.id }))
+    } else if (d.job) {
+      const before = now.find((j) => j.id === d.job!.id)
+      // A report moves updated_at; the hub calling the job stalled does not.
+      if (before && d.job.updated_at > before.updated_at) gaps.set(gapKey(d.job), d.job.updated_at - before.updated_at)
+      lists.set(d.thread_id, order([d.job, ...now.filter((j) => j.id !== d.job!.id)]))
+    }
     tell()
   })
 
@@ -88,4 +99,16 @@ export function amount(j: Job) {
   if (j.max === null) return `${j.value}${unit}`
   return `${j.value} of ${j.max}${unit} · ${percent(j)}%`
 }
-export const percent = (j: Job) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, Math.floor((j.value / j.max) * 100))))
+export const percent = (j: Job) => (j.value === null || j.max === null ? null : Math.floor(part(j)!))
+/** How far of 100, not rounded: where the bar stands (the words round down to a whole percent). */
+export const part = (j: Job) => (j.value === null || j.max === null ? null : Math.max(0, Math.min(100, (j.value / j.max) * 100)))
+
+// A job that reports every ten minutes does not keep its bar ten minutes behind its number.
+const GLIDE_MAX_MS = 30_000
+/** How long a running job's bar takes to reach its newest report: the time the job took to get there, so
+ *  the bar moves at the job's own pace and is still moving when the next report comes. Null until two
+ *  reports were seen, and for a job that is not running. */
+export function glide(j: Job): number | null {
+  const gap = j.state === 'running' ? gaps.get(gapKey(j)) : undefined
+  return gap === undefined ? null : Math.min(gap, GLIDE_MAX_MS)
+}

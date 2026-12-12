@@ -5,8 +5,10 @@
 // for bots only.
 
 import type http from 'node:http'
+import { randomUUID } from 'node:crypto'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
+import { closeGently } from 'discord-digital-twin/src'
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { DeviceUi } from './store.ts'
@@ -41,6 +43,18 @@ export const CLIENT_EVENTS = new Set([
 
 // The most threads one window is sent live runs of, and channels typing notices of.
 const MAX_LIVE = 20
+
+// Sidebar rows also subscribe. Keep the open chat inside the limit, even when the
+// window sends the whole list in id order. An empty list still unsubscribes it.
+function watched(ids: unknown[], active: string | null) {
+  const chosen = new Set<string>()
+  if (active && ids.includes(active)) chosen.add(active)
+  for (const id of ids) {
+    if (chosen.size === MAX_LIVE) break
+    if (typeof id === 'string' && /^\d{1,20}$/.test(id)) chosen.add(id)
+  }
+  return chosen
+}
 // How long a typing notice lasts, as on Discord.
 const TYPING_MS = 10_000
 
@@ -76,9 +90,42 @@ export type Audience = {
   shape?: (recipientUserId: string) => unknown | null | Promise<unknown | null>
 }
 
-type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; name?: string; thread_metadata?: { archived?: boolean } }
+type Data = { id?: string; added_members?: Array<{ user_id?: string }>; channel_id?: string; parent_id?: string; guild_id?: string; user?: { id?: string }; author?: { id: string }; attachments?: Array<{ filename?: string }>; board_carrier?: true; name?: string; thread_metadata?: { archived?: boolean } }
 
 export class ClientEvents {
+  // A cheap invalidation frontier. Rotation or hub restart forces a fresh read.
+  private historyInstance = randomUUID()
+  private historyChanges = new Map<string, number>()
+  private personalChanges = new Map<string, Map<string, number>>()
+  private historyEntries = 0
+
+  private historyChanged(id: string, viewer?: string) {
+    let changes = viewer ? this.personalChanges.get(viewer) : this.historyChanges
+    if (this.historyEntries >= 8192 && !changes?.has(id)) {
+      this.historyInstance = randomUUID()
+      this.historyChanges.clear()
+      this.personalChanges.clear()
+      this.historyEntries = 0
+      changes = undefined
+    }
+    if (!changes) {
+      changes = this.historyChanges
+      if (viewer) this.personalChanges.set(viewer, (changes = new Map()))
+    }
+    if (!changes.has(id)) this.historyEntries++
+    changes.set(id, (changes.get(id) ?? 0) + 1)
+  }
+
+  history(readable: (id: string) => boolean, viewer?: string) {
+    const versions: Record<string, number> = {}
+    for (const [id, version] of this.historyChanges) if (readable(id)) versions[id] = version
+    if (viewer) for (const [id, version] of this.personalChanges.get(viewer) ?? []) if (readable(id)) versions[id] = (versions[id] ?? 0) + version
+    return { instance: this.historyInstance, versions }
+  }
+  // A quiet import changes a reader's history without publishing an event.
+  importedHistory(channelId: string) {
+    this.historyChanged(channelId)
+  }
   private wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
   private sockets = new Map<WebSocket, DeviceConnection>()
   private unobserve: (() => void) | null = null
@@ -104,6 +151,8 @@ export class ClientEvents {
 
   start() {
     this.unobserve = this.hub.twin.observeDispatches((event, data) => {
+      const id = (data as Data | null)?.channel_id
+      if (event.startsWith('MESSAGE_') && id) this.historyChanged(id)
       // In order, one at a time: a delete must be judged before the next change.
       this.queue = this.queue.then(() => this.dispatch(event, data as Data)).catch((error) => console.error('[events]', error))
     })
@@ -114,6 +163,12 @@ export class ClientEvents {
       void this.endExpired().catch((error) => console.error('[events]', error))
     }, 30_000)
     this.ping.unref()
+  }
+
+  // Before stop(): every device's socket is told that the hub is closing it and given graceMs to
+  // answer. An app tells that from a fault, and comes back at its shortest retry delay.
+  close(graceMs: number) {
+    return closeGently([...this.sockets.keys()], graceMs, 'hub restarting')
   }
 
   stop() {
@@ -180,6 +235,13 @@ export class ClientEvents {
 
   // Hub-made events (session state, machine health, settings).
   send(event: string, data: unknown, audience: Audience = {}) {
+    // Queue outcomes, previews and rebuilt waveforms bypass the twin. Count
+    // them even with no sockets. Private replies and agent receipts change
+    // only the author's page, and read acknowledgements change no history.
+    if (audience.channelId) {
+      if (event === 'MESSAGE_UPDATE') this.historyChanged(audience.channelId, audience.userId)
+      else if (audience.userId && (event === 'MESSAGE_DELIVERY' || event === 'PRIVATE_REPLY' || event === 'PRIVATE_REPLY_DELETE')) this.historyChanged(audience.channelId, audience.userId)
+    }
     if (this.sockets.size === 0) {
       if (event === 'PRIVATE_REPLY') this.traceMessage(data, 0, true)
       return
@@ -263,7 +325,7 @@ export class ClientEvents {
     if (REMOVALS.has(event) && data.id) await this.hub.api.gone({ channelId: data.id })
     if (event === 'GUILD_MEMBER_REMOVE' && data.guild_id && data.user?.id) await this.hub.store.dropGuildSettings(data.user.id, data.guild_id)
     if (event === 'TYPING_START') this.noteTyping(data)
-    if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete((data as { author?: { id?: string } }).author?.id ?? '')
+    if (event === 'MESSAGE_CREATE' && data.channel_id) this.typers.get(data.channel_id)?.delete(data.author?.id ?? '')
     if (!CLIENT_EVENTS.has(event) || this.sockets.size === 0) {
       if (event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') this.traceMessage(data, 0, false, event === 'MESSAGE_UPDATE')
       if (REMOVALS.has(event)) this.hub.access.invalidate()
@@ -274,14 +336,25 @@ export class ClientEvents {
     if ((event === 'MESSAGE_CREATE' || event === 'MESSAGE_UPDATE') && await this.hub.boards.isCarrier(data)) data = { ...data, board_carrier: true }
     if ((event === 'THREAD_CREATE' || event === 'THREAD_UPDATE') && data.id) data = { ...data, ...this.hub.threadNames.fields(data.id, Boolean(data.thread_metadata?.archived)) }
     const payload = this.hub.relativize(JSON.stringify({ t: event, d: data }))
+    // The shared payload never carries a receipt. Look it up only for an
+    // authorised author and reuse that version across their devices.
+    let authorPayload: string | undefined
     const users = new Map<string, boolean>()
     let sent = 0
     for (const [socket, connection] of this.sockets) {
       if (event === 'TYPING_START' && connection.typing && !connection.typing.has(data.channel_id ?? '')) continue
       if (!users.has(connection.userId)) users.set(connection.userId, await this.visible(connection.userId, event, data, guildId))
       if (users.get(connection.userId)) {
-        this.large(event, payload.length)
-        socket.send(payload)
+        let outgoing = payload
+        if (event === 'MESSAGE_CREATE' && data.id && connection.userId === data.author?.id) {
+          if (authorPayload === undefined) {
+            const receipt = (await this.hub.inbox.forAuthor(connection.userId, [{ id: data.id, author: data.author }])).get(data.id)
+            authorPayload = receipt ? this.hub.relativize(JSON.stringify({ t: event, d: { ...data, ...receipt } })) : payload
+          }
+          outgoing = authorPayload
+        }
+        this.large(event, outgoing.length)
+        socket.send(outgoing)
         sent++
       }
     }
@@ -338,13 +411,13 @@ export class ClientEvents {
           connection.visible = message.d.visible !== false
           if (Array.isArray(message.d.live)) {
             const before = connection.live
-            connection.live = new Set(message.d.live.filter((id): id is string => typeof id === 'string' && /^\d{1,20}$/.test(id)).slice(0, MAX_LIVE))
-            // A thread it starts to show: the run so far, which its events until now did not reach.
-            for (const thread of connection.live) if (before && !before.has(thread)) void this.sendLive(ws, connection, thread).catch(() => {})
+            connection.live = watched(message.d.live, connection.channelId)
+            // The first focus after a reconnect can also be mid-run.
+            for (const thread of connection.live) if (!before?.has(thread)) void this.sendLive(ws, connection, thread).catch(() => {})
           }
           if (Array.isArray(message.d.typing)) {
             const before = connection.typing
-            connection.typing = new Set(message.d.typing.filter((id): id is string => typeof id === 'string' && /^\d{1,20}$/.test(id)).slice(0, MAX_LIVE))
+            connection.typing = watched(message.d.typing, connection.channelId)
             // A channel it starts to show: who is typing there now, told before it looked.
             for (const channel of connection.typing) if (!before?.has(channel)) void this.sendTyping(ws, connection, channel).catch(() => {})
           }

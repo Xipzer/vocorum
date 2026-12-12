@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { ChannelType, type TextChannel } from 'discord.js'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, pairedDevice, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { initHub } from '../src/config.ts'
 import { Hub } from '../src/hub.ts'
@@ -88,26 +88,30 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('a sidebar thread tooltip opens beside the row, not over the rows above it', async () => {
+test.skipIf(!ready)('a sidebar thread card opens beside the row, not over the rows above it', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
-  const row = page.locator('.sidebar .channel', { hasText: LONG.slice(0, 30) })
+  // The thread is read and idle, so it is behind its channel's "N older" (as Discord lists only active or unread ones).
+  const row = await listedThread(page, LONG.slice(0, 30), { channel: 'kimaki' })
   await row.hover()
-  const tip = page.locator('.tip')
+  // A thread row's hover card (ThreadCard.tsx) takes the tooltip's place.
+  const tip = page.locator('.thread-peek')
   await tip.waitFor()
-  // Until the tooltip has stopped moving: the same box for ten frames in a row.
+  // Until the card has stopped moving: the same box for ten frames in a row.
   await tip.evaluate((el) => new Promise<void>((done) => {
     let last = '', same = 0
     const step = () => { const r = el.getBoundingClientRect(), at = `${r.x},${r.y},${r.width},${r.height},${getComputedStyle(el).opacity}`; same = at === last ? same + 1 : 0; last = at; if (same >= 10) done(); else requestAnimationFrame(step) }
     requestAnimationFrame(step)
   }))
   await shot(page, 'defect1-tooltip-1584.png')
-  // The app's tooltip, not the browser's: a native one sits wherever the pointer was.
+  // The app's card, not the browser's tooltip, and no tooltip with it.
   expect(await row.getAttribute('title')).toBeNull()
+  expect(await page.locator('.tip').count()).toBe(0)
   expect(await tip.textContent()).toContain(LONG)
-  const [r, b, overview] = await Promise.all([row.boundingBox(), tip.boundingBox(), page.locator('.sidebar .channel-list .channel[data-nav]').first().boundingBox()])
+  const [r, b] = await Promise.all([row.boundingBox(), tip.boundingBox()])
   expect(b!.x).toBeGreaterThanOrEqual(r!.x + r!.width - 1)
   expect(Math.abs(b!.y + b!.height / 2 - (r!.y + r!.height / 2))).toBeLessThan(2)
-  expect(b!.y > overview!.y + overview!.height || b!.y + b!.height < overview!.y).toBe(true)
+  // Its whole name inside it, wrapped.
+  expect(await tip.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= window.innerWidth)).toBe(true)
   await page.mouse.move(800, 500)
   await tip.waitFor({ state: 'detached' })
 })
@@ -183,10 +187,24 @@ test.skipIf(!ready)('a hub that is slow to answer at launch shows "can\'t reach 
     }
     await route.continue()
   })
-  const started = Date.now()
+  // Timed on the page's own clock, from the app's script having run to the card being drawn: the time
+  // it takes a busy machine to start the page is not the app's wait.
+  await p.addInitScript(() => {
+    const times = ((window as unknown as { launch: { ran?: number; card?: number } }).launch = {} as { ran?: number; card?: number })
+    document.addEventListener('DOMContentLoaded', () => {
+      times.ran = performance.now()
+      const look = () => {
+        if (times.card === undefined && [...document.querySelectorAll('h1')].some((h) => h.textContent === "Can't reach the hub")) times.card = performance.now()
+      }
+      new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true })
+      look()
+    })
+  })
   await p.goto(origin)
-  await p.getByRole('heading', { name: "Can't reach the hub" }).waitFor({ timeout: 4_500 })
-  expect(Date.now() - started).toBeLessThan(4_500)
+  await p.getByRole('heading', { name: "Can't reach the hub" }).waitFor({ timeout: 20_000 })
+  const { ran, card } = await p.evaluate(() => (window as unknown as { launch: { ran: number; card: number } }).launch)
+  expect(card - ran).toBeGreaterThan(2_500)
+  expect(card - ran).toBeLessThan(4_500)
   await shot(p, 'launch-slow-hub-390.png')
   release()
   await p.locator('.sidebar').first().waitFor({ timeout: 10_000 })

@@ -5,7 +5,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import tls from 'node:tls'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Socket as NetSocket } from 'node:net'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import WebSocket from 'ws'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { EndBehaviorType, StreamType, VoiceConnectionStatus, createAudioPlayer, createAudioResource, entersState, joinVoiceChannel } from '../vendor/discord-digital-twin/node_modules/@discordjs/voice/dist/index.js'
@@ -259,4 +260,68 @@ test('whoever loses Speak, Connect or their place in the server is silent or out
   await new Promise((resolve) => setTimeout(resolve, 200))
   expect(a.audio).toHaveLength(1)
   a.ws.close()
+})
+
+// 15 seconds of speech: 750 frames of 20 ms, about 100 bytes each as Opus is, numbered.
+const SPEECH = 750
+const numbered = (i: number) => {
+  const opus = Buffer.alloc(100, 0x55)
+  opus.writeUInt16BE(i)
+  return opus
+}
+const numbers = (s: Socket, userId: string) => s.audio.filter((f) => f.userId === userId).map((f) => f.opus.readUInt16BE(0))
+
+test('a listener whose link stalls gets at most half a second of old audio, then hears what is said now', async () => {
+  const a = await join(owner, room)
+  const b = await join(sam, room, 'sam@example.com')
+  const c = await join(robin, room, 'robin@example.com')
+  await waitFor(async () => ((await robin.json('/client/state')).voice_states as any[]).length === 3 || undefined)
+  // Sam's link stalls: the hub's writes to Sam stay in Sam's socket, as behind a link that stopped moving.
+  const connections = (t.hub.voice as unknown as { connections: Set<{ userId: string; ws: WebSocket }> }).connections
+  const toSam = (([...connections].find((x) => x.userId === samId)!.ws) as unknown as { _socket: NetSocket })._socket
+  const logs = vi.spyOn(console, 'log').mockImplementation(() => {})
+  process.env['VOCORUM_DEBUG'] = '1'
+  try {
+    toSam.cork()
+    for (let i = 0; i < SPEECH; i++) a.ws.send(opusFrame(numbered(i)))
+    // Robin's link is fine: every frame reaches Robin, so every frame has reached the relay.
+    await waitFor(() => (numbers(c, t.config.ownerUserId).length === SPEECH ? true : undefined))
+    toSam.uncork()
+    // What is said after the link moves again reaches Sam.
+    for (let i = SPEECH; i < SPEECH + 10; i++) {
+      a.ws.send(opusFrame(numbered(i)))
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    await waitFor(() => (numbers(b, t.config.ownerUserId).at(-1) === SPEECH + 9 ? true : undefined))
+    const heard = numbers(b, t.config.ownerUserId)
+    const backlog = heard.filter((n) => n < SPEECH)
+    // About 25 frames (half a second), the first ones, in order; none of the burst after them.
+    expect(backlog.length).toBeGreaterThanOrEqual(23)
+    expect(backlog.length).toBeLessThanOrEqual(28)
+    expect(backlog).toEqual([...backlog.keys()])
+    expect(heard.slice(backlog.length)).toEqual(Array.from({ length: 10 }, (_, i) => SPEECH + i))
+    // With VOCORUM_DEBUG=1: one line when dropping starts, one when it stops, with ids only.
+    const voice = logs.mock.calls.map((call) => String(call[0])).filter((line) => line.startsWith('[voice]') && line.includes(samId))
+    expect(voice.filter((line) => /dropping/.test(line))).toHaveLength(1)
+    expect(voice.filter((line) => /resumed/.test(line))).toHaveLength(1)
+    expect(voice.find((line) => /resumed/.test(line))).toContain(`dropped ${SPEECH - backlog.length} frames`)
+    expect(voice.join('\n')).not.toMatch(/sam@|\bsam\b/)
+  } finally {
+    delete process.env['VOCORUM_DEBUG']
+    logs.mockRestore()
+    a.ws.close()
+    b.ws.close()
+    c.ws.close()
+  }
+  await waitFor(async () => ((await robin.json('/client/state')).voice_states as any[]).length === 0 || undefined)
+})
+
+test('a listener whose link keeps up hears every frame, in order', async () => {
+  const a = await join(owner, room)
+  const b = await join(sam, room, 'sam@example.com')
+  for (let i = 0; i < SPEECH; i++) a.ws.send(opusFrame(numbered(i)))
+  await waitFor(() => (numbers(b, t.config.ownerUserId).length === SPEECH ? true : undefined))
+  expect(numbers(b, t.config.ownerUserId)).toEqual([...Array(SPEECH).keys()])
+  a.ws.close()
+  b.ws.close()
 })

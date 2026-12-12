@@ -20,6 +20,7 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
   const [small, setSmall] = useState<Record<number, string>>({})
   const [big, setBig] = useState<Record<number, string>>({})
   const [viewer, setViewer] = useState<number | null>(null)
+  const [view, setView] = useState<{ index: number; pixels: number } | null>(null)
   const [at, setAt] = useState(1)
   const box = useRef<HTMLDivElement>(null)
 
@@ -30,6 +31,8 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
     setFailed(false)
     setSmall({})
     setBig({})
+    setViewer(null)
+    setView(null)
     setAt(1)
     openPdf(url).then(
       (d) => {
@@ -49,14 +52,29 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
   useEffect(() => {
     const el = box.current
     if (!doc || !el) return
-    const pixels = () => el.clientWidth * Math.min(3, window.devicePixelRatio || 1)
+    const jobs = new Map<number, AbortController>()
+    const resize = new ResizeObserver(entries => {
+      for (const e of entries) {
+        const n = Number((e.target as HTMLElement).dataset['page'])
+        if (!e.contentRect.width) continue
+        jobs.get(n)?.abort()
+        const job = new AbortController()
+        jobs.set(n, job)
+        void doc.draw(n, e.contentRect.width * devicePixelRatio, job.signal).then(src => {
+          if (!job.signal.aborted) setSmall(s => ({ ...s, [n]: src }))
+        }, () => {})
+      }
+    })
     const seen = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
-          if (!e.isIntersecting) continue
+          if (e.isIntersecting) { resize.observe(e.target); continue }
           const n = Number((e.target as HTMLElement).dataset['page'])
-          seen.unobserve(e.target)
-          void doc.draw(n, pixels()).then((src) => setSmall((s) => ({ ...s, [n]: src })), () => {})
+          resize.unobserve(e.target)
+          if (!jobs.has(n)) continue
+          jobs.get(n)?.abort()
+          jobs.delete(n)
+          setSmall(({ [n]: _, ...rest }) => rest)
         }
       },
       { root: el, rootMargin: '600px 0px' },
@@ -73,27 +91,23 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
     const unlisten = listen(el, 'scroll', track, { passive: true })
     return () => {
       seen.disconnect()
+      resize.disconnect()
+      for (const job of jobs.values()) job.abort()
       unlisten()
     }
   }, [doc])
 
-  // Opened in the viewer: every page drawn for zooming into, in order from the one opened.
+  // Fit and zoom each draw only the current page. Keep showing the previous resolution while drawing.
   useEffect(() => {
-    if (!doc || viewer === null) return
-    let live = true
-    const pixels = Math.max(window.innerWidth, window.innerHeight) * Math.min(3, window.devicePixelRatio || 1) * 1.5
-    const order = doc.sizes.map((_, i) => i + 1).sort((a, b) => Math.abs(a - (viewer + 1)) - Math.abs(b - (viewer + 1)))
-    void (async () => {
-      for (const n of order) {
-        if (!live) return
-        const src = await doc.draw(n, pixels).catch(() => null)
-        if (src && live) setBig((s) => ({ ...s, [n]: src }))
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [doc, viewer])
+    if (!doc || !view) return
+    const job = new AbortController()
+    const n = view.index + 1
+    setBig(s => s[n] ? s : {})
+    void doc.draw(n, view.pixels, job.signal).then(src => {
+      if (!job.signal.aborted) setBig({ [n]: src })
+    }, () => {})
+    return () => job.abort()
+  }, [doc, view])
 
   const go = (n: number) => box.current?.querySelector(`[data-page="${n}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 
@@ -137,7 +151,7 @@ export function PdfPages({ url, name, download }: { url: string; name: string; d
           </button>
         </div>
       )}
-      {viewer !== null && <Lightbox items={items} start={viewer} onClose={() => setViewer(null)} />}
+      {viewer !== null && <Lightbox items={items} start={viewer} onSize={setView} onClose={() => { setViewer(null); setView(null); setBig({}) }} />}
     </div>
   )
 }

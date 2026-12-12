@@ -12,6 +12,7 @@ import { can, P } from './perms.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store } from './store.ts'
 import { plain } from './text.ts'
+import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 
 const MAX_TARGETS = 5
 
@@ -83,34 +84,82 @@ export function CreateThreadDialog({ message, name, ctx, onClose }: { message: M
   )
 }
 
+type ForwardPlan = { note: string; pending: { id: string; forward?: string; note?: string }[] }
+
 export function ForwardDialog({ message, name, ctx, onClose }: { message: Message; name: string; ctx: MarkdownContext; onClose: () => void }) {
+  const owner = sender()
+  const key = `outbox:forward:${owner}:${message.channel_id}:${message.id}`
+  const [plan, setPlan] = useState<ForwardPlan | null>(() => {
+    try { return JSON.parse(localStorage.getItem(key) ?? 'null') as ForwardPlan | null } catch { return null }
+  })
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<string[]>([])
-  const [note, setNote] = useState('')
+  const [picked, setPicked] = useState<string[]>(() => plan?.pending.map((p) => p.id) ?? [])
+  const [note, setNote] = useState(plan?.note ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const targets = useDestinations(query)
-  // Places the forward has reached while its note has not: Send again sends them the note alone.
-  const forwarded = useRef(new Set<string>())
-  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < MAX_TARGETS ? [...p, id] : p))
+  const toggle = (id: string) => {
+    if (busy) return
+    if (picked.includes(id) && plan?.pending.some((step) => step.id === id)) {
+      const pending = plan.pending.filter((step) => step.id !== id)
+      const next = pending.length ? { ...plan, pending } : null
+      try {
+        if (localStorage.getItem(key) !== JSON.stringify(plan)) throw new Error()
+        if (next) localStorage.setItem(key, JSON.stringify(next))
+        else localStorage.removeItem(key)
+        setPlan(next)
+      } catch { return setError('Could not update the saved forward. Reopen Forward to continue.') }
+    }
+    setPicked((p) => p.includes(id) ? p.filter((x) => x !== id) : p.length < MAX_TARGETS ? [...p, id] : p)
+  }
   const send = async (close: () => void) => {
     if (!picked.length || busy) return
     setBusy(true)
     setError(null)
     let sent = 0
     try {
-      for (const id of picked) {
-        if (!forwarded.current.has(id)) {
-          await api.forward(id, { channel_id: message.channel_id, message_id: message.id })
-          forwarded.current.add(id)
+      await exclusive(key, async () => {
+        // Persist every child id before posting the first. An unanswered step
+        // keeps its id across reloads. Confirmed steps are removed individually.
+        const check = () => {
+          if (!owner || sender() !== owner) throw new Error('The signed-in account changed.')
         }
-        // Discord sends the note as its own message, just after the forward.
-        if (note.trim()) await api.send(id, { content: note.trim() })
-        // Sent is sent: if a later one fails, Send again goes only to the rest.
-        forwarded.current.delete(id)
-        setPicked((p) => p.filter((x) => x !== id))
-        sent++
-      }
+        check()
+        if (localStorage.getItem(key) !== (plan ? JSON.stringify(plan) : null)) throw new Error('This forward changed in another window. Reopen Forward to continue.')
+        const content = note.trim()
+        const pending = picked.map((id) => {
+          const previous = plan?.pending.find((p) => p.id === id)
+          return { id, forward: previous ? previous.forward : nonceNow(), note: content ? (plan?.note === content ? previous?.note : undefined) ?? nonceNow() : undefined }
+        })
+        const save = () => {
+          check()
+          const next = pending.length ? { note: content, pending: pending.map((p) => ({ ...p })) } : null
+          if (next) localStorage.setItem(key, JSON.stringify(next))
+          else localStorage.removeItem(key)
+          setPlan(next)
+        }
+        save()
+        while (pending.length) {
+          const step = pending[0]!
+          if (step.forward) {
+            try {
+              await api.forward(step.id, { channel_id: message.channel_id, message_id: message.id }, once(step.forward))
+            } catch (e) {
+              // No forward reached this destination. Keep the current dialog
+              // editable but never preselect it again from a refused plan.
+              if (stands(e)) { pending.shift(); save() }
+              throw e
+            }
+            step.forward = undefined
+            if (step.note) save()
+          }
+          if (step.note) await api.send(step.id, { content, ...once(step.note) })
+          pending.shift()
+          save()
+          setPicked((p) => p.filter((x) => x !== step.id))
+          sent++
+        }
+      })
       close()
       store.notice(sent > 1 ? `Message forwarded to ${sent} places.` : 'Message forwarded.')
     } catch (e) {
@@ -127,7 +176,7 @@ export function ForwardDialog({ message, name, ctx, onClose }: { message: Messag
       onSubmit={(close) => void send(close)}
       footer={
         <>
-          <input className="forward-note" value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
+          <input className="forward-note" readOnly={busy} value={note} placeholder="Add an optional message..." aria-label="Add an optional message" onChange={(e) => setNote(e.target.value)} />
           <button type="submit" className="button medium success" disabled={!picked.length || busy}>
             {busy ? 'Sending…' : 'Send'}
           </button>

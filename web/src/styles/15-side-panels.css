@@ -1,6 +1,11 @@
-/* Side panels: search and pins, docked beside the thread on desktop */
+/* Side panels: search and pins, docked beside the thread on desktop.
+   One width for every docked column, as one rule: 380px up to a 1920px window, then it grows with
+   the window in a straight line until it is 22% of it (566px at 2574px, 845px at 3840px) and stays
+   that share on anything larger. A panel with its own measure sets --dock-w or its own width
+   (search, the split view, the member list, popouts, an output at full size). */
 .side-panel {
-  width: 380px;
+  --dock-w: clamp(380px, 380px + var(--past-1920) * 0.285, 22vw);
+  width: var(--dock-w);
   flex: none;
   display: flex;
   flex-direction: column;
@@ -89,6 +94,10 @@
   overflow-y: auto;
   padding: 4px 8px 16px;
   overscroll-behavior: contain;
+  /* A name, path or command with no space in it breaks at the drawer's edge. It ran past the edge,
+     and the body, which scrolls up and down, then scrolled sideways too (Services, Scheduled,
+     Linked sessions on a phone). Said here so every drawer has it. */
+  overflow-wrap: break-word;
 }
 .panel-pad {
   padding: 8px;
@@ -111,6 +120,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .result-head {
   display: flex;
@@ -277,6 +287,15 @@ mark {
   .panel-close {
     display: none;
   }
+  /* A page on a phone (Phone rules, 01-tokens-base.css): its search starts a page's inset in,
+     and its last row ends above the home bar, not under it. */
+  .panel-search {
+    padding-left: var(--page-inset);
+    padding-right: var(--page-inset);
+  }
+  .side-panel > .panel-body {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
   /* Discord's search reads 14pt, but iOS zooms the page into any field under 16px. */
   .search input {
     font-size: 16px;
@@ -310,7 +329,7 @@ mark {
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }
 .channel-page-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-float); background: var(--bg-3); color: var(--text-muted); }
 .channel-page-names { min-width: 0; }
-.channel-page-name { margin: 0; font: var(--fw-semibold) 18px/22px var(--font); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-page-name { margin: 0; font: var(--fw-semibold) 18px/22px var(--font); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .channel-page-kind { font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); }
 .channel-page-kind .link-button { font: inherit; color: var(--link); text-decoration: none; }
 .channel-page-topic { flex: none; margin: 12px 16px 0; font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font); color: var(--text-muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -325,5 +344,23 @@ mark {
   .channel-panel > .panel-head > .panel-back { display: inline-grid; }
   .channel-panel > .panel-head > .panel-close { display: none; }
 }
+/* Members on the page opens with Discord's Invite Members row: a grouped card the width of the
+   page's 16px insets (the body adds its own 8px), its icon, words and a chevron. */
+.invite-row { display: flex; align-items: center; gap: 12px; width: calc(100% - 16px); min-height: var(--sheet-row-h); margin: 12px 8px 8px; padding: 0 12px 0 16px; border: 0; border-radius: var(--r-float); background: var(--group); color: var(--text-strong); font: var(--fw-medium) var(--fs-body) / 20px var(--font); text-align: start; cursor: pointer; }
+.invite-row > span { flex: 1; }
+.invite-row > svg { flex: none; color: var(--text-muted); }
+@media (hover: hover) { .invite-row:hover { background-image: linear-gradient(var(--fill-hover), var(--fill-hover)); } }
+.invite-row:active { background-image: linear-gradient(var(--fill-press), var(--fill-press)); }
+/* Media, Links and Files (Finds.tsx), on the page and in Search: a row is its mark (a picture,
+   or a glyph on a tile), its title, and a quiet line under it. */
+.find-rows { display: flex; flex-direction: column; }
+.find-row { display: flex; align-items: center; gap: var(--control-pad); width: 100%; min-height: var(--hit); padding: 6px var(--r-control); border: 0; border-radius: var(--r-control); background: none; color: inherit; text-align: start; cursor: pointer; }
+.find-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-control); overflow: hidden; background: var(--bg-3); color: var(--text-muted); }
+.find-mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.find-mark .file-glyph svg { width: 22px; height: 30px; }
+.find-text { display: flex; flex-direction: column; min-width: 0; }
+.find-text b { font-weight: var(--fw-medium); color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.find-sub { color: var(--text-muted); font-size: var(--thread-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+@media (hover: hover) { .find-row:hover { background: var(--fill-hover); } }
 /* What a panel keeps in its head (the threads' search), when the panel is a tab of the page. */
 .panel-tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }

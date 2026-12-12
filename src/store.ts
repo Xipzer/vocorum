@@ -3,13 +3,16 @@
 
 import crypto from 'node:crypto'
 import { openSqlite, type InValue, type SqliteDb } from './sqlite.ts'
-import { snowflake } from './config.ts'
+import { snowflake, type HubPaths } from './config.ts'
+import { outsideWriter } from './switch-fence.ts'
 import { sqlSnowflakeNewer } from 'discord-digital-twin/src/snowflake'
 
 // How many messages a person can keep saved: the whole list is sent to each of their devices.
 export const BOOKMARKS_MAX = 500
 // How long a modal a bot opened may still be submitted.
 export const MODAL_OPEN_MS = 24 * 60 * 60_000
+// How many events of a service's history its page is given, and so how many are kept.
+export const SERVICE_HISTORY = 200
 
 const SCHEMA = [
   // Each machine's own Discord bot (its Kimaki on Discord), shown as that machine.
@@ -119,8 +122,9 @@ const SCHEMA = [
     left_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, thread_id)
   )`,
-  // A device's own id for a message it sent (Discord's nonce with enforce_nonce): the same
-  // send again, after a lost answer or from an outbox, gives back the first message.
+  // Receipts of sends that happen once (Discord's nonce with enforce_nonce). The receipt that
+  // decides is written with the message, in the twin's database (send-once.ts); this table holds
+  // those from before that, and a copy of each new one for a version of the hub from before it.
   `CREATE TABLE IF NOT EXISTS message_nonces (
     channel_id TEXT NOT NULL,
     author_id TEXT NOT NULL,
@@ -558,8 +562,13 @@ export class HubStore {
     })
   }
 
+  // A unit's history is read newest first, SERVICE_HISTORY events at most (serviceEvents): what
+  // is older than those can never be shown again, and goes as each event is written.
   async addServiceEvent(e: { unit: string; at: number; kind: string; detail: string | null }) {
-    await this.db.execute({ sql: 'INSERT INTO service_events (unit, at, kind, detail) VALUES (?, ?, ?, ?)', args: [e.unit, Math.round(e.at), e.kind, e.detail] })
+    await this.db.batch([
+      { sql: 'INSERT INTO service_events (unit, at, kind, detail) VALUES (?, ?, ?, ?)', args: [e.unit, Math.round(e.at), e.kind, e.detail] },
+      { sql: 'DELETE FROM service_events WHERE unit = ?1 AND (at, id) < (SELECT at, id FROM service_events WHERE unit = ?1 ORDER BY at DESC, id DESC LIMIT 1 OFFSET ?2)', args: [e.unit, SERVICE_HISTORY - 1] },
+    ], 'write')
   }
 
   async addServiceOwner(unit: string, agent: string, machine: string) {
@@ -574,7 +583,7 @@ export class HubStore {
     return (await this.rows('SELECT unit, agent FROM service_owners ORDER BY at DESC')).map((r) => ({ unit: String(r['unit']), agent: String(r['agent']) }))
   }
 
-  async serviceEvents(unit: string | null, limit = 200): Promise<Array<{ unit: string; at: number; kind: string; detail: string | null }>> {
+  async serviceEvents(unit: string | null, limit = SERVICE_HISTORY): Promise<Array<{ unit: string; at: number; kind: string; detail: string | null }>> {
     const rows = unit ? await this.rows('SELECT unit, at, kind, detail FROM service_events WHERE unit = ? ORDER BY at DESC, id DESC LIMIT ?', [unit, limit]) : await this.rows('SELECT unit, at, kind, detail FROM service_events ORDER BY at DESC, id DESC LIMIT ?', [limit])
     return rows.map((r) => ({ unit: String(r['unit']), at: Number(r['at']), kind: String(r['kind']), detail: r['detail'] == null ? null : String(r['detail']) }))
   }
@@ -760,9 +769,10 @@ export class HubStore {
     await this.db.execute({ sql: 'DELETE FROM user_guild_settings WHERE user_id = ? AND guild_id = ?', args: [userId, guildId] })
   }
 
-  async messageByNonce(channelId: string, authorId: string, nonce: string): Promise<string | null> {
-    const [row] = await this.rows('SELECT message_id FROM message_nonces WHERE channel_id = ? AND author_id = ? AND nonce = ?', [channelId, authorId, nonce])
-    return row ? String(row['message_id']) : null
+  // Every receipt kept here: sends made before receipts were written with the message itself.
+  async receipts() {
+    const rows = await this.rows('SELECT channel_id, author_id, nonce, message_id, created_at FROM message_nonces', [])
+    return rows.map((r) => ({ channelId: String(r['channel_id']), authorId: String(r['author_id']), nonce: String(r['nonce']), messageId: String(r['message_id']), createdAt: Number(r['created_at']) }))
   }
 
   async saveNonce(channelId: string, authorId: string, nonce: string, messageId: string) {
@@ -1015,5 +1025,26 @@ function deviceFromRow(row: Record<string, unknown>): DeviceRow {
     lastSeenAt: row['last_seen_at'] == null ? null : Number(row['last_seen_at']),
     revokedAt: row['revoked_at'] == null ? null : Number(row['revoked_at']),
     local: Number(row['local'] ?? 0) === 1,
+  }
+}
+
+// The hub's database for a vocorum command other than the hub (switch-fence.ts): refused while an
+// update switches the hub to a new version, and said on the disk until it is closed.
+export function outsideStore(paths: HubPaths) {
+  const release = outsideWriter(paths)
+  try {
+    const store = new HubStore(`file:${paths.hubDb}`)
+    const close = store.close.bind(store)
+    store.close = () => {
+      try {
+        close()
+      } finally {
+        release()
+      }
+    }
+    return store
+  } catch (error) {
+    release()
+    throw error
   }
 }

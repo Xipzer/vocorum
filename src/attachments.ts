@@ -19,7 +19,8 @@ import type { AttachmentRow, HubStore } from './store.ts'
 // a fixed set so the cache stays small; each is made once and kept on disk in
 // the attachment's own folder (.previews/, gone with it). The resize runs in a
 // short-lived child process, so its decoding memory never stays in the hub.
-const PREVIEW_WIDTHS = [160, 320, 640, 960, 1280, 1920]
+// Bound the disk variants, but keep the extra decoded width below 30% even on narrow tiles.
+const PREVIEW_WIDTHS = [80, 100, 128, 160, 200, 256, 320, 400, 480, 560, 640, 800, 960, 1120, 1280, 1600, 1920]
 const PREVIEW_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'])
 const PREVIEW_JOBS = 2
 const RESIZE = `const [sharpUrl, input, output, width] = process.argv.slice(1)

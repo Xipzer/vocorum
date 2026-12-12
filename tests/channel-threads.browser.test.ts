@@ -49,8 +49,9 @@ let origin: string
 const ids: Record<string, string> = {}
 // #kimaki's threads, newest activity first.
 const KIMAKI = ['Sign the Mac build', 'Bump the bot SDK', 'Tidy the README']
-// #vocorum: four threads from the last hour (listed under the channel), twenty older ones (its
-// "20 older" row) and three archived.
+// #vocorum: four threads from the last hour, twenty older ones and three archived. Everything is
+// read, so as Discord only the one waiting for him is listed under the channel; the rest are
+// behind its "N older" row.
 const RECENT = ['Speed up cold start', 'Export CSV from the reports table', 'Migrate settings store', 'Fix the reconnect after the laptop sleeps for more than an hour on battery']
 const OLDER = Array.from({ length: 20 }, (_, i) => `Older thread ${String(i + 1).padStart(2, '0')}: ${['clean up the docs build', 'speed up search indexing', 'review the backup schedule', 'retry flaky uploads'][i % 4]}`)
 const ARCHIVED = ['Archived: release 0.8 checklist', 'Archived: old login flow', 'Archived: first PWA build']
@@ -127,7 +128,8 @@ afterAll(async () => {
 })
 
 const row = (p: Page, id: string) => p.locator(`.sidebar .channel[data-nav="${id}"]`)
-const older = (p: Page) => p.locator('.sidebar .channel.older')
+// #vocorum's "N older" (#kimaki's read, idle threads have one too).
+const older = (p: Page) => p.locator('.sidebar .channel.older[aria-label*="#vocorum"]')
 const popout = (p: Page, name = 'More Active Threads') => p.getByRole('dialog', { name })
 const modal = (p: Page) => p.locator('.overlay').getByRole('dialog', { name: 'Threads' })
 const away = (p: Page) => p.mouse.move(1000, 600)
@@ -234,8 +236,9 @@ test.skipIf(!behaviour)('resting on a text channel with active threads previews 
     await popout(p).waitFor({ state: 'detached' })
     await away(p)
 
-    // Nothing for a channel without threads, a voice channel or a thread row.
-    for (const id of [ids['website']!, ids['voice']!, ids['Bump the bot SDK']!]) {
+    // Nothing for a channel without threads, a voice channel or a thread row (the open one: the
+    // others of #kimaki are read and idle, behind its "N older").
+    for (const id of [ids['website']!, ids['voice']!, ids['Tidy the README']!]) {
       await row(p, id).hover()
       await p.waitForTimeout(700)
       expect(await p.locator('.threads-popout').count(), id).toBe(0)

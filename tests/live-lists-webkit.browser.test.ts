@@ -148,8 +148,10 @@ test.skipIf(!ready)('WebKit: the channel list keeps its place when a thread arri
     list,
     list.locator('.channel', { hasText: 'website' }).first(),
     async () => {
+      // The agent answers in it: unread, it is listed (LIST-009 lists a read, idle thread under "N older").
       const starter = await say(demo.kimaki.id, 'Arrived thread, please')
-      await demo.kimaki.threads.create({ name: 'Arrived thread', startMessage: starter.id })
+      const arrived = await demo.kimaki.threads.create({ name: 'Arrived thread', startMessage: starter.id })
+      await arrived.send('On it.')
     },
     list.locator('.channel', { hasText: 'Arrived thread' }),
   )

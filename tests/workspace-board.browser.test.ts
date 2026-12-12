@@ -256,7 +256,8 @@ test.skipIf(OLD_BOARD_HIDDEN || !chromiumPath() || !fs.existsSync(path.join(dist
 
     const wide = await context(device.cookie!, { width: 3840, height: 2160 })
     await visit(wide.p, `${origin}/#/c/${id}?p=board`); await wide.p.locator('.board-block[data-kind="diff"]').waitFor()
-    expect(Math.round(await widthOf(wide.p))).toBe(1320)
+    // 40% of the window, at any size: it used to stop at 1320px.
+    expect(Math.round(await widthOf(wide.p))).toBe(1536)
     expect(await wide.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await shot(wide.p, 'plane-wide.png')
 

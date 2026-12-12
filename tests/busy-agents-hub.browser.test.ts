@@ -170,3 +170,80 @@ test.skipIf(!ready)('a voice note sent with the Queue in the box reaches the bot
   expect(note.delivery).toBe('queue')
   await page.locator(`#m-${note.id} .queue-tag`, { hasText: 'Queued' }).waitFor()
 }, 60_000)
+
+// A phone: a voice note being recorded (locked) has the ways on a hold of Send, as text has. A hold
+// let go anywhere but a way sends nothing and the recording goes on; a tap still sends it plainly.
+async function openPhone(): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce', extraHTTPHeaders: { 'tailscale-user-login': LOGIN } })
+  const origin = `http://localhost:${hub.port}`
+  const split = owner.cookie!.indexOf('=')
+  await context.addCookies([{ name: owner.cookie!.slice(0, split), value: owner.cookie!.slice(split + 1), url: origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
+  const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
+  await visit(page, `${origin}/#/c/${thread.id}`)
+  await page.locator('.composer textarea').waitFor()
+  return page
+}
+// Locked recording from the keyboard (Enter on the mic), a couple of seconds of it.
+async function recordLocked(page: Page) {
+  await page.getByRole('button', { name: 'Record a voice message' }).focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.recording-label').waitFor()
+  await page.waitForTimeout(1500)
+}
+// A finger on Send voice message, held until the ways show, slid to `to` (or nowhere) and let go.
+async function holdSend(page: Page, to: 'Queue' | 'Fork' | null) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: string, points: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: points })
+  const send = (await page.getByRole('button', { name: 'Send voice message' }).boundingBox())!
+  const from = { x: send.x + send.width / 2, y: send.y + send.height / 2 }
+  await touch('touchStart', [from])
+  const menu = page.locator('.hold-ways')
+  await menu.waitFor()
+  const labels = await menu.locator('.hold-way-label').allInnerTexts()
+  const target = to ? (await menu.locator('.hold-way', { hasText: to }).boundingBox())! : { x: 20, y: 200, width: 0, height: 0 }
+  const end = { x: target.x + target.width / 2, y: target.y + target.height / 2 }
+  for (let i = 1; i <= 6; i++) { await touch('touchMove', [{ x: from.x + ((end.x - from.x) * i) / 6, y: from.y + ((end.y - from.y) * i) / 6 }]); await page.waitForTimeout(16) }
+  await touch('touchEnd', [])
+  await menu.waitFor({ state: 'detached' })
+  return labels
+}
+
+test.skipIf(!ready)('phone: holding Send on a voice note offers the ways; let go elsewhere keeps recording, Queue sends it queued', async () => {
+  const page = await openPhone()
+  try {
+    const before = delivered.length
+    await recordLocked(page)
+    // Let go away from the ways: nothing sent, still recording.
+    expect(await holdSend(page, null)).toEqual(['Fork', 'Queue', 'Interrupt'])
+    await page.waitForTimeout(800)
+    expect(delivered.length).toBe(before)
+    await page.locator('.recording-label').waitFor()
+    // Again, onto Queue: the note reaches the bot queued.
+    await holdSend(page, 'Queue')
+    const note = await waitFor(() => delivered.slice(before).find((m) => m.content === ''))
+    expect(note.delivery).toBe('queue')
+    expect(delivered.length).toBe(before + 1)
+    await page.locator(`#m-${note.id} .queue-tag`, { hasText: 'Queued' }).waitFor()
+    // A tap on Send for the next one is a plain send, as before.
+    await recordLocked(page)
+    await page.getByRole('button', { name: 'Send voice message' }).tap()
+    const plain = await waitFor(() => delivered.slice(before + 1).find((m) => m.content === ''))
+    expect(plain.delivery).toBeUndefined()
+  } finally {
+    await page.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('phone: a voice note sent to Fork is handed to the bot as a fork', async () => {
+  const page = await openPhone()
+  try {
+    const before = delivered.length
+    await recordLocked(page)
+    await holdSend(page, 'Fork')
+    const note = await waitFor(() => delivered.slice(before).find((m) => m.content === ''))
+    expect(note.delivery).toBe('fork')
+  } finally {
+    await page.context().close()
+  }
+}, 60_000)

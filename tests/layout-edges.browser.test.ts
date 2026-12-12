@@ -1,6 +1,7 @@
 // Layout at the breakpoints' edges in the built PWA, measured: a docked panel never crushes the
-// chat just past 1100px, the header's actions stay reachable with the member list open, and from
-// 2400px popouts keep their own sizes and float over a layout that does not move.
+// chat just past 1100px, the header's actions stay reachable with the member list open, and on a
+// large window popouts keep their own sizes and float over a layout that does not move, while
+// docked columns and the settings dialog grow with the window in one line (no wide mode, no step).
 // Needs `pnpm build:web` and a Playwright Chromium.
 
 import fs from 'node:fs'
@@ -70,8 +71,12 @@ afterAll(async () => {
   fs.rmSync(t.paths.root, { recursive: true, force: true })
 })
 
-test.skipIf(!ready)('from 2400px popouts keep their own widths', async () => {
-  for (const width of [2399, 2560]) {
+// A docked column's one rule (15-side-panels.css): 380px up to 1920px, a straight line to 22% of the window, then that share.
+const docked = (width: number) => Math.max(380, Math.min(380 + Math.max(0, width - 1920) * 0.285, width * 0.22))
+
+test.skipIf(!ready)('on a large window popouts keep their own widths, and the split view grows without a step', async () => {
+  const split: number[] = []
+  for (const width of [1920, 2399, 2400, 2574, 3840]) {
     const p = await open(width, 1440)
     try {
       await thread(p, demo.kimaki.id)
@@ -81,18 +86,45 @@ test.skipIf(!ready)('from 2400px popouts keep their own widths', async () => {
       await p.keyboard.press('Escape')
       expect((await popout(p, /^Inbox/, '.inbox-panel')).width, `Inbox at ${width}`).toBe(562)
       await p.keyboard.press('Escape')
-      // The split view is a docked column: it grows with a wide screen and never narrows at 2400px.
+      // The split view is a docked column: 560px until a docked column is wider than that, then as wide as one.
       await thread(p, demo.kimaki.id)
       await p.locator('.thread-card').first().click()
       await p.locator('.side-panel.split-panel .composer textarea').waitFor()
-      expect((await box(p, '.side-panel.split-panel')).width, `split at ${width}`).toBe(width < 2400 ? 560 : Math.round(width * 0.22))
+      split.push((await box(p, '.side-panel.split-panel')).width)
+      expect(split.at(-1), `split at ${width}`).toBe(Math.round(Math.max(560, docked(width))))
     } finally {
       await p.context().close()
     }
   }
-}, 90_000)
+  // 1920, 2399, 2400, 2574, 3840: the same on both sides of the old breakpoint, then growing.
+  expect(split).toEqual([560, 560, 560, 566, 845])
+}, 150_000)
 
-test.skipIf(!ready)('from 2400px a popout floats: the chat stays where it is', async () => {
+test.skipIf(!ready)('a docked column grows with the window in one line: no step at 2400px and no ceiling', async () => {
+  const widths = [1440, 1920, 2200, 2399, 2400, 2574, 3200, 3840, 5120]
+  const measured: number[] = []
+  for (const width of widths) {
+    const p = await open(width, 1300)
+    try {
+      await thread(p, demo.thread.id)
+      expect(await p.locator('.wide-screen').count()).toBe(0)
+      await p.locator('.scheduled-button').first().click()
+      await p.locator('.app > .side-panel').waitFor()
+      const w = (await p.locator('.app > .side-panel').boundingBox())!.width
+      expect(Math.abs(w - docked(width)), `docked at ${width}: ${w}`).toBeLessThan(0.5)
+      measured.push(w)
+    } finally {
+      await p.context().close()
+    }
+  }
+  // What it was at 1440 and 1920, and what the wide mode gave at 2574, 3200 and 3840.
+  expect(measured.map(Math.round)).toEqual([380, 380, 460, 517, 517, 566, 704, 845, 1126])
+  // One pixel of window never moves it by a pixel: the 148px jump at 2400px is gone.
+  expect(measured[4]! - measured[3]!).toBeLessThan(1)
+  for (let i = 2; i < measured.length; i++) expect(measured[i]!, `at ${widths[i]}`).toBeGreaterThanOrEqual(measured[i - 1]!)
+}, 150_000)
+
+test.skipIf(!ready)('on a large window a popout floats: the chat stays where it is', async () => {
   for (const width of [2560, 3440]) {
     // (The Workspace is a popover over the chat: workspace-popover.browser.test.ts.)
     const p = await open(width, 1440)
@@ -183,7 +215,7 @@ test.skipIf(!ready)('just past 1100px the split view docks only while the chat k
   }
 }, 120_000)
 
-test.skipIf(!ready)('from 2400px server settings stay one centred group around one reading column, and the user dialog grows with the window without a jump', async () => {
+test.skipIf(!ready)('on a large window server settings stay one centred group around one reading column, and the user dialog grows with the window without a jump or a ceiling', async () => {
   const settled = (p: Page) => p.locator('.settings-layer').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)).then(() => {}))
   // A group is a column: never wider than a reading measure, however wide the screen.
   const widest = (p: Page) => p.locator('.settings-content > :not(.settings-title)').evaluateAll((els) => Math.max(...els.map((el) => Math.round(el.getBoundingClientRect().width))))
@@ -202,13 +234,15 @@ test.skipIf(!ready)('from 2400px server settings stay one centred group around o
       await p.context().close()
     }
   }
+  // One rule (settings.css): 1400x912 up to 2400px, then 1.25px wider and 0.51px taller for each pixel of window.
+  expect(await dialog(1440, 900)).toEqual([1360, 820])
+  expect(await dialog(1920, 1080)).toEqual([1400, 912])
   expect(await dialog(2399, 1440)).toEqual([1400, 912])
   expect(await dialog(2400, 1440)).toEqual([1400, 912])
-  const [w, h] = await dialog(2560, 1440)
-  expect(w).toBeGreaterThan(1400)
-  expect(w).toBeLessThan(2400)
-  expect(h).toBeGreaterThan(912)
-  expect(await dialog(3840, 2160)).toEqual([2400, 1320])
+  expect(await dialog(2574, 1447)).toEqual([1618, 1001])
+  expect(await dialog(3200, 1800)).toEqual([2400, 1320])
+  // It used to stop at 2400x1320 from 3200px.
+  expect(await dialog(3840, 2160)).toEqual([3200, 1646])
 
   for (const width of [2400, 3840]) {
     const p = await open(width, width === 3840 ? 2160 : 1440)
@@ -240,8 +274,9 @@ test.skipIf(!ready)('from 2400px server settings stay one centred group around o
   }
 }, 120_000)
 
-test.skipIf(!ready)('the search panel keeps a results column about as wide as Discord\'s at every desktop width', async () => {
-  for (const [width, expected] of [[1600, 380], [2560, 420], [3840, 420]] as const) {
+test.skipIf(!ready)('the search panel keeps a results column about as wide as Discord\'s, growing slowly with a large window', async () => {
+  // 380px up to 1920px, then 6.1% of each pixel past it: 420px at 2574px (what the wide mode gave), no step at 2400px.
+  for (const [width, expected] of [[1600, 380], [1920, 380], [2399, 409], [2400, 409], [2574, 420], [3840, 497]] as const) {
     const p = await open(width, 1200)
     try {
       await thread(p, demo.kimaki.id)

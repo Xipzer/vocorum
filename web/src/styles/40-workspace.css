@@ -1,7 +1,7 @@
 /* Workspace panel (phase 1): Now, Waiting on you, Outputs, Linked, Services; Look opens an
    output at full size. Discord's category labels, 34px rows, no cards inside the panel. */
 .side-panel.workspace {
-  width: 400px;
+  width: max(400px, var(--dock-w));
 }
 .side-panel.workspace.look {
   width: clamp(560px, 42vw, 900px);
@@ -235,6 +235,7 @@ svg.flip {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .look-versions {
   display: inline-flex;
@@ -445,6 +446,9 @@ svg.flip {
 }
 .workspace-pop.full {
   inset: var(--window-top, 0px) 0 0;
+  /* Where the screen has a status bar and a home bar (an iPad): the head starts under the one and
+     the page ends above the other, as the phone's sheet does at its full height. */
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
   z-index: 55;
   border: 0;
   border-radius: 0;
@@ -731,7 +735,7 @@ svg.flip {
   bottom: 0;
   z-index: 55;
   border-width: 1px 0 0;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
   transition: height var(--nav, 0.25s) var(--nav-ease, ease-out);
 }
 .workspace-pop.wsp-sheet.held {
@@ -750,10 +754,10 @@ svg.flip {
   background: var(--bg-2);
 }
 .wsp-grab {
-  width: 36px;
-  height: 5px;
+  width: var(--grab-w);
+  height: var(--grab-h);
   margin: 6px auto 0;
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--line-raised);
 }
 .workspace-pop.wsp-sheet .wsp-body {

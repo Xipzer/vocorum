@@ -9,13 +9,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { below, Sheet, type SheetAt, type SheetSpec } from './Sheet.tsx'
-import { api, type Channel, type SearchResult } from './api.ts'
+import { api, type SearchResult } from './api.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
-import { kindOf } from './Media.tsx'
+import { FileRows, hasOf as findsHas, LinkRows, MediaGrid, tilesOf, useMediaSearch, useResultAuthor } from './Finds.tsx'
 import { Empty, Panel, Snippet, useWhere, when, type Jump } from './Panels.tsx'
 import { messageAuthorColor, peopleIn } from './scope.ts'
-import { authorName, DM_GUILD, dmName, isDm, machineOf, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
+import { DM_GUILD, dmName, isDm, store, THREAD_TYPES, useLasts, useStore } from './store.ts'
 import { focusBack, focusNow } from './layers.ts'
 import { plain } from './text.ts'
 import { isPhone } from './viewport.ts'
@@ -27,8 +27,8 @@ const LABEL: Record<Tab, string> = { recent: 'Recent', members: 'Members', chann
 const SERVER_TABS: Tab[] = ['recent', 'members', 'channels', 'media', 'pins', 'links', 'files']
 const CHANNEL_TABS: Tab[] = ['members', 'media', 'pins', 'threads', 'links', 'files']
 const HAS: Partial<Record<Tab, string>> = { media: 'has:image', pins: 'has:pin', links: 'has:link', files: 'has:file' }
-// A hub with search-media knows videos and keeps Files to the other files, as Discord's tabs.
-const hasOf = (tab: Tab, media: boolean) => (tab === 'media' && media ? 'has:media' : HAS[tab])
+// Media, Links and Files ask what a channel page's tabs ask (Finds.tsx).
+const hasOf = (tab: Tab, media: boolean) => (tab === 'media' || tab === 'links' || tab === 'files' ? findsHas(tab, media) : HAS[tab])
 const PREVIEW = 6
 
 // Past searches, newest first, on this device only.
@@ -75,10 +75,12 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
   const tabs = channel ? CHANNEL_TABS : SERVER_TABS
   const [tab, setTab] = useState<Tab>(tabs[0]!)
   // On a computer, as Discord's: the header's search field is the one typed in, and the panel holds
-  // the results. Where there is no header field (no chat open), the panel keeps it.
+  // the results. Where there is no header field (no chat open), the panel keeps it; and where the
+  // header's field is not shown: an iPad's header is the phone's, with Search alone at its end.
   const [slot, setSlot] = useState<Element | null>(null)
   useLayoutEffect(() => {
-    if (!isPhone()) setSlot(document.querySelector('section.chat .header-search'))
+    const header = isPhone() ? null : document.querySelector('section.chat .header-search')
+    if (header?.getClientRects().length) setSlot(header)
   }, [])
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0]!)
@@ -110,7 +112,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
 
   // What goes to the hub: his words, the tab's has:, and where: the channel, else the server's
   // channels (and their threads), else everything he can see (Ctrl+Shift+F).
-  const mediaFeature = useStore((d) => d.state?.features?.includes('search-media') === true)
+  const mediaFeature = useMediaSearch()
   const scoped = (words: string, on: Tab = tab) => {
     const where = channel ? [`in:${channel.id}`] : guildId ? guildChannels.map((c) => `in:${c.id}`) : []
     return [words, hasOf(on, mediaFeature), ...where].filter(Boolean).join(' ')
@@ -224,7 +226,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     return user ? (user.global_name ?? user.username) : null
   }
   const channelName = (id: string) => (state?.channels.find((c) => c.id === id) ?? state?.threads.find((c) => c.id === id))?.name ?? null
-  const author = (r: SearchResult) => authorName(state?.machine_bots, r.message.author, machineOf(state, store.channel(r.channel.id) ?? ({ ...r.channel, name: r.channel.name ?? undefined } as Channel)))
+  const author = useResultAuthor()
   const open = (r: SearchResult) => {
     remember(q.trim() || undefined)
     onJump(r.channel.id, r.message.id)
@@ -270,18 +272,8 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
     </label>
   )
 
-  const tiles = (rs: SearchResult[]) => rs.flatMap((r) => (r.message.attachments ?? []).filter((a) => kindOf(a) === 'image' || kindOf(a) === 'video').map((a) => ({ a, r })))
-  const media = tab === 'media' ? tiles(results) : []
-  const previewTiles = tiles(preview).slice(0, PREVIEW)
-  const grid = (items: ReturnType<typeof tiles>) => (
-    <div className="search-media">
-      {items.map(({ a, r }) => (
-        <button key={a.id} className="search-media-tile" onClick={() => open(r)} aria-label={`${a.filename}, from ${author(r)}`}>
-          {kindOf(a) === 'video' ? <video src={a.url} muted preload="metadata" /> : <img src={a.proxy_url ?? a.url} alt={a.description ?? a.filename} loading="lazy" />}
-        </button>
-      ))}
-    </div>
-  )
+  const previewTiles = tilesOf(preview).slice(0, PREVIEW)
+  const grid = (items: ReturnType<typeof tilesOf>) => <MediaGrid items={items} onOpen={open} author={author} />
   const suggested = guildChannels.filter((c) => lasts[c.id]).slice(0, 3)
 
   return (
@@ -423,7 +415,11 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
               </span>
             </div>
             {tab === 'media' ? (
-              grid(media)
+              grid(tilesOf(results))
+            ) : tab === 'links' ? (
+              <LinkRows results={results} onOpen={open} />
+            ) : tab === 'files' ? (
+              <FileRows results={results} onOpen={open} />
             ) : (
               results.map((r) => (
                 <button key={r.message.id} className="result" onClick={() => open(r)}>

@@ -21,6 +21,14 @@
   animation: notice-in 220ms var(--ease-out);
   transition: transform 160ms var(--ease-out), opacity 160ms;
 }
+/* A phone (Phone rules, 01-tokens-base.css): nothing floats closer to a side than a page's own
+   inset, and a floating bar has the floating corners. */
+@media (max-width: 767px) {
+  .notice {
+    width: calc(100vw - 2 * var(--page-inset));
+    border-radius: var(--float-r);
+  }
+}
 @media (min-width: 768px) {
   /* Desktop: bottom right, above the composer, clear of the header's controls. */
   .notice {

@@ -18,6 +18,11 @@ fills `agents` from:
 
 A unit someone set up by hand, with none of these, has no agent and shows only under **All**.
 
+The hub does not read every message to find the first kind. It keeps an index of the messages
+whose text may name a unit (`src/message-units.ts`, in the database that holds the messages and
+kept by it on every write, edit and delete), and reads only those: the five newest threads of each
+unit, as before. A unit's history keeps its newest 200 events, which is what its page shows.
+
 ## Saying so (a machine's hub bot)
 
 An agent that starts a unit with no chat line or transcript to show it (a voice agent, a script, a

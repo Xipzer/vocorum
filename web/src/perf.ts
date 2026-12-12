@@ -124,13 +124,57 @@ function save() {
   const rounded = Object.fromEntries(Object.entries(totals).map(([type, t]) => [type, { n: t.n, ms: Math.round(t.ms), script: Math.round(t.script), max: Math.round(t.max), slow: t.slow }]))
   try {
     const parts = Object.fromEntries(Object.entries(renders).map(([id, r]) => [id, { n: r.n, ms: Math.round(r.ms), max: Math.round(r.max) }]))
-    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, keys: keyLog() })
+    const log = JSON.stringify({ since, saved: Date.now(), slowMs: SLOW_MS, totals: rounded, draws, renders: parts, slow, motionTotals, motions, keys: keyLog(), scenes })
     localStorage.setItem('perf', log)
     // And to the hub, so a phone's log can be read where the hub runs (no text, no ids in it).
     void fetch('/client/perf', { method: 'PUT', body: log, headers: { 'content-type': 'application/json' }, credentials: 'same-origin', keepalive: log.length < 60_000 }).catch(() => {})
   } catch {
     // Storage full or unavailable: the log is a diagnostic, never a reason to fail.
   }
+}
+
+// What the page holds, every 30 s while it is shown, so memory the system measures from outside (the
+// GPU memory of an app's web view, item 74) can be laid beside what was on screen then. Counts and
+// sizes only: the kind of view (never which), elements, the chat's rows, pictures and their decoded
+// size against the size they are drawn at, videos, canvases, running animations, the window. The last
+// two hours are kept and go out with the log.
+export type Scene = { at: number; view: string; w: number; h: number; dpr: number; nodes: number; rows: number; imgs: number; imgsDecodedMB: number; imgsShownMB: number; imgsOver2x: number; videos: number; canvases: number; animations: number; heapMB?: number }
+const scenes: Scene[] = []
+const SCENES_KEPT = 240
+export function scene(): Scene {
+  const dpr = window.devicePixelRatio || 1
+  let decoded = 0, shown = 0, over = 0, count = 0
+  for (const img of document.images) {
+    if (!img.complete || !img.naturalWidth) continue
+    count++
+    const full = img.naturalWidth * img.naturalHeight * 4
+    // What it would weigh decoded at the size it is drawn (in device pixels).
+    const drawn = Math.min(full, img.clientWidth * dpr * img.clientHeight * dpr * 4)
+    decoded += full
+    shown += drawn
+    if (drawn > 0 && full > drawn * 4) over++
+  }
+  const hash = location.hash
+  const view = hash === '#/overview' ? 'overview' : hash === '#/inbox' ? 'mentions' : hash.startsWith('#/x/') ? 'page' : hash.startsWith('#/c/') ? 'chat' : 'other'
+  const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize
+  const mb = (bytes: number) => Math.round(bytes / 104857.6) / 10
+  return {
+    at: Date.now(), view, w: innerWidth, h: innerHeight, dpr,
+    nodes: document.getElementsByTagName('*').length,
+    rows: document.querySelectorAll('.message').length,
+    imgs: count, imgsDecodedMB: mb(decoded), imgsShownMB: mb(shown), imgsOver2x: over,
+    videos: document.getElementsByTagName('video').length, canvases: document.getElementsByTagName('canvas').length,
+    animations: typeof document.getAnimations === 'function' ? document.getAnimations().length : 0,
+    ...(heap !== undefined && { heapMB: mb(heap) }),
+  }
+}
+if (port && typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.setInterval(() => {
+    if (document.hidden) return
+    scenes.push(scene())
+    if (scenes.length > SCENES_KEPT) scenes.splice(0, scenes.length - SCENES_KEPT)
+    dirty = true
+  }, 30_000)
 }
 
 // Saved every five minutes, and as the page is hidden or closed. WebKit's apps keep local
@@ -143,7 +187,7 @@ if (port && typeof window !== 'undefined') {
 }
 
 /** For tests and the console (`perfLog()`). */
-export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, keys: keyLog() })
+export const perfLog = () => ({ since, totals, draws, slow, motionTotals, motions, keys: keyLog(), scenes, feel: [...felt], ...(typeof document !== 'undefined' && { scene: scene() }) })
 if (typeof window !== 'undefined') Object.assign(window, { perfLog })
 
 /** For tests: resolves when the event being timed has been measured (its next task ran). */
@@ -165,7 +209,7 @@ type MotionTotal = { n: number; dropped: number; worst: number; janky: number; w
 const motions: Motion[] = []
 const motionTotals: Record<string, MotionTotal> = {}
 const KEEP_MOTIONS = 200
-let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number; handled: number } | null = null
+let moving: { what: string; start: number; ends: number; frames: number[]; script: number; events: Record<string, number>; fetched: Record<string, number>; marks: Array<[number, string]>; also: string[]; scrolled: number; keyboard: number; lastScroll: number; handled: number; feel: Feel[] } | null = null
 let running = 0
 
 const nameOf = (el: Element | null) => {
@@ -188,7 +232,7 @@ const routeOf = (url: string) => {
 // new gesture is timed without anyone remembering). While a move runs their time is summed for
 // it (handled), and one of 4 ms or more is marked so the longest gap can name it. With nothing
 // moving, a handler is called as it is.
-type MoveEvents = { touchstart: TouchEvent; touchmove: TouchEvent; touchend: TouchEvent; scroll: Event; pointermove: PointerEvent; wheel: WheelEvent }
+type MoveEvents = { touchstart: TouchEvent; touchmove: TouchEvent; touchend: TouchEvent; touchcancel: TouchEvent; scroll: Event; pointermove: PointerEvent; wheel: WheelEvent }
 const timedHandlers = new WeakMap<object, Map<string, unknown>>()
 
 /** The handler, timed while a move runs. The same handler gives the same function back; none gives none. */
@@ -236,7 +280,7 @@ function frame(now: number) {
 function startMotion(what: string, ms: number) {
   const now = clock()
   if (!moving) {
-    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9, handled: 0 }
+    moving = { what, start: now, ends: now + ms, frames: [], script: 0, events: {}, fetched: {}, marks: [], also: [], scrolled: 0, keyboard: 0, lastScroll: -1e9, handled: 0, feel: [] }
     requestAnimationFrame(frame)
   } else {
     // Another move while one runs (the keyboard under a drag, a sheet closing during a swipe): the
@@ -252,16 +296,23 @@ export function framesLost(gaps: number[]) {
   const sorted = [...gaps].sort((a, b) => a - b)
   const middle = sorted[Math.floor(sorted.length / 2)] ?? 1000 / 60
   const beat = [1000 / 144, 1000 / 120, 1000 / 90, 1000 / 60, 1000 / 48, 1000 / 30].reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a))
-  let dropped = 0
-  for (const gap of gaps) if (gap > beat * 1.5) dropped += Math.round(gap / beat) - 1
-  return { beat, dropped }
+  return { beat, dropped: lostAt(gaps, beat) }
 }
+const lostAt = (gaps: number[], beat: number) => gaps.reduce((n, gap) => (gap > beat * 1.5 ? n + Math.round(gap / beat) - 1 : n), 0)
 
 function finishMotion() {
   const m = moving
   moving = null
-  if (!m || m.frames.length < 3) return
+  if (!m) return
   const gaps = m.frames.slice(1).map((t, i) => t - m.frames[i]!)
+  // Each gesture timed in this move: the frames lost from its touch on, at the rate the whole move
+  // kept (a gesture's own few frames are too few to tell the screen's rate from).
+  for (const f of m.feel) {
+    const from = m.frames.findIndex((t) => t >= f.start)
+    f.lost = from < 0 || gaps.length < 2 ? 0 : lostAt(gaps.slice(from), framesLost(gaps).beat)
+    settle(f)
+  }
+  if (m.frames.length < 3) return
   // The display's frame, from the gaps it kept: 8.3 ms on his 120 Hz phone, 16.7 ms at 60. The
   // middle gap, put on the nearest real screen rate: at 120 Hz WebKit's gaps wander between 7 and 9
   // ms, and a frame read as 7 ms counted every 11 ms gap as one lost.
@@ -299,6 +350,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
   const animate = Element.prototype.animate
   Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
     const a = animate.apply(this, args)
+    changed()
     const ms = lengthOf(a)
     // A spinner runs for ever: it is not a move.
     if (ms >= 150 && ms <= 3000) {
@@ -338,6 +390,7 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
   // A list scrolling and the keyboard moving (the visible viewport resizing) during a move: counted,
   // and marked once per burst so the longest gap can name them.
   document.addEventListener('scroll', (e) => {
+    changed()
     if (!moving) return
     const now = clock()
     moving.scrolled++
@@ -345,11 +398,15 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     moving.lastScroll = now
   }, { capture: true, passive: true })
   window.visualViewport?.addEventListener('resize', () => {
+    changed()
     if (!moving) return
     moving.keyboard++
     moving.marks.push([clock(), 'keyboard'])
   })
   document.addEventListener('touchcancel', lift, { capture: true, passive: true })
+  // The last touch, press, key or wheel, which a gesture marked without one is timed from.
+  const input = (e: Event) => void (touched = e.timeStamp)
+  for (const type of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown', 'wheel']) window.addEventListener(type, input, { capture: true, passive: true })
   // Answers to the app's own requests: when each landed, by route shape.
   const fetch = window.fetch
   window.fetch = function (...args: Parameters<typeof window.fetch>) {
@@ -364,6 +421,145 @@ if (typeof window !== 'undefined' && typeof Element !== 'undefined' && typeof re
     return answer
   }
 }
+
+// Feel, as he gets it on his own phone: for each gesture of the kinds below, from the touch to the
+// first frame painted after the page changed for it, and the frames lost while it moved (the move
+// above that runs with it, at the screen's real rate). Kinds and numbers only, never what was
+// touched. The last ones are kept here, a short ring, so that a "felt wrong" mark (telemetry.ts)
+// can send the seconds before it; telemetry.ts also sends each one as it is done, while the
+// owner's recording is on. Kinds:
+//   mic-hold: a voice hold shows; mic-lock, mic-cancel: let go on the lock or on the bin;
+//   drawer-open, drawer-close: the + drawer; press-sheet: a long press that opens a sheet;
+//   sheet-open: a sheet shows; sheet-drag: a finger takes a sheet; list-scroll: his own scroll of
+//   the chat starts; kb-dismiss-scroll: a drag of a list that sends the keyboard down, called as
+//   mark('kb-dismiss-scroll', { at: e }) with the touch event that starts the drag.
+export const GESTURE_KINDS = ['mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'drawer-close', 'kb-dismiss-scroll', 'press-sheet', 'sheet-open', 'sheet-drag', 'list-scroll'] as const
+export type GestureKind = (typeof GESTURE_KINDS)[number]
+/** One gesture as it felt. `at`: when the touch was, on the device's clock; `m`: the same on the
+ *  page's steady clock. `ms`: from the touch to the first frame that showed a change (left out when
+ *  nothing changed within a second). `lost`: the frames lost while it moved. */
+export type GestureRecord = { kind: GestureKind; at: number; m: number; ms?: number; lost: number }
+type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
+
+const FELT_KEPT = 60
+// A gesture marked without its touch is timed from the last one, if it was this recent (a long
+// press waits 500 ms under a finger that is still down).
+const TOUCH_MS = 1500
+// How long a gesture waits for its first change, and how long its move is watched at least.
+const CHANGE_MS = 1000
+const WATCH_MS = 300
+const felt: GestureRecord[] = []
+const feelers = new Set<(r: GestureRecord) => void>()
+let touched = -1e9
+let awaiting: Feel[] = []
+let changes: MutationObserver | null = null
+
+function settle(f: Feel) {
+  if (f.done || f.waiting || f.lost === undefined) return
+  f.done = true
+  // A scroll that never moved its list was a tap, not a scroll.
+  if (f.scroll && f.ms === undefined) return
+  const r: GestureRecord = { kind: f.kind, at: f.at, m: Math.round(f.start), ...(f.ms !== undefined && { ms: Math.round(f.ms) }), lost: f.lost }
+  felt.push(r)
+  if (felt.length > FELT_KEPT) felt.splice(0, felt.length - FELT_KEPT)
+  for (const fn of feelers) fn(r)
+}
+
+// The first frame after a change: what was changed is drawn in it.
+function drawnNext(list: Feel[]) {
+  requestAnimationFrame(() => {
+    const now = clock()
+    for (const f of list) {
+      if (!f.waiting) continue
+      f.waiting = false
+      f.ms = Math.max(0, now - f.start)
+      settle(f)
+    }
+  })
+}
+
+/** The page changed (its tree, a scroll, the keyboard, an animation): gestures waiting for a change have it. */
+function changed() {
+  if (!awaiting.length) return
+  const now = awaiting
+  awaiting = []
+  changes?.disconnect()
+  drawnNext(now)
+}
+
+/**
+ * A gesture of his, timed: from its touch to the first frame that shows a change, and the frames
+ * lost while it moves. `at`: the event of the touch (its time is the touch's); without it, the last
+ * touch, press, key or wheel. `shown`: what it changes is in the page already, so the next frame
+ * shows it. `scrolls`: a list it scrolls, whose own scroll is the change; a list that does not
+ * scroll gives no record.
+ */
+export function mark(kind: GestureKind, { at, shown, scrolls }: { at?: { timeStamp: number }; shown?: boolean; scrolls?: EventTarget } = {}) {
+  if (typeof requestAnimationFrame === 'undefined' || typeof document === 'undefined') return
+  const now = clock()
+  const start = at ? at.timeStamp : now - touched <= TOUCH_MS ? touched : now
+  // What this gesture sets off (a sheet that a long press opens) is timed from the same touch.
+  touched = start
+  const f: Feel = { kind, start, at: Math.round(Date.now() - (now - start)), waiting: true, done: false, scroll: Boolean(scrolls) }
+  if (scrolls) {
+    const off = listen(scrolls, 'scroll', () => {
+      off()
+      drawnNext([f])
+    }, { passive: true })
+    window.setTimeout(() => {
+      off()
+      if (f.ms === undefined && f.waiting) {
+        f.waiting = false
+        settle(f)
+      }
+    }, CHANGE_MS)
+  } else {
+    awaiting.push(f)
+    if (shown) changed()
+    else {
+      changes ??= new MutationObserver(changed)
+      changes.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true })
+      window.setTimeout(() => {
+        if (!f.waiting) return
+        awaiting = awaiting.filter((x) => x !== f)
+        if (!awaiting.length) changes?.disconnect()
+        f.waiting = false
+        settle(f)
+      }, CHANGE_MS)
+    }
+  }
+  startMotion(kind, WATCH_MS)
+  moving!.feel.push(f)
+}
+
+/** His own scroll of a list, from its start: the first move of a finger on it, or a wheel after a pause. Returns what stops it. */
+export function ownScroll(list: EventTarget | null, kind: GestureKind) {
+  if (!list) return undefined
+  let moved = true
+  let wheeled = -1e9
+  const offs = [
+    listen(list, 'touchstart', () => void (moved = false), { passive: true }),
+    listen(list, 'touchmove', (e) => {
+      if (moved) return
+      moved = true
+      mark(kind, { at: e, scrolls: list })
+    }, { passive: true }),
+    listen(list, 'wheel', (e) => {
+      if (e.timeStamp - wheeled > 200) mark(kind, { at: e, scrolls: list })
+      wheeled = e.timeStamp
+    }, { passive: true }),
+  ]
+  return () => offs.forEach((off) => off())
+}
+
+/** Told each gesture as it is done. Returns what stops it. */
+export function onFeel(fn: (r: GestureRecord) => void) {
+  feelers.add(fn)
+  return () => void feelers.delete(fn)
+}
+
+/** The gestures whose touch was in the last `ms`, oldest first. */
+export const feltSince = (ms: number) => felt.filter((r) => r.at >= Date.now() - ms)
 
 // Typing: each change to a text box, from the input event to the frame that shows it, and the
 // script before that frame. WebKit has no Event Timing API, so the page times it itself. Kept as

@@ -125,7 +125,7 @@ test.skipIf(!ready)('a channel and a category mute and set their level from thei
 
   const category = p.locator('.sidebar .category-name', { hasText: 'workstation' })
   await category.click({ button: 'right' })
-  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['Mark as read', 'Collapse category', 'Collapse all categories', 'Mute category', expect.stringMatching(/^Notification settings/), 'Copy ID'])
+  expect(await p.locator('.sheet-item').allInnerTexts()).toEqual(['Mark as read', 'Create Channel', 'Collapse category', 'Collapse all categories', 'Mute category', expect.stringMatching(/^Notification settings/), 'Copy ID'])
   await p.getByRole('menuitem', { name: 'Mute category' }).click()
   await p.getByRole('menuitem', { name: 'Until I turn it back on' }).click()
   const id = (await owner.json('/client/state')).channels.find((c: { name: string; type: number }) => c.type === 4 && c.name === 'workstation').id

@@ -22,7 +22,7 @@ export function FirstSteps() {
     { icon: 'server', title: 'Connect a machine', note: 'Copy instructions for your AI agent', copies: MACHINE, run: () => copy(MACHINE) },
     { icon: 'download', title: 'Move from Discord', note: 'Copy instructions for your AI agent', copies: DISCORD, run: () => copy(DISCORD) },
     { icon: 'phone', title: 'Add a device', note: 'Your phone, tablet or another computer', run: () => sessionActions.settings?.('devices') },
-    { icon: 'members', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
+    { icon: 'invite', title: 'Invite people', note: 'They get their own account', run: () => sessionActions.settings?.('members') },
   ]
   // Off on a new hub. Shown only where the hub answers (one that predates the switch does not).
   const [copyOn, setCopyOn] = useState<boolean | null>(null)

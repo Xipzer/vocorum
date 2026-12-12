@@ -3,6 +3,7 @@
 // are single-person hubs: everything is allowed.
 
 import type { Channel } from './api.ts'
+import type { IconName } from './icons.tsx'
 import { store } from './store.ts'
 
 export const P = {
@@ -94,6 +95,29 @@ export function can(want: bigint, channel?: Channel | string | null, guildId?: s
   if (have & P.ADMINISTRATOR) return true
   return (have & want) === want
 }
+
+// A private channel: @everyone (the overwrite whose id is the server's) may not view it, as Create
+// Channel's Private switch makes it. Its glyph carries a lock, as Discord's.
+export function isPrivate(channel: Channel): boolean {
+  const gid = channel.guild_id ?? store.data.state?.guild?.id
+  const everyone = channel.permission_overwrites?.find((o) => o.id === gid)
+  return Boolean(everyone && bits(everyone.deny) & P.VIEW_CHANNEL)
+}
+
+// A channel's glyph wherever it is named (its row in the list, its header): a forum's threads, a
+// voice channel's speaker, an announcement channel's megaphone, else the #, each with the lock when
+// the channel is private.
+export function channelIcon(channel: Channel): IconName {
+  if (channel.type === 15) return 'threads'
+  const locked = isPrivate(channel)
+  if (channel.type === 2) return locked ? 'voice-lock' : 'voiceChannel'
+  if (channel.type === 5) return locked ? 'megaphone-lock' : 'megaphone'
+  return locked ? 'hash-lock' : 'hash'
+}
+
+// Who may invite people to a server: a newcomer is a hub account made in Settings, Members, which
+// takes Manage Server. Every Invite (the server menu, a voice room, a channel page) asks this.
+export const canInvite = (guildId?: string) => can(P.MANAGE_GUILD, null, guildId)
 
 // Only the person who runs the hub sees services and machine health.
 export function isHubOwner(): boolean {

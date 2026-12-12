@@ -24,8 +24,11 @@ const VOICE_CHANNEL = 2
 const OPUS_MAX = 1275
 const PCM_FRAME = 960 * 2
 const SPEAKING_HOLD_MS = 300
-// A socket that cannot keep up drops frames instead of building a backlog.
-const BACKLOG = 64 * 1024
+const FRAME_MS = 20
+// A listener with this much audio already waiting in its socket gets no new frames until it
+// drains: a stalled link loses what was said meanwhile instead of playing it late in one burst.
+// Counted in time, not bytes, because frames differ in size (a byte bound was seconds of Opus).
+const MAX_WAITING_AUDIO_MS = 500
 
 type Connection = {
   ws: WebSocket
@@ -38,6 +41,10 @@ type Connection = {
   canSpeak: boolean
   encoder: { encode(pcm: Buffer, frameSize: number): Buffer; delete(): void } | null
   toldNoSpeak: boolean
+  // Audio frames sent to this listener since its socket was last empty, and their bytes.
+  sentFrames: number
+  sentBytes: number
+  dropping: { since: number; frames: number } | null
 }
 
 export type VoiceState = { guild_id: string; channel_id: string | null; user_id: string; self_mute: boolean; self_deaf: boolean }
@@ -106,7 +113,7 @@ export class VoiceRooms {
       if (!(await this.hub.access.can(userId, channelId, P.CONNECT))) throw new HttpError(403, 'You cannot join this voice channel')
       const canSpeak = await this.hub.access.can(userId, channelId, P.SPEAK)
       const guildId = channel.guildId
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, encoder: null, toldNoSpeak: false }))
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.join({ ws, userId, deviceId: device.id, guildId, channelId, selfMute: false, selfDeaf: false, canSpeak, encoder: null, toldNoSpeak: false, sentFrames: 0, sentBytes: 0, dropping: null }))
     } catch (error) {
       const status = error instanceof HttpError ? error.status : 500
       socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 400 ? 'Bad Request' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
@@ -124,6 +131,7 @@ export class VoiceRooms {
     }
     this.connections.add(c)
     this.byUser.set(c.userId, c)
+    debug(`user ${c.userId} device ${c.deviceId} joined channel ${c.channelId}`)
     void this.publish(c)
     c.ws.on('error', () => c.ws.terminate())
     c.ws.on('close', () => this.leave(c))
@@ -135,7 +143,10 @@ export class VoiceRooms {
   }
 
   private leave(c: Connection) {
-    this.connections.delete(c)
+    if (this.connections.delete(c)) {
+      this.resumed(c)
+      debug(`user ${c.userId} device ${c.deviceId} left channel ${c.channelId}`)
+    }
     c.encoder?.delete()
     c.encoder = null
     if (this.byUser.get(c.userId) !== c) return
@@ -194,14 +205,45 @@ export class VoiceRooms {
   private relay(userId: string, guildId: string, channelId: string, opus: Buffer, { fromBot }: { fromBot: boolean }) {
     const id = Buffer.from(userId, 'ascii')
     const out = Buffer.concat([Buffer.from([id.length]), id, opus])
+    // What the frame takes in a socket: the hub's WebSocket header is 2 bytes, or 4 from 126 bytes.
+    const size = out.length + (out.length < 126 ? 2 : 4)
     for (const c of this.connections) {
       if (c.channelId !== channelId || c.userId === userId || c.selfDeaf || this.byUser.get(c.userId) !== c) continue
-      if (c.ws.bufferedAmount > BACKLOG) continue
+      if (!this.keepsUp(c, size)) continue
       c.ws.send(out)
     }
     // Bots in the channel hear people; a bot's own audio is not sent back to bots.
     if (!fromBot) this.hub.twin.voice?.sendFrame({ guildId, channelId, userId, opus })
     this.setSpeaking(userId, channelId, true)
+  }
+
+  // The socket holds bytes; the frames sent since it was last empty give their average size,
+  // which turns those bytes into audio time.
+  private keepsUp(c: Connection, size: number): boolean {
+    const waiting = c.ws.bufferedAmount
+    if (waiting === 0) {
+      c.sentFrames = 0
+      c.sentBytes = 0
+    }
+    const waitingMs = c.sentFrames ? (waiting * c.sentFrames * FRAME_MS) / c.sentBytes : 0
+    if (waitingMs >= MAX_WAITING_AUDIO_MS) {
+      if (!c.dropping) {
+        c.dropping = { since: Date.now(), frames: 0 }
+        debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: ${Math.round(waitingMs)} ms of audio waiting, dropping new frames`)
+      }
+      c.dropping.frames++
+      return false
+    }
+    this.resumed(c)
+    c.sentFrames++
+    c.sentBytes += size
+    return true
+  }
+
+  private resumed(c: Connection) {
+    if (!c.dropping) return
+    debug(`user ${c.userId} device ${c.deviceId} in channel ${c.channelId}: resumed, dropped ${c.dropping.frames} frames over ${Date.now() - c.dropping.since} ms`)
+    c.dropping = null
   }
 
   private setSpeaking(userId: string, channelId: string, on: boolean) {
@@ -253,6 +295,12 @@ export class VoiceRooms {
   settled(): Promise<void> {
     return this.rechecking ?? Promise.resolve()
   }
+}
+
+// VOCORUM_DEBUG=1: one line when a connection joins or leaves, and when a listener starts and
+// stops losing frames.
+function debug(line: string) {
+  if (process.env['VOCORUM_DEBUG'] === '1') console.log(`[voice] ${line}`)
 }
 
 // opusscript is plain JavaScript (no native build).

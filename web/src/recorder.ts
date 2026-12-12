@@ -14,19 +14,23 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
 import { layerOpen } from './layers.ts'
+import { mark } from './perf.ts'
+import type { Delivery } from './busy-contract.ts'
+import type { recordVoice } from './voiceDraft.ts'
 
 export type RecorderPhase = 'idle' | 'starting' | 'holding' | 'locked' | 'stopping'
 /** Where a holding finger is: on the bar, over the lock or over the bin. */
 export type HoldZone = 'hold' | 'lock' | 'trash'
-/** `held`: a finger holds the recording, from the moment the hold is taken (HOLD_MS), whether or
+/** `held`: a finger holds the recording, from the first touch, whether or
  *  not the microphone has opened yet: the lock and the bin are there, and the finger moves Send. */
 export type RecorderView = { phase: RecorderPhase; zone: HoldZone; seconds: number; analyser: AnalyserNode | null; held: boolean }
 
 export type RecorderEvents = {
   /** Asked to send: the whole recording. */
-  onNote: (audio: Blob) => void
+  onNote: (audio: Blob, nonce: string, delivery?: Delivery) => unknown
   /** The microphone or the recorder gave out: what was recorded until then, and why. Never a send. */
-  onLost: (audio: Blob, reason: string) => void
+  onLost: (audio: Blob, reason: string, nonce: string) => unknown
+  journal?: () => ReturnType<typeof recordVoice>
   /** A recording was dropped: the bin, Esc, a cancelled touch. */
   onDiscard: () => void
   /** A touch too short to be a hold. */
@@ -35,17 +39,20 @@ export type RecorderEvents = {
   /** The bin's box, for a finger sliding onto it. */
   bin: () => DOMRect | undefined
   /** Enter sends a locked recording: the key, for its modifiers, just before the send. */
-  onEnter?: (e: KeyboardEvent) => void
+  onEnter?: (e: KeyboardEvent) => Delivery | undefined
 }
 
 type Point = { x: number; y: number }
 type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element }
 type Hold = { id: number; el: Element; at: number; from: Point; last: Point }
-type Take = { stream: MediaStream; mime: string; chunks: Blob[]; media?: MediaRecorder; audio?: AudioContext; end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number }
+type Take = {
+  stream: MediaStream; mime: string; chunks: Blob[]; media?: MediaRecorder; audio?: AudioContext
+  end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number
+  journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; delivery?: Delivery
+}
 
 const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: null, held: false }
-/** A press this long is a hold, not a tap. The hold is shown from then, as Discord's is: the
- *  microphone opening (a few hundred ms on an iPhone) no longer leaves the finger in a dead zone. */
+/** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
 const STOPPED = 'The microphone stopped.'
 
@@ -63,7 +70,6 @@ export class Recorder {
   private take: Take | null = null
   private hold: Hold | null = null
   private clock: number | undefined
-  private taken: number | undefined
   // A press began on Send while locked: its click sends.
   private armed = false
 
@@ -92,7 +98,7 @@ export class Recorder {
    *  holds; a mouse starts locked. */
   press(e: Press) {
     const { phase } = this.view
-    if (phase === 'locked') this.armed = true
+    if (phase === 'locked' || (phase === 'starting' && !this.hold)) this.armed = true
     // Anything else but idle: the microphone is opening, a finger already holds, or the last note is closing.
     if (phase !== 'idle') return
     // The press stays with the button wherever it is let go; the browser ends the capture then.
@@ -119,31 +125,40 @@ export class Recorder {
   lift(e: Press) {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
-    // A quick tap records nothing, as in Discord: it says how instead.
-    if (Date.now() - hold.at < HOLD_MS) {
+    const zone = this.zone(hold)
+    // An intentional slide is a lock or discard even before the tap guard ends.
+    if (zone === 'hold' && Date.now() - hold.at < HOLD_MS) {
       this.stop('cancel')
       return this.events().onTap()
     }
-    const zone = this.zone(hold)
     // Let go before the microphone opened: on the lock it records hands-free once it opens;
     // anywhere else there is nothing to send yet.
     if (this.view.phase === 'starting') {
-      if (zone !== 'lock') return this.stop('cancel')
+      if (zone !== 'lock') {
+        this.stop('cancel')
+        if (zone !== 'trash') this.events().onError('The microphone was still opening. Nothing was recorded.')
+        return
+      }
       this.hold = null
       return this.show({ zone: 'hold', held: false })
     }
     if (this.view.phase !== 'holding') return this.stop('cancel')
     if (zone === 'lock') {
       this.hold = null
+      mark('mic-lock')
       return this.show({ phase: 'locked', zone: 'hold', held: false })
     }
+    if (zone === 'trash') mark('mic-cancel')
     if (zone === 'trash') this.cancel()
     else this.send()
   }
 
   /** The browser took the holding pointer away. */
   drop(e: Press) {
-    if (this.hold?.id === e.pointerId) this.cancel()
+    if (this.hold?.id !== e.pointerId) return
+    // System interruptions are not a deliberate slide to the bin.
+    if (this.take && Date.now() - this.hold.at >= HOLD_MS) this.stop('lost', 'Recording was interrupted.')
+    else this.cancel()
   }
 
   /** A click on Send. `detail` is 0 from the keyboard and 2 or more in a double click. The
@@ -151,19 +166,37 @@ export class Recorder {
   click(detail: number) {
     const armed = this.armed
     this.armed = false
-    if (this.view.phase === 'locked' && (detail === 0 || (armed && detail === 1))) this.send()
+    if (!this.hold && (detail === 0 || (armed && detail === 1))) this.send()
   }
 
-  send() {
-    if (this.view.phase === 'holding' || this.view.phase === 'locked') this.stop('send')
+  /** A hold on Send offered the ways to send (SendChoices.tsx): the click that ends it is not a send. */
+  heldSend() {
+    this.armed = false
+  }
+
+  send(delivery?: Delivery) {
+    // There is no audio to send yet. Never carry an early click or its
+    // modifiers forward to an arbitrary point in the eventual recording.
+    if (this.view.phase === 'starting') return this.events().onError('Microphone still opening. Nothing sent. Try again when the red dot appears.')
+    if (!this.take || (this.view.phase !== 'holding' && this.view.phase !== 'locked')) return
+    // Resolve the reply and queue/fork choice at release, before the encoder
+    // stops. An empty take has no state that the next recording can inherit.
+    this.take.events = this.events()
+    this.take.delivery = delivery
+    this.stop('send')
+  }
+
+  leave() {
+    if (this.take?.journal) this.stop('lost', 'Recording was interrupted.')
+    else this.cancel()
   }
 
   /** Drop the recording, or a microphone that is still opening. A note already on its way is left alone. */
-  cancel() {
+  cancel(notifyOpening = false) {
     const { phase } = this.view
     if (phase === 'idle' || phase === 'stopping') return
     this.stop('cancel')
-    if (phase !== 'starting') this.events().onDiscard()
+    if (phase !== 'starting' || notifyOpening) this.events().onDiscard()
   }
 
   // The one teardown. After it nothing is live: no track, no recording MediaRecorder, no
@@ -172,7 +205,6 @@ export class Recorder {
     this.attempt = null
     this.armed = false
     window.clearInterval(this.clock)
-    window.clearTimeout(this.taken)
     const take = this.take, hold = this.hold
     this.take = this.hold = null
     if (take) {
@@ -192,6 +224,7 @@ export class Recorder {
       take.reason = reason
     }
     this.release()
+    if (end === 'cancel') void take?.journal?.finish()
     // Dropped, or the microphone never opened: nothing to wait for.
     if (!take?.media || end === 'cancel') return this.show(IDLE)
     this.show({ ...IDLE, phase: 'stopping' })
@@ -219,33 +252,41 @@ export class Recorder {
     if (take.end === 'cancel') return
     this.show(IDLE)
     const audio = new Blob(take.chunks, { type: take.media?.mimeType || take.mime || 'audio/webm' })
-    const events = this.events()
+    const { events, journal } = take
     // Stopped before the microphone delivered sound: only container framing.
-    if (audio.size < 1024) return events.onError(take.end === 'lost' ? `${take.reason} Nothing was recorded.` : 'Nothing was recorded. Check the microphone and try again.')
-    if (take.end === 'send') events.onNote(audio)
-    else events.onLost(audio, take.reason ?? STOPPED)
+    if (audio.size < 1024) {
+      void journal?.finish()
+      return events.onError(take.end === 'lost' ? `${take.reason} Nothing was recorded.` : 'Nothing was recorded. Check the microphone and try again.')
+    }
+    const save = async () => take.end === 'send' ? events.onNote(audio, journal?.nonce ?? '', take.delivery) : events.onLost(audio, take.reason ?? STOPPED, journal?.nonce ?? '')
+    if (journal) void journal.finish(save)
+    else void save()
   }
 
   private async open(hold: Hold | null) {
     const attempt = (this.attempt = {})
     this.hold = hold
-    this.show({ ...IDLE, phase: 'starting' })
-    // The hold is taken once the press has lasted HOLD_MS, microphone open or not.
-    if (hold) this.taken = window.setTimeout(() => { if (this.hold === hold && !this.view.held) this.show({ held: true, zone: this.zone(hold) }) }, HOLD_MS)
+    this.show({ ...IDLE, phase: 'starting', held: !!hold })
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch (e) {
-      if (this.attempt === attempt) this.stop('cancel')
+      if (this.attempt !== attempt) return
+      this.stop('cancel')
       return this.unavailable(e)
     }
     // Let go, cancelled or gone from the page before the microphone opened.
     if (this.attempt !== attempt) return stream.getTracks().forEach((track) => track.stop())
     this.attempt = null
-    const take: Take = (this.take = { stream, mime: pickMime(), chunks: [] })
+    const take: Take = (this.take = { stream, mime: pickMime(), chunks: [], events: this.events() })
     try {
+      take.journal = take.events.journal?.()
       const media = (take.media = new MediaRecorder(stream, take.mime ? { mimeType: take.mime } : undefined))
-      media.ondataavailable = (e) => e.data.size && take.chunks.push(e.data)
+      media.ondataavailable = (e) => {
+        if (!e.data.size || take.end === 'cancel' || take.settled) return
+        take.chunks.push(e.data)
+        take.journal?.append(e.data)
+      }
       media.onstop = () => this.settle(take)
       media.onerror = () => this.lose(take, 'The recording failed.')
       for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => this.lose(take, STOPPED))
@@ -297,27 +338,27 @@ function keyIsForRecording(e: KeyboardEvent) {
   return !(at instanceof HTMLElement && (at.isContentEditable || at.matches('input, textarea, select')))
 }
 
-/** One recorder for the life of a composer. Leaving the page (the chat is replaced on a
- *  channel change) drops whatever is being recorded. */
+/** Leaving a chat closes the microphone and keeps an interrupted take in that chat. */
 export function useRecorder(events: RecorderEvents) {
   const latest = useRef(events)
   latest.current = events
   const [recorder] = useState(() => new Recorder(() => latest.current))
-  useEffect(() => () => recorder.cancel(), [recorder])
+  useEffect(() => () => recorder.leave(), [recorder])
   // Locked: Enter sends, Esc drops. Listening for as long as the composer is there, so no
   // key slips through between the microphone opening and the next paint.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key !== 'Enter' && e.key !== 'Escape') || recorder.read().phase !== 'locked' || !keyIsForRecording(e)) return
+      const { phase, held } = recorder.read()
+      const opening = phase === 'starting' && !held
+      if ((e.key !== 'Enter' && e.key !== 'Escape') || (phase !== 'locked' && !opening) || !keyIsForRecording(e)) return
       // Enter on a button of the bar is that button's: on the bin it discards.
       if (e.key === 'Enter' && e.target instanceof HTMLButtonElement && e.target.closest('.composer')) return
       e.preventDefault()
       if (e.key === 'Escape') {
         e.stopPropagation()
-        recorder.cancel()
+        recorder.cancel(true)
       } else if (!e.repeat) {
-        latest.current.onEnter?.(e)
-        recorder.send()
+        recorder.send(latest.current.onEnter?.(e))
       }
     }
     window.addEventListener('keydown', onKey, true)

@@ -13,6 +13,8 @@ import { liveCustom, ownStatus, STATUS_TEXT } from './Status.tsx'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { api, call, type Bookmark, type Channel, type Presence, type HubRequest, type HubState, type Reminder, type FoundChannel, type LinkKind, type Mention, type Message, type SearchResult, type Service, type ServiceEvent, type SessionLink, type SessionSummary } from './api.ts'
 import { Avatar } from './Avatar.tsx'
+import { Replicas } from './Replicas.tsx'
+import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
 import { useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
@@ -21,11 +23,12 @@ import { E } from './emoji.tsx'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { Attachments, Embeds } from './Media.tsx'
 import { authorName, DM_GUILD, dmName, isDm, machineOf, shownAuthor, snowflakeGt, store, useLast, useLasts, useLinkedSessions, useMachineName, usePresences, useStore, useTyping } from './store.ts'
+import { whenHubAnswers } from './hub-away.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT } from './thread-names.ts'
 import { cronLabel, isDue, remindTime, remindSheet } from './remind.ts'
-import { authorColor, machineBotId, messageAuthorColor, nameColor, peopleIn, rolesOf } from './scope.ts'
-import { can, P } from './perms.ts'
-import { clock, displayName, plain, sessionLine, summary, topicText } from './text.ts'
+import { authorColor, machineBotId, messageAuthorColor, nameColor, ownerOf, peopleIn, rolesOf } from './scope.ts'
+import { can, canInvite, P } from './perms.ts'
+import { clock, displayName, plain, sessionLine, summary } from './text.ts'
 import { approveInApp, native } from './native.ts'
 import { approvalError } from './login.ts'
 import { CodeCard } from './SettingsPeople.tsx'
@@ -33,7 +36,7 @@ import { navFrame } from './nav-motion.ts'
 import { STYLE } from './Overview.tsx'
 import { elapsedRun } from './run-clock.ts'
 import { ALL_MARKS, choices as MARKS, markBit, ThreadFilter, useThreadFilter } from './ThreadFilter.tsx'
-import { isPhone, useMediaQuery } from './viewport.ts'
+import { isPhone, useDesktop, useMediaQuery } from './viewport.ts'
 import { cadence } from './schedule-words.ts'
 import { clearPlan, DENSITIES, firstLine, isError, isOld, mentionsOf, needsYou, OLD_DAYS, showing, splitNeeds, type Density, type Fold, type Group } from './mention-fold.ts'
 import { queuedOf, sleepOf } from './busy-contract.ts'
@@ -112,7 +115,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
         const foot = (trigger.closest('.user-panel') ?? trigger).getBoundingClientRect()
         return setAt({ left: fit(foot.left), top: 'auto', bottom: Math.round(innerHeight - foot.top + 8), '--pop-room': `${Math.round(foot.top - 16)}px` } as CSSProperties)
       }
-      const head = (trigger?.closest('.chat-header') ?? document.querySelector('.app > .chat > .chat-header'))?.getBoundingClientRect()
+      const head = (trigger?.closest('.chat-header, .titlebar') ?? document.querySelector('.app > .chat > .chat-header'))?.getBoundingClientRect()
       const top = Math.round(head?.bottom ?? 48)
       setAt({ left: fit((r ? r.right : innerWidth - 8) - width), top, bottom: 'auto', '--pop-room': `${innerHeight - top - 16}px` } as CSSProperties)
     }
@@ -209,6 +212,7 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label }: { 
 // head, its way in and out and its place on the layer stack, so Members, Pins and Threads are the
 // same lists in a panel of their own and under a tab, with no second copy of any of them.
 const Embedded = createContext(false)
+export const EmbeddedPanels = Embedded.Provider
 export function Panel(props: Parameters<typeof PanelFrame>[0]) {
   return useContext(Embedded) ? <>{props.extra && <div className="panel-tools">{props.extra}</div>}{props.children}</> : <PanelFrame {...props} />
 }
@@ -341,7 +345,7 @@ export function PinsPanel({ channelId, ctx, onClose, onJump }: { channelId: stri
                 </button>
                 {(can(P.PIN_MESSAGES, channelId) || can(P.MANAGE_MESSAGES, channelId)) && <button
                   className="icon-button"
-                  onClick={() => void api.pin(channelId, m.id, false).then(() => setPins((p) => p?.filter((x) => x.id !== m.id) ?? null))}
+                  onClick={() => void whenHubAnswers(() => api.pin(channelId, m.id, false), 'The message was not unpinned.').then(() => setPins((p) => p?.filter((x) => x.id !== m.id) ?? null), store.say)}
                   aria-label="Unpin"
                   title="Unpin"
                 >
@@ -843,7 +847,9 @@ function useUnreadChats() {
     .sort((a, b) => (snowflakeGt(lasts[a.id], lasts[b.id]) ? -1 : 1))
 }
 
-function UnreadChat({ channel, onJump }: { channel: Channel; onJump: Jump }) {
+function UnreadChat({ channel, onJump, mentions }: { channel: Channel; onJump: Jump; mentions?: Message[] }) {
+  const [collapsed, setCollapsed] = useState(false)
+  const [menu, setMenu] = useState<SheetSpec | null>(null)
   const where = useWhere()
   const seen = useStore((d) => d.seen[channel.id])
   const last = useLast(channel.id)
@@ -853,50 +859,105 @@ function UnreadChat({ channel, onJump }: { channel: Channel; onJump: Jump }) {
     const u = users?.find((x) => x.id === id)
     return u ? (u.global_name ?? u.username) : null
   }
-  const [lines, setLines] = useState<{ messages: Message[]; more: number } | null>(null)
+  const [lines, setLines] = useState<{ messages: Message[]; more: number; first?: string } | null>(null)
   useEffect(() => {
+    if (mentions) return
     let live = true
     const fetched = seen ? api.messagesAfter(channel.id, seen) : api.messages(channel.id)
     fetched.then(
       (page) => {
         if (!live) return
         const fresh = page.messages.filter((m) => !seen || snowflakeGt(m.id, seen)).sort((a, b) => (snowflakeGt(a.id, b.id) ? -1 : 1))
-        setLines({ messages: fresh.slice(0, UNREAD_LINES), more: Math.max(0, fresh.length - UNREAD_LINES) + (page.hasMore && seen ? 1 : 0) })
+        setLines({ messages: fresh.slice(0, UNREAD_LINES), first: fresh.at(-1)?.id, more: Math.max(0, fresh.length - UNREAD_LINES) + (page.hasMore ? 1 : 0) })
       },
       () => live && setLines({ messages: [], more: 0 }),
     )
     return () => void (live = false)
-  }, [channel.id, seen, last])
-  const server = isDm(channel) ? 'Direct messages' : store.guilds().find((g) => g.id === store.guildOf(channel.id))?.name
+  }, [channel.id, seen, last, mentions])
+  const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
+  const server = isDm(channel) ? 'Direct messages' : guild?.name
+  const first = mentions?.at(-1)?.id ?? lines?.first ?? last ?? channel.id
+  const more = mentions ? mentions.length - UNREAD_LINES : lines?.more ?? 0
+  const messages = (mentions ?? lines?.messages ?? []).slice(0, UNREAD_LINES)
+  const parent = state?.channels.find(c => c.id === channel.parent_id)
+  const path = [server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)].filter(Boolean).join(' › ')
+  const count = mentions ? mentions.filter(m => !seen || snowflakeGt(m.id, seen)).length : messages.length + more
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
   return (
-    <section className="cm-group unread-chat" aria-label={where(found)}>
+    <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
+        <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
+        <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
         <span className="cm-where">
-          <span className="cm-place">{isDm(channel) ? `@${dmName(channel, store.data.state?.me.id ?? '')}` : where(found)}</span>
-          {server && <span className="cm-server">{server}</span>}
+          <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
+            {count > 0 && <span className="count-badge num">{count}</span>}
+          </span>
+          {path && <span className="cm-server">{path}</span>}
         </span>
-        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id)} aria-label="Mark read" title="Mark read">
+        </button>
+        {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), store.notice, setMenu))}><Icon name="bell" size={18} /></button>}
+        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, mentions?.[0]?.id)} aria-label="Mark read" title="Mark read">
           <Icon name="check" size={18} />
         </button>
+        <button className="icon-button" aria-label={collapsed ? 'Expand card' : 'Collapse card'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name={collapsed ? 'chevron' : 'down'} size={18} /></button>
       </header>
-      {lines?.messages.map((m) => (
+      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      {!collapsed && messages.map((m, i) => (
         <div key={m.id} className="cm-row unread aged">
-          <button className="cm-main" onClick={() => onJump(channel.id, m.id)}>
-            <i className="cm-dot on" />
-            <b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
-            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
-            <span className="cm-text">{firstLine(m.content, name) || summary(m, name)}</span>
-          </button>
+          {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{new Date(m.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>}
+          <div className="cm-main" role="button" tabIndex={0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
+            <Avatar id={m.author.id} name={shownAuthor(state, channel.id, m.author)} size="inline" version={m.author.avatar} />
+            <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
+            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time></span>
+            <InboxBody message={m} ctx={{ userName: name, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }} />
+          </div>
         </div>
       ))}
-      {lines && lines.more > 0 && (
-        <button className="link-button unread-more" onClick={() => onJump(channel.id, lines.messages.at(-1)?.id ?? channel.id)}>
-          {lines.more === 1 && !lines.messages.length ? 'Open' : 'More unread messages'}
+      {!collapsed && more > 0 && (
+        <button className="link-button unread-more" onClick={() => onJump(channel.id, first)}>
+          {`${more} more in thread`}
         </button>
       )}
     </section>
   )
+}
+
+function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext }) {
+  usePreviewedMessage(message.id)
+  const body = useRef<HTMLDivElement>(null)
+  const [long, setLong] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  useLayoutEffect(() => {
+    const el = body.current!
+    const measure = () => setLong(el.scrollHeight > 640)
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [message])
+  return <div className="inbox-words">
+    <div className="cm-text" ref={body} data-expanded={expanded}>
+      <Markdown text={message.content} ctx={ctx} />
+      {message.attachments?.map(a => <div className="inbox-file" key={a.id}>{a.filename}</div>)}
+      {!message.content && !message.attachments?.length && summary(message, ctx.userName)}
+    </div>
+    {long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
+  </div>
+}
+
+function MentionCards({ list, onJump }: { list: Mention[]; onJump: Jump }) {
+  const state = useStore((d) => d.state)
+  const groups = new Map<string, Message[]>()
+  for (const item of list) {
+    const messages = groups.get(item.channel.id) ?? []
+    messages.push(item.message)
+    groups.set(item.channel.id, messages)
+  }
+  if (!groups.size) return <Empty icon="bell" title="No mentions" />
+  return <>{Array.from(groups, ([id, messages]) => {
+    const channel = state?.channels.find(c => c.id === id) ?? state?.threads.find(c => c.id === id)
+    return channel && <UnreadChat key={id} channel={channel} mentions={messages} onJump={onJump} />
+  })}</>
 }
 
 function Unreads({ chats, onJump }: { chats: Channel[]; onJump: Jump }) {
@@ -933,7 +994,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
   const bookmarks = useStore((d) => d.bookmarks) ?? []
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
-  const [tab, setTab] = useState<'you' | 'unreads'>('you')
+  const [tab, setTab] = useState<'you' | 'unreads' | 'mentions'>('you')
   const chats = useUnreadChats()
   const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((list ?? []).filter(unread).map((m) => m.channel.id))]
   // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
@@ -956,7 +1017,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   return (
     <Panel
       title="Inbox"
-      icon="bell"
+      icon="inbox"
       kind="inbox"
       count={due.length + pendingCount + needs.length + unreadCount + more}
       onClose={onClose}
@@ -973,9 +1034,10 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
         <PanelTabs label="Inbox" value={tab} onChange={setTab} tabs={[
           { id: 'you', label: 'For you' },
           { id: 'unreads', label: <>Unreads{chats.length > 0 && <span className="num"> {chats.length}</span>}</> },
+          { id: 'mentions', label: 'Mentions' },
         ]} />
       </div>
-      {tab === 'unreads' ? (
+      {tab === 'mentions' ? <div className="panel-body"><MentionCards list={list ?? []} onJump={onJump} /></div> : tab === 'unreads' ? (
         <div className="panel-body">
           <Unreads chats={chats} onJump={onJump} />
         </div>
@@ -1010,10 +1072,9 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
               <b>{plain(s.title)}</b>
               <span className="ov-age title-age num">{since(s.since)}</span>
             </span>
-            <span className="result-where">
-              {[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}
-              {s.ask?.text ? ` · ${plain(s.ask.text).slice(0, 80)}` : s.error ? ` · ${s.error}` : ''}
-            </span>
+            {/* What it needs of him comes first, in up to two lines; where it is, under that. */}
+            {(s.ask?.text || s.error) && <span className={`needs-ask${s.ask?.text ? '' : ' failed'}`}>{s.ask?.text ? plain(s.ask.text) : s.error}</span>}
+            <span className="result-where">{[s.project && `#${s.project}`, s.machine && machineName(s.machine)].filter(Boolean).join(' · ')}</span>
           </button>
         ))}
         {extensions.map((e) => e.InboxSection && <e.InboxSection key={e.id} onOpen={onOpen} />)}
@@ -1600,6 +1661,7 @@ export function ServicesPanel({ onClose, onOpen, scope }: { onClose: () => void;
       )}
       <div className="panel-body">
         {error && <div className="error panel-pad">{error}</div>}
+        {!narrowed && <Replicas details />}
         {sites && sites.length > 0 && (
           <>
             <div className="panel-section">
@@ -2092,61 +2154,6 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
   )
 }
 
-// A channel's own page, as Discord's on a phone and an iPad (a tap on its name in the header): Back;
-// Search, its notifications and its settings at the top right; what it is (its glyph, its name and
-// "Text Channel", or "Thread in #channel"); its topic; then tabs. The tabs are the panels
-// themselves (Members, Pins, Threads; a thread has no Threads), shown without their own frames.
-// Media, Links and Files are Discord's other three: not built yet. What else the header's menu
-// held (Workspace, Linked sessions, Scheduled, Select messages and the rest) is under More.
-const CHANNEL_KIND: Record<number, string> = { 2: 'Voice Channel', 5: 'Announcement Channel', 15: 'Forum Channel' }
-type ChannelTab = 'members' | 'pins' | 'threads'
-export function ChannelPage({ channelId, ctx, onClose, onJump, onOpen, onCreate, onSearch, onMore }: { channelId: string; ctx: MarkdownContext; onClose: () => void; onJump: Jump; onOpen: (id: string) => void; onCreate: () => void; onSearch: () => void; /** The rest of the chat's options. */ onMore: () => void }) {
-  const state = useStore((d) => d.state)
-  const [tab, setTab] = useState<ChannelTab>('members')
-  const [sheet, setSheet] = useState<SheetSpec | null>(null)
-  const thread = state?.threads.find((t) => t.id === channelId)
-  const channel = thread ?? state?.channels.find((c) => c.id === channelId)
-  if (!state || !channel) return null
-  const parent = thread ? state.channels.find((c) => c.id === thread.parent_id) : undefined
-  const topic = topicText(channel.topic)
-  const tabs: Array<{ id: ChannelTab; label: string }> = [{ id: 'members', label: 'Members' }, { id: 'pins', label: 'Pins' }, ...(thread ? [] : [{ id: 'threads' as const, label: 'Threads' }])]
-  return (
-    <Panel
-      title={null}
-      kind="channel"
-      onClose={onClose}
-      extra={
-        <span className="channel-page-acts">
-          <button className="icon-button" onClick={onSearch} aria-label="Search"><Icon name="search" size={22} /></button>
-          <button className="icon-button" onClick={(e) => setSheet(bellSheet(state, channel, below(e.currentTarget), (text) => store.notice(text), setSheet))} aria-label="Notifications"><Icon name="bell" size={22} /></button>
-          {(thread || can(P.MANAGE_CHANNELS, channel)) && <button className="icon-button" onClick={() => sessionActions.channelSettings?.(channel.id)} aria-label={thread ? 'Edit thread' : 'Edit channel'}><Icon name="gear" size={22} /></button>}
-          <button className="icon-button" onClick={onMore} aria-label="More options"><Icon name="more" size={22} /></button>
-        </span>
-      }
-    >
-      <div className="channel-page-id">
-        <span className="channel-page-mark"><Icon name={thread ? 'threadCrumb' : channel.type === 15 ? 'threads' : channel.type === 2 ? 'voiceChannel' : channel.type === 5 ? 'megaphone' : 'hash'} size={24} /></span>
-        <div className="channel-page-names">
-          <h2 className="channel-page-name"><E>{thread ? plain(channel.name ?? '') : (channel.name ?? '')}</E></h2>
-          <div className="channel-page-kind">
-            {thread ? <>Thread in {parent ? <button className="link-button" onClick={() => onOpen(parent.id)}>#{parent.name}</button> : 'a channel'}</> : (CHANNEL_KIND[channel.type] ?? 'Text Channel')}
-          </div>
-        </div>
-      </div>
-      {topic && <p className="channel-page-topic">{topic}</p>}
-      <div className="channel-page-tabs">
-        <PanelTabs tabs={tabs} value={tab} onChange={setTab} label="About this channel" />
-      </div>
-      <Embedded.Provider value>
-        {tab === 'members' && <MembersPanel channelId={channelId} onClose={onClose} />}
-        {tab === 'pins' && <PinsPanel channelId={channelId} ctx={ctx} onClose={onClose} onJump={onJump} />}
-        {tab === 'threads' && <ThreadsPanel channelId={channelId} onClose={onClose} onOpen={onOpen} onCreate={onCreate} />}
-      </Embedded.Provider>
-      {sheet && <Sheet spec={sheet} onClose={() => setSheet(null)} />}
-    </Panel>
-  )
-}
-
 // Who is in a channel, as its member list shows them: the shared bot as one member per machine,
 // each with its own Discord picture (a machine is the Discord bot its agent posts as there,
 // machine_bots: that bot is not listed again); and who of them is online. The list and the phone
@@ -2174,6 +2181,10 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   const [sheet, setSheet] = useState<SheetSpec | null>(null)
   const [opened, setOpened] = useState<string | null>(null)
   const presence = usePresences()
+  const page = useContext(Embedded)
+  // A phone and an iPad, as Discord's iOS member lists: each group is a card of rows. A computer's
+  // column keeps its plain rows.
+  const cards = !useDesktop()
   if (!state) return null
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
   const profile = (e: React.MouseEvent, key: string, of: ProfileOf) => {
@@ -2219,6 +2230,11 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
           <span className="member-line">
             <b style={{ color: nameColor(state, here, u.id) }}><E>{u.global_name ?? u.username}</E></b>
             {u.bot && <span className="bot-tag">BOT</span>}
+            {u.id === owner && (
+              <span className="owner-crown" role="img" aria-label="Server Owner" title="Server Owner">
+                <Icon name="crown" size={14} />
+              </span>
+            )}
           </span>
           {notes.length > 0 && <span className="member-note">{notes[0]}{notes.length > 1 ? `, +${notes.length - 1}` : ''}</span>}
         </span>
@@ -2257,13 +2273,26 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   // As Discord: a role shown separately heads the online people whose highest such role it is;
   // everyone else online follows under Online. Machines stay with Online.
   const here = all.find((c) => c.id === channelId)
+  // As Discord's: a channel's list crowns the server's owner and, as a page, opens with Invite
+  // Members; a thread's list does neither (his iPad captures, 11 Dec).
+  const thread = state.threads.some((t) => t.id === channelId)
+  const owner = thread ? undefined : ownerOf(state, here)
+  const invite = page && !thread && here !== undefined && !isDm(here) && canInvite(here.guild_id)
   const groupOf = (r: MemberRow) => (r.machine ? undefined : rolesOf(state, here, r.user.id).find((role) => role.hoist))
   const grouped = rows.filter(isOn).map((r) => ({ r, role: groupOf(r) }))
   const hoisted = [...new Map(grouped.flatMap((g) => (g.role ? [[g.role.id, g.role] as const] : []))).values()].sort((a, b) => b.position - a.position)
   const online = grouped.filter((g) => !g.role).map((g) => g.r)
+  const group = (members: MemberRow[]) => (cards ? <div className="member-card">{members.map(render)}</div> : members.map(render))
   return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">
+        {invite && (
+          <button className="invite-row" onClick={() => sessionActions.settings?.('members')}>
+            <Icon name="invite" size={20} />
+            <span>Invite Members</span>
+            <Icon name="chevron" size={18} />
+          </button>
+        )}
         {hoisted.map((role) => {
           const held = grouped.filter((g) => g.role?.id === role.id).map((g) => g.r)
           return (
@@ -2272,7 +2301,7 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
                 {/* Discord's member group heads: "Online — 2". */}
                 {role.name} — <span className="num">{held.length}</span>
               </div>
-              {held.map(render)}
+              {group(held)}
             </Fragment>
           )
         })}
@@ -2281,13 +2310,13 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
             Online — <span className="num">{online.length}</span>
           </div>
         )}
-        {online.map(render)}
+        {online.length > 0 && group(online)}
         {offline.length > 0 && (
           <>
             <div className="panel-section">
               Offline — <span className="num">{offline.length}</span>
             </div>
-            {offline.map(render)}
+            {group(offline)}
           </>
         )}
       </div>

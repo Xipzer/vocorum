@@ -109,14 +109,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
         return [getComputedStyle(el).backgroundColor === green, getComputedStyle(el).borderRadius]
       })).toEqual([true, '8px'])
 
-      // A tap on a thumbnail: its options, as Discord's. The file's name, its picture large, then
+      // A tap on a thumbnail: its picture without a filename heading, then
       // Image Description (with a chevron) and Mark as spoiler (a checkbox), then Remove file as a
       // full-width red button.
       const options = page.locator('.sheet-layer.phone .sheet')
       await thumbs.nth(0).locator('.upload-thumb-open').tap()
       await options.waitFor()
       await options.locator('.sheet-preview img').evaluate((img: HTMLImageElement) => img.decode())
-      expect(await options.locator('.sheet-title').innerText()).toBe('first.png')
+      expect(await options.locator('.sheet-title').isVisible()).toBe(false)
       expect(await options.getByRole('menuitem').or(options.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
       const look = await options.evaluate((sheet) => {
         const box = (s: string) => sheet.querySelector(s)!.getBoundingClientRect()

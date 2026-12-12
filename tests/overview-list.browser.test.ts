@@ -95,6 +95,8 @@ beforeAll(async () => {
   // Unread: a message in #website after it was read.
   vi.setSystemTime(base - 2 * MIN)
   vi.useRealTimers()
+  // The old step records history; a live typing signal establishes activity now.
+  for (const title of ['Speed up cold start', 'Bump the bot SDK', 'Release notes page']) await (await bot.channels.fetch(ids[title]! ) as ThreadChannel).sendTyping()
   for (const id of Object.values(ids)) await hub.sessions.recompute(id).catch(() => {})
   const read = await hub.twin.prisma.channel.findMany({ where: { id: { in: [vocorum.id, kimaki.id, website.id, ids['Tidy the README']!, ids['Speed up cold start']!, ids['Bump the bot SDK']!, ids['Release notes page']!] } }, select: { id: true, lastMessageId: true } })
   await hub.store.markRead(owner, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))
@@ -183,7 +185,12 @@ test.skipIf(!behaviour)('rows that arrive or leave by themselves never move what
     expect(await arrived.getAttribute('class')).toContain('arriving')
     expect(Math.abs((await top()) - before)).toBeLessThan(1)
     // At the very end of the page, a row leaving above does not pull the page up under him.
-    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    // Let the browser deliver this scroll before dismissing: scrollTop changes immediately,
+    // but the page records the new anchors on the following frame.
+    await scroller.evaluate(async (el) => {
+      el.scrollTop = el.scrollHeight
+      await new Promise(requestAnimationFrame)
+    })
     const end = await top()
     // The row leaves without the view being taken to it: a click made by the pointer would first
     // scroll its button into view (it is above the view), and that scroll is the reader's own.

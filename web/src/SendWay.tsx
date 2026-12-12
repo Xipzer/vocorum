@@ -9,18 +9,23 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { HubState, Message, SessionSummary } from './api.ts'
-import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge } from './busy-contract.ts'
+import { deliveryOf, deliveryOffered, queuedOf, sleepOf, threadTakesDelivery, type Delivery, type QueueAction, type QueueItem, type QueueMerge, type QueuePart } from './busy-contract.ts'
 import { ACTION_FAILED_MS } from '../../src/board-blocks.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { JobLines } from './JobCard.tsx'
+import type { Job } from './jobs.ts'
+import { motionAt, settleAtOnce } from './motion.ts'
 import { queueAct, queueMark, queueMerge, rereadQueue, useThreadQueue } from './queue.ts'
 import { Switch } from './Switch.tsx'
 import { ago } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
+import { explain } from './Tooltip.tsx'
 import { useLayer } from './layers.ts'
 import { authorName, machineOf, store, useAgentName, useStore } from './store.ts'
 import { clock, plain } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
 import { useAgentBusy } from './working.ts'
+import { isWorking } from './activity.ts'
 
 // The third way. `false` leaves Interrupt and Queue.
 export const FORK = true
@@ -54,7 +59,7 @@ export const waysFor = (busy: boolean) => without(busy ? BUSY_WAYS : IDLE_WAYS)
 // the line, so the ways to send read the same state as the line.
 export function stripOf(state: HubState | null | undefined, session: SessionSummary | undefined, now = Date.now(), working = false) {
   if (!session || !threadTakesDelivery(state, session)) return null
-  const busy = session.state === 'busy' || working
+  const busy = isWorking(session, working || (!session.activity && session.state === 'busy'))
   const asleep = sleepOf(session)
   const sleep = !busy && asleep && asleep.until > now ? asleep : null
   const queued = queuedOf(session)
@@ -79,13 +84,21 @@ function useSecond(on: boolean) {
 
 // Room around the count inside the open container.
 const PAD = 4
+// Between the open container's top and the chat's header.
+const ROOM_GAP = 8
+// The least the open container is given on a phone: its head, one row, its foot and the count.
+const LEAST = 232
+// How many of a merged item's parts show before it is opened.
+const PARTS_SHOWN = 3
 
 const UNVOUCHED = { offline: 'The machine is offline.', restarted: 'The agent runner restarted.' } as const
 
 // The line above the message box, where the working dots are: the caller's own text at its left
 // as it always was, and the count of what waits at its right end. With no agent working, the same
 // line holds the count or the sleep. With neither to say, the caller's own line (`otherwise`).
-export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: string; left?: ReactNode; otherwise: ReactNode; onJump?: (messageId: string) => void }) {
+// The thread's long jobs share it as on the caller's line (JobLines): beside the agent's words or
+// its sleep, their marks just before the count; with neither, their words at the left.
+export function SendStrip({ channelId, left, otherwise, jobs = [], onJump }: { channelId: string; left?: ReactNode; otherwise: ReactNode; jobs?: Job[]; onJump?: (messageId: string) => void }) {
   const session = useStore((d) => d.sessions[channelId])
   const hub = useStore((d) => d.state)
   const name = useAgentName(channelId) ?? 'The agent'
@@ -104,6 +117,8 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   const countButton = useRef<HTMLButtonElement>(null)
   const want = useRef(false)
   want.current = open
+  // The ease of its height under way, if one is (below).
+  const growth = useRef<{ anim: Animation; from: number; to: number } | null>(null)
   // Where the panel lies (its right edge on the box's, its bottom just under the count) and the
   // count's place in it, which is where it grows from and goes back to.
   const place = () => {
@@ -126,6 +141,17 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
     el.style.width = `${width}px`
     el.style.right = `${s.right - right}px`
     el.style.bottom = `${s.bottom - bottom}px`
+    // How tall it may be (send-way.css scrolls the rows inside that): never past the chat's header,
+    // and on a phone, where it is as wide as the chat, half of what is above the box, so the chat
+    // stays in view over it. Never less than its head, one row and its foot take.
+    const pane = line.closest<HTMLElement>('.chat')
+    if (pane) {
+      const top = Math.max(0, pane.getBoundingClientRect().top)
+      const header = pane.querySelector<HTMLElement>(':scope > .chat-header')
+      const under = bottom - (header ? header.getBoundingClientRect().bottom : top) - ROOM_GAP
+      const room = isPhone ? Math.min(under, Math.max((box.top - top) / 2, LEAST)) : under
+      el.style.setProperty('--wait-room', `${Math.max(0, Math.floor(room))}px`)
+    }
     el.style.setProperty('--label-h', `${bottom - l.top + PAD}px`)
     const p = el.getBoundingClientRect()
     const cut = (v: number) => Math.max(0, v)
@@ -137,8 +163,11 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   useLayoutEffect(() => {
     const el = panel.current
     if (!shown || !el) return
-    place()
     // Drawn at the count first, then let go to where it is going: the transition runs from there.
+    // Put at the count at once: placing it reads its box, which drew it once without its place, cut
+    // at its own bottom right corner, and it slid from there to the count while it was let go, so
+    // it grew from the panel's corner, not from the count, and its first frame jumped.
+    settleAtOnce(el, place)
     void el.getBoundingClientRect()
     el.toggleAttribute('data-open', want.current)
     if (want.current) el.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
@@ -147,6 +176,9 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   useEffect(() => {
     const el = panel.current
     if (!el || !shown) return
+    // A height easing when it is put away stays where it stands, so it shrinks from there.
+    if (open) growth.current?.anim.play()
+    else growth.current?.anim.pause()
     place()
     el.toggleAttribute('data-open', open)
     if (open) return
@@ -159,6 +191,58 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
     return () => el.removeEventListener('transitionend', done)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, shown])
+  // What it holds changing while it is open (the rows merged into one, a row gone, a merged item's
+  // parts opened) eases its height from where it stands to the new one on its own clock, its bottom
+  // on the count: its top moved to the new height in one frame. A change is told before the frame
+  // that would draw it (a mutation, after React's commit), so no frame shows the new height first.
+  // An ease already under way to the same height keeps its clock. While it goes back into the count
+  // the ease is held where it stands, as one under way is when it is put away: the panel shrinks
+  // from there (its height had jumped to the new one), and goes on to the new height if it reopens.
+  useEffect(() => {
+    const el = panel.current
+    if (!shown || !el) return
+    let rest = el.getBoundingClientRect().height
+    const run = (from: number, to: number, at: number) => {
+      const { ms, ease } = motionAt(el, '--wait-t', '--wait-ease')
+      if (!ms) return null
+      const anim = el.animate({ height: [`${from}px`, `${to}px`] }, { duration: ms, easing: ease })
+      anim.currentTime = at
+      anim.onfinish = () => { if (growth.current?.anim === anim) growth.current = null }
+      return { anim, from, to }
+    }
+    const ease = () => {
+      const was = growth.current
+      const at = el.getBoundingClientRect().height
+      const time = Number(was?.anim.currentTime ?? 0)
+      // Its height with nothing held: what it now holds asks for.
+      was?.anim.cancel()
+      const to = el.getBoundingClientRect().height
+      const from = was ? at : rest
+      rest = to
+      growth.current = was && Math.abs(to - was.to) < 0.5 ? run(was.from, was.to, time) : Math.abs(to - from) < 0.5 ? null : run(from, to, 0)
+      if (!want.current) growth.current?.anim.pause()
+    }
+    const watch = new MutationObserver(ease)
+    watch.observe(el, { childList: true, subtree: true, characterData: true })
+    return () => {
+      watch.disconnect()
+      growth.current?.anim.cancel()
+      growth.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown])
+  // Its room and its edges follow the chat and the box while it is there (a turned phone, the
+  // keyboard, a window resized, a taller box).
+  useEffect(() => {
+    const line = root.current
+    const pane = line?.closest('.chat'), footer = line?.closest('.footer')
+    if (!shown || !pane || !footer) return
+    const observer = new ResizeObserver(() => place())
+    observer.observe(pane)
+    observer.observe(footer)
+    return () => observer.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, isPhone])
   const toggle = () => { if (open) setOpen(false); else { setOpen(true); setShown(true) } }
   useLayer(open, () => setOpen(false))
   // A press anywhere else puts it away, as a menu.
@@ -170,19 +254,29 @@ export function SendStrip({ channelId, left, otherwise, onJump }: { channelId: s
   }, [open])
   if (!strip || (!strip.sleep && count === 0 && !shown)) return <>{otherwise}</>
   const hint = strip.sleep ? 'Your next message wakes it' : undefined
+  // The agent has words on the line: who works or types, or its sleep.
+  const agent = Boolean(left || strip.sleep)
+  // The reason takes the room the line has and is cut only at its end; where it is cut, or not
+  // shown at all (a phone, a narrow chat), the whole of it is one hover, one focus or one tap away
+  // (Tooltips; a tap asks for it where there is no hover).
+  const whole = strip.sleep?.reason
+    ? { title: `Asleep until ${clock(new Date(strip.sleep.until).toISOString())} · ${strip.sleep.reason}`, 'data-tip-wide': '', tabIndex: 0, onClick: (e: React.MouseEvent<HTMLElement>) => { if (window.matchMedia('(hover: none)').matches) explain(e.currentTarget) } }
+    : {}
   return (
     <>
       <div ref={root} className="footer-line send-strip" data-state={strip.busy ? 'busy' : strip.sleep ? 'asleep' : 'idle'} data-queued={count > 0 || undefined}>
         {left}
+        {!agent && <JobLines jobs={jobs} onJump={onJump} />}
         {!left && strip.sleep && (
           <>
             <Icon name="moon" size={14} className="strip-moon" />
-            <span className="strip-status num"><strong>Asleep</strong> until {clock(new Date(strip.sleep.until).toISOString())}</span>
-            <span className="strip-step">· {strip.sleep.reason}</span>
+            <span className="strip-status num" {...whole}><strong>Asleep</strong> until {clock(new Date(strip.sleep.until).toISOString())}</span>
+            {strip.sleep.reason && <span className="strip-step" {...whole}>· {strip.sleep.reason}</span>}
           </>
         )}
         <span className="strip-gap" />
         {hint && <span className="strip-hint">{hint}</span>}
+        {agent && <JobLines jobs={jobs} onJump={onJump} beside />}
         {count > 0 && (
           <button ref={countButton} type="button" className="strip-count num" aria-label={`${count} waiting`} aria-expanded={open} aria-controls={shown ? `wait-${channelId}` : undefined} onClick={toggle}>
             <span>{count}<span className="strip-count-word"> waiting</span></span>
@@ -279,7 +373,7 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
   // the head says it waits for the agent, and what went wrong if it did.
   const [merging, setMerging] = useState<{ what: QueueMerge; failed?: string } | null>(null)
   const merge = async (what: QueueMerge) => {
-    if (stale || (merging && !merging.failed)) return
+    if (stale || (merging && !merging.failed) || (what === 'all' && !take.can)) return
     setMerging({ what })
     const failed = (text: string) => {
       setMerging({ what, failed: text })
@@ -299,12 +393,36 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
       failed(e instanceof Error ? e.message : 'Not done. Try again.')
     }
   }
-  const canMerge = items.length >= 2 && !stale
   // A press on the switch while it is off: its reason is shown again, so the press is answered.
   const [blockedAt, setBlockedAt] = useState(0)
   const mergeAuto = queue?.mergeAuto ?? null
+  const switching = merging && merging.what !== 'all' ? merging : null
 
   const all = rows.map((item) => ({ item, ...told(item) }))
+  // What Merge takes, said before the press. The agent's bot folds what waits in the agent's own
+  // queue into one (docs/agent-queues.md): not what never reached it (not delivered), not what is
+  // on its way to a fork, not what has already started. Counted from the items listed here; past
+  // the first fifty the list only has a number, so the count is then a least.
+  const take = (() => {
+    let go = 0, undelivered = 0, fork = 0
+    for (const r of all) {
+      if (!items.includes(r.item) || notes[r.item.id]?.kind === 'started') continue
+      if (r.item.undelivered) undelivered++
+      else if (r.fork) fork++
+      else go++
+    }
+    const out = [undelivered > 0 && `${undelivered} not delivered`, fork > 0 && `${fork} going to a fork`].filter(Boolean).join(', ')
+    const leftOut = out ? ` Left out: ${out}.` : ''
+    // Offered with two or more in the list; off, with the reason, when fewer than two of them can go.
+    const offered = items.length >= 2
+    const can = offered && !stale && go + more >= 2
+    const says = !offered || stale ? null
+      : !can ? `Nothing to merge${go === 1 ? ': only 1 can go' : ''}.${leftOut}`
+      : more > 0 ? `At least ${go} will go as one. ${more} more are not listed here.${leftOut}`
+      : out ? `${go} will go as one.${leftOut}`
+      : null
+    return { go, offered, can, says, label: can ? `Merge ${go}${more > 0 ? '+' : ''}` : 'Merge', why: stale ? `Can't merge now. ${stale}` : !can ? says : null }
+  })()
   // His rows come first; the first row that is not a person's opens the rest.
   const firstOther = all.findIndex((r) => !r.person)
   const divider = firstOther > 0 ? firstOther : -1
@@ -312,19 +430,21 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
   return (
     <div className="queue-list" style={width ? { width } : undefined} onPointerDown={(e) => e.stopPropagation()}>
       <div className="queue-head">
-        <span className="queue-title">Waiting for the agent</span>
-        <span className="queue-total num">{items.length}</span>
-        {canMerge && (
-          <button type="button" className="button success queue-merge" aria-disabled={(merging && !merging.failed) || undefined} onClick={() => void merge('all')} title="Merge every waiting message into one, sent as one turn">
-            Merge now
+        {/* A press on Merge waits for the agent, and says what went wrong, here in the title's
+            place: a line added under the head grew the panel and moved its rows in one frame. */}
+        {merging?.what === 'all'
+          ? <span className={`queue-merge-note${merging.failed ? ' failed' : ' shimmer'}`} role="status">{merging.failed ?? 'Merging, waiting for the agent…'}</span>
+          : <>
+              <span className="queue-title">Waiting for the agent</span>
+              <span className="queue-total num">{items.length}</span>
+            </>}
+        {take.offered && (
+          <button type="button" className="button success queue-merge num" aria-disabled={!take.can || (merging && !merging.failed) || undefined} aria-description={take.why ?? undefined} onClick={() => void merge('all')} title={take.why ?? `Merge ${take.go} waiting messages into one, sent as one turn`}>
+            {take.label}
           </button>
         )}
       </div>
-      {merging && (
-        <div className={`queue-merge-note${merging.failed ? ' failed' : ' shimmer'}`} role="status">
-          {merging.failed ?? (merging.what === 'all' ? 'Merging, waiting for the agent…' : 'Waiting for the agent…')}
-        </div>
-      )}
+      {take.says && <div className="queue-merge-says num" role="status">{take.says}</div>}
       {stale && <div className="queue-stale num" role="status">{stale}</div>}
       {rows.length === 0 && <div className="queue-empty">Nothing is waiting.</div>}
       <ol className="queue-rows" data-autofocus tabIndex={-1}>
@@ -339,36 +459,31 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
               {i === divider && <div className="queue-divider" role="presentation"><span>From agents · after yours</span></div>}
               <div className="queue-row" data-undelivered={item.undelivered ? '' : undefined} data-note={n?.kind}>
                 <span className="queue-pos num" aria-hidden="true">{i + 1}</span>
-                <div className="queue-main" {...(jump && { role: 'button', tabIndex: 0, title: 'Jump to this message', onClick: jump, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } } })}>
-                  <span className="queue-line">
-                    <span className="queue-who">{who}</span>
-                    {label && <span className="queue-label">{label}</span>}
-                    {fork && <span className="queue-label">fork</span>}
-                    {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
-                    <span className="queue-ago num">{ago(item.queuedAt)}</span>
-                  </span>
-                  {item.parts && item.parts.length > 0 && (
-                    <ol className="queue-parts" aria-label="Merged from">
-                      {item.parts.map((part) => (
-                        <li key={part.id} className="queue-part">
-                          <span className="queue-who">{part.from?.userId === me ? 'You' : (part.from?.name ?? 'Message')}</span>
-                          <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
-                          <span className="queue-text">{part.text || 'Attachment'}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
-                  {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
+                <div className="queue-cell">
+                  {/* The head row: the words, and the actions in a column of their own beside them. */}
+                  <div className="queue-top">
+                    <div className="queue-main" {...(jump && { role: 'button', tabIndex: 0, title: 'Jump to this message', onClick: jump, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump() } } })}>
+                      <span className="queue-line">
+                        <span className="queue-who">{who}</span>
+                        {label && <span className="queue-label">{label}</span>}
+                        {fork && <span className="queue-label">fork</span>}
+                        {text === null ? <span className="queue-text queue-loading">Loading this message…</span> : <span className="queue-text">{text}</span>}
+                        <span className="queue-ago num">{ago(item.queuedAt)}</span>
+                      </span>
+                      {item.undelivered && !n && <span className="queue-why">Not delivered: {item.undelivered}</span>}
+                      {n && <span className={`queue-note${n.kind === 'waiting' ? ' shimmer' : ''}`} role="status">{n.text}</span>}
+                    </div>
+                    {!gone && (
+                      <span className="queue-actions">
+                        {item.undelivered
+                          ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
+                          : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
+                        <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
+                      </span>
+                    )}
+                  </div>
+                  {item.parts && item.parts.length > 0 && <QueueParts parts={item.parts} me={me} />}
                 </div>
-                {!gone && (
-                  <span className="queue-actions">
-                    {item.undelivered
-                      ? <button type="button" className="icon-button" aria-label="Retry" title={why ?? 'Retry'} aria-disabled={off || undefined} onClick={() => void act(item, 'retry')}><Icon name="retry" size={18} /></button>
-                      : i > 0 && <button type="button" className="icon-button" aria-label="Move first" title={why ?? 'Move first'} aria-disabled={off || undefined} onClick={() => void act(item, 'first')}><Icon name="moveFirst" size={18} /></button>}
-                    <button type="button" className="icon-button danger" aria-label="Remove" title={why ?? 'Remove'} aria-disabled={off || undefined} onClick={() => void act(item, 'remove')}><Icon name="trash" size={18} /></button>
-                  </span>
-                )}
               </div>
             </li>
           )
@@ -380,10 +495,42 @@ function QueueList({ channelId, width, onJump }: { channelId: string; width?: nu
           <span className="queue-auto-text">
             <span className="queue-auto-label">Merge by themselves</span>
             {/* Off while the list is not vouched for: the row says why, where the switch is. */}
-            <span className={`queue-auto-sub${stale && blockedAt ? ' flash' : ''}`} key={blockedAt}>{stale ? `Can't change now. ${stale}` : 'Messages that wait go to the agent as one'}</span>
+            {/* A press waits for the agent, and says what went wrong, here under the switch, in its
+                line's place: a line added under the head grew the panel and moved its rows in one frame. */}
+            {switching
+              ? <span className={`queue-auto-sub${switching.failed ? ' failed' : ' shimmer'}`} role="status">{switching.failed ?? 'Waiting for the agent…'}</span>
+              : <span className={`queue-auto-sub${stale && blockedAt ? ' flash' : ''}`} key={blockedAt}>{stale ? `Can't change now. ${stale}` : 'Messages that wait go to the agent as one'}</span>}
           </span>
           <Switch label="Merge by themselves" checked={merging?.what === 'auto-on' && !merging.failed ? true : merging?.what === 'auto-off' && !merging.failed ? false : mergeAuto} disabled={Boolean(stale) || Boolean(merging && !merging.failed)} why={stale ? `Can't change now. ${stale}` : merging && !merging.failed ? 'Waiting for the agent' : null} onBlocked={() => setBlockedAt(Date.now())} onChange={(on) => void merge(on ? 'auto-on' : 'auto-off')} />
         </div>
+      )}
+    </div>
+  )
+}
+
+// A merged item's parts, under its head row and as wide as the row: who, when and what, one line
+// each. The first three; the rest open from "N more" and fold back. (A fold that would hide one
+// line takes the line it saves, so four show as four.)
+function QueueParts({ parts, me }: { parts: QueuePart[]; me: string | undefined }) {
+  const [open, setOpen] = useState(false)
+  const folds = parts.length > PARTS_SHOWN + 1
+  const shown = folds && !open ? parts.slice(0, PARTS_SHOWN) : parts
+  return (
+    <div className="queue-parts-box">
+      <ol className="queue-parts" aria-label="Merged from">
+        {shown.map((part) => (
+          <li key={part.id} className="queue-part">
+            <span className="queue-who">{part.from?.userId === me ? 'You' : (part.from?.name ?? 'Message')}</span>
+            <span className="queue-ago num">{clock(new Date(part.queuedAt).toISOString())}</span>
+            <span className="queue-text">{part.text || 'Attachment'}</span>
+          </li>
+        ))}
+      </ol>
+      {folds && (
+        <button type="button" className="queue-parts-more num" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show fewer' : `${parts.length - PARTS_SHOWN} more`}
+          <Icon name="down" size={14} />
+        </button>
       )}
     </div>
   )
@@ -418,4 +565,3 @@ export function QueueTag({ message }: { message: Message }) {
 // "Send again" puts a message's text back in its thread's message box; it never sends by itself.
 export const SEND_AGAIN = 'vocorum:send-again'
 export type SendAgain = { thread: string; text: string }
-

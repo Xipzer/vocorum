@@ -6,6 +6,8 @@
 import { Links } from './links.ts'
 import { Services } from './services.ts'
 import { RunJournal } from './run-journal.ts'
+import { ThreadActivity } from './thread-activity.ts'
+import { modelLine, threadModel, type ThreadModel } from './thread-model.ts'
 import { P, THREAD_TYPES } from './access.ts'
 import type { Hub } from './hub.ts'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
@@ -14,6 +16,7 @@ export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
 export const RETRYING_FEATURE = 'session-retrying'
 export type Choice = { customId: string; label: string; style: number }
 export type SessionSummary = {
+  activity?: { working: boolean; workers: boolean; source: 'agent' | 'signals' | 'stale' }
   id: string
   title: string
   projectId: string | null
@@ -35,6 +38,8 @@ export type SessionSummary = {
   sendChoice?: true
   queued?: number
   sleep?: { until: number; reason: string }
+  // The model its agent runs on, from its bot's own lines (thread-model.ts).
+  model?: ThreadModel
 }
 export type MachineSummary = { name: string; online: boolean | null; waiting: number; running: number; failed: number }
 
@@ -226,16 +231,33 @@ export function deriveState(messages: LiteMessage[], ownerId: string, { typingUn
 }
 
 const RECENT = 30
+// How far back an opened thread is searched for its model's provider (lookOlder).
+const OLDER_DAYS = 30
 const WARM_DAYS = 30
 const TYPING_MS = 12_000
 
 export class Sessions {
+  readonly activity = new ThreadActivity((machine, ids, reset) => {
+    if (reset) for (const s of this.summaries.values()) {
+      if (s.machine?.toLowerCase() === machine && (s.state === 'busy' || s.state === 'waiting' || this.published.get(s.id)?.activity?.working)) ids.add(s.id)
+    }
+    for (const id of ids) {
+      const summary = this.summaries.get(id)
+      if (summary?.machine?.toLowerCase() === machine) this.publish(summary)
+    }
+  })
+  private published = new Map<string, SessionSummary>()
+  private stepExpiry = new Map<string, NodeJS.Timeout>()
   private summaries = new Map<string, SessionSummary>()
   // Threads whose agent last posted through Discord (a mirrored bot), not through the hub.
   private viaDiscord = new Set<string>()
   // Thread -> the machine whose hub credential last posted in it. Machines share the hub's bot
   // user, so where several are in one server the posts alone cannot say whose a thread is.
   private postedBy = new Map<string, string>()
+  // Thread -> its model as last read, so a thread whose recent chat names none keeps it.
+  private models = new Map<string, ThreadModel | null>()
+  // Thread -> the model an older line named (lookOlder), null once looked and none found.
+  private older = new Map<string, ThreadModel | null>()
   private typing = new Map<string, number>()
   private timers = new Map<string, NodeJS.Timeout>()
   private unobserve: (() => void) | null = null
@@ -262,7 +284,15 @@ export class Sessions {
       (id) => { void this.journalChanged(id).catch((error) => console.error('[sessions]', error)) })
   }
 
+  // A complete activity report covers the machine's idle threads too. When
+  // it expires, old recordings still cannot speak for a disconnected writer.
+  private usesJournal(machine: string | null, id: string) {
+    return !this.activity.get(machine, id) && !this.activity.isStale(machine)
+  }
+
   private async journalChanged(id: string) {
+    const summary = this.summaries.get(id)
+    if (summary && !this.usesJournal(summary.machine, id)) return
     const startedAt = await this.journal.startedAt(id)
     if (this.stopped) return
     if ((this.summaries.get(id)?.runStartedAt ?? null) !== startedAt) await this.recompute(id)
@@ -270,7 +300,9 @@ export class Sessions {
 
   // Someone opened a thread. A silent run need not have recent chat for warm() to find on a cold hub.
   async focused(userId: string, id: string) {
-    if (await this.hub.access.can(userId, id, P.READ_MESSAGE_HISTORY)) await this.journalChanged(id)
+    if (!(await this.hub.access.can(userId, id, P.READ_MESSAGE_HISTORY))) return
+    await this.journalChanged(id)
+    await this.lookOlder(id)
   }
 
   private get prisma() {
@@ -367,6 +399,9 @@ export class Sessions {
 
   stop() {
     this.stopped = true
+    this.activity.stop()
+    for (const timer of this.stepExpiry.values()) clearTimeout(timer)
+    this.stepExpiry.clear()
     this.journal.stop()
     this.unobserve?.()
     this.links.stop()
@@ -376,7 +411,7 @@ export class Sessions {
   }
 
   list(): SessionSummary[] {
-    return [...this.summaries.values()]
+    return [...this.published.values()]
   }
 
   // A machine's hub credential posts in a channel (before the message is written, so the state
@@ -399,6 +434,51 @@ export class Sessions {
     return { ...rest, ...this.hub.queues.summary(summary.id, summary.machine, this.viaDiscord.has(summary.id)) }
   }
 
+  // Never use a bot-supplied id to pick an audience. Bind the report to this
+  // thread's independently resolved machine, then use normal session delivery.
+  private project(summary: SessionSummary): SessionSummary {
+    const owner = this.activity.get(summary.machine, summary.id)
+    if (this.activity.isStale(summary.machine)) {
+      return { ...summary, state: summary.state === 'busy' ? 'idle' : summary.state, runStartedAt: null,
+        activity: { working: false, workers: false, source: 'stale' } }
+    }
+    // A report describes execution, not whether the person has answered a
+    // question in chat. Keep that question until the conversation resolves it.
+    const waiting = summary.state === 'waiting' || owner?.waiting
+    const workers = owner?.workers ?? false
+    const working = owner ? workers || (owner.running && !owner.waiting) :
+      !waiting && summary.state !== 'failed' && (summary.runStartedAt != null || this.hub.liveRuns.read(summary.id).run !== null ||
+        (this.typing.get(summary.id) ?? 0) > Date.now() || (summary.state === 'busy' && !!summary.lastStep && Date.parse(summary.since) + 18_000 > Date.now()))
+    const state = waiting ? 'waiting' : working ? 'busy' : owner && summary.state === 'busy' ? 'idle' : summary.state
+    return { ...summary, state, runStartedAt: owner ? (owner.running ? owner.startedAt ?? null : null) : summary.runStartedAt,
+      activity: { working, workers, source: owner ? 'agent' : 'signals' } }
+  }
+
+  private publish(summary: SessionSummary, quiet = false) {
+    const next = this.project(summary)
+    clearTimeout(this.stepExpiry.get(next.id))
+    this.stepExpiry.delete(next.id)
+    if (next.activity?.source === 'signals' && next.lastStep && next.state === 'busy' && next.runStartedAt == null) {
+      const remains = Date.parse(next.since) + 18_000 - Date.now()
+      if (remains > 0) this.stepExpiry.set(next.id, setTimeout(() => {
+        const current = this.summaries.get(next.id)
+        if (current) this.publish(current)
+      }, remains).unref())
+    }
+    const before = this.published.get(summary.id)
+    if (JSON.stringify(before) === JSON.stringify(next)) return
+    this.published.set(summary.id, next)
+    if (quiet && !next.activity?.working && next.state !== 'waiting' && !before) return
+    this.emit('SESSION_STATE', next)
+    if (before?.machine !== next.machine || before?.state !== next.state || before?.activity?.working !== next.activity?.working) this.checkMachines()
+  }
+
+  liveChanged(id: string) {
+    const summary = this.summaries.get(id)
+    if (summary) this.publish(summary)
+    else void this.recompute(id)
+  }
+
   // The machine's bot said hello, left, or reported: only those fields change.
   queueChanged(ids: Iterable<string>) {
     for (const id of ids) {
@@ -412,7 +492,7 @@ export class Sessions {
       const summary = this.withQueue(before)
       if (JSON.stringify(before) === JSON.stringify(summary)) continue
       this.summaries.set(id, summary)
-      this.emit('SESSION_STATE', summary)
+      this.publish(summary)
     }
   }
 
@@ -422,9 +502,8 @@ export class Sessions {
     const sessions: SessionSummary[] = []
     for (const s of this.summaries.values()) {
       if (!visible.has(s.id)) continue
-      if (s.state === 'busy' || s.runStartedAt != null) {
-        sessions.push({ ...s, runStartedAt: await this.journal.startedAt(s.id) })
-      } else sessions.push(s)
+      const readClock = (s.state === 'busy' || s.runStartedAt != null) && this.usesJournal(s.machine, s.id)
+      sessions.push(this.project(readClock ? { ...s, runStartedAt: await this.journal.startedAt(s.id) } : s))
     }
     return sessions
   }
@@ -452,6 +531,9 @@ export class Sessions {
     const thread = await this.prisma.channel.findUnique({ where: { id: channelId } })
     if (!thread || !THREAD_TYPES.has(thread.type) || !this.hub.guildIds.has(thread.guildId ?? '') || thread.archived) {
       this.viaDiscord.delete(channelId)
+      this.published.delete(channelId)
+      this.models.delete(channelId)
+      this.older.delete(channelId)
       if (this.summaries.delete(channelId) && !quiet) this.emit('SESSION_STATE', { id: channelId, removed: true })
       return
     }
@@ -476,9 +558,13 @@ export class Sessions {
     const parent = thread.parentId ? await this.prisma.channel.findUnique({ where: { id: thread.parentId } }) : null
     const category = parent?.parentId ? await this.prisma.channel.findUnique({ where: { id: parent.parentId } }) : null
     const derived = deriveState(messages, config.ownerUserId, { typingUntil: this.typing.get(channelId) ?? 0 })
+    const model = this.modelOf(channelId, messages)
+    // Its agent's posts, its category, the credential that posted here, or a queue report.
+    const machine = this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId))
     // Opening a thread, editing a tool line and reconnecting can all change `since`.
     // None can create a clock. A bound source can also report a run before any text arrives.
-    const runStartedAt = derived.state === 'busy' || this.journal.cached(channelId) ? await this.journal.startedAt(channelId) : null
+    const readClock = (quiet || derived.state === 'busy' || this.journal.cached(channelId)) && this.usesJournal(machine, channelId)
+    const runStartedAt = readClock ? await this.journal.startedAt(channelId) : null
     if (this.stopped) return
     if (runStartedAt !== null && (derived.state === 'idle' || derived.state === 'done')) {
       derived.state = 'busy'
@@ -492,26 +578,58 @@ export class Sessions {
       title: plainText(thread.name ?? '') || 'untitled',
       projectId: parent?.id ?? null,
       project: parent?.name ?? null,
-      // Its agent's posts, its machine's category, the machine whose credential posted here, the one reporting a list for it.
-      machine: this.machineOfPosts(messages, thread.guildId) ?? (category ? this.machineOf(category.name ?? '') : null) ?? this.registered(this.postedBy.get(channelId)) ?? this.registered(this.hub.queues.reporter(channelId)),
+      machine,
       lastMessageId: thread.lastMessageId,
       ...derived,
       runStartedAt,
+      ...(model && { model }),
     })
-    const before = this.summaries.get(channelId)
     this.summaries.set(channelId, summary)
-    if (!quiet && JSON.stringify(before) !== JSON.stringify(summary)) {
-      this.emit('SESSION_STATE', summary)
-      this.checkMachines()
-    }
+    this.publish(summary, quiet)
   }
 
-  async machines(): Promise<MachineSummary[]> {
+  // The recent chat's model, filled in from what was read before (the last result, or an older line
+  // looked up when the thread was opened). Nothing here reads past the recent messages.
+  private modelOf(channelId: string, messages: LiteMessage[]) {
+    const contents = messages.filter((m) => m.bot).map((m) => m.content)
+    const last = this.models.get(channelId), older = this.older.get(channelId)
+    const known = last && older && last.id === older.id ? { ...older, ...last } : (last ?? older ?? null)
+    const model = threadModel(contents, known)
+    this.models.set(channelId, model)
+    return model
+  }
+
+  // Once per thread, when someone opens it and its recent chat named no model with its provider:
+  // the newest line of the last 30 days that does. Bounded, and never for every thread at a start.
+  private async lookOlder(channelId: string) {
+    if (this.older.has(channelId) || this.models.get(channelId)?.provider) return
+    this.older.set(channelId, null)
+    const row = await this.prisma.message.findFirst({
+      where: { channelId, timestamp: { gte: new Date(Date.now() - OLDER_DAYS * 86_400_000) }, OR: [{ content: { startsWith: '-# *using ' } }, { content: { startsWith: 'Model set for this session:' } }] },
+      orderBy: { timestamp: 'desc' },
+      select: { content: true },
+    })
+    const line = row ? modelLine(row.content) : null
+    if (!line) return
+    const { next: _, ...older } = line
+    this.older.set(channelId, older)
+    await this.recompute(channelId)
+  }
+
+  async machines(sessions: Iterable<SessionSummary> = this.published.values()): Promise<MachineSummary[]> {
     const categories = await this.prisma.channel.findMany({ where: { guildId: { in: [...this.hub.guildIds] }, type: 4 }, orderBy: { position: 'asc' } })
     await this.reloadBots()
     const bots = (await this.hub.store.listBots()).filter((b) => !b.revokedAt)
     const connected = this.hub.twin.connectedGatewayTokens()
-    const sessions = this.list()
+    const counts = new Map<string, Pick<MachineSummary, 'waiting' | 'running' | 'failed'>>()
+    for (const { machine, state, activity } of sessions) {
+      if (state === 'busy' && activity && !activity.working) continue
+      if (!machine || (state !== 'waiting' && state !== 'busy' && state !== 'failed')) continue
+      const key = machine.toLowerCase()
+      const total = counts.get(key) ?? { waiting: 0, running: 0, failed: 0 }
+      total[state === 'busy' ? 'running' : state]++
+      counts.set(key, total)
+    }
     // A machine in several guilds has a category in each: list it once.
     const seen = new Set<string>()
     return categories.flatMap((category) => {
@@ -519,25 +637,36 @@ export class Sessions {
       if (!name || seen.has(name.toLowerCase())) return []
       seen.add(name.toLowerCase())
       const bot = bots.find((b) => b.machine.toLowerCase() === name.toLowerCase())
-      const mine = sessions.filter((s) => s.machine === name)
       return [
         {
           name,
           online: bot ? connected.has(`${bot.clientId}:${bot.secretHash}`) : null,
-          waiting: mine.filter((s) => s.state === 'waiting').length,
-          running: mine.filter((s) => s.state === 'busy').length,
-          failed: mine.filter((s) => s.state === 'failed').length,
+          ...(counts.get(name.toLowerCase()) ?? { waiting: 0, running: 0, failed: 0 }),
         },
       ]
     })
   }
 
+  private checkingMachines = false
+  private machinesDirty = false
   private checkMachines() {
+    if (this.checkingMachines) {
+      this.machinesDirty = true
+      return
+    }
+    this.checkingMachines = true
     void this.machines().then((machines) => {
+      if (this.stopped) return
       const key = JSON.stringify(machines)
       if (key === this.lastMachines) return
       this.lastMachines = key
       this.emit('MACHINES_UPDATE', machines)
+    }).catch((error) => console.error('[machines]', error)).finally(() => {
+      this.checkingMachines = false
+      if (this.machinesDirty && !this.stopped) {
+        this.machinesDirty = false
+        this.checkMachines()
+      }
     })
   }
 }

@@ -118,6 +118,7 @@ describe('hub', () => {
         return false
       },
       unknownLogin: (req: http.IncomingMessage) => unknown.get(req) ?? null,
+      pause: async () => {},
       stop: async () => {},
     }
     try {

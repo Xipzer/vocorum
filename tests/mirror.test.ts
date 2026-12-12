@@ -213,7 +213,10 @@ test('import: attachments are copied to the hub, and imported history is read fo
   const admin = (path: string, body: string | Buffer, type = 'application/json') =>
     fetch(`${t.hub.localUrl}/admin/mirror/${path}`, { method: 'POST', headers: { authorization: `Bearer ${readFileSync(t.paths.adminToken, 'utf8').trim()}`, 'content-type': type }, body })
   const old = { id: '980000000000000001', channel_id: CH, author: { id: '960000000000000001', username: 'Desktop PC', bot: true }, content: `<@${OWNER_DISCORD}> look at this`, timestamp: '2026-11-01T10:00:00.000Z', attachments: [{ id: '990000000000000001', filename: 'shot.png', content_type: 'image/png', url: 'https://cdn.discordapp.com/attachments/1/2/shot.png?ex=0' }] }
+  const version = async () => (await phone.json('/client/state')).history.versions[CH] ?? 0
+  const beforeImport = await version()
   expect((await admin('messages', JSON.stringify([old]))).status).toBe(200)
+  const imported = await version()
   expect((await phone.json('/client/state')).mentions[CH]).toBe(1)
   const copied = (await (await admin(`attachments/${old.id}/990000000000000001`, Buffer.from('89504e470d0a1a0a', 'hex'), 'application/octet-stream')).json()) as { url: string }
   expect(copied.url).toMatch(/\/attachments\/990000000000000001\/shot\.png\?ex=/)
@@ -221,6 +224,10 @@ test('import: attachments are copied to the hub, and imported history is read fo
   const url = messages[0].attachments[0].url
   expect(url.startsWith('/attachments/')).toBe(true)
   expect((await phone.fetch(url)).status).toBe(200)
+  // Both operations are quiet: a reconnect must see the local file even
+  // though that message is still the newest in the channel.
+  expect(imported).toBeGreaterThan(beforeImport)
+  expect(await version()).toBeGreaterThan(imported)
   // Finishing the import marks it read: no badge, and the inbox agrees with the badge.
   expect((await admin('finish', JSON.stringify({ guild_id: GUILD, threads: [] }))).status).toBe(200)
   expect((await phone.json('/client/state')).mentions[CH]).toBeUndefined()

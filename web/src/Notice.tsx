@@ -3,7 +3,7 @@
 // a bar runs down for 5 seconds (paused while touched or hovered). Tap opens it; swipe it
 // up or aside to dismiss. A newer one replaces it.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Avatar } from './Avatar.tsx'
 import type { HubState, Message } from './api.ts'
@@ -19,6 +19,18 @@ import { handling } from './perf.ts'
 const SHOWN_MS = 5000
 
 type Shown = { message: Message; key: number }
+
+// An inbox preview can mount after its notice. Retire only that message's
+// banner, including when a live event arrives after the preview was fetched.
+const previewed = new Set<string>()
+const dismissPreview = new Set<(id: string) => void>()
+export function usePreviewedMessage(id: string) {
+  useLayoutEffect(() => {
+    previewed.add(id)
+    for (const dismiss of dismissPreview) dismiss(id)
+    return () => { previewed.delete(id) }
+  }, [id])
+}
 
 // Whether this message raises a notice. Never: on Do Not Disturb; your own message; its place
 // open in view; sent silent; or its place muted (a channel, thread, server or direct message,
@@ -41,13 +53,18 @@ function wanted(state: HubState, message: Message, current: string | null) {
 
 export function Notice({ state, current, onOpen }: { state: HubState; current: string | null; onOpen: (channelId: string, messageId: string) => void }) {
   const [shown, setShown] = useState<Shown | null>(null)
+  useLayoutEffect(() => {
+    const dismiss = (id: string) => setShown(current => current?.message.id === id ? null : current)
+    dismissPreview.add(dismiss)
+    return () => { dismissPreview.delete(dismiss) }
+  }, [])
   const latest = useRef({ state, current })
   latest.current = { state, current }
   useEffect(
     () =>
       onIncoming((message) => {
         const { state, current } = latest.current
-        if (wanted(state, message, current)) setShown({ message, key: Date.now() })
+        if (!previewed.has(message.id) && wanted(state, message, current)) setShown({ message, key: Date.now() })
       }),
     [],
   )

@@ -54,8 +54,8 @@ export async function kimakiSetup(config: HubConfig, paths: HubPaths, options: K
   let lockPort = options.lockPort ?? 29990
   if (!options.lockPort) while (!(await portFree(lockPort))) lockPort++
 
-  const { HubStore } = await import('./store.ts')
-  const store = new HubStore(`file:${paths.hubDb}`)
+  const { outsideStore } = await import('./store.ts')
+  const store = outsideStore(paths)
   await store.migrate()
   let env: string
   try {

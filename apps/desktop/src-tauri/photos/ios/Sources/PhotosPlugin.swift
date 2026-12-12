@@ -91,6 +91,9 @@ class PhotosPlugin: Plugin {
   private var keyboard: Keyboard?
   private var statusTap: StatusTap?
   private var resumed: Resumed?
+  private var noZoom: NoZoom?
+  private var feltWrong: FeltWrong?
+  private var memory: MemoryWarning?
   private lazy var haptics = Haptics()
 
   @objc public override func load(webview: WKWebView) {
@@ -106,6 +109,10 @@ class PhotosPlugin: Plugin {
       self.keyboard = Keyboard(webview: webview)
       self.statusTap = StatusTap(webview: webview)
       self.resumed = Resumed(webview: webview)
+      self.noZoom = NoZoom(webview: webview)
+      self.feltWrong = FeltWrong(webview: webview) { [weak self] in _ = self?.haptics.play("light", intensity: nil) }
+      // Heard by the app's Rust side (Photos::listen), which tells the hub.
+      self.memory = MemoryWarning { [weak self] now in _ = try? self?.trigger("memory-warning", data: now) }
       _ = self.haptics
     }
     try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("photo-uploads", isDirectory: true))

@@ -7,12 +7,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Icon, type IconName } from './icons.tsx'
 import { invoke, native, whenStill } from './native.ts'
 import { UpdateReadyButton } from './UpdateCheck.tsx'
+import { HistoryButtons } from './HistoryButtons.tsx'
 
 // An iPhone calls itself "like Mac OS X" and a large iPad "Macintosh": they are told apart by
 // touch, and get no title bar (a phone has no window to drag, and the bar pushed the page down).
 const ua = navigator.userAgent
 const handheld = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-export const chrome: 'mac' | 'windows' | null = !native || handheld ? null : /Mac OS X|Macintosh/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : null
+export const chrome: 'mac' | 'windows' | 'linux' | null = !native || handheld ? null : /Mac OS X|Macintosh/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : /Linux/.test(ua) && !/Android/.test(ua) ? 'linux' : null
 if (chrome) document.documentElement.dataset['chrome'] = chrome
 
 // Where you are (the server, Direct messages, Overview), set by the app as you move, with its
@@ -49,6 +50,20 @@ if (native) {
   else document.addEventListener('DOMContentLoaded', watch, { once: true })
 }
 
+let alertsTarget: HTMLDivElement | null = null
+const targetListeners = new Set<() => void>()
+function setAlertsTarget(el: HTMLDivElement | null) {
+  alertsTarget = el
+  for (const listener of targetListeners) listener()
+}
+function subscribeTarget(listener: () => void) {
+  targetListeners.add(listener)
+  return () => void targetListeners.delete(listener)
+}
+export function useAlertsTarget() {
+  return useSyncExternalStore(subscribeTarget, () => alertsTarget)
+}
+
 export function TitleBar() {
   const { text, mark } = useSyncExternalStore(subscribe, () => place)
   const [maximized, setMaximized] = useState(false)
@@ -79,11 +94,12 @@ export function TitleBar() {
         else void act('drag')
       }}
     >
+      <HistoryButtons mac={chrome === 'mac'} />
       <span className="titlebar-place">
         {mark && ('glyph' in mark ? <Icon name={mark.glyph} size={16} /> : 'image' in mark ? <img className="titlebar-mark" src={mark.image} alt="" /> : <i className="titlebar-mark">{mark.initials}</i>)}
         <span>{text}</span>
       </span>
-      <UpdateReadyButton />
+      <div className="window-tools"><UpdateReadyButton /><div id="desktop-alerts" ref={setAlertsTarget} /></div>
       {chrome === 'windows' && (
         <div className="titlebar-controls">
           <button onClick={() => void act('minimize')} aria-label="Minimise" tabIndex={-1}>

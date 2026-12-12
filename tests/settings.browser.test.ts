@@ -1,7 +1,7 @@
 // Settings in the built PWA (headless Chromium): open from the user panel, set the
 // server's notification default, rename yourself, create a channel, edit its topic
 // and delete it, close with Esc. Screenshots of every section (1440x900 at 2x and a
-// phone) go to $HUB_SCREENSHOTS.
+// phone, in a browser's window and as the iPhone app) go to $HUB_SCREENSHOTS.
 // Needs `pnpm build:web` and a Playwright Chromium (PLAYWRIGHT_CHROMIUM overrides).
 
 import fs from 'node:fs'
@@ -12,6 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Locator, type Page } 
 import { LOGIN, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
+import { iosApp, IOS_USER_AGENT, MODES, overlayOn } from './fold-kit.ts'
 
 const webDir = path.resolve(import.meta.dirname, '../web/dist')
 const shots = process.env['HUB_SCREENSHOTS'] ?? path.join(os.tmpdir(), 'hub-screenshots')
@@ -733,7 +734,7 @@ test.skipIf(!ready)('people: a role with a permission, a private channel, an inv
   await dialog(page).waitFor({ state: 'detached' })
 })
 
-test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phone', async () => {
+test.skipIf(!ready)('settings: screenshots of every section, desktop 2x', async () => {
   const desktop = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block' })
   const p = await desktop.newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
@@ -772,18 +773,26 @@ test.skipIf(!ready)('settings: screenshots of every section, desktop 2x and phon
   await p.keyboard.press('Escape')
   await channel.waitFor({ state: 'detached' })
   await desktop.close()
-
-  const phone = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, serviceWorkers: 'block' })
-  const q = await phone.newPage()
-  await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
-  await q.locator('.chat-title').first().waitFor()
-  await q.getByRole('button', { name: 'Channels' }).first().click().catch(() => {})
-  await openSettings(q)
-  await q.waitForTimeout(400)
-  await q.screenshot({ path: path.join(shots, 'settings-phone-list.png') })
-  await dialog(q).getByRole('button', { name: /Notifications/ }).first().click()
-  await dialog(q).getByRole('radiogroup', { name: 'Server default' }).waitFor()
-  await q.waitForTimeout(250)
-  await q.screenshot({ path: path.join(shots, 'settings-phone-notifications.png') })
-  await phone.close()
 }, 60_000)
+
+// The phone's list and one section, in a browser's window and as the iPhone app (where the keyboard lies over
+// the page and the message box carries a transform); the app's screenshots end in "-app".
+for (const [mode, app] of MODES)
+  test.skipIf(!ready)(`settings: a phone opens the list and a section, with screenshots (as ${mode})`, async () => {
+    const phone = await browser.newContext({ storageState: await context.storageState(), extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, ...(app.ios && { userAgent: IOS_USER_AGENT.phone }), serviceWorkers: 'block' })
+    if (app.ios) await iosApp(phone, origin, 'phone')
+    const q = await phone.newPage()
+    await visit(q, `${origin}/#/c/${demo.kimaki.id}`)
+    await q.locator('.chat-title').first().waitFor()
+    if (app.ios) await overlayOn(q)
+    await q.getByRole('button', { name: 'Channels' }).first().click().catch(() => {})
+    await openSettings(q)
+    await q.waitForTimeout(400)
+    const name = (shot: string) => path.join(shots, `settings-phone-${shot}${app.ios ? '-app' : ''}.png`)
+    await q.screenshot({ path: name('list') })
+    await dialog(q).getByRole('button', { name: /Notifications/ }).first().click()
+    await dialog(q).getByRole('radiogroup', { name: 'Server default' }).waitFor()
+    await q.waitForTimeout(250)
+    await q.screenshot({ path: name('notifications') })
+    await phone.close()
+  }, 60_000)

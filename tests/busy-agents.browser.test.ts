@@ -234,9 +234,11 @@ class HubFields {
       return 'done'
     }
     const q = this.queues.get(threadId)!
-    for (const item of q.items) if (item.messageId) await this.leave(threadId, item.id, 'delivered', undefined, true)
+    // As the bot: what never reached the agent is not in its queue, so it is not merged and stays.
+    const go = q.items.filter((i) => !i.undelivered), stay = q.items.filter((i) => i.undelivered)
+    for (const item of go) if (item.messageId) await this.leave(threadId, item.id, 'delivered', undefined, true)
     // The merged item lists its parts, in order (the bot's report, docs/agent-queues.md).
-    await this.report(threadId, [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: q.items.map((i) => i.text ?? '').filter(Boolean).join('\n\n') || 'Your 4 messages, merged', queuedAt: Date.now(), parts: q.items.map((i) => ({ id: i.id, ...(i.messageId && { messageId: i.messageId }), from: i.from ?? { kind: 'person', name: 'You' }, text: i.text ?? 'Your message', queuedAt: i.queuedAt })) } as QueueItem])
+    await this.report(threadId, [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: go.map((i) => i.text ?? '').filter(Boolean).join('\n\n') || 'Your messages, merged', queuedAt: Date.now(), parts: go.map((i) => ({ id: i.id, ...(i.messageId && { messageId: i.messageId }), from: i.from ?? { kind: 'person', name: 'You' }, text: i.text ?? 'Your message', queuedAt: i.queuedAt })) } as QueueItem, ...stay])
     return 'done'
   }
   async act(threadId: string, itemId: string, action: 'remove' | 'first' | 'retry') {
@@ -994,6 +996,28 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
       if (!after) continue
       expect((await strip(page).innerText()).replace(/\s+/g, ' ')).toContain(phone ? 'Asleep until 09:00' : 'Asleep until 09:00 · Waiting for the nightly build')
       expect(await strip(page).locator('.strip-hint').innerText()).toBe('Your next message wakes it')
+      // A long reason is not cut by a count of characters: it runs to the end of the room the line has, and
+      // the whole of it is one hover away, or one tap where there is no hover.
+      const LONG_REASON = 'Phone overnight runs; the two layouts of the summary page to pick from; then the owners work their lists top to bottom and report at six'
+      await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: LONG_REASON })
+      const whole = `Asleep until 09:00 · ${LONG_REASON}`
+      if (phone) {
+        await expect.poll(() => strip(page).locator('.strip-status').getAttribute('title').then((t) => t ?? strip(page).locator('.strip-status').getAttribute('data-tip'))).toBe(whole)
+        await strip(page).locator('.strip-status').tap()
+      } else {
+        await expect.poll(() => strip(page).locator('.strip-step').evaluate((el) => el.textContent)).toBe(`· ${LONG_REASON}`)
+        const room = await strip(page).evaluate((line) => { const step = line.querySelector('.strip-step')!.getBoundingClientRect(), hint = line.querySelector('.strip-hint')!.getBoundingClientRect(), s = line.querySelector<HTMLElement>('.strip-step')!; return { toHint: Math.round(hint.left - step.right), cut: s.scrollWidth > s.clientWidth, lineRoom: Math.round(line.getBoundingClientRect().width) } })
+        // Either all of it shows, or it is cut only where the line's own end (the hint) begins.
+        expect(room.cut ? room.toHint : 0, JSON.stringify(room)).toBeLessThanOrEqual(12)
+        await strip(page).locator('.strip-step').hover()
+      }
+      await expect.poll(() => page.locator('.tip.wide').innerText().catch(() => '')).toBe(whole)
+      const tip = (await page.locator('.tip.wide').boundingBox())!
+      expect(tip.x).toBeGreaterThanOrEqual(0)
+      expect(tip.x + tip.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+      await page.mouse.move(0, 0)
+      await fields.sleep(ids.asleep, { until: NOW + 18 * HOUR + 52 * MIN + 48 * SEC, reason: 'Waiting for the nightly build' })
+      await expect.poll(() => strip(page).innerText()).toContain('Asleep until 09:00')
       // No run: the box offers Send and Fork, as in any idle thread that takes it.
       if (!phone) expect(await ways(page)).toEqual([['Send', 'true'], ['Queue', 'true'], ['Fork', null]])
       expect(await fits(page)).toBe(true)
@@ -1166,7 +1190,7 @@ test.skipIf(!full)('V2: the queue, the row actions, what is not delivered, the s
   }
 }, 240_000)
 
-test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merge by themselves, and the merged item like the others', async () => {
+test.skipIf(!after)('merge: Merge with its count with two or more waiting, a switch to merge by themselves, and the merged item like the others', async () => {
   for (const view of ['desktop', 'phone'] as const) {
     const phone = view === 'phone'
     const { context, page } = await open(view)
@@ -1174,22 +1198,27 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
     const openList = async () => { const b = strip(page).locator('.strip-count'); await (phone ? b.tap() : b.click()); await list.waitFor() }
     const press = (b: ReturnType<Page['locator']>) => (phone ? b.tap() : b.click())
     try {
-      // The machine has not said whether it merges: no switch. One item: no Merge now.
+      // The machine has not said whether it merges: no switch. One item: no Merge.
       fields.mergeAuto.delete(ids.queue)
       await fields.report(ids.queue, queueItems().slice(2, 3))
       await go(page, 'queue')
       await openList()
-      expect(await list.getByRole('button', { name: 'Merge now' }).count()).toBe(0)
+      expect(await list.locator('.queue-merge').count()).toBe(0)
       expect(await list.getByRole('switch').count()).toBe(0)
       await page.keyboard.press('Escape')
       await list.waitFor({ state: 'detached' })
 
-      // Four waiting, the machine merges by hand: Merge now at the head's right edge, the switch off.
+      // Four waiting, the machine merges by hand: Merge at the head's right edge, the switch off.
       fields.mergeAuto.set(ids.queue, false)
       await fields.report(ids.queue, queueItems())
       await openList()
       await page.waitForTimeout(350)
-      const merge = list.getByRole('button', { name: 'Merge now' })
+      const merge = list.locator('.queue-merge')
+      // It says how many it takes: three, for the one that was not delivered never reached the agent.
+      if (!older) {
+        expect((await merge.innerText()).trim()).toBe('Merge 3')
+        expect(await list.locator('.queue-merge-says').innerText()).toBe('3 will go as one. Left out: 1 not delivered.')
+      }
       const head = list.locator('.queue-head')
       const [m, h] = [await box(merge), await box(head)]
       // A row button at the head's right edge: 32px on a desktop, 36px drawn on a phone with a 44pt touch area.
@@ -1213,28 +1242,32 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
         await page.evaluate(() => { delete document.documentElement.dataset['theme'] })
       }
 
-      // Merge now: the press goes as the bot's queue:merge:all; the items leave and one merged item waits.
+      // Merge: the press goes as the bot's queue:merge:all; the three leave and one merged item waits, before the one not delivered.
       const acted = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/threads/${ids.queue}/queue/actions`))
       await press(merge)
       expect((await acted).postDataJSON()).toEqual({ item: 'all', action: 'merge' })
-      await expect.poll(() => list.locator('.queue-row').count()).toBe(1)
+      await expect.poll(() => list.locator('.queue-row').count()).toBe(2)
+      const merged = list.locator('.queue-row').first()
       if (!older) {
         // The merged item says what it holds, and lists its parts in order, who and what (item 11).
-        const merged = list.locator('.queue-row')
         expect(await merged.locator('.queue-line .queue-who').innerText()).toBe('You')
         expect(await merged.locator('.queue-line .queue-label').textContent()).toBe('merged')
-        expect(await merged.locator('.queue-line .queue-text').innerText()).toBe('4 messages as one')
+        expect(await merged.locator('.queue-line .queue-text').innerText()).toBe('3 messages as one')
         // (The stand-in bot sends its parts as the hub would after reading their messages.)
-        expect(await merged.locator('.queue-part').count()).toBe(4)
+        expect(await merged.locator('.queue-part').count()).toBe(3)
         expect((await merged.locator('.queue-part .queue-text').allInnerTexts()).every((t) => t.length > 0)).toBe(true)
         // A message that went in says so where it was sent: Merged.
         await page.locator(`#m-${sent['queued']} .queue-tag`, { hasText: 'Merged' }).waitFor()
       }
-      // One waits: no Merge now; it has no message to jump to, and Remove still works on it.
-      expect(await merge.count()).toBe(0)
-      expect(await list.locator('.queue-main[role="button"]').count()).toBe(0)
-      if (!phone) await list.locator('.queue-row').hover()
-      expect(await list.locator('.queue-row').getByRole('button', { name: 'Remove' }).count()).toBe(1)
+      // Two are listed and one can go: Merge is off and says why. The merged item has no message to
+      // jump to, and Remove still works on it.
+      if (!older) {
+        expect([(await merge.innerText()).trim(), await merge.getAttribute('aria-disabled')]).toEqual(['Merge', 'true'])
+        expect(await list.locator('.queue-merge-says').innerText()).toBe('Nothing to merge: only 1 can go. Left out: 1 not delivered.')
+      }
+      expect(await merged.locator('.queue-main[role="button"]').count()).toBe(0)
+      if (!phone) await merged.hover()
+      expect(await merged.getByRole('button', { name: 'Remove' }).count()).toBe(1)
       await page.mouse.move(0, 0)
       await still(page, `merge-merged-${view}`)
       if (shots) {
@@ -1251,12 +1284,14 @@ test.skipIf(!after)('merge: Merge now with two or more waiting, a switch to merg
       await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
       expect(fields.merged.slice(-1)).toEqual(['auto-off'])
 
-      // No answer: the head says so, and the switch is as the machine last said.
+      // No answer: the line under the switch says so, in its own line's place, and the switch is as
+      // the machine last said.
       if (!phone) {
         fields.script(ids.queue, 'merge:auto-on', 'unanswered')
         await press(toggle)
-        await list.locator('.queue-merge-note', { hasText: 'Waiting for the agent' }).waitFor()
-        await list.locator('.queue-merge-note', { hasText: "The agent didn't answer. Try again." }).waitFor({ timeout: 6000 })
+        await list.locator('.queue-auto-sub', { hasText: 'Waiting for the agent' }).waitFor()
+        await list.locator('.queue-auto-sub', { hasText: "The agent didn't answer. Try again." }).waitFor({ timeout: 6000 })
+        expect(await list.locator('.queue-merge-note').count()).toBe(0)
         expect(await toggle.getAttribute('aria-checked')).toBe('false')
       }
       await page.keyboard.press('Escape')
@@ -1789,6 +1824,42 @@ test.skipIf(!after || !shots)('pairs: before and after side by side', async () =
 
 // Last, as it sends into a thread the pictures above show. A voice note goes the way a typed
 // message would: the way chosen as it is sent, and a note kept unsent keeps that way.
+test.skipIf(!after)('an empty fork recording cannot change the next interrupted note into a fork', async () => {
+  const { context, page } = await open('desktop')
+  try {
+    await go(page, 'spoken')
+    await page.evaluate(() => {
+      let first = true
+      window.MediaRecorder = class extends MediaRecorder {
+        override start(slice?: number) {
+          if (first) {
+            first = false
+            this.ondataavailable = null
+          } else {
+            this.addEventListener('dataavailable', (e) => {
+              if (e.data.size > 1024) this.stream.getTracks()[0]!.dispatchEvent(new Event('ended'))
+            })
+          }
+          super.start(slice)
+        }
+      }
+    })
+    const mic = page.getByRole('button', { name: 'Record a voice message' })
+    await mic.click()
+    // The bar acknowledges touch before the stream opens. Only a locked
+    // recorder can accept Enter; exercise a real empty take, not a pending mic.
+    await page.locator('.recording-label[aria-busy="false"]').waitFor()
+    await page.keyboard.press('Control+Shift+Enter')
+    await page.locator('.recording-label').waitFor({ state: 'detached' })
+    await mic.click()
+    const retry = page.getByRole('group', { name: 'Voice recording' }).getByRole('button', { name: 'Retry' })
+    await retry.waitFor()
+    const post = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/channels/${ids.spoken}/messages`))
+    await retry.click()
+    expect((await post).postDataJSON()).not.toHaveProperty('delivery')
+  } finally { await context.close() }
+}, 60_000)
+
 test.skipIf(!after)('voice notes: queued and forked by the keys and the ways in the box, a retried note keeps its way, none where it is not offered', async () => {
   const { context, page } = await open('desktop')
   try {

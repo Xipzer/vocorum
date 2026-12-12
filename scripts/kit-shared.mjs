@@ -1,5 +1,5 @@
-// Writes the picture viewer into the kit (v2): web/src/pinch.ts and web/src/kit-viewer.ts with
-// their types taken out, as /kit/v2/pinch.js and /kit/v2/viewer.js, so pages zoom pictures with
+// Writes the picture viewer into the kit (v2 on): web/src/pinch.ts and web/src/kit-viewer.ts with
+// their types taken out, as /kit/v<N>/pinch.js and /kit/v<N>/viewer.js, so pages zoom pictures with
 // the same gestures as the app's own viewer. Run it after changing either file;
 // tests/kit-shared.test.ts fails while they differ.
 //   node scripts/kit-shared.mjs
@@ -9,8 +9,8 @@ import { stripTypeScriptTypes } from 'node:module'
 
 const root = path.resolve(import.meta.dirname, '..')
 const SOURCES = { 'pinch.js': 'web/src/pinch.ts', 'viewer.js': 'web/src/kit-viewer.ts' }
-// v2 only: v1 is served immutable and stays as it was (web/workspace-kit/README.md, Versions).
-export const KIT_VERSIONS = ['v2']
+// v2 on: v1 is served immutable and stays as it was (web/workspace-kit/README.md, Versions).
+export const KIT_VERSIONS = ['v2', 'v3']
 
 export function kitShared() {
   const out = {}

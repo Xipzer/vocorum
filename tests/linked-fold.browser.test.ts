@@ -163,6 +163,13 @@ afterAll(async () => {
 
 const row = (p: Page, title: string) => p.locator('.sidebar .channel[data-nav]', { hasText: title })
 
+// Each channel's read, idle threads are behind its "N older" row (LIST-009): unfolded, every
+// thread here has its row, as these tests click and measure them.
+async function unfold(p: Page) {
+  const folded = p.locator('.sidebar .channel.older[aria-label]')
+  while (await folded.count()) await folded.first().click()
+}
+
 const chip = (p: Page) => p.locator('.sidebar .link-chip')
 const linked = (p: Page) => p.locator('.sidebar .linked-row')
 const peek = (p: Page) => p.locator('.linked-peek')
@@ -190,6 +197,7 @@ async function settled(p: Page) {
 // The rows that are not where they were.
 const moved = async (p: Page, before: string[]) => (await places(p)).filter((place, i) => place !== before[i])
 async function open(p: Page, title: string) {
+  await unfold(p)
   await row(p, title).first().click()
   await p.locator('.chat-title', { hasText: title }).first().waitFor()
   await expect.poll(() => row(p, title).first().getAttribute('aria-current')).toBe('page')
@@ -210,6 +218,7 @@ test.skipIf(!behaviour)('opening ten threads in turn moves no row of the channel
   await page.locator('.chat-title', { hasText: ROWS[0]! }).first().waitFor()
   // The working thread's run clock comes with the sessions, which can land after the list.
   await row(page, WORKING).first().locator('.meta').waitFor()
+  await unfold(page)
   const before = await settled(page)
   expect(before.length).toBeGreaterThan(20)
   // The third liaises with seven sessions and each of those with it; the others have no links.

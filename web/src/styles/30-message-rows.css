@@ -14,8 +14,12 @@
 .message.compact {
   margin-top: 0;
 }
+/* Where a row's avatar sits, which the thread spine under it reads too. */
+.message {
+  --avatar-top: calc(var(--row-pad) + 2px);
+}
 .message-head .avatar.inline {
-  top: calc(var(--row-pad) + 2px);
+  top: var(--avatar-top);
 }
 .message.system > svg {
   top: calc(var(--row-pad) + 2px);

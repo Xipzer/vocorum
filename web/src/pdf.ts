@@ -17,8 +17,8 @@ const load = () =>
 export type PageSize = { width: number; height: number }
 export type PdfDoc = {
   sizes: PageSize[]
-  /** Page `n` (from 1) drawn `pixels` wide, as an address the viewer can show; revoked by close(). */
-  draw: (n: number, pixels: number) => Promise<string>
+  /** The caller owns the drawing until it leaves the screen. */
+  draw: (n: number, pixels: number, signal: AbortSignal) => Promise<string>
   close: () => void
 }
 
@@ -44,44 +44,31 @@ export async function openPdf(url: string): Promise<PdfDoc> {
     const view = (await doc.getPage(n)).getViewport({ scale: 1 })
     sizes.push({ width: view.width, height: view.height })
   }
-  const made: string[] = []
-  const drawn = new Map<string, Promise<string>>()
-  let closed = false
-  const draw = (n: number, pixels: number) => {
-    const width = Math.min(MOST, Math.max(200, Math.round(pixels)))
-    const key = `${n}:${width}`
-    let job = drawn.get(key)
-    if (!job) {
-      job = (async () => {
-        const page = await doc.getPage(n)
-        const view = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width })
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.round(view.width)
-        canvas.height = Math.round(view.height)
-        const ctx = canvas.getContext('2d')!
-        // Paper is white whatever the theme, as a printed page is: the one --paper token, which the
-        // page's own ground in the column takes too (01-tokens-base.css).
-        ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
-        ctx.fillRect(0, 0, canvas.width, canvas.height)
-        await page.render({ canvasContext: ctx, viewport: view }).promise
-        const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The page could not be drawn'))), 'image/png'))
-        canvas.width = canvas.height = 0
-        const src = URL.createObjectURL(blob)
-        if (closed) URL.revokeObjectURL(src)
-        else made.push(src)
-        return src
-      })()
-      drawn.set(key, job)
+  const draw = async (n: number, pixels: number, signal: AbortSignal) => {
+    const page = await doc.getPage(n)
+    signal.throwIfAborted()
+    const size = sizes[n - 1]!
+    const view = page.getViewport({ scale: Math.min(pixels / size.width, MOST / Math.max(size.width, size.height)) })
+    const canvas = document.createElement('canvas')
+    try {
+      canvas.width = Math.max(1, Math.round(view.width))
+      canvas.height = Math.max(1, Math.round(view.height))
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const rendering = page.render({ canvasContext: ctx, viewport: view })
+      const cancel = () => rendering.cancel()
+      signal.addEventListener('abort', cancel)
+      try { await rendering.promise } finally { signal.removeEventListener('abort', cancel) }
+      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('The page could not be drawn')), 'image/png'))
+      signal.throwIfAborted()
+      const src = URL.createObjectURL(blob)
+      signal.addEventListener('abort', () => URL.revokeObjectURL(src), { once: true })
+      return src
+    } finally {
+      canvas.width = canvas.height = 0
+      page.cleanup()
     }
-    return job
   }
-  return {
-    sizes,
-    draw,
-    close: () => {
-      closed = true
-      for (const src of made) URL.revokeObjectURL(src)
-      void doc.destroy()
-    },
-  }
+  return { sizes, draw, close: () => { void doc.destroy() } }
 }

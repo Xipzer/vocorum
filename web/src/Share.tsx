@@ -8,10 +8,17 @@ import { useDestinations } from './destinations.ts'
 import { Dialog } from './Dialog.tsx'
 import { Icon } from './icons.tsx'
 import { store } from './store.ts'
+import { exclusive, nonceNow, once, sender, stands } from './outbox.ts'
 
 const SHARE_CACHE = 'vocorum-share'
 
-export type Shared = { text: string; files: File[] }
+type Attempt = { nonce: string; target: string; text: string; indices: number[]; refused?: boolean }
+type Meta = { id?: string; owner?: string; title?: string; text?: string; url?: string; files?: number; attempt?: Attempt }
+export type Shared = { id: string; owner: string; text: string; files: File[]; indices: number[]; attempt?: Attempt }
+
+async function metadata(cache: Cache): Promise<Meta | undefined> {
+  return (await cache.match('/share/meta'))?.json()
+}
 
 // A page shared from a browser is a title and a URL; a note is text that may hold the URL.
 function sharedText(meta: { title?: string; text?: string; url?: string }) {
@@ -21,31 +28,46 @@ function sharedText(meta: { title?: string; text?: string; url?: string }) {
   return lines.filter(Boolean).join('\n')
 }
 
-export async function readShare(): Promise<Shared | null> {
+export const readShare = () => exclusive(SHARE_CACHE, async (): Promise<Shared | null> => {
   // Asked on every boot: opening a cache that is not there would create it.
-  if (!('caches' in window) || !(await caches.has(SHARE_CACHE))) return null
+  const owner = sender()
+  if (!owner || !('caches' in window) || !(await caches.has(SHARE_CACHE))) return null
   const cache = await caches.open(SHARE_CACHE)
-  const meta = await cache.match('/share/meta')
-  if (!meta) return null
-  const info = (await meta.json()) as { title?: string; text?: string; url?: string; files?: number }
+  const info = await metadata(cache)
+  if (!info || (info.owner && info.owner !== owner)) return null
+  // Older workers had a single set of numbered files and no generation id.
+  const id = info.id ?? 'legacy'
+  if (!info.owner) await cache.put('/share/meta', Response.json({ ...info, id, owner }))
+  const { attempt } = info
+  const indices = attempt?.indices ?? Array.from({ length: info.files ?? 0 }, (_, i) => i)
   const files: File[] = []
-  for (let i = 0; i < (info.files ?? 0); i++) {
-    const hit = await cache.match(`/share/file/${i}`)
-    if (hit) files.push(new File([await hit.blob()], decodeURIComponent(hit.headers.get('x-name') ?? `file-${i + 1}`), { type: hit.headers.get('content-type') ?? '' }))
+  for (const i of indices) {
+    const hit = await cache.match(id === 'legacy' ? `/share/file/${i}` : `/share/file/${id}/${i}`)
+    if (!hit) throw new Error('The shared files are incomplete.')
+    files.push(new File([await hit.blob()], decodeURIComponent(hit.headers.get('x-name') ?? `file-${i + 1}`), { type: hit.headers.get('content-type') ?? '' }))
   }
-  return { text: sharedText(info), files }
-}
+  return { id, owner, text: attempt?.text ?? sharedText(info), files, indices, attempt }
+})
 
-export const discardShare = () => ('caches' in window ? caches.delete(SHARE_CACHE).then(() => undefined) : Promise.resolve())
+export const discardShare = (shared?: Shared) => exclusive(SHARE_CACHE, async () => {
+  // Sign-out clears every generation, even a corrupt one.
+  if (!('caches' in window)) return
+  if (!shared) { await caches.delete(SHARE_CACHE); return }
+  if (!(await caches.has(SHARE_CACHE))) return
+  const info = await metadata(await caches.open(SHARE_CACHE))
+  if (info?.id === shared.id && info.owner === shared.owner) await caches.delete(SHARE_CACHE)
+})
 
 export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSent: (channelId: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState('')
   const rows = useDestinations(query)
   const servers = store.guilds().length > 1
-  const [target, setTarget] = useState<string | null>(null)
+  const [target, setTarget] = useState<string | null>(shared.attempt?.target ?? null)
   const [text, setText] = useState(shared.text)
   const [files, setFiles] = useState(shared.files)
   const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(shared.attempt)
+  const frozen = busy || (!!attempt && !attempt.refused)
   const [error, setError] = useState<string | null>(null)
   const uploaded = useRef(new Map<File, string>())
 
@@ -56,11 +78,39 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
     if (!target || busy || (!text.trim() && !files.length)) return
     setBusy(true)
     setError(null)
+    let saved: Attempt | undefined
     try {
+      // Commit the chosen subset and text before an upload or post can leave.
+      saved = await exclusive(SHARE_CACHE, async () => {
+        if (!(await caches.has(SHARE_CACHE))) throw new Error('This share has already been closed.')
+        const cache = await caches.open(SHARE_CACHE)
+        const info = await metadata(cache)
+        if (info?.id !== shared.id || info.owner !== sender() || shared.owner !== info.owner) throw new Error('This share has been replaced.')
+        if (info.attempt?.nonce !== attempt?.nonce) throw new Error('This share is open in another window.')
+        if (attempt && !attempt.refused) return attempt
+        const next = { target, text, indices: files.map((file) => shared.indices[shared.files.indexOf(file)]!), nonce: nonceNow() }
+        await cache.put('/share/meta', Response.json({ ...info, attempt: next }))
+        return next
+      })
+      setAttempt(saved)
       for (const file of files) if (!uploaded.current.has(file)) uploaded.current.set(file, (await api.upload(file, file.name)).id)
-      await api.send(target, { content: text.trim(), attachmentIds: files.map((file) => uploaded.current.get(file)!) })
+      if (shared.owner !== sender()) throw new Error('The signed-in account changed.')
+      await api.send(saved.target, { content: saved.text.trim(), attachmentIds: files.map((file) => uploaded.current.get(file)!), ...once(saved.nonce) })
       onSent(target)
     } catch (e) {
+      // Only an explicit refusal releases the destination and payload. An
+      // uncertain outcome still retries the same frozen request and nonce.
+      if (saved && stands(e)) {
+        const refused = { ...saved, refused: true }
+        setAttempt(refused)
+        uploaded.current.clear()
+        await exclusive(SHARE_CACHE, async () => {
+          if (!(await caches.has(SHARE_CACHE))) return
+          const cache = await caches.open(SHARE_CACHE)
+          const info = await metadata(cache)
+          if (info?.id === shared.id && info.attempt?.nonce === refused.nonce) await cache.put('/share/meta', Response.json({ ...info, attempt: refused }))
+        }).catch(() => store.notice('Keep this share open. Could not save the changed status.'))
+      }
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)
     }
@@ -90,7 +140,7 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
       </div>
       <div className="switcher-list share-list" role="listbox" aria-label="Destinations">
         {rows.map((r) => (
-          <button key={r.channel.id} role="option" aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
+          <button key={r.channel.id} role="option" disabled={frozen} aria-selected={target === r.channel.id} className={`switcher-item${target === r.channel.id ? ' picked' : ''}${r.unread ? ' unread' : ''}`} onClick={() => setTarget(r.channel.id)} onDoubleClick={() => void send()}>
             <Icon name={r.dm ? 'at' : r.thread ? 'thread' : 'hash'} size={16} />
             <span className="switcher-label">{r.label}</span>
             {r.parent && <span className="switcher-sub">{r.parent}</span>}
@@ -108,14 +158,14 @@ export function ShareDialog({ shared, onSent, onClose }: { shared: Shared; onSen
               <li key={`${i}${f.name}`} className="share-file" aria-label={f.name}>
                 {previews[i] ? <img src={previews[i]!} alt="" /> : <Icon name="file" size={16} />}
                 <span title={f.name}>{f.name}</span>
-                <button type="button" className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+                <button type="button" disabled={frozen} className="icon-button" aria-label={`Remove ${f.name}`} title="Remove Attachment" onClick={() => setFiles(files.filter((_, n) => n !== i))}>
                   <Icon name="close" size={14} />
                 </button>
               </li>
             ))}
           </ul>
         )}
-        <textarea value={text} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
+        <textarea value={text} readOnly={frozen} rows={3} placeholder="Add a message (optional)" aria-label="Message" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => {
           // The composer's rule: on a touch keyboard Enter is a new line and the button sends.
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
             e.preventDefault()

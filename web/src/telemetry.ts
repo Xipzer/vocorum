@@ -1,0 +1,393 @@
+// Interaction telemetry: how the hub's owner uses the app, recorded on his own devices and sent to
+// his hub only (src/telemetry.ts keeps it and checks every event again). Off unless he turned it on
+// for the hub; a device signed in as anyone else never records.
+//
+// What is recorded: the kind of view he is on (a channel, a thread, Overview ... never which), and
+// taps, long presses, swipes, scrolls, focus, key presses as counts, layers opening (menus, sheets,
+// dialogs), the app going to the back and coming to the front, the keyboard, the network and the
+// window's size. A control is named by what the source calls it: tags, class names and roles of
+// itself and of what it sits in (`div.composer > button.icon-button.mic`). Never text, labels,
+// titles or ids: a label can hold a thread's or a person's name. Where: as a share of the window.
+//
+// Listeners are passive and at the window; nothing is measured while a finger moves or a list
+// scrolls (positions come from the events themselves), so recording costs the app no frame.
+
+import { appReady } from './native.ts'
+import { feltSince, onFeel, type GestureKind, type GestureRecord } from './perf.ts'
+
+// Each gesture perf.ts times (GESTURE_KINDS) is an event of its own kind: `ms` from the touch to the
+// first changed frame, `c` the frames lost while it moved, `t` and `m` when the touch was.
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind
+export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number }
+
+/** What the namer reads of an element: nothing that holds content. */
+export type Named = { tagName: string; className?: unknown; getAttribute(name: string): string | null; parentElement: Named | null }
+
+const TOKEN = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/
+const ID_LIKE = /\d{5}/
+const token = (value: string | null | undefined) => (value && TOKEN.test(value) && !ID_LIKE.test(value) ? value : null)
+const classes = (el: Named) => (typeof el.className === 'string' ? el.className.split(/\s+/) : []).map(token).filter((c): c is string => c !== null)
+const CONTROL_TAGS = new Set(['BUTTON', 'A', 'INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY', 'LABEL'])
+const CONTROL_ROLES = new Set(['button', 'link', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'switch', 'checkbox', 'radio', 'slider', 'textbox', 'combobox', 'treeitem'])
+const INPUT_TYPES = new Set(['text', 'search', 'password', 'email', 'number', 'checkbox', 'radio', 'range', 'file', 'color', 'date', 'time'])
+
+function part(el: Named, most: number) {
+  const tag = token(el.tagName.toLowerCase()) ?? 'x'
+  const role = token(el.getAttribute('role'))
+  const type = tag === 'input' ? el.getAttribute('type') : null
+  return tag + classes(el).slice(0, most).map((c) => `.${c}`).join('') + (role ? `[role=${role}]` : '') + (type && INPUT_TYPES.has(type) ? `[type=${type}]` : '')
+}
+
+/** The control an event landed on, as the source names it, inside up to three things that hold it. */
+export function nameOf(target: Named | null): string | undefined {
+  if (!target) return undefined
+  let control: Named = target
+  for (let el: Named | null = target, depth = 0; el && depth < 6; el = el.parentElement, depth++) {
+    if (CONTROL_TAGS.has(el.tagName) || CONTROL_ROLES.has(el.getAttribute('role') ?? '')) {
+      control = el
+      break
+    }
+  }
+  const parts = [part(control, 3)]
+  for (let el = control.parentElement; el && parts.length < 4; el = el.parentElement) {
+    if (el.tagName === 'BODY' || el.tagName === 'HTML' || el.getAttribute('id') === 'root') break
+    if (classes(el).length === 0 && !token(el.getAttribute('role'))) continue
+    parts.unshift(part(el, 1))
+  }
+  return parts.join(' > ').slice(0, 200)
+}
+
+/** The kind of place a page address is: never which channel, thread or person. */
+export function viewOf(hash: string, kindOf: (id: string) => string | undefined = () => undefined): string {
+  if (hash === '#/overview') return 'overview'
+  if (hash === '#/inbox') return 'mentions'
+  const page = /^#\/x\/([\w-]+)$/.exec(hash)?.[1]
+  if (page) return `page:${token(page) ?? 'other'}`
+  const chat = /^#\/c\/(\d+)(\?[^#]*)?$/.exec(hash)
+  if (chat) return (kindOf(chat[1]!) ?? 'chat') + (chat[2]?.includes('board') ? ':board' : '')
+  return hash === '' || hash === '#' || hash === '#/' ? 'home' : 'other'
+}
+
+// A press that stays within SLOP for HOLD_MS is a hold; let go before it is a tap; moved past SWIPE
+// is a swipe along its longer axis. Thresholds as the app's own gestures use (a long press at 500 ms).
+const SLOP = 10
+const SWIPE = 30
+export const HOLD_MS = 500
+type Press = { x: number; y: number; t: number; far: boolean }
+export type Gesture = { k: 'tap' | 'hold' | 'swipe'; s?: string; dx?: number; dy?: number; ms: number }
+
+/** Sorts raw pointer events into taps, holds and swipes. Times in ms, positions in px. */
+export class Gestures {
+  private presses = new Map<number, Press>()
+  down(id: number, x: number, y: number, t: number) {
+    this.presses.set(id, { x, y, t, far: false })
+  }
+  move(id: number, x: number, y: number) {
+    const p = this.presses.get(id)
+    if (p && !p.far && Math.hypot(x - p.x, y - p.y) > SLOP) p.far = true
+  }
+  up(id: number, x: number, y: number, t: number): Gesture | null {
+    const p = this.presses.get(id)
+    if (!p) return null
+    this.presses.delete(id)
+    const dx = x - p.x, dy = y - p.y, ms = t - p.t
+    if (Math.hypot(dx, dy) >= SWIPE) return { k: 'swipe', s: Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up', dx: Math.round(dx), dy: Math.round(dy), ms }
+    // Went away and came back, or drifted: neither a tap nor a hold.
+    if (p.far) return null
+    return { k: ms >= HOLD_MS ? 'hold' : 'tap', ms }
+  }
+  cancel(id: number) {
+    this.presses.delete(id)
+  }
+}
+
+const FLUSH_MS = 10_000
+const FLUSH_AT = 200
+const WAITING_MOST = 2000
+const SCROLL_END_MS = 150
+// How long after his touch, wheel, press or key a scroll that starts is still his (a flick runs on).
+const OWN_SCROLL_MS = 1500
+const KEYS_END_MS = 1000
+const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]'
+// What a "felt wrong" mark takes: the gestures of the seconds before it.
+export const FELT_MS = 10_000
+const felt = (r: GestureRecord) => ({ k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost })
+
+/** The recorder: `start` listens and sends, `stop` ends both. One per page. */
+export class Recorder {
+  private waiting: Ev[] = []
+  private dropped = 0
+  private off: Array<() => void> = []
+  private timer: number | undefined
+  private readonly session = Math.random().toString(36).slice(2, 12).padEnd(8, '0')
+  private readonly gestures = new Gestures()
+  private app: string | undefined
+  private layers = ''
+  // The hub's generation these events belong to (src/telemetry.ts): it moves on when he erases.
+  private gen: number | undefined
+  private erasedThrough = -1
+  private resetPending?: () => void
+  running = false
+
+  constructor(private readonly send: (batch: unknown) => Promise<{ on: boolean; gen?: number }>, private readonly view: () => string) {}
+
+  /** `t` and `m`: when it happened, if not now (a gesture is timed from its touch). */
+  add(e: Omit<Ev, 't' | 'm' | 'v'> & { t?: number; m?: number }) {
+    if (!this.running) return
+    if (this.waiting.length >= WAITING_MOST) {
+      this.waiting.shift()
+      this.dropped++
+    }
+    this.waiting.push({ t: Date.now(), m: Math.round(performance.now()), ...e, v: this.view() })
+    if (this.waiting.length >= FLUSH_AT) void this.flush()
+  }
+
+  /** The hub's generation, from its state and its event: a new one means he erased, and what waits here goes. */
+  generation(gen: number | undefined) {
+    if (gen === undefined || gen === this.gen) return
+    if (this.gen !== undefined) {
+      // Gesture measurements finish after their original action. Neither delayed
+      // callbacks nor a later 'felt wrong' report may resurrect erased input.
+      this.erasedThrough = Math.round(performance.now())
+      this.resetPending?.()
+      this.waiting = []
+      this.dropped = 0
+    }
+    this.gen = gen
+  }
+
+  async flush() {
+    if (this.waiting.length === 0 || this.gen === undefined) return
+    const gen = this.gen
+    const events = this.waiting.splice(0, 500)
+    const dropped = this.dropped
+    this.dropped = 0
+    try {
+      const answer = await this.send({ gen: this.gen, session: this.session, sent: Date.now(), size: [innerWidth, innerHeight], app: this.app, dropped, events })
+      // Erased since this page last heard (the hub did not keep that batch): the rest goes too.
+      if (this.gen !== gen) return
+      this.generation(answer.gen)
+      // Turned off on the hub since this page last heard.
+      if (answer.on === false) this.stop()
+    } catch {
+      // Offline or the hub is away: they wait, the oldest going first when there are too many.
+      if (!this.running || this.gen !== gen) return
+      this.waiting.unshift(...events)
+      this.dropped += dropped
+      while (this.waiting.length > WAITING_MOST) {
+        this.waiting.shift()
+        this.dropped++
+      }
+    }
+  }
+
+  /** He marked that something felt wrong: the gestures of the last FELT_MS go to the hub at once, as one batch flagged so. */
+  async feltWrong() {
+    if (!this.running || this.gen === undefined) return
+    const gen = this.gen
+    const events = feltSince(FELT_MS).filter(r => r.m > this.erasedThrough).map((r) => ({ ...felt(r), v: this.view() }))
+    try {
+      const answer = await this.send({ gen: this.gen, session: this.session, sent: Date.now(), size: [innerWidth, innerHeight], app: this.app, dropped: 0, felt: 'wrong', events })
+      if (this.gen !== gen) return
+      this.generation(answer.gen)
+      if (answer.on === false) this.stop()
+    } catch {
+      // Offline or the hub is away: the gestures themselves still go with the next batch.
+    }
+  }
+
+  start() {
+    if (this.running) return
+    this.running = true
+    document.documentElement.dataset['recording'] = 'on'
+    void appReady.then((info) => (this.app = info ? [info.version, info.build && `build ${info.build}`, info.platform].filter(Boolean).join('; ') : undefined))
+    type Events = WindowEventMap & DocumentEventMap
+    const on = <K extends keyof Events>(type: K, fn: (e: Events[K]) => void, target: Window | Document = window) => {
+      const listener = fn as EventListener
+      target.addEventListener(type, listener, { capture: true, passive: true })
+      this.off.push(() => target.removeEventListener(type, listener, { capture: true }))
+    }
+    const at = (e: { clientX: number; clientY: number }) => ({ x: e.clientX / Math.max(1, innerWidth), y: e.clientY / Math.max(1, innerHeight) })
+    const named = (target: EventTarget | null) => nameOf(target instanceof Element ? (target as unknown as Named) : null)
+
+    this.add({ k: 'view' })
+    on('hashchange', () => this.add({ k: 'view' }))
+
+    // Taps, holds and swipes: where the press began, on what, and how it ended.
+    const began = new Map<number, { n: string | undefined; x: number; y: number }>()
+    on('pointerdown', (e) => {
+      this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp)
+      began.set(e.pointerId, { n: named(e.target), ...at(e) })
+    })
+    on('pointermove', (e) => this.gestures.move(e.pointerId, e.clientX, e.clientY))
+    on('pointerup', (e) => {
+      const g = this.gestures.up(e.pointerId, e.clientX, e.clientY, e.timeStamp)
+      const from = began.get(e.pointerId)
+      began.delete(e.pointerId)
+      if (g && from) this.add({ ...g, ms: Math.round(g.ms), n: from.n, x: from.x, y: from.y })
+      this.layersSoon()
+    })
+    on('pointercancel', (e) => {
+      // The browser took the touch for a scroll or its own gesture: the scroll event tells the rest.
+      this.gestures.cancel(e.pointerId)
+      began.delete(e.pointerId)
+    })
+
+    // Scrolls: one event per run of scrolling of one list, with how far it went. The position is
+    // read at the run's first event and at its end, never in between.
+    // Only his own: a run starts on a list his last touch, wheel, press or key was in (a key with the
+    // focus in it, or on the page itself), not on one the page moved after something else he did
+    // (a list kept at its end as the box grows when he taps it).
+    const scrolling = new Map<EventTarget, { n: string | undefined; top: number; left: number; t: number; end: number }>()
+    const place = (target: EventTarget) => (target instanceof Element ? { top: target.scrollTop, left: target.scrollLeft } : { top: scrollY, left: scrollX })
+    let input: { at: number; target: EventTarget | null } = { at: -1e9, target: null }
+    const his = (e: Event) => void (input = { at: e.timeStamp, target: e.type === 'keydown' ? document.activeElement : e.target })
+    for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'] as const) on(type, his)
+    const ownList = (target: EventTarget, at: number) => {
+      if (at - input.at > OWN_SCROLL_MS) return false
+      if (!(target instanceof Element)) return true
+      return input.target instanceof Node && (target.contains(input.target) || input.target === document.body)
+    }
+    on('scroll', (e) => {
+      const target = e.target ?? document
+      let run = scrolling.get(target)
+      if (!run && !ownList(target, e.timeStamp)) return
+      if (!run) scrolling.set(target, (run = { n: named(target), ...place(target), t: performance.now(), end: 0 }))
+      clearTimeout(run.end)
+      run.end = window.setTimeout(() => {
+        scrolling.delete(target)
+        const now = place(target)
+        this.add({ k: 'scroll', n: run.n, dx: Math.round(now.left - run.left), dy: Math.round(now.top - run.top), ms: Math.round(performance.now() - run.t - SCROLL_END_MS) })
+      }, SCROLL_END_MS)
+    }, document)
+
+    on('focusin', (e) => this.add({ k: 'focus', n: named(e.target) }))
+
+    // How each of his gestures felt (perf.ts), as it is done.
+    this.off.push(onFeel((r) => { if (r.m > this.erasedThrough) this.add(felt(r)) }))
+
+    // Key presses as a count per burst, with the field they went to. Never which keys.
+    let keys = 0, keysEnd = 0, keysIn: string | undefined
+    on('keydown', (e) => {
+      if (keys === 0) keysIn = named(e.target)
+      keys++
+      clearTimeout(keysEnd)
+      keysEnd = window.setTimeout(() => {
+        this.add({ k: 'keys', n: keysIn, c: keys })
+        keys = 0
+        this.layersSoon()
+      }, KEYS_END_MS)
+    })
+
+    on('visibilitychange', () => {
+      this.add({ k: 'app', s: document.visibilityState === 'hidden' ? 'hidden' : 'shown' })
+      if (document.visibilityState === 'hidden') void this.flush()
+    }, document)
+    on('pagehide', () => void this.flush())
+    on('focus', (e) => e.target === window && this.add({ k: 'app', s: 'front' }))
+    on('blur', (e) => e.target === window && this.add({ k: 'app', s: 'back' }))
+    on('online', () => this.add({ k: 'network', s: 'online' }))
+    on('offline', () => this.add({ k: 'network', s: 'offline' }))
+    const more = (type: string, fn: () => void) => {
+      window.addEventListener(type, fn)
+      this.off.push(() => window.removeEventListener(type, fn))
+    }
+    more('vocorum:network', () => this.add({ k: 'network', s: 'changed' }))
+    more('vocorum:resumed', () => this.add({ k: 'app', s: 'resumed' }))
+
+    let resized = 0
+    on('resize', () => {
+      clearTimeout(resized)
+      resized = window.setTimeout(() => this.add({ k: 'resize', dx: innerWidth, dy: innerHeight }), 300)
+    })
+
+    // The keyboard: both ways the page learns of it mark the root (keyboard.ts).
+    const root = document.documentElement
+    let keyboard = root.dataset['kb'] === 'open' || root.dataset['keyboard'] === 'open'
+    const watcher = new MutationObserver(() => {
+      const up = root.dataset['kb'] === 'open' || root.dataset['keyboard'] === 'open'
+      if (up === keyboard) return
+      keyboard = up
+      this.add({ k: 'keyboard', s: up ? 'up' : 'down' })
+    })
+    watcher.observe(root, { attributes: true, attributeFilter: ['data-kb', 'data-keyboard'] })
+    this.off.push(() => watcher.disconnect())
+
+    this.resetPending = () => {
+      for (const id of began.keys()) this.gestures.cancel(id)
+      began.clear()
+      for (const run of scrolling.values()) clearTimeout(run.end)
+      scrolling.clear()
+      clearTimeout(resized)
+      clearTimeout(keysEnd)
+      keys = 0
+    }
+    this.timer = window.setInterval(() => void this.flush(), FLUSH_MS)
+  }
+
+  // Which layers are open (menus, sheets, dialogs), looked at once after something he did.
+  private layersSoon() {
+    const gen = this.gen
+    window.setTimeout(() => {
+      if (!this.running || gen !== this.gen) return
+      const open = [...document.querySelectorAll(LAYERS)].map((el) => nameOf(el as unknown as Named)?.split(' > ').pop()).filter(Boolean).join(' ')
+      if (open === this.layers) return
+      this.layers = open
+      this.add({ k: 'layer', n: open.slice(0, 200) || undefined, s: open ? 'open' : 'none' })
+    }, 350)
+  }
+
+  stop() {
+    if (!this.running) return
+    this.running = false
+    delete document.documentElement.dataset['recording']
+    for (const off of this.off) off()
+    this.off = []
+    clearInterval(this.timer)
+    this.resetPending?.()
+    this.resetPending = undefined
+    this.waiting = []
+    this.dropped = 0
+  }
+}
+
+// Discord's channel types, as kinds of place.
+const CHANNEL_KINDS: Record<number, string> = { 0: 'channel', 1: 'dm', 2: 'voice', 3: 'dm', 5: 'channel', 10: 'thread', 11: 'thread', 12: 'thread', 13: 'voice', 15: 'forum' }
+
+type Place = { id: string; type: number }
+type HubWord = { telemetry?: boolean; telemetry_gen?: number; hub_owner?: boolean; channels: Place[]; threads: Place[] } | null
+
+/**
+ * Records while the hub says its owner turned recording on, and this device is the owner's. `state`
+ * is the hub's word as the store holds it, at load and when the owner changes it (the TELEMETRY
+ * event); `subscribe` tells when it may have changed; `send` posts a batch to the hub.
+ */
+let current: Recorder | null = null
+
+/**
+ * He marked that what he just did felt wrong. The iPhone and iPad app calls it when he shakes the
+ * device, as it tells the page of other things: window event "vocorum:felt-wrong", dispatched with
+ * evaluateJavaScript (as "vocorum:resumed" and "vocorum:network" are, Resumed.swift). Only while
+ * the owner's recording is on, as everything else here.
+ */
+export function feltWrong() {
+  void current?.feltWrong()
+}
+if (typeof window !== 'undefined') window.addEventListener('vocorum:felt-wrong', feltWrong)
+
+export function installTelemetry({ state, subscribe, send }: { state: () => HubWord; subscribe: (listener: () => void) => unknown; send: (batch: unknown) => Promise<{ on: boolean; gen?: number }> }) {
+  const kindOf = (id: string) => {
+    const now = state()
+    const channel = now?.channels.find((c) => c.id === id) ?? now?.threads.find((c) => c.id === id)
+    return channel ? CHANNEL_KINDS[channel.type] : undefined
+  }
+  const recorder = (current = new Recorder(send, () => viewOf(location.hash, kindOf)))
+  const follow = () => {
+    recorder.generation(state()?.telemetry_gen)
+    if (state()?.telemetry === true && state()?.hub_owner === true) recorder.start()
+    else recorder.stop()
+  }
+  subscribe(follow)
+  follow()
+  return recorder
+}

@@ -9,8 +9,10 @@
 // new history fetched. Installing takes a backup, builds the new version in a
 // folder of its own and starts it once on a copy of the data (update-stage.ts),
 // and only then moves the checkout, puts the new build in place, restarts the
-// hub and waits for it to answer. If the switch fails, the previous version and
-// the databases from the backup are put back and the hub is started again.
+// hub and waits for it to answer. If the switch fails, the previous version is
+// put back and started on the data as it is, so nothing anyone sent is lost.
+// Only if it does not start on that are the databases put back, from the copy
+// made as the hub stopped for the switch.
 
 import fs from 'node:fs'
 import type http from 'node:http'
@@ -56,10 +58,40 @@ export type UpdateSource = {
   look(repo: string): Promise<Found | string>
   // Puts found.target in place and restarts the hub on it. If that fails it leaves the hub
   // running what it ran before, and throws.
-  // backup: the folder apply() just backed the hub up to (both databases), for a rollback.
+  // backup: the folder apply() just backed the hub up to (both databases). It is from before the
+  // install, so it lacks what the hub took in since: good for a trial start, never to go back to.
   install(paths: HubPaths, repo: string, found: Found & { target: string }, step: (name: string, line: string) => void, backup: string): Promise<void>
   // How often the running hub looks (default: every six hours).
   every?: number
+  // A sentence saying why an install by itself should wait a little (the version installed a
+  // moment ago is still being watched, say), or null. The owner's own Update does not ask.
+  holdOff?(repo: string): Promise<string | null>
+  // Its install backs the databases up itself before it changes anything, and goes back to that.
+  // The whole-hub backup, which copies gigabytes of files, is then not repeated at each of many
+  // installs a day: apply() takes one only when the last is older than WHOLE_BACKUP_EVERY.
+  ownBackup?: true
+}
+
+// Between two whole-hub backups of a source that backs the databases up at every install.
+const WHOLE_BACKUP_EVERY = 6 * 3_600_000
+const PRE_UPDATE = /^pre-update-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})$/
+// The pre-update backups in `dir`. whole: the ones to rely on, oldest first, and when each was
+// made (from its name). unfinished: what an interrupted backup left, under its working name or
+// (from a version that wrote under the final name) without what makes a backup whole. A name dated
+// after now says nothing about how old that backup is: it is in neither list, so it is not reused,
+// takes no place among the ones kept, and is not removed.
+function preUpdateBackups(dir: string, isWhole: (dir: string) => boolean, partial: string): { whole: Array<{ dir: string; at: number }>; unfinished: string[] } {
+  const whole: Array<{ dir: string; at: number }> = []
+  const unfinished: string[] = []
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []) {
+    const cut = name.endsWith(partial)
+    const m = PRE_UPDATE.exec(cut ? name.slice(0, -partial.length) : name)
+    if (!m) continue
+    const at = Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +m[6]!, +m[7]!)
+    if (cut || !isWhole(path.join(dir, name))) unfinished.push(path.join(dir, name))
+    else if (at <= Date.now()) whole.push({ dir: path.join(dir, name), at })
+  }
+  return { whole, unfinished }
 }
 
 // Where this checkout updates from, or why it cannot.
@@ -106,15 +138,25 @@ const gitCheckout: UpdateSource = {
 
   // Builds the new version beside the running one and tries it on a copy of the data; only then
   // fast-forwards, puts that build in place and restarts. A failure before the switch changes
-  // nothing the hub runs.
+  // nothing the hub runs. A failure of the switch brings the previous version back on the data as
+  // it is: nearly every migration only adds tables and columns, so the previous version runs on
+  // it, and nothing anyone sent is lost, whether during the build or to the version that failed.
+  // The databases are put back only when the previous version says it cannot run on them (a data
+  // shape it does not know) and the new one never opened its port (switch-fence.ts), so took
+  // nothing in; never for a start that only failed or took too long, which says nothing about the data.
   async install(paths, repo, found, step, backup) {
     const { restartHub } = await import('./setup.ts')
-    const { rehearse, restoreOnStart, stageRoot } = await import('./update-stage.ts')
+    const { endSwitch } = await import('./switch-fence.ts')
+    const { rehearse, stageRoot, copyOnStart, copyNotWanted, restoreOnStart, restoreNotWanted, startRefused, forgetRefusal, pairOf, setAside, dropEarlierCopies, startAllowance } = await import('./update-stage.ts')
     step('download', `Getting ${found.available.length === 1 ? 'the new version' : `${found.available.length} new versions`}`)
     fs.mkdirSync(stageRoot(paths), { recursive: true, mode: 0o700 })
     const stage = path.join(stageRoot(paths), `build-${found.target.slice(0, 12)}`)
     const kept = path.join(stageRoot(paths), 'previous')
     const outputs = ['dist', path.join('web', 'dist')]
+    // The databases as the hub leaves them when it stops for the switch: the start of the new
+    // version copies them here before it opens them (update-stage.ts beforeStart).
+    const stopped = path.join(paths.root, 'backups', `pre-switch-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
+    const id = crypto.randomUUID()
     await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => {})
     fs.rmSync(stage, { recursive: true, force: true })
     await git(repo, ['worktree', 'prune']).catch(() => {})
@@ -136,10 +178,13 @@ const gitCheckout: UpdateSource = {
         fs.rmSync(path.join(repo, out), { recursive: true, force: true })
         fs.cpSync(path.join(stage, out), path.join(repo, out), { recursive: true })
       }
-      await restartHub(paths, repo)
+      endSwitch(paths)
+      copyOnStart(paths, stopped, id)
+      await restartHub(paths, repo, startAllowance(paths))
     } catch (error) {
       if (switched) {
         step('rollback', 'Putting the previous version back')
+        copyNotWanted(paths)
         // Safe: look() refused hand-changed files, so only our own merge is undone.
         await git(repo, ['reset', '--hard', '--quiet', found.current.commit]).catch(() => {})
         await install(repo).catch(() => {})
@@ -148,12 +193,37 @@ const gitCheckout: UpdateSource = {
           fs.rmSync(path.join(repo, out), { recursive: true, force: true })
           fs.cpSync(path.join(kept, out), path.join(repo, out), { recursive: true })
         }
-        // The new version may have changed the databases before it failed.
-        restoreOnStart(paths, backup)
-        await restartHub(paths, repo).catch((e: Error) => step('rollback', `The previous version did not start either: ${e.message}`))
+        // A minute, not the usual half: the previous version may first have to say it refuses the data.
+        forgetRefusal(paths)
+        const failed = await restartHub(paths, repo, 60).then(() => null, (e: Error) => e)
+        const refusal = failed && startRefused(paths)
+        const shape = refusal ? ` (data shape ${refusal.shape}; it knows up to ${refusal.knows})` : ''
+        const what = `${paths.root}: the previous version does not start on it, and a fixed new version will. Update again once one is published: vocorum update --yes. Or put back ${stopped} by hand, carrying over what came in after it.`
+        if (failed && !refusal) step('rollback', `The previous version did not start: ${failed.message} The databases are left as they are, with everything the new version took in: they are put back only when the previous version says it cannot run on them.`)
+        // The databases come back only from a copy made with the hub stopped, right before the new
+        // version opened them: it has everything the hub took in until then. The backup from before
+        // the build does not, and is never put back by itself.
+        else if (refusal && !pairOf(paths, stopped)) step('rollback', `The previous version does not run on the data in the shape the new one left it${shape}, and there is no copy from the moment of the switch to put back. Nothing is lost: the databases are in ${what}`)
+        else if (refusal) {
+          const notPut = await restoreOnStart(paths, stopped, id).then(() => null, (e: Error) => e)
+          if (notPut) step('rollback', `The previous version does not run on the data in the shape the new one left it${shape}, and the databases are not put back: ${notPut.message}. Nothing is lost: the hub does not run until a version that knows this data is started, and all of it is in ${what}`)
+          else {
+            step('rollback', `The previous version does not run on the data in the shape the new one left it${shape}, and the new one never opened its port, so took nothing in: putting the databases back as they were when the hub stopped for the switch`)
+            const earlier = setAside(paths)
+            const again = await restartHub(paths, repo, startAllowance(paths, 4)).then(() => null, (e: Error) => e)
+            restoreNotWanted(paths)
+            const aside = setAside(paths).find((time) => !earlier.includes(time))
+            step('rollback', aside ? `The databases are those of ${stopped}. What the version that failed left is kept in ${paths.root} as *.failed-${aside}` : 'The databases were not put back: they are as the version that failed left them')
+            if (again) step('rollback', `The previous version did not start either: ${again.message}`)
+          }
+        }
       }
       throw error
     } finally {
+      copyNotWanted(paths)
+      restoreNotWanted(paths)
+      endSwitch(paths)
+      if (pairOf(paths, stopped)) dropEarlierCopies(paths, stopped)
       await git(repo, ['worktree', 'remove', '--force', stage]).catch(() => fs.rmSync(stage, { recursive: true, force: true }))
       fs.rmSync(kept, { recursive: true, force: true })
     }
@@ -213,19 +283,26 @@ export async function apply(paths: HubPaths, repo: string, { log = () => {} }: {
     save(paths, { run: state })
     log(line)
   }
-  const kept = path.join(paths.root, 'backups', `pre-update-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
+  const backups = path.join(paths.root, 'backups')
+  const { backup, readManifest, PARTIAL } = await import('./backup.ts')
+  // Only one update runs at a time (above), so an unfinished backup here is nobody's work in progress.
+  const earlier = preUpdateBackups(backups, (dir) => readManifest(dir) !== null, PARTIAL)
+  for (const dir of earlier.unfinished) fs.rmSync(dir, { recursive: true, force: true })
+  const last = source(repo).ownBackup ? earlier.whole.at(-1) : null
+  const recent = last && Date.now() - last.at < WHOLE_BACKUP_EVERY ? last.dir : null
+  const kept = recent ?? path.join(backups, `pre-update-${new Date().toISOString().replace(/[-:.]/g, '').slice(0, 18)}`)
   try {
-    step('backup', 'Backing up the hub')
-    const { backup } = await import('./backup.ts')
-    await backup(paths, kept)
-    // This one and two earlier ones are enough to go back with; each holds both databases.
-    const older = fs.readdirSync(path.dirname(kept)).filter((d) => d.startsWith('pre-update-')).sort().slice(0, -3)
-    for (const d of older) fs.rmSync(path.join(path.dirname(kept), d), { recursive: true, force: true })
+    if (!recent) {
+      step('backup', 'Backing up the hub')
+      await backup(paths, kept)
+      // This one and two earlier ones are enough to go back with; each holds both databases.
+      for (const dir of [...earlier.whole.map((b) => b.dir), kept].slice(0, -3)) fs.rmSync(dir, { recursive: true, force: true })
+    }
     await source(repo).install(paths, repo, { ...checked, target: checked.target }, step, kept)
     state.status = 'done'
     // What the app shows next: what was just installed, named by its newest listed change, and nothing waiting.
     save(paths, { checked: { ...checked, current: { ...checked.available[0]!, commit: checked.target }, target: null, available: [] } })
-    log(`Updated. A backup from before is in ${kept}`)
+    log(`Updated. ${recent ? 'The last whole backup is' : 'A backup from before is'} in ${kept}`)
   } catch (error) {
     const details = path.join(paths.root, 'update.log')
     fs.appendFileSync(details, `\n${new Date().toISOString()} updating ${state.from.slice(0, 7)} to ${state.to.slice(0, 7)}: ${(error as Error).message}\n${error instanceof CommandError ? error.output : ''}\n`, { mode: 0o600 })
@@ -243,6 +320,20 @@ const running = (run: Run | undefined) => run?.status === 'running' && Date.now(
 
 export const modeOf = (config: { updates?: string | null } | null): UpdateMode => (config?.updates === 'off' || config?.updates === 'auto' ? config.updates : 'notify')
 
+// Automatic mode waits for a moment when nobody's agent is in the middle of a turn, unless the owner
+// chose not to wait (config updatesWhileBusy). The wait is for bots that drop what they send while
+// the hub restarts; ones that send again lose nothing, and a hub whose agents never rest would
+// otherwise never update by itself.
+export const installsNow = (config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[]) => config?.updatesWhileBusy === true || sessions.every((s) => s.state !== 'busy')
+
+// How long automatic mode waits before it asks again, in milliseconds; 0: install now. Agents at
+// work are asked about every five minutes; what the hub updates from may ask for a moment more
+// (holdOff), and is asked again in a minute.
+export async function waitsFor(config: { updatesWhileBusy?: true | null } | null, sessions: readonly { state: string }[], from: Pick<UpdateSource, 'holdOff'>, repo: string): Promise<number> {
+  if (!installsNow(config, sessions)) return 5 * 60_000
+  return (await from.holdOff?.(repo).catch(() => null)) ? 60_000 : 0
+}
+
 const HOUR = 3_600_000
 
 // A refused install, with what the hub knows now, so the page shows that instead of what it had.
@@ -253,7 +344,7 @@ export class UpdateRefused extends HttpError {
 }
 
 // Inside the running hub: checks on a timer, tells the owner's devices, and starts an update
-// when the owner asks or (in auto mode) when no agent is working.
+// when the owner asks or by itself in auto mode (installsNow says when).
 export class Updates {
   private timer: NodeJS.Timeout | null = null
   private repo = path.resolve(import.meta.dirname, '..')
@@ -298,7 +389,7 @@ export class Updates {
     // reach: where an update's new screens show. Browsers and phone pages load them from the hub
     // at once; the desktop app draws the UI built into it, unless this hub serves signed UI bundles.
     const apps: 'bundles' | 'next-app-update' = this.hub.uiBundles.latest() ? 'bundles' : 'next-app-update'
-    return { mode: this.mode, checked: saved.checked ?? null, run, reach: { pages: true, apps } }
+    return { mode: this.mode, whileBusy: this.hub.options.config.updatesWhileBusy === true, checked: saved.checked ?? null, run, reach: { pages: true, apps } }
   }
 
   async check(): Promise<Checked> {
@@ -319,17 +410,18 @@ export class Updates {
     return this.checking
   }
 
-  // Automatic mode: installs what the last check found as soon as nobody's agent is in the
-  // middle of a turn, looking again every five minutes. A version that failed is not tried
-  // again by itself: the owner can, by hand.
+  // Automatic mode: installs what the last check found as soon as it may (waitsFor: at once, when
+  // nobody's agent is in the middle of a turn, or when its source no longer asks to hold off). A
+  // version that failed is not tried again by itself: the owner can, by hand.
   private installWhenQuiet() {
     if (this.quiet) clearTimeout(this.quiet)
     this.quiet = null
     const { checked, run } = load(this.paths)
     if (this.mode !== 'auto' || !checked?.supported || !checked.target || checked.blocked) return
     if (run?.status === 'failed' && run.to === checked.target) return
-    if (this.hub.sessions.list().every((s) => s.state !== 'busy')) return void this.begin().catch(() => {})
-    this.quiet = setTimeout(() => this.installWhenQuiet(), 5 * 60_000).unref()
+    void waitsFor(this.hub.options.config, this.hub.sessions.list(), source(this.repo), this.repo)
+      .then((ms) => (ms ? void (this.quiet = setTimeout(() => this.installWhenQuiet(), ms).unref()) : this.begin()))
+      .catch(() => {})
   }
 
   // The update runs as its own process: it has to outlive the hub it restarts.
@@ -367,11 +459,18 @@ export class Updates {
       return { started: true }
     }
     if (pathname === '/client/hub/update' && method === 'PUT') {
-      const mode = (await readJson(req))['mode']
-      if (mode !== 'off' && mode !== 'notify' && mode !== 'auto') throw new HttpError(400, 'mode is off, notify or auto')
-      // config.json may have been changed by the CLI since start: only this key is written.
-      initHub(this.paths, { updates: mode === 'notify' ? null : mode })
-      this.hub.options.config.updates = loadConfig(this.paths)?.updates ?? null
+      // mode, whileBusy (automatic installs do not wait for agents), or both.
+      const body = await readJson(req)
+      const mode = body['mode']
+      const whileBusy = body['whileBusy']
+      if (mode !== undefined && mode !== 'off' && mode !== 'notify' && mode !== 'auto') throw new HttpError(400, 'mode is off, notify or auto')
+      if (whileBusy !== undefined && typeof whileBusy !== 'boolean') throw new HttpError(400, 'whileBusy is true or false')
+      if (mode === undefined && whileBusy === undefined) throw new HttpError(400, 'mode is off, notify or auto')
+      // config.json may have been changed by the CLI since start: only these keys are written.
+      initHub(this.paths, { ...(mode !== undefined && { updates: mode === 'notify' ? null : mode }), ...(whileBusy !== undefined && { updatesWhileBusy: whileBusy || null }) })
+      const saved = loadConfig(this.paths)
+      this.hub.options.config.updates = saved?.updates ?? null
+      this.hub.options.config.updatesWhileBusy = saved?.updatesWhileBusy ?? null
       this.stop()
       this.start()
       this.installWhenQuiet()

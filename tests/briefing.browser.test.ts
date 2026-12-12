@@ -1,5 +1,5 @@
 // A Briefing in the Workspace (docs/briefing.md): an agent publishes the briefing skill's JSON and
-// the kit draws it as a page that reports (tiles, callouts, sections, timeline) and asks. A choice
+// the kit draws it as a page that reports (callouts, sections, tiles, timeline) and asks. A choice
 // collapses its item to "Chose X" with Change; Skip sets an item aside; boxes and words answer in
 // place; the answers bar under Needs you counts them; a reload finds the draft again; one Send gives
 // every answer to the agent as one action, after which the page shows what was sent, and a newer
@@ -14,7 +14,7 @@ import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
 import { waitFor } from './helpers.ts'
 
-const kit = fs.existsSync(path.join(webDir, 'workspace-kit/v2/briefing.js'))
+const kit = fs.existsSync(path.join(webDir, 'workspace-kit/v3/briefing.js'))
 let f: Fold
 let work: ThreadChannel
 
@@ -92,7 +92,7 @@ const asked = async (click: string) => {
 test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, change, skip, tick, write, reload, and send everything at once', async () => {
   const p = await f.page('desktop')
   await open(p)
-  // What it reports: the heading, the tiles, the callout, every section in order, the timeline.
+  // What it reports: the heading, the callout, the tiles, every section in order, the timeline.
   expect(await inPage(p).locator('.vk-brief-hero h1').innerText()).toBe('Vocorum: where things stand')
   expect(await inPage(p).locator('.vk-brief-stats .vk-stat-value').allInnerTexts()).toEqual(['52', '600', '13 / 13', '24'])
   expect(await inPage(p).locator('.vk-callout-warn').innerText()).toMatch(/^Not fixed yet\s+Of your 32 feedback items, 9 have landed/)
@@ -100,8 +100,9 @@ test.skipIf(!behaviour || !kit)('a Briefing reports and asks: step through, chan
   expect(await inPage(p).locator('.vk-brief-sec').allInnerTexts()).toEqual(['Needs you clear these and nothing waits on you', 'Fixed and live', 'Built, waiting to land', 'Reported, not built yet', 'What happens next, by itself'].map((t) => expect.stringMatching(new RegExp(`^${t.replace(/[,.]/g, '.').replace(' clear', '\\s*clear')}$`))))
   expect(await inPage(p).locator('.vk-brief-item[data-item="see-all"] li b').allInnerTexts()).toEqual(['Ours:', "Discord's:"])
   expect(await inPage(p).locator('.vk-brief-item:not([data-asks]) .vk-badge').allInnerTexts()).toEqual(['live on your hub', 'built, landing', 'not built'])
-  // The answers bar comes right after Needs you, before the report.
-  expect(await inPage(p).locator('.vk-brief > *').evaluateAll((nodes) => nodes.map((n) => n.className))).toEqual(['vk-brief-hero', 'vk-grid-4 vk-brief-stats', 'vk-callout vk-callout-warn', 'vk-brief-sec', 'vk-brief-grid', 'vk-card vk-brief-bar', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-card'])
+  // The decision first: the answers bar comes right after Needs you, then the tiles, then the report
+  // (tests/briefing-first.browser.test.ts has what the first screen holds).
+  expect(await inPage(p).locator('.vk-brief > *').evaluateAll((nodes) => nodes.map((n) => n.className))).toEqual(['vk-brief-hero', 'vk-callout vk-callout-warn', 'vk-brief-sec', 'vk-brief-grid', 'vk-card vk-brief-bar', 'vk-grid-4 vk-brief-stats', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-brief-grid', 'vk-brief-sec', 'vk-card'])
   expect(await bar(p).locator('.vk-brief-count').innerText()).toBe('0 of 4 answered')
   expect(await bar(p).getByRole('button', { name: 'Send all answers' }).isDisabled()).toBe(true)
 
@@ -218,7 +219,7 @@ test.skipIf(!behaviour || !kit)('a phone: the answers bar folds its list away, a
   await p.context().close()
 }, 90_000)
 
-test.skipIf(!behaviour || !kit)("a kit v2 page is told the app's own theme id, a v1 page its old words; v2 under Light keeps every text readable", async () => {
+test.skipIf(!behaviour || !kit)("a page of kit v2 or later (a Briefing) is told the app's own theme id, a v1 page its old words; under Light every text stays readable", async () => {
   const v1 = '<!doctype html><title>Old page</title><link rel="stylesheet" href="/kit/v1/kit.css"><script type="module" src="/kit/v1/kit.js"></script><body class="vk"><h1>Old page</h1></body>'
   const r = await fetch(`${f.hub.localUrl}/hub/workspace/${work.id}/items/old-page`, { method: 'PUT', headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'text/html', 'x-ws-kind': 'html', 'x-ws-title': 'Old%20page' }, body: v1 })
   expect(r.status).toBe(200)

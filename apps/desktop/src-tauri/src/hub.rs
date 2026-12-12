@@ -70,23 +70,50 @@ impl HubConfig {
   }
 }
 
-pub fn tls_config(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
+// What every connection to the hub has in common: only the hub's own CA is trusted, TLS 1.3 or 1.2.
+// Which HTTP it then speaks is the caller's (ALPN), below.
+fn tls_trust(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
   let mut roots = rustls::RootCertStore::empty();
   roots.add(rustls::pki_types::CertificateDer::from(ca_der.to_vec())).map_err(|e| format!("Bad hub CA: {e}"))?;
   let provider = Arc::new(rustls::crypto::ring::default_provider());
-  let mut config = rustls::ClientConfig::builder_with_provider(provider)
+  rustls::ClientConfig::builder_with_provider(provider)
     .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-    .map_err(|e| e.to_string())?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    .map_err(|e| e.to_string())
+    .map(|builder| builder.with_root_certificates(roots).with_no_client_auth())
+}
+
+/// For what is HTTP/1.1 by its nature: the hub's sockets (events, voice, the terminal: a WebSocket is
+/// opened by an HTTP/1.1 upgrade, which a connection that agreed on HTTP/2 cannot carry), the Workspace
+/// site proxy (sites.rs passes the page's own HTTP/1.1 bytes on), the updater's download and the
+/// app's file transfers (Hub::transfers).
+pub fn tls_config(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
+  let mut config = tls_trust(ca_der)?;
   config.alpn_protocols = vec![b"http/1.1".to_vec()];
+  Ok(config)
+}
+
+/// For the app's requests to the hub (Hub::http): HTTP/2 where the hub speaks it, so every request in
+/// flight shares one connection, and HTTP/1.1 where it does not. There was one configuration for the
+/// requests and the sockets, and because a socket needs HTTP/1.1 it offered only that: each request in
+/// flight then took a connection of its own, and a page that asks for many things at once opened a
+/// burst of them (20 to 309 TLS connections at once in the hub's journal, 12 Dec).
+fn tls_config_for_requests(ca_der: &[u8]) -> Result<rustls::ClientConfig, String> {
+  let mut config = tls_trust(ca_der)?;
+  config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
   Ok(config)
 }
 
 pub struct Hub {
   pub config: HubConfig,
+  /// For the sockets and the proxy: HTTP/1.1 only (tls_config).
   pub tls: Arc<rustls::ClientConfig>,
+  /// The app's requests to the hub.
   pub http: reqwest::Client,
+  /// Files on their way to the hub (uploads.rs, photos.rs), on connections of their own, HTTP/1.1.
+  /// On the one HTTP/2 connection a long upload would share a TCP stream with everything the page
+  /// asks: on a slow link the upload's bytes already handed to the system go first, and one lost
+  /// packet holds every request behind it. Apart, a 1 GB video cannot make a chat slow to open.
+  pub transfers: reqwest::Client,
   dir: PathBuf,
   token: Mutex<Option<String>>,
 }
@@ -124,27 +151,37 @@ impl Hub {
   pub fn new(config: HubConfig, dir: &Path) -> Result<Hub, String> {
     let ca = STD64.decode(&config.ca_der).map_err(|_| "Bad saved CA".to_string())?;
     let tls = Arc::new(tls_config(&ca)?);
-    let http = reqwest::Client::builder()
-      .tls_backend_preconfigured((*tls).clone())
-      .resolve(&config.name, config.socket()?)
-      .https_only(true)
-      .redirect(reqwest::redirect::Policy::none())
-      .no_proxy()
-      .connect_timeout(Duration::from_secs(8))
-      // When the phone's network changes (Wi-Fi off, Tailscale carrying on over cellular), a kept
-      // connection can be dead with nothing to say so, and a request on it waited minutes for TCP
-      // to give up (4 Dec 23:34: 2 min 38 s with nothing reaching the hub). A connection now proves
-      // itself every 10 s when quiet, so a dead one fails in about 25 s, and a kept connection is
-      // dropped after 30 s unused, so the next request opens a fresh one. No read timeout: a large
-      // upload hears nothing back until it is sent, which can take longer than any fixed limit.
-      .tcp_keepalive(Duration::from_secs(10))
-      .tcp_keepalive_interval(Duration::from_secs(5))
-      .tcp_keepalive_retries(3u32)
-      .pool_idle_timeout(Duration::from_secs(30))
-      .pool_max_idle_per_host(4)
-      .build()
-      .map_err(|e| e.to_string())?;
-    Ok(Hub { config, tls, http, dir: dir.to_path_buf(), token: Mutex::new(None) })
+    let http = Self::client(&config, tls_config_for_requests(&ca)?)?.build().map_err(|e| e.to_string())?;
+    let transfers = Self::client(&config, (*tls).clone())?.http1_only().build().map_err(|e| e.to_string())?;
+    Ok(Hub { config, tls, http, transfers, dir: dir.to_path_buf(), token: Mutex::new(None) })
+  }
+
+  // What both of the app's HTTP clients share; `tls` says which HTTP they offer the hub.
+  fn client(config: &HubConfig, tls: rustls::ClientConfig) -> Result<reqwest::ClientBuilder, String> {
+    Ok(
+      reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .resolve(&config.name, config.socket()?)
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(8))
+        // When the phone's network changes (Wi-Fi off, Tailscale carrying on over cellular), a kept
+        // connection can be dead with nothing to say so, and a request on it waited minutes for TCP
+        // to give up (4 Dec 23:34: 2 min 38 s with nothing reaching the hub). A connection now proves
+        // itself every 10 s when quiet, so a dead one fails in about 25 s, and a kept connection is
+        // dropped after 30 s unused, so the next request opens a fresh one. No read timeout: a large
+        // upload hears nothing back until it is sent, which can take longer than any fixed limit.
+        .tcp_keepalive(Duration::from_secs(10))
+        .tcp_keepalive_interval(Duration::from_secs(5))
+        .tcp_keepalive_retries(3u32)
+        .pool_idle_timeout(Duration::from_secs(30))
+        // Only on HTTP/1.1, where a request in flight has a connection to itself (a hub that does not
+        // speak HTTP/2 yet, and the transfers): six stay open between bursts, as a browser keeps for
+        // one host, where four made the fifth and sixth request of each burst connect again. On
+        // HTTP/2 there is one connection and nothing to keep beside it.
+        .pool_max_idle_per_host(6),
+    )
   }
 
   /// The same hub with a new connection pool (and the token it holds): the kept connections of the
@@ -624,6 +661,35 @@ mod tests {
   fn a_bad_ca_is_refused() {
     assert!(tls_config(b"not a certificate").is_err());
     assert!(tls_config(&[]).is_err());
+    assert!(tls_config_for_requests(b"not a certificate").is_err());
+  }
+
+  // A certificate made for this test alone (its key was never kept).
+  const TEST_CA: &str = "MIIBijCCATGgAwIBAgIUD4z16awXJtmInOKBxSrnZgERcOowCgYIKoZIzj0EAwIwGjEYMBYGA1UEAwwPVm9jb3J1bSB0ZXN0IENBMCAXDTI2MTIxMjA0MzYxNloYDzIxMjYxMTE4MDQzNjE2WjAaMRgwFgYDVQQDDA9Wb2NvcnVtIHRlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARtwHNuYGsOmaZCqnVC+vqP67n4VUs0gOitWgPkGVpikagdd4IXkkTqZnikNRcOL6tjtThYyfcLn7ke/ERjJd15o1MwUTAdBgNVHQ4EFgQUcA4UT5KiztHbjW2uXmQg5w2WnTwwHwYDVR0jBBgwFoAUcA4UT5KiztHbjW2uXmQg5w2WnTwwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNHADBEAiAwax/OLkqoEveLapY9IxCJTW7ywP1VQHlYJncnqq2sSgIgWTbckJjDWKRre+XY70GK3hrjvL+Ep+75Uxvo9R7C05g=";
+
+  #[test]
+  fn requests_offer_http2_first_and_the_sockets_and_transfers_only_http1() {
+    let ca = STD64.decode(TEST_CA).unwrap();
+    // The hub picks the first it speaks: HTTP/2, or HTTP/1.1 from a hub that does not yet.
+    assert_eq!(tls_config_for_requests(&ca).unwrap().alpn_protocols, [b"h2".to_vec(), b"http/1.1".to_vec()]);
+    // A WebSocket's upgrade is HTTP/1.1: the sockets must never be offered HTTP/2.
+    assert_eq!(tls_config(&ca).unwrap().alpn_protocols, [b"http/1.1".to_vec()]);
+    // A paired hub has the three: its sockets' configuration, and a client of each kind.
+    let config = HubConfig {
+      name: "hub.home.arpa".into(),
+      address: "127.0.0.1".into(),
+      port: 47443,
+      ca_der: TEST_CA.into(),
+      ca_sha256: String::new(),
+      key_id: "k".into(),
+      device_id: "d".into(),
+      device_name: "test".into(),
+      approval_tag: None,
+      signed_out: false,
+    };
+    let hub = Hub::new(config, std::path::Path::new("/nonexistent")).unwrap();
+    assert_eq!(hub.tls.alpn_protocols, [b"http/1.1".to_vec()]);
+    let _ = (&hub.http, &hub.transfers);
   }
 
   #[test]

@@ -1,0 +1,65 @@
+// Interaction telemetry, the page's side (web/src/telemetry.ts): a control is named by what the
+// source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
+// hub keeps of it: tests/telemetry.test.ts.
+import { expect, test } from 'vitest'
+import { cleanName, GESTURES } from '../src/telemetry.ts'
+import { GESTURE_KINDS } from '../web/src/perf.ts'
+import { Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
+
+const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
+
+test('a control is named by what the source calls it, never by its words or ids', () => {
+  const footer = el('FOOTER', { class: 'footer' }, el('DIV', { id: 'root' }, el('BODY')))
+  const composer = el('DIV', { class: 'composer busy' }, footer)
+  const mic = el('BUTTON', { class: 'icon-button mic', 'aria-label': 'Record a voice message', title: 'Voice message' }, composer)
+  // A tap on the icon inside the button names the button.
+  expect(nameOf(el('svg', {}, mic))).toBe('footer.footer > div.composer > button.icon-button.mic')
+  // A row that carries a person's or a thread's name and number in its attributes and classes.
+  const row = el('A', { class: 'thread-row thread-1400000000000000123', 'aria-label': 'Speed up cold start', href: '#/c/1400000000000000123', id: 'thread-1400000000000000123', role: 'treeitem', 'data-id': '1400000000000000123' }, el('NAV', { class: 'sidebar', 'aria-label': "Sam's hub" }))
+  const name = nameOf(el('SPAN', { class: 'name' }, row))!
+  expect(name).toBe('nav.sidebar > a.thread-row[role=treeitem]')
+  expect(name).not.toMatch(/\d{5}|cold start|Sam/)
+  // What the page makes is of the shape the hub keeps.
+  expect(cleanName(name, new Set(['sidebar', 'thread-row']))).toBe(name)
+  expect(nameOf(el('INPUT', { type: 'search', value: 'secret words', placeholder: 'Search Sam' }, el('DIV', { class: 'search' })))).toBe('div.search > input[type=search]')
+  expect(nameOf(null)).toBeUndefined()
+})
+
+test('a view is a kind of place, never which one', () => {
+  const kinds: Record<string, string> = { '1400000000000000123': 'thread' }
+  expect(viewOf('#/c/1400000000000000123', (id) => kinds[id])).toBe('thread')
+  expect(viewOf('#/c/1400000000000000456', (id) => kinds[id])).toBe('chat')
+  expect(viewOf('#/c/1400000000000000123?board=1', (id) => kinds[id])).toBe('thread:board')
+  expect(viewOf('#/overview')).toBe('overview')
+  expect(viewOf('#/inbox')).toBe('mentions')
+  expect(viewOf('#/x/dashboard')).toBe('page:dashboard')
+  expect(viewOf('#pair=ABCDEFGHJK')).toBe('other')
+  expect(viewOf('')).toBe('home')
+})
+
+test('raw touches sort into taps, holds and swipes', () => {
+  const g = new Gestures()
+  g.down(1, 100, 100, 0)
+  expect(g.up(1, 102, 101, 120)).toEqual({ k: 'tap', ms: 120 })
+  g.down(1, 100, 100, 0)
+  expect(g.up(1, 100, 100, 700)).toEqual({ k: 'hold', ms: 700 })
+  g.down(1, 300, 400, 0)
+  g.move(1, 200, 405)
+  expect(g.up(1, 120, 410, 180)).toEqual({ k: 'swipe', s: 'left', dx: -180, dy: 10, ms: 180 })
+  g.down(1, 100, 100, 0)
+  expect(g.up(1, 100, 260, 200)).toMatchObject({ k: 'swipe', s: 'down' })
+  // Went away and came back: nothing.
+  g.down(1, 100, 100, 0)
+  g.move(1, 125, 100)
+  expect(g.up(1, 101, 100, 300)).toBeNull()
+  // Two fingers are told apart; a cancelled one is forgotten.
+  g.down(1, 10, 10, 0)
+  g.down(2, 200, 200, 5)
+  g.cancel(1)
+  expect(g.up(1, 10, 10, 50)).toBeNull()
+  expect(g.up(2, 200, 200, 60)).toEqual({ k: 'tap', ms: 55 })
+})
+
+test("the gestures the page times are the hub's kinds, one list", () => {
+  expect([...GESTURE_KINDS]).toEqual([...GESTURES])
+})

@@ -3,6 +3,11 @@
 .search-panel .panel-title {
   min-width: 0;
 }
+/* Results are messages read one by one: the column keeps about Discord's width and grows slowly
+   with a large window (380px up to 1920px, 420px at 2574px, 497px at 3840px). */
+.search-panel {
+  --dock-w: calc(380px + var(--past-1920) * 0.061163);
+}
 .search-page-field {
   width: 100%;
   border: 1px solid transparent;
@@ -26,6 +31,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .search-chip .icon-button {
   width: auto;
@@ -99,6 +105,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 .search-place > span:not(.avatar) {
   display: flex;
@@ -119,9 +126,11 @@
     background: var(--fill-hover);
   }
 }
+/* Three tiles across a phone, as Discord's; a wider place (a tablet's channel page) takes more
+   tiles of that size, not three larger ones. */
 .search-media {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(min(104px, 30%), 1fr));
   gap: var(--r-inline);
   padding: var(--r-inline) var(--r-control);
 }

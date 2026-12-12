@@ -11,7 +11,10 @@ same checks. Come back here for bots, Discord and friends.
 `setup` puts a `vocorum` command on PATH (`~/.local/bin`) for a hub in `~/.vocorum`.
 Before that, or for a hub in another folder, run `node bin/vocorum.js` from the
 checkout (with `VOCORUM_DIR=<folder>` in front for another folder; setup prints the line). Every command takes `--json`: use it and read the result.
-Every command is safe to run twice.
+`setup`, `doctor`, `status`, `list` and `--check` commands are safe to run twice. A command that
+makes, removes or restarts something acts again each time: `pair` and `invite` make a new link,
+`restart` cuts every connection again, and revoking, deleting, `discord purge`, `restore` and
+`uninstall` are not undone by running them again. Read the result before you repeat one.
 
 ## Rules
 

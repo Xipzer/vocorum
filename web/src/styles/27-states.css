@@ -178,8 +178,11 @@
     min-height: 44px;
   }
 }
-/* Fields: darker than their surface with a 1px rule; the rule brightens on hover and turns accent on focus. */
-.search {
+/* Fields: darker than their surface with a 1px rule; the rule brightens on hover and turns accent on focus.
+   What stands beside a field as one with it (the squares by the list's search on a phone) is a
+   .field-box: the same fill and rule, from here and nowhere else. */
+.search,
+.field-box {
   background: var(--search-bg, color-mix(in srgb, var(--backdrop, var(--bg-1)), #000 30%));
   border: 1px solid var(--search-line, var(--line-raised));
 }

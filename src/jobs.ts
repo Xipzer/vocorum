@@ -2,7 +2,8 @@
 // turn: a script on the thread's machine tells its hub bot how far the job is, the bot tells the hub,
 // and the windows that show the thread get each change as THREAD_JOB (docs/live-jobs.md). Jobs are
 // stored, so a hub update loses none. The hub itself calls a job stalled when nothing came for
-// stale_after_s: a dead script or a dead machine cannot say so.
+// stale_after_s, or for a job that sets none, three of its own recent intervals: a dead script or a
+// dead machine cannot say so.
 
 import type http from 'node:http'
 import { THREAD_TYPES } from './access.ts'
@@ -44,10 +45,16 @@ const SCHEMA = [
   )`,
   `CREATE INDEX IF NOT EXISTS jobs_open ON jobs (ended, machine)`,
 ]
+// stale_set: 1 when the job chose its stale_after_s.
 
 const STATES = new Set<JobState>(['running', 'stalled', 'done', 'failed'])
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/
 const DEFAULT_STALE_S = 120
+const MIN_STALE_S = 10
+// A job that sets no stale_after_s is stalled after this many of the longest of its last few gaps
+// between reports, so one quick pair from a job that reports unevenly does not stall it.
+const PACE_GAPS = 5
+const PACE_TIMES = 3
 // Runaway guards, not limits on use: a thread with this many unfinished jobs takes no new one, and
 // a job's progress reaches the windows at most this often (the last state wins; nothing is refused).
 export const MAX_OPEN_PER_THREAD = 50
@@ -59,8 +66,14 @@ const bad = (message: string): never => {
 }
 const ended = (state: JobState) => state === 'done' || state === 'failed'
 const key = (thread: string, id: string) => `${thread}\n${id}`
+const staleMs = (entry: Open) => {
+  if (entry.set) return entry.job.stale_after_s * 1000
+  if (entry.gaps.length === 0) return DEFAULT_STALE_S * 1000
+  return Math.min(DEFAULT_STALE_S * 1000, Math.max(MIN_STALE_S * 1000, PACE_TIMES * Math.max(...entry.gaps)))
+}
 
-type Open = { job: Job; botAt: number | null; heard: number }
+// set: the job chose its stale_after_s. gaps: ms between its last few reports.
+type Open = { job: Job; botAt: number | null; heard: number; set: boolean; gaps: number[] }
 type Pace = { sent: number; state: JobState; timer: NodeJS.Timeout | null }
 
 export class Jobs {
@@ -79,11 +92,12 @@ export class Jobs {
   // the wait for its next word starts now.
   async start() {
     for (const statement of SCHEMA) await this.db.execute(statement)
+    if (!(await this.db.execute('PRAGMA table_info(jobs)')).rows.some((r) => r['name'] === 'stale_set')) await this.db.execute('ALTER TABLE jobs ADD COLUMN stale_set INTEGER NOT NULL DEFAULT 0')
     const now = Date.now()
-    const rows = await this.db.execute('SELECT json, bot_at FROM jobs WHERE ended = 0')
+    const rows = await this.db.execute('SELECT json, bot_at, stale_set FROM jobs WHERE ended = 0')
     for (const r of rows.rows) {
       const job = JSON.parse(String(r['json'])) as Job
-      this.open.set(key(job.thread_id, job.id), { job, botAt: r['bot_at'] === null ? null : Number(r['bot_at']), heard: now })
+      this.open.set(key(job.thread_id, job.id), { job, botAt: r['bot_at'] === null ? null : Number(r['bot_at']), heard: now, set: Number(r['stale_set']) === 1, gaps: [] })
     }
     this.timer = setInterval(() => void this.sweep().catch((error) => console.warn('[jobs] stall watch failed:', error)), SWEEP_MS)
     this.timer.unref()
@@ -99,7 +113,7 @@ export class Jobs {
   // now: a later time, for tests.
   async sweep(now = Date.now()) {
     for (const entry of this.open.values()) {
-      if (entry.job.state !== 'running' || now - entry.heard < entry.job.stale_after_s * 1000) continue
+      if (entry.job.state !== 'running' || now - entry.heard < staleMs(entry)) continue
       entry.job = { ...entry.job, state: 'stalled' }
       await this.save(entry)
       this.tell(entry.job)
@@ -109,8 +123,8 @@ export class Jobs {
   private async save(entry: Open) {
     const j = entry.job
     await this.db.execute({
-      sql: 'INSERT INTO jobs (thread_id, id, machine, json, ended, bot_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, id) DO UPDATE SET machine = excluded.machine, json = excluded.json, ended = excluded.ended, bot_at = excluded.bot_at',
-      args: [j.thread_id, j.id, j.machine, JSON.stringify(j), ended(j.state) ? 1 : 0, entry.botAt],
+      sql: 'INSERT INTO jobs (thread_id, id, machine, json, ended, bot_at, stale_set) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, id) DO UPDATE SET machine = excluded.machine, json = excluded.json, ended = excluded.ended, bot_at = excluded.bot_at, stale_set = excluded.stale_set',
+      args: [j.thread_id, j.id, j.machine, JSON.stringify(j), ended(j.state) ? 1 : 0, entry.botAt, entry.set ? 1 : 0],
     })
   }
 
@@ -234,7 +248,7 @@ export class Jobs {
       // under the old name.
       if (stored && ended(state)) {
         const job: Job = { ...stored, state, label: label ?? stored.label, value: value === undefined ? stored.value : value, max: max === undefined ? stored.max : max, unit: unit === undefined ? stored.unit : unit, detail: detail === undefined ? stored.detail : detail, error: error === undefined ? stored.error : error, message_id: messageId === undefined ? stored.message_id : messageId, updated_at: now }
-        await this.save({ job, botAt: at, heard: now })
+        await this.save({ job, botAt: at, heard: now, set: false, gaps: [] })
         this.tell(job)
         return { job }
       }
@@ -245,8 +259,12 @@ export class Jobs {
         job: { id, thread_id: thread, machine, label: (label ?? stored?.label)!, state: 'running', value: null, max: null, unit: null, detail: null, error: null, message_id: null, stale_after_s: DEFAULT_STALE_S, started_at: now, updated_at: now, ended_at: null },
         botAt: null,
         heard: now,
+        set: false,
+        gaps: [],
       }
       this.open.set(k, entry)
+    } else {
+      entry.gaps = [...entry.gaps, now - entry.heard].slice(-PACE_GAPS)
     }
     const before = entry.job
     entry.job = {
@@ -264,6 +282,7 @@ export class Jobs {
       ended_at: ended(state) ? now : null,
     }
     entry.botAt = at ?? entry.botAt
+    entry.set ||= staleAfter !== undefined
     entry.heard = now
     await this.save(entry)
     this.tell(entry.job)

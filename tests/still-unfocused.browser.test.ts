@@ -27,21 +27,23 @@ beforeAll(async () => {
 }, 240_000)
 afterAll(async () => { if (f) await f.stop(); if (fast) await fast.stop() })
 
-// The hub says this thread's agent is working.
+// Existing bots signal work through the gateway without negotiating activity-v1.
+// Check the real sidebar transition before focusing the thread, then its dots.
 async function open(f: Fold, busy: ThreadChannel): Promise<Page> {
   const p = await f.page('desktop')
   await p.emulateMedia({ reducedMotion: 'no-preference' })
-  const since = new Date(Date.now() - 60_000).toISOString()
-  const edit = (s: Record<string, unknown>) => (s['id'] === busy.id ? { ...s, state: 'busy', since, runStartedAt: since, lastStep: 'Running the tests' } : s)
-  await p.route('**/client/overview', async (r) => {
-    const answer = await r.fetch()
-    const body = (await answer.json()) as { sessions?: Array<Record<string, unknown>> }
-    const sessions = (body.sessions ?? []).map(edit)
-    if (!sessions.some((s) => s['id'] === busy.id)) sessions.push(edit({ id: busy.id }))
-    await r.fulfill({ response: answer, json: { ...body, sessions } })
-  })
-  await f.go(p, `#/c/${busy.id}`)
+  await f.go(p, `#/c/${f.demo.thread.id}`)
+  const row = p.locator(`.sidebar [data-nav="${busy.id}"][data-thread-row]`).first()
+  // An idle, read thread starts under Older. Its first typing pulse must
+  // bring it into the list without needing a visit to the thread.
+  await busy.sendTyping()
+  await row.waitFor()
+  await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('busy')
+  // Navigate without leaving a hover animation over the row during tracing.
+  await p.evaluate((id) => { location.hash = `#/c/${id}` }, busy.id)
   await p.locator('.working-dots i').first().waitFor()
+  expect(await row.getAttribute('data-thread-activity')).toBe('busy')
+  await p.waitForFunction(() => document.getAnimations().every((a) => a.effect?.getComputedTiming().iterations === Infinity || a.playState !== 'running'))
   return p
 }
 // How far the endless motion has run, summed over every such animation.

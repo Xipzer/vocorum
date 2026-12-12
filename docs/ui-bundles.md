@@ -47,6 +47,16 @@ process cannot read it: a hub that can sign can push code to every device.
 - `GET /client/ui/bundle/:sha256`: the archive, immutable.
 - `POST /client/ui/report {seq, commit?, status: loaded | refused | fell-back, reason?}`: what the device
   runs, a bundle it refused, or one that did not draw in time, and why.
-- `GET /client/ui/reports` (hub owner): the newest sequence and each device's last report.
+  The app's shell reports what happened to it by the same route (`apps/desktop/src-tauri/src/page.rs`,
+  `reports.rs`): `page-lost` (the page's process ended; the reason says why and which reload this is),
+  `page-recovered` (the reloaded page drew), `gave-up` (two reloads within a minute did not load: the page is
+  left until he comes back to the app), `process-failed` (Windows: another process of the web view failed,
+  for example the GPU process, which WebView2 starts again by itself) and `memory-warning` (iOS: the app's
+  footprint and what is still available, in MB). A report that could not be sent waits on the device and
+  says how long ago it happened (`ago`, seconds). A `reason` is kept as plain words and numbers
+  (`a-z A-Z 0-9 . , : ; ( ) -` and spaces, 200 characters); everything but `loaded` is written to the hub's log
+  as `[ui] <device>: <status>: <reason>`.
+- `GET /client/ui/reports` (hub owner): the newest sequence and each device's last 20 reports, device by
+  device, oldest first (a device's last `loaded` is the bundle it runs).
 
 A new signed manifest is announced to every device as the `UI_BUNDLE` event `{seq}` within 15 seconds.

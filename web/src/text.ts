@@ -37,7 +37,7 @@ export function sessionLine(text: string, here: string, userName: (id: string) =
 const IS_VOICE = 1 << 13
 
 // The text a message carries inside its components (Discord's text displays, at any depth).
-function componentText(components: Component[] | undefined): string {
+export function componentText(components: Component[] | undefined): string {
   return (components ?? [])
     .flatMap((c) => [c.type === 10 && typeof c['content'] === 'string' ? c['content'] : '', componentText(c['components']), c['accessory'] ? componentText([c['accessory']]) : ''])
     .filter(Boolean)
@@ -55,6 +55,28 @@ function carried(message: Pick<Message, 'attachments' | 'flags'>): string {
   const type = first.content_type ?? ''
   const kind = type.startsWith('image/') ? 'Image' : type.startsWith('video/') ? 'Video' : type.startsWith('audio/') ? 'Audio' : first.filename
   return message.attachments.length > 1 ? `${kind} and ${message.attachments.length - 1} more` : kind
+}
+
+// The web addresses a message gives, each once, as its Links row shows them: those in its words
+// and in the text of its components (bare, <bare>, or [words](url), whose words name it), then
+// its embeds' own. An address written as code is not a link, as the chat does not make it one.
+// The embed of an address lends it its title and picture.
+const URL_IN_TEXT = /\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)|<(https?:\/\/[^\s>]+)>|(https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|])/g
+export type FoundLink = { url: string; title?: string; picture?: string }
+export function linksOf(message: Pick<Message, 'content' | 'embeds' | 'components'>): FoundLink[] {
+  const text = `${message.content}\n${componentText(message.components)}`.replace(/```[\s\S]*?```|`[^`\n]+`/g, ' ')
+  const found = new Map<string, string | undefined>()
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    const url = (m[2] ?? m[3] ?? m[4])!
+    if (!found.has(url) || (m[1] && !found.get(url))) found.set(url, m[1] ? plain(m[1]) : found.get(url))
+  }
+  for (const e of message.embeds ?? []) if (e.url && /^https?:\/\//i.test(e.url) && !found.has(e.url)) found.set(e.url, undefined)
+  return [...found].map(([url, words]) => {
+    const embed = message.embeds?.find((e) => e.url === url)
+    const picture = embed?.thumbnail?.proxy_url ?? embed?.thumbnail?.url ?? embed?.image?.proxy_url ?? embed?.image?.url
+    const title = embed?.title ?? words
+    return { url, ...(title && { title }), ...(picture && { picture }) }
+  })
 }
 
 // One line for a message where only text fits (a reply, a mention, a bookmark): its text,
@@ -80,6 +102,7 @@ const KINDS = {
   date: {}, // 24/11/2026, as the computer writes it
   stamp: { dateStyle: 'medium', timeStyle: 'short' }, // 24 Nov 2026, 15:45
   day: { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }, // Fri 4 Dec 12:05
+  full: { dateStyle: 'full', timeStyle: 'short' }, // Saturday 12 December 2026 at 09:41
 } satisfies Record<string, Intl.DateTimeFormatOptions>
 let offset = NaN
 let formats: Partial<Record<keyof typeof KINDS, Intl.DateTimeFormat>> = {}
@@ -96,6 +119,8 @@ export const clock = (iso: string) => formatted(new Date(iso), 'time')
 // A day and time without the separators some languages put between them: "Fri 4 Dec 12:05".
 export const dayTime = (date: Date) => formatted(date, 'day').replace(/,/g, '')
 export const shortDate = (date: Date) => formatted(date, 'date')
+// The whole date and time, as Discord's tooltip on a message's time and its <t:…:F> stamps read.
+export const fullStamp = (iso: string) => formatted(new Date(iso), 'full')
 // A message's time as Discord's head shows it: the time today, "Yesterday at" the time, else
 // the date and the time.
 export function headTime(iso: string, now = new Date()): string {

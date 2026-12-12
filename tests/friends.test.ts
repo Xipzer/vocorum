@@ -39,6 +39,8 @@ beforeAll(async () => {
       return false
     },
     unknownLogin: (req: http.IncomingMessage) => unknown.get(req) ?? null,
+    // The two steps of a stop (Hub.stop): no new connections, then the rest.
+    pause: async () => {},
     stop: async () => {},
   }
 })

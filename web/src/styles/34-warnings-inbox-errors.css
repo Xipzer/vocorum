@@ -13,8 +13,8 @@
 
 .tip.right {
   transform: translate(12px, -50%);
-  white-space: pre;
-  max-width: none;
+  /* A label's own lines stay, and a long one wraps at the tooltip's width (it ran off the window). */
+  white-space: pre-line;
 }
 .tip.right::after {
   left: -5px;

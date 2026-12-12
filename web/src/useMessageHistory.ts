@@ -48,14 +48,17 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     clearTimeout(fade.current)
     fade.current = window.setTimeout(() => { delete el.dataset.scrolling }, 700)
   }
-  // A page that fills the pane on opening leaves a reader at the newest message there.
-  const older = async (fill = false) => {
+  // A page that fills the pane on opening leaves a reader at the newest message there, and so does
+  // one his scroll toward the top asked for: a move that left the end has already made the view
+  // his, and one that did not (a finger's 2 px wobble in a short chat) leaves him at the newest.
+  // Only asking with the button gives him the view where he is.
+  const older = async (fill = false, button = false) => {
     const el = scroller.current, first = entry?.list[0]?.id
     if (!fill && el && first && entry?.hasMore && entry.loading && !anchor.current) wanted.current = true
     if (!el || !first || !entry?.hasMore || entry.loading || anchor.current) return
     wanted.current = false
     armed.current = 0
-    if (!fill) follow.release()
+    if (button) follow.release()
     // Use a message's position *in the content*. Someone can keep scrolling
     // during the request without being put back at their old screen position.
     // Not the oldest loaded message: once older ones land above it, it can lose its
@@ -133,7 +136,8 @@ export function useMessageHistory(channel: string, entry: ChannelMessages | unde
     if (up && !dragging.current && scroller.current && nearTop(scroller.current)) void older()
   }
   return {
-    state, older, fill,
+    state, fill,
+    older: () => older(false, true),
     // The pane is still being filled: no "Load earlier messages" yet.
     filling: filling && Boolean(entry?.hasMore),
     onWheel: (e: React.WheelEvent) => { if (e.deltaY) input(e.deltaY < 0) },

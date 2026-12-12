@@ -77,3 +77,23 @@ test.skipIf(!ready)('landscape iPad in the app: a moment of the portrait height 
     await expect.poll(() => p.evaluate(() => localStorage.getItem('vocorum.keyboard-height.1376'))).toBe('420')
   } finally { await p.context().close() }
 }, 60_000)
+
+// An iPad's docked keyboard in the app: the box stands lifted over it, and the list ends where the
+// lifted box begins, as it does at rest. (The list's box ran on under the lifted box, and its rows
+// showed in the gap between the box and the keyboard: seen on his iPad, 11 Dec.)
+test.skipIf(!ready)('iPad with its docked keyboard in the app: the list ends at the lifted box, none of it shows beneath', async () => {
+  const p = await open({ width: 1376, height: 1032 })
+  try {
+    await p.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    await p.locator('.composer textarea').focus()
+    await p.evaluate(() => { const r = document.documentElement; r.dataset['kbAt'] = String(Date.now()); r.style.setProperty('--kb-duration', '50ms'); r.style.setProperty('--kb-height', '400px'); r.style.setProperty('--kb-cover', '400px'); r.dataset['kb'] = 'open'; window.dispatchEvent(new Event('vocorum:viewport')) })
+    const at = () => p.evaluate(() => {
+      const list = document.querySelector('.app .chat > .chat-history')!.getBoundingClientRect()
+      const footer = document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect()
+      // Between the box's foot and the keyboard's top.
+      const under = document.elementFromPoint(Math.round((footer.left + footer.right) / 2), 1032 - 400 - 3)
+      return { lifted: footer.bottom <= 1032 - 400, over: Math.max(0, Math.round(list.bottom - footer.top)), under: Boolean(under?.closest('.chat-history')) }
+    })
+    await expect.poll(at).toEqual({ lifted: true, over: 0, under: false })
+  } finally { await p.context().close() }
+}, 60_000)

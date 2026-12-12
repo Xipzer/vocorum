@@ -5,12 +5,12 @@
    Discord's: the panel 56 (--panel-h), the composer 58 (--dock-h); 56 both on a phone. Tested. */
 .user-panel {
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: max(8px, env(safe-area-inset-bottom));
+  left: var(--float-edge);
+  right: var(--float-edge);
+  bottom: var(--float-foot);
   height: var(--panel-h);
   padding: 4px;
-  border-radius: var(--r-control);
+  border-radius: var(--float-r);
   background: var(--bg-3);
   border: 1px solid var(--line-card);
   display: flex;
@@ -58,6 +58,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+}
+/* The user panel's name on a line of its own (a phone adds its chevron there, phone-list.css). */
+.user-panel-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.user-panel-line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.user-panel-line > svg {
+  flex: none;
+}
+/* While this page records how he uses the app (docs/telemetry.md: the page's root carries
+   data-recording="on"), a small steady dot by his name says so, in the colour of a recording. */
+.recording-mark {
+  display: none;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+:root[data-recording='on'] .recording-mark {
+  display: block;
 }
 .avatar {
   border-radius: 50%;

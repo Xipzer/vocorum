@@ -81,6 +81,24 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect((await search('')).total).toBe(0)
 })
 
+test('a voice note is not a file: has:file leaves it out, and audio sent as a file stays', async () => {
+  const room = await general.threads.create({ name: 'Voice notes' })
+  const upload = async (name: string) => {
+    const form = new FormData()
+    form.append('file', new Blob([Buffer.from('OggS fake')], { type: 'audio/ogg' }), name)
+    return (await phone.json('/client/uploads', { method: 'POST', body: form })).id as string
+  }
+  const note = await phone.json(`/client/channels/${room.id}/messages`, { method: 'POST', json: { content: '', attachmentIds: [await upload('voice-message.ogg')], voice: true } })
+  const recording = await phone.json(`/client/channels/${room.id}/messages`, { method: 'POST', json: { content: 'the interview', attachmentIds: [await upload('interview.ogg')] } })
+  expect(note.flags & (1 << 13)).toBe(1 << 13)
+  expect(recording.flags & (1 << 13)).toBe(0)
+  const ids = async (q: string) => (await search(`${q} in:${room.id}`)).results.map((r: { message: { id: string } }) => r.message.id)
+  expect(await ids('has:file')).toEqual([recording.id])
+  // Still an attachment, and still found by its file's name.
+  expect(await ids('has:attachment')).toEqual([recording.id, note.id])
+  expect(await ids('voice-message')).toEqual([note.id])
+})
+
 test('mentions of the owner reach the inbox and the unread counts', async () => {
   const owner = t.config.ownerUserId
   const ask = await general.send(`<@${owner}> the migration needs your decision`)
@@ -121,7 +139,7 @@ test('the index is rebuilt from the twin after a restart', async () => {
 })
 
 test('an index from before version 4 (a copy of the text, text ids) is replaced, and searches still work', async () => {
-  t.hub.search.stop()
+  await t.hub.search.stop()
   const db = t.hub.store.db
   for (const table of ['message_index', 'message_fts', 'message_mentions']) await db.execute(`DROP TABLE IF EXISTS ${table}`)
   await db.execute('CREATE TABLE message_index (message_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, author_id TEXT NOT NULL, bot INTEGER NOT NULL, ts INTEGER NOT NULL, has_file INTEGER NOT NULL, has_image INTEGER NOT NULL, has_link INTEGER NOT NULL, mentions_owner INTEGER NOT NULL, pinned INTEGER NOT NULL)')

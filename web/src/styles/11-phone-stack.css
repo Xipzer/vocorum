@@ -154,7 +154,7 @@
   }
   .modal {
     max-width: none;
-    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    border-radius: var(--r-sheet-top) var(--r-sheet-top) 0 0;
     padding-bottom: env(safe-area-inset-bottom);
     box-shadow: var(--shadow-float);
     animation: sheet-in var(--sheet-move) var(--sheet-ease);
@@ -194,8 +194,8 @@
   }
   .grab {
     display: block;
-    width: 40px;
-    height: 4px;
+    width: var(--grab-w);
+    height: var(--grab-h);
     border-radius: 2px;
     background: var(--group-line);
     margin: 8px auto 0;

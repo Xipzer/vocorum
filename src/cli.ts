@@ -21,7 +21,7 @@
 
 import fs from 'node:fs'
 import { botEnv, hubPaths, initHub, loadConfig, readSecret, snowflake, type HubConfig } from './config.ts'
-import { HubStore } from './store.ts'
+import { HubStore, outsideStore } from './store.ts'
 
 const paths = hubPaths()
 const args = process.argv.slice(2)
@@ -50,7 +50,7 @@ function requireConfig(): HubConfig {
 }
 
 async function withStore<T>(fn: (store: HubStore) => Promise<T>): Promise<T> {
-  const store = new HubStore(`file:${paths.hubDb}`)
+  const store = outsideStore(paths)
   await store.migrate()
   try {
     return await fn(store)
@@ -254,10 +254,13 @@ async function main() {
     }
     case 'start': {
       const config = requireConfig()
-      // An update that failed after switching asked for the databases from before it.
-      const { restorePending } = await import('./update-stage.ts')
-      const restored = restorePending(paths)
-      if (restored) console.log(`vocorum: databases put back from ${restored} (an update was rolled back)`)
+      // The folder is this start's before an update's databases are copied or put back in it.
+      const { holdFolder } = await import('./folder-owner.ts')
+      holdFolder(paths)
+      // What an update left for this start: copy the databases before a new version opens them,
+      // or put them back after one failed. When that cannot be done whole, the hub does not start.
+      const { beforeStart } = await import('./update-stage.ts')
+      for (const line of await beforeStart(paths)) console.log(`vocorum: ${line}`)
       const { Hub } = await import('./hub.ts')
       const hub = new Hub({ paths, config })
       // A bug in one request must not take every bot and device down with it.

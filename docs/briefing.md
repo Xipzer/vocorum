@@ -8,15 +8,24 @@ JSON drawn by Vocorum itself, with the same answers.
 
 What the person sees:
 
-- A heading and a line under it, then **stat tiles** (2 to 4 numbers) and **callouts** for what is
-  not done or not verified.
-- **Sections** in order (Needs you, Fixed and live, Built and waiting, Bugs, Not built yet,
-  Backlog), each a grid of cards with a badge, text, bullets and pictures. Pictures and
-  before/after pairs enlarge on a tap; a phone's shot is drawn narrow.
+- **The decision first.** While there is something to answer: a heading and a line under it,
+  **callouts** for what is not done or not verified, then the section that asks, so the first
+  screen of a phone holds the first question, its explanation and its choices. The **stat tiles**
+  (2 to 4 numbers) follow the last section that asks, above the report. A Briefing with nothing to
+  answer (a report, or one opened again after it was sent, or an earlier version) leads with the
+  tiles, under the heading. A Send moves nothing: the order is set as the page opens.
+- **Sections** in the order given (Needs you, Fixed and live, Built and waiting, Bugs, Not built
+  yet, Backlog), each a grid of cards with a badge, text, bullets and pictures. Pictures and
+  before/after pairs enlarge on a tap; a phone's shot is drawn narrow. Put the section that asks
+  first: the page keeps the sections in the order they were written.
 - On items that ask: **choices** (the go option green), **boxes** to tick, a **written** answer,
   and **Skip**. A choice collapses to "Chose X" with **Change**; boxes and words stay in reach.
 - **Your answers** right after the section that asks: it counts and lists the answers, stays at
   the foot of the view while the person answers, and folds its list behind **Review** on a phone.
+  There, until something is answered, it is two short rows (its title, the count and Review, then
+  Send); the line about what is left open comes with the first answer or with Review. It never
+  lies over what the person is answering: a choice, Change, Skip or a box that would end under it
+  is moved clear, and whatever the page scrolls to by itself stops above it.
   **One Send** gives everything to the agent.
 - **What happens next, by itself**: a short timeline at the end.
 - The draft is kept on the device, so a reload finds it. Once sent, that version shows what was
@@ -57,11 +66,12 @@ this list `workspace-briefing` in `features` of `/client/state`; an older hub an
 "x-ws-kind must be one of html, doc, site". Kimaki's `kimaki_workspace` publishes a Briefing `.json`
 this way and inlines pictures named by `path`.
 
-A page of its own can hold a Briefing too, with the kit's v2 ([web/workspace-kit/README.md](../web/workspace-kit/README.md)):
+A page of its own can hold a Briefing too, with the kit's v3 ([web/workspace-kit/README.md](../web/workspace-kit/README.md);
+v2 draws it as it first was, tiles first):
 
 ```html
-<link rel="stylesheet" href="/kit/v2/kit.css">
-<script type="module" src="/kit/v2/kit.js"></script>
+<link rel="stylesheet" href="/kit/v3/kit.css">
+<script type="module" src="/kit/v3/kit.js"></script>
 …
 <script type="application/json" data-vk-briefing>{"title":"…","sections":[…]}</script>
 ```
@@ -75,7 +85,7 @@ The skill's spec, field for field. Unknown fields are refused, so a typo shows.
 | `id` | The Briefing's own id (default `briefing`): drafts and sent answers follow it across versions. | 32 |
 | `title`, `subtitle` | The heading and the line under it. | 200, 600 |
 | `send` | The Send button's label (default "Send all answers"). | 40 |
-| `stats` | `{value, label, note?}` tiles. | 8 |
+| `stats` | `{value, label, note?}` tiles. They wrap inside the tile. A figure that is part of a whole ("600 of 1,954") says in `note` what the rest is. | 8 |
 | `callouts` | `{tone, title, text}`; tone `ok` `warn` `bad` `info` `accent` (default `warn`). | 4 |
 | `sections` | `{title, hint?, submit_here?, items}`. The answers bar follows the one with `submit_here`, else the first that asks. | 12, 100 items in all |
 | `items[].id`, `title` | A stable id (answers are keyed by it); the title, numbered by the author in Needs you. | 32, 200 |
@@ -127,6 +137,6 @@ same turn.
 `src/briefing.ts` is the only place the rules live: what a Briefing may hold (`checkBriefing`),
 which picks fit (`checkPicks`, `carryPicks`), what the agent gets (`answersOf`, `answersText`,
 `answersPrompt`) and the words elsewhere (`briefingPlain`, `briefingPage`). The hub and the app
-import it; the kit serves it as `web/workspace-kit/v2/briefing.js`, the same file with its types
+import it; the kit serves it as `web/workspace-kit/v3/briefing.js`, the same file with its types
 taken out (`node scripts/kit-briefing.mjs` writes it; `tests/briefing.test.ts` fails while they
-differ); Kimaki copies it.
+differ; earlier kit versions keep the copy they were served with); Kimaki copies it.

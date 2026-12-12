@@ -1,0 +1,282 @@
+// The queue above the message box ("Waiting for the agent", opened from "3 waiting") on a phone,
+// as the iPhone app, filmed frame by frame (every animation frame, read in the page). It grows
+// out of the count in one motion with its rows drawn from the first frame (never an empty
+// see-through box with the rows fading in after it), its top moving one way in even steps; it
+// goes back the same way, starting from where it stands; and "Merge by themselves" changes the
+// rows in place while the panel's height eases to its new one, never in one frame. There is never
+// a second panel on the screen. Pressing Merge says it waits for the agent without moving a row
+// or the panel's top in one frame, and what the list becomes while the panel goes back into the
+// count starts from where the panel stands. Xipz's item 80, measured from his films (frame-study.md).
+// The list is the hub's own: the demo bot says it takes queued sends and reports the items.
+
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
+
+const MIN = 60_000
+// The most the panel's top may move in one frame at 60 fps: past that, it reads as a jump.
+const STEP = 20
+
+let f: Fold
+let thread: string
+let seq = 0
+
+type Part = { id: string; from: { kind: 'agent' | 'person'; name: string }; text: string; queuedAt: number }
+type Item = Part & { parts?: Part[] }
+
+const fromBot = (route: string, method: string, body: unknown) =>
+  fetch(`${f.hub.localUrl}${route}`, { method, headers: { authorization: `Bot ${f.demo.credential}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const report = async (items: Item[], mergeAuto: boolean) => {
+  const res = await fromBot(`/hub/queues/${thread}`, 'PUT', { seq: ++seq, items, left: [], sleep: null, merge_auto: mergeAuto })
+  expect(res.status).toBe(200)
+}
+
+const from = { kind: 'agent', name: 'CLI (Discord)' } as const
+const three = (now: number): Item[] => [
+  { id: 'q-1', from, text: 'Coordinator, no reply needed, a change to reporting: do not message me per commit', queuedAt: now - 6 * MIN },
+  { id: 'q-2', from, text: 'From Vocorum hub and bots (I own the hub server, its deploy and its backups)', queuedAt: now - 5 * MIN },
+  { id: 'q-3', from, text: 'Coordinator, no reply needed: the heavy-job lock was the bottleneck', queuedAt: now - 3 * MIN },
+]
+// What the bot reports once it has merged them: one item listing the three.
+const merged = (now: number): Item[] => [{ id: 'merged-1', from: { kind: 'person', name: 'You' }, text: 'Three messages, merged', queuedAt: now, parts: three(now).map(({ id, from, text, queuedAt }) => ({ id, from, text, queuedAt })) }]
+
+beforeAll(async () => {
+  if (!ready) return
+  f = await startFold()
+  const th = await f.demo.kimaki.threads.create({ name: 'Second copy of the queue panel' })
+  for (let i = 1; i <= 12; i++) await th.send(`Step ${i}: recover directly from the Mac after a durable commit, then verify and report.`)
+  thread = th.id
+  expect((await fromBot('/hub/hello', 'POST', { features: ['delivery'] })).status).toBe(200)
+  await waitFor(() => f.hub.sessions.summaryOf(thread)?.sendChoice === true)
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+type Frame = { t: number; panels: number; lists: number; switches: number; top: number | null; opacity: number; moved: boolean; chip: number; rows: Record<string, number> }
+
+// Every animation frame while `act` runs and for `ms` after: how many panels, lists and switches
+// are drawn; where the panel's top is as drawn (its box cut by its clip); how opaque its rows are
+// (the product of their own and every box's around them); whether they are moved apart from it;
+// and where each row's top is, by its words.
+async function film(p: Page, act: () => Promise<void>, ms: number): Promise<Frame[]> {
+  await p.evaluate(() => {
+    const w = window as unknown as { frames_: Frame[]; filming: boolean }
+    w.frames_ = []
+    w.filming = true
+    const look = (t: number) => {
+      const panels = document.querySelectorAll<HTMLElement>('.wait-panel')
+      const panel = panels[0]
+      const list = panel?.querySelector<HTMLElement>('.queue-list')
+      let top: number | null = null, opacity = 1, moved = false
+      if (panel) {
+        const box = panel.getBoundingClientRect()
+        const clip = /inset\((-?[\d.]+)(px|%)?/.exec(getComputedStyle(panel).clipPath)
+        top = box.top + (clip ? parseFloat(clip[1]!) * (clip[2] === '%' ? box.height / 100 : 1) : 0)
+        for (let el: HTMLElement | null = list ?? panel; el && el !== panel.parentElement; el = el.parentElement) opacity *= parseFloat(getComputedStyle(el).opacity)
+        moved = Boolean(list && getComputedStyle(list).transform !== 'none')
+      }
+      const chip = document.querySelector('.send-strip .strip-count')?.getBoundingClientRect().top ?? 0
+      const rows: Record<string, number> = {}
+      for (const row of panel?.querySelectorAll<HTMLElement>('.queue-row') ?? []) rows[row.querySelector('.queue-text')?.textContent ?? ''] = row.getBoundingClientRect().top
+      w.frames_.push({ t, panels: panels.length, lists: document.querySelectorAll('.queue-list').length, switches: document.querySelectorAll('.queue-auto [role="switch"]').length, top, opacity, moved, chip, rows })
+      if (w.filming) requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
+  })
+  await act()
+  await p.waitForTimeout(ms)
+  return p.evaluate(() => {
+    const w = window as unknown as { frames_: Frame[]; filming: boolean }
+    w.filming = false
+    return w.frames_
+  })
+}
+
+// The panel's top, frame to frame, as speeds at 60 fps (a frame the browser skipped counts as the
+// frames it stood for). `start` is where it stood in the frame before the first one filmed with it.
+const steps = (frames: Frame[]) => {
+  const out: { at: number; by: number; per60: number }[] = []
+  for (let i = 1; i < frames.length; i++) {
+    const [a, b] = [frames[i - 1]!, frames[i]!]
+    if (a.top === null || b.top === null) continue
+    out.push({ at: Math.round(b.t - frames[0]!.t), by: +(b.top - a.top).toFixed(1), per60: +((b.top - a.top) * (1000 / 60) / Math.max(b.t - a.t, 1000 / 60)).toFixed(1) })
+  }
+  return out
+}
+const jumps = (frames: Frame[]) => steps(frames).filter((s) => Math.abs(s.per60) > STEP)
+// Each row's top, frame to frame, as the panel's above: a row drawn in both frames that moved
+// further than STEP in one.
+const rowJumps = (frames: Frame[]) => {
+  const out: { row: string; at: number; per60: number }[] = []
+  for (let i = 1; i < frames.length; i++) {
+    const [a, b] = [frames[i - 1]!, frames[i]!]
+    for (const [row, top] of Object.entries(b.rows)) {
+      const was = a.rows[row]
+      if (was === undefined) continue
+      const per60 = +((top - was) * (1000 / 60) / Math.max(b.t - a.t, 1000 / 60)).toFixed(1)
+      if (Math.abs(per60) > STEP) out.push({ row: row.slice(0, 24), at: Math.round(b.t - frames[0]!.t), per60 })
+    }
+  }
+  return out
+}
+const backwards = (frames: Frame[], down: boolean) => steps(frames).filter((s) => (down ? s.by < -0.5 : s.by > 0.5))
+const twice = (frames: Frame[]) => frames.filter((r) => r.panels > 1 || r.lists > 1 || r.switches > 1)
+
+async function openThread(p: Page) {
+  await f.go(p, `#/c/${thread}`)
+  await p.locator('.chat-history .message').last().waitFor()
+  await p.locator('.send-strip .strip-count').waitFor()
+  await p.waitForTimeout(300)
+}
+
+test.skipIf(!behaviour)('phone, as the app: the waiting panel grows from the count in one motion with its rows, goes back the same way, and Merge by themselves eases its height', async () => {
+  await report(three(Date.now()), false)
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  // On his phone the panel moves: its motion is what is measured here.
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  // What the agent answers to the switch: the bot merges what waits (or stops merging), says so in
+  // its report, and then the press is answered, as a bot's queue:merge:<what> button is.
+  await p.route(`**/client/threads/${thread}/queue/actions`, async (route) => {
+    const { item } = route.request().postDataJSON() as { item: string }
+    await new Promise((r) => setTimeout(r, 250))
+    await report(merged(Date.now()), item === 'auto-on')
+    await route.fulfill({ json: { result: 'done' } })
+  })
+  try {
+    await openThread(p)
+    const chip = p.locator('.send-strip .strip-count')
+
+    // Opening: from its first frame the rows are drawn with the panel, wholly opaque, not moved
+    // apart from it; its top only rises, in even steps.
+    const open = await film(p, () => chip.tap(), 900)
+    const shown = open.filter((r) => r.top !== null)
+    expect(shown.length).toBeGreaterThan(5)
+    const first = open.findIndex((r) => r.top !== null)
+    // The first step is from the count, where it grows from.
+    const opening = [{ ...open[first - 1]!, top: open[first - 1]!.chip - 4 }, ...shown]
+    expect.soft(shown.filter((r) => r.opacity < 0.999 || r.moved).map((r) => ({ at: Math.round(r.t - shown[0]!.t), opacity: +r.opacity.toFixed(2), moved: r.moved })), 'rows faded or apart from the panel').toEqual([])
+    expect.soft(jumps(opening), `opening: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(backwards(opening, false), 'opening: the top went back down').toEqual([])
+    expect.soft(twice(open), 'opening: two panels').toEqual([])
+    expect(await p.locator('.wait-panel[data-open] .queue-row').count()).toBe(3)
+
+    // "Merge by themselves" on: the bot merges the three into one; the panel's height eases to the
+    // merged item's, its top only going down, and the rows are never drawn twice.
+    const toggle = p.locator('.wait-panel .queue-auto [role="switch"]')
+    const on = await film(p, () => toggle.tap(), 1200)
+    await expect.poll(() => p.locator('.wait-panel .queue-row').count()).toBe(1)
+    expect(await p.locator('.wait-panel .queue-row .queue-text').first().innerText()).toBe('3 messages as one')
+    const rested = on.at(-1)!.top!, before = on[0]!.top!
+    expect(rested - before).toBeGreaterThan(40)
+    expect.soft(jumps(on), `switch on: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(backwards(on, true), 'switch on: the top went back up').toEqual([])
+    expect.soft(twice(on), 'switch on: two panels').toEqual([])
+
+    // Off: the agent stops merging; the panel's top moves no more than in even steps, one way.
+    const off = await film(p, () => toggle.tap(), 1000)
+    await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
+    expect.soft(jumps(off), `switch off: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(Math.min(backwards(off, true).length, backwards(off, false).length), 'switch off: the top went both ways').toBe(0)
+    expect.soft(twice(off), 'switch off: two panels').toEqual([])
+
+    // Closing: the same motion back into the count, from where it stands: its first frame barely
+    // moves, and its top only goes down until it is gone.
+    const close = await film(p, () => chip.tap(), 900)
+    expect(close.at(-1)!.panels).toBe(0)
+    const closing = close.filter((r) => r.top !== null)
+    expect.soft(jumps(closing), `closing: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(backwards(closing, true), 'closing: the top went back up').toEqual([])
+    expect.soft(closing.filter((r) => r.opacity < 0.999 || r.moved).length, 'closing: rows faded or apart from the panel').toBe(0)
+    expect.soft(twice(close), 'closing: two panels').toEqual([])
+  } finally {
+    await p.context().close()
+  }
+}, 120_000)
+
+test.skipIf(!behaviour)('phone, as the app: pressing Merge says it waits for the agent without moving a row or the panel in one frame, and a change while it closes starts from where it stands', async () => {
+  await report(three(Date.now()), false)
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  // The agent takes a while to answer Merge: long enough for its waiting to be filmed on its own.
+  await p.route(`**/client/threads/${thread}/queue/actions`, async (route) => {
+    await new Promise((r) => setTimeout(r, 700))
+    await report(merged(Date.now()), false)
+    await route.fulfill({ json: { result: 'done' } })
+  })
+  try {
+    await openThread(p)
+    const chip = p.locator('.send-strip .strip-count')
+    await chip.tap()
+    await p.locator('.wait-panel[data-open] .queue-row').nth(2).waitFor()
+    await p.waitForTimeout(600)
+
+    // Merge 3: until the agent answers, the panel says it waits; no row and not the panel's top
+    // moves further than a frame's step, and once merged its height eases to the one row.
+    const press = await film(p, () => p.locator('.wait-panel .queue-merge').tap(), 1400)
+    await expect.poll(() => p.locator('.wait-panel .queue-row').count()).toBe(1)
+    expect(press.some((r) => r.rows['3 messages as one'] === undefined && Object.keys(r.rows).length === 3), 'the three were filmed while it waited').toBe(true)
+    expect.soft(rowJumps(press), `merge: a row moved over ${STEP}pt in a frame`).toEqual([])
+    expect.soft(jumps(press), `merge: the top moved over ${STEP}pt in a frame`).toEqual([])
+    expect.soft(twice(press), 'merge: two panels').toEqual([])
+
+    // Back to three, rested; then put away while the list changes: it goes back into the count from
+    // where it stands, its top only going down, never in one frame.
+    await report(three(Date.now()), false)
+    await expect.poll(() => p.locator('.wait-panel .queue-row').count()).toBe(3)
+    await p.waitForTimeout(600)
+    const close = await film(p, async () => { await chip.tap(); await report(merged(Date.now()), false) }, 900)
+    expect(close.at(-1)!.panels).toBe(0)
+    expect(close.some((r) => r.rows['3 messages as one'] !== undefined), 'the change was filmed while it closed').toBe(true)
+    const closing = close.filter((r) => r.top !== null)
+    expect.soft(jumps(closing), `closing while it changes: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(backwards(closing, true), 'closing while it changes: the top went back up').toEqual([])
+  } finally {
+    await p.context().close()
+  }
+}, 120_000)
+
+// The pair for the report: the panel open with three rows, and merged, as the app, Vocorum and Dark.
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!stills)(`stills: the waiting panel on a phone, as the app (${theme})`, async () => {
+    await report(three(Date.now()), false)
+    const p = await f.page('phone', theme === 'vocorum' ? {} : { theme }, { touch: true, ios: true })
+    try {
+      await openThread(p)
+      await p.locator('.send-strip .strip-count').tap()
+      await p.locator('.wait-panel[data-open] .queue-row').nth(2).waitFor()
+      await p.waitForTimeout(600)
+      await still(p, `09-queue-three-${theme}`)
+      await report(merged(Date.now()), true)
+      await expect.poll(() => p.locator('.wait-panel .queue-row').count()).toBe(1)
+      await p.waitForTimeout(600)
+      await still(p, `09-queue-merged-${theme}`)
+    } finally {
+      await p.context().close()
+    }
+  }, 90_000)
+}
+
+// The pair for Merge: the panel while it waits for the agent to merge, as the app, Vocorum and Dark.
+for (const theme of ['vocorum', 'dark']) {
+  test.skipIf(!stills)(`stills: the waiting panel merging on a phone, as the app (${theme})`, async () => {
+    await report(three(Date.now()), false)
+    const p = await f.page('phone', theme === 'vocorum' ? {} : { theme }, { touch: true, ios: true })
+    // The agent has not answered yet while the still is taken.
+    await p.route(`**/client/threads/${thread}/queue/actions`, async (route) => {
+      await new Promise((r) => setTimeout(r, 5000))
+      await route.fulfill({ json: { result: 'done' } })
+    })
+    try {
+      await openThread(p)
+      await p.locator('.send-strip .strip-count').tap()
+      await p.locator('.wait-panel[data-open] .queue-row').nth(2).waitFor()
+      await p.waitForTimeout(600)
+      await p.locator('.wait-panel .queue-merge').tap()
+      await p.locator('.wait-panel .queue-merge-note').waitFor()
+      await p.waitForTimeout(400)
+      await still(p, `14-merge-${theme}`)
+    } finally {
+      await p.context().close()
+    }
+  }, 90_000)
+}

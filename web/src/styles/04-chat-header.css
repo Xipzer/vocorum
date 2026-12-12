@@ -43,6 +43,11 @@
   top: calc(env(safe-area-inset-top) + 8px);
   left: 4px;
 }
+/* One header row (--header: 49px with its border on a computer, Discord's; a phone's in the phone
+   tokens) across list, chat and side panel. What starts at the top of the screen keeps the room of
+   a phone's or an iPad's status bar above what it shows (0 on a computer): the header is its row
+   under that room. This is the only place its height is set: a second, flat height for wide
+   layouts once ended the header under an iPad's clock with the messages showing beneath. */
 .chat-header {
   height: calc(var(--header) + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);

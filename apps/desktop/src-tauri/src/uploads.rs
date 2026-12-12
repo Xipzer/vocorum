@@ -96,7 +96,7 @@ pub async fn handle(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
         Err(_) => Some((Err(std::io::Error::other("the upload was left unfinished")), rx)),
       }
     });
-    let mut call = hub.http.post(hub.url("/client/uploads")).bearer_auth(token).body(reqwest::Body::wrap_stream(body));
+    let mut call = hub.transfers.post(hub.url("/client/uploads")).bearer_auth(token).body(reqwest::Body::wrap_stream(body));
     call = call.header("content-type", header_of("content-type").unwrap_or_else(|| "application/octet-stream".into()));
     if let Some(name) = header_of("x-filename") {
       call = call.header("x-filename", name);

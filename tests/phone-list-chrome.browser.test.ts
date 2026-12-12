@@ -1,0 +1,226 @@
+// The channel list on a phone, against Discord's iPhone app (item 65; his capture of 12 Dec on a
+// 440pt phone, sizes in the parity ledger's size-phone-discord.md), with his rulings of 12 Dec:
+// - the You bar has Discord's form: a card tucked inside the screen (24pt each side, 56pt tall,
+//   16pt corners), his 60pt picture on its left end standing 2pt over it, his name with a chevron
+//   and a line under it. What it holds stays ours: this device's name on that line, and the bell,
+//   Scheduled and Services with their counts, three quiet marks of one size;
+// - the head of the list is the server's name in 20pt bold with a chevron that leads on, and one
+//   row under it from 16pt in to 16pt in: Search, then two 32pt squares 12pt apart (Invite, as
+//   Discord's, and our thread filter);
+// - a category has no "+" and no picture before its name on a phone and an iPad; Create Channel
+//   is in its own menu. A computer keeps the "+";
+// - the NEW pill is a small pill inside the list, clear of the You bar.
+// FOLD_SHOTS takes the list in both themes.
+
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { Page } from 'playwright-core'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+
+let f: Fold
+// The hub machine's services, stood in for: four healthy and one failed.
+const unit = (id: string, extra: Record<string, unknown> = {}) => ({ Id: id, Description: '', LoadState: 'loaded', ActiveState: 'active', SubState: 'running', Result: 'success', MainPID: 4100, NRestarts: 0, FragmentPath: path.join(os.homedir(), '.config/systemd/user', id), UnitFileState: 'enabled', ...extra })
+beforeAll(async () => {
+  if (!ready) return
+  const state = path.join(fs.mkdtempSync(path.join(process.env['TMPDIR'] ?? os.tmpdir(), 'phone-list-')), 'systemctl.json')
+  process.env['FAKE_SYSTEMCTL_STATE'] = state
+  process.env['VOCORUM_SYSTEMCTL'] = path.resolve(import.meta.dirname, 'fake-systemctl.mjs')
+  fs.writeFileSync(state, JSON.stringify({ units: [unit('web-api.service'), unit('price-feed.service'), unit('indexer.service'), unit('notifier.service'), unit('backfill.service', { ActiveState: 'failed', SubState: 'failed', Result: 'exit-code', MainPID: 0 })] }))
+  f = await startFold()
+  // The hub reads its services on its own clock: read them now, so the first window opened finds them.
+  await f.hub.sessions.services.poll()
+}, 120_000)
+afterAll(async () => { if (ready) await f.stop() })
+
+const PHONE = { width: 440, height: 956 }
+const box = (p: Page, selector: string) => p.locator(selector).locator('visible=true').first().evaluate((el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) } })
+const style = (p: Page, selector: string, ...props: string[]) => p.locator(selector).locator('visible=true').first().evaluate((el, names) => names.map((n) => getComputedStyle(el).getPropertyValue(n)), props)
+
+// Each test of a phone or an iPad runs twice: in a browser's window, and as the iPhone and iPad app, where the
+// keyboard lies over the page and the message box carries a transform (what his devices run).
+const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
+
+async function list(app: AppMode = {}, theme: 'vocorum' | 'dark' = 'vocorum') {
+  const p = await f.page(PHONE, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.locator('.sidebar.open .user-panel').waitFor()
+  // The Services mark is drawn once the page has the hub's services: every measure of the bar waits for it.
+  await p.locator('.user-panel > .services-button').waitFor()
+  await p.waitForTimeout(500)
+  return p
+}
+
+inBoth('the You bar: a card tucked inside the screen, his picture on its end, his name and this device, three quiet marks', async (app) => {
+  const p = await list(app)
+  const bar = await box(p, '.user-panel')
+  expect([bar.left, PHONE.width - bar.right, bar.height]).toEqual([24, 24, 56])
+  expect(await style(p, '.user-panel', 'border-top-right-radius', 'border-bottom-right-radius')).toEqual(['16px', '16px'])
+  // His picture: 60pt, its left edge the card's, 2pt over the card above and below.
+  const face = await box(p, '.user-panel .avatar')
+  expect([face.width, face.height, face.left - bar.left, bar.top - face.top, face.bottom - bar.bottom]).toEqual([60, 60, 0, 2, 2])
+  // His status dot: 14pt in a 3pt ring, its centre on the picture's edge at the lower right.
+  const dot = await box(p, '.user-panel .system-light > i')
+  expect([dot.width, dot.height]).toEqual([14, 14])
+  const from = Math.hypot(dot.left + 7 - (face.left + 30), dot.top + 7 - (face.top + 30))
+  expect(Math.abs(from - 30)).toBeLessThanOrEqual(1.5)
+  // His name 12pt after the picture, in 16pt semibold, with a chevron; under it this device's name, in 12pt.
+  const name = await box(p, '.user-panel-line')
+  expect(name.left - face.right).toBe(12)
+  expect(await style(p, '.user-panel-name', 'font-size', 'font-weight')).toEqual(['16px', '600'])
+  expect(await p.locator('.user-panel-line svg').count()).toBe(1)
+  expect(await p.locator('.user-panel-name small').innerText()).toBe('desktop')
+  expect(await style(p, '.user-panel-name small', 'font-size')).toEqual(['12px'])
+  // The bell, Scheduled and Services: one size each (a 44pt touch around a 20pt mark), inside the card.
+  const marks = await p.locator('.user-panel > .icon-button').locator('visible=true').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(), g = b.querySelector('svg')!.getBoundingClientRect(); return { kind: /(inbox|scheduled|services)-button/.exec(b.className)?.[1], says: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), glyph: Math.round(g.width), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom) } }))
+  expect(marks.map((m) => m.kind)).toEqual(['inbox', 'scheduled', 'services'])
+  expect(marks.map((m) => [m.w, m.h, m.glyph])).toEqual([[44, 44, 20], [44, 44, 20], [44, 44, 20]])
+  expect(marks.every((m) => m.right <= bar.right && m.top >= bar.top && m.bottom <= bar.bottom)).toBe(true)
+  // Their counts stay: the one failed service in red, the healthy ones in grey.
+  expect(await p.locator('.user-panel .services-button .count-badge').allInnerTexts()).toEqual(['1', '4'])
+  // What a count counts is said with its unit, and a hold says it on a touch screen as a hover does on a computer;
+  // the hold does not open the drawer.
+  expect(marks[2]!.says).toBe('Services: 1 failed, 4 healthy')
+  const mark = (await p.locator('.user-panel > .services-button').boundingBox())!
+  const cdp = await p.context().newCDPSession(p)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 }] })
+  await p.waitForTimeout(700)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  expect(await p.locator('.tip').innerText()).toBe('Services: 1 failed, 4 healthy')
+  await p.waitForTimeout(300)
+  expect(await p.locator('.side-panel').count()).toBe(0)
+  // The name is never pushed out by them.
+  expect(name.right).toBeLessThanOrEqual(marks[0]!.right - 44)
+  // The bar is still his: a tap opens his profile.
+  await p.locator('.user-panel-me').tap()
+  await p.locator('.self-sheet').waitFor()
+  await p.context().close()
+}, 90_000)
+
+inBoth("the list's panel is one card beside the rail: one edge, a 24pt corner under the status bar, no rule on the rail", async (app) => {
+  const p = await list(app)
+  // The rail has no rule of its own; the panel's hairline at its top and left is the one edge between them (item 70).
+  expect(await style(p, '.sidebar .rail', 'border-right-width', 'border-left-width')).toEqual(['0px', '0px'])
+  expect(await style(p, '.sidebar .side-main', 'border-left-width', 'border-top-width', 'border-right-width', 'border-top-left-radius')).toEqual(['1px', '1px', '0px', '24px'])
+  const rail = await box(p, '.sidebar .rail'), main = await box(p, '.side-main')
+  // The card starts where the rail ends, with no gap, and runs to the screen's right edge with no edge there.
+  expect([rail.left, rail.width, main.left, PHONE.width - main.right]).toEqual([0, 72, 72, 0])
+  await p.context().close()
+}, 90_000)
+
+inBoth("the list's head: the name with a chevron that leads on; Search, Invite and the filter in one row", async (app) => {
+  const p = await list(app)
+  const main = await box(p, '.side-main')
+  expect(await style(p, '.side-title', 'font-size', 'font-weight')).toEqual(['20px', '700'])
+  const title = await box(p, '.side-title-pill > span')
+  expect(title.left - main.left).toBe(17)
+  // The chevron points on (a right chevron's path), not down.
+  expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m9 6 6 6-6 6')
+  // One row: the field, then two 32pt squares 12pt apart, ending 16pt from the screen's edge.
+  const field = await box(p, '.thread-search-tools > .search')
+  const tools = await p.locator('.thread-search-tools .side-tool').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(), s = getComputedStyle(b); return { title: (b.matches('button') ? b : b.querySelector('button'))!.getAttribute('title'), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), radius: s.borderTopLeftRadius, fill: s.backgroundColor, rule: s.borderTopColor } }))
+  expect(tools.map((t) => t.title)).toEqual(['Invite people', 'Filter threads by status'])
+  expect(tools.map((t) => [t.width, t.height, t.radius])).toEqual([[32, 32, '8px'], [32, 32, '8px']])
+  // They are drawn as the field is: its fill and its rule.
+  const drawn = await style(p, '.thread-search-tools > .search', 'background-color', 'border-top-color')
+  expect(tools.map((t) => [t.fill, t.rule])).toEqual([drawn, drawn])
+  expect([field.height, field.left - main.left, tools[0]!.left - field.right, tools[1]!.left - tools[0]!.right, PHONE.width - tools[1]!.right]).toEqual([32, 17, 12, 12, 16])
+  expect(tools.every((t) => t.top === field.top)).toBe(true)
+  // The filter opens from its square, and Invite opens Settings at its members.
+  await p.getByRole('button', { name: 'Filter threads by status' }).tap()
+  await p.locator('.mark-options').waitFor()
+  await p.keyboard.press('Escape')
+  await p.getByRole('button', { name: 'Invite people' }).tap()
+  await p.locator('.settings-layer').waitFor()
+  await p.context().close()
+}, 90_000)
+
+for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, height: 1032 }]] as const)
+  inBoth(`${name}: a category has no "+" and no picture before its name; Create Channel is in its own menu`, async (app) => {
+    const p = await f.page(size, {}, { touch: true, ...app })
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    if (size === PHONE) await p.getByRole('button', { name: 'Channels' }).first().tap()
+    await p.locator('.channel-list .category-head .category-name').first().waitFor()
+    await p.waitForTimeout(400)
+    expect(await p.locator('.category-add').count()).toBe(0)
+    expect(await p.locator('.category-icon').count()).toBe(0)
+    expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m9 6 6 6-6 6')
+    const head = (await p.locator('.channel-list .category-head .category-name').first().boundingBox())!
+    const cdp = await p.context().newCDPSession(p)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: head.x + 40, y: head.y + head.height / 2 }] })
+    await p.waitForTimeout(700)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    const sheet = p.locator('.sheet-layer .sheet')
+    await sheet.waitFor()
+    await sheet.getByRole('menuitem', { name: 'Create Channel' }).tap()
+    await p.getByRole('dialog', { name: /Create/ }).waitFor()
+    await p.context().close()
+  }, 90_000)
+
+// Enough channels that the last one lies below the fold (made once, for both modes).
+let last = ''
+inBoth('the NEW pill: a small pill in the middle of the list, clear of the You bar', async (app) => {
+  // Something unread in the last channel.
+  const guildId = f.hub.options.config.guildId
+  if (!last) for (let i = 0; i < 30; i++) last = (await f.hub.twin.simulateChannelCreate({ guildId, type: 0, name: `room-${String(i).padStart(2, '0')}` })).id
+  const p = await list(app)
+  await p.locator('.channel-list .channel', { hasText: 'room-00' }).waitFor()
+  await p.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
+  await f.hub.twin.simulateUserMessage({ channelId: last, userId: f.hub.options.config.botUserId, content: 'a note below the fold' })
+  await p.locator('.list-pill').waitFor()
+  await p.waitForTimeout(400)
+  const pill = await box(p, '.list-pill'), bar = await box(p, '.user-panel'), main = await box(p, '.side-main'), face = await box(p, '.user-panel .avatar')
+  expect(await p.locator('.list-pill .pill-short').innerText()).toBe('NEW')
+  // Clear of the bar by the gap between two controls, and of his picture, which stands over the bar.
+  expect(bar.top - pill.bottom).toBe(12)
+  expect(pill.bottom).toBeLessThan(face.top)
+  // Under it the foot of the list fades into the panel, across the whole list, to a few points over the pill,
+  // so no row's name is cut mid-word by the pill; the fade takes no touch.
+  const fade = await p.locator('.list-pill-dock.bottom').evaluate((dock) => { const s = getComputedStyle(dock, '::before'), d = dock.getBoundingClientRect(); return { image: s.backgroundImage, events: s.pointerEvents, left: Math.round(d.left + parseFloat(s.left)), right: Math.round(d.right - parseFloat(s.right)), bottom: Math.round(d.bottom - parseFloat(s.bottom)), height: Math.round(parseFloat(s.height)) } })
+  expect(fade.image).toContain('linear-gradient')
+  expect(fade.events).toBe('none')
+  // (From inside the panel's hairline at the left.)
+  expect([fade.left - main.left <= 1, fade.right, fade.bottom]).toEqual([true, main.right, bar.top])
+  // It covers the pill and a few points over it, never more than about a row of the list.
+  expect(fade.height).toBe(12 + 26 + 8)
+  expect(bar.top - fade.height).toBeLessThan(pill.top)
+  // Small, and in the middle of the list, well inside it.
+  expect(pill.width).toBeLessThan(120)
+  expect(Math.abs(pill.left + pill.width / 2 - (main.left + main.width / 2))).toBeLessThanOrEqual(1)
+  expect(pill.left - main.left).toBeGreaterThanOrEqual(16)
+  await p.context().close()
+}, 90_000)
+
+test.skipIf(!behaviour)('a computer keeps the "+" on a category and a menu under the name; the user panel says this device and holds its three buttons', async () => {
+  const p = await f.page('desktop')
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.locator('.user-panel').waitFor()
+  expect(await p.locator('.user-panel > .icon-button').evaluateAll((all) => all.map((b) => /(inbox|scheduled|services)-button/.exec(b.className)?.[1]).filter(Boolean))).toEqual(['inbox', 'scheduled', 'services'])
+  // A hover says what the counts count, with their units.
+  await p.locator('.user-panel > .services-button').hover()
+  await expect.poll(() => p.locator('.tip').innerText()).toBe('Services: 1 failed, 4 healthy')
+  expect(await p.locator('.side-tool').count()).toBe(0)
+  expect(await p.locator('.category-add').count()).toBeGreaterThan(0)
+  expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m6 9 6 6 6-6')
+  expect(await p.locator('.user-panel-line svg').count()).toBe(0)
+  expect(await p.locator('.user-panel-name small').innerText()).toBe('desktop')
+  // Where the panel stands is as it was: 8 from the sides and the foot, 8pt corners.
+  const bar = await box(p, '.user-panel'), side = await box(p, '.sidebar')
+  expect([bar.left - side.left, side.right - bar.right, side.bottom - bar.bottom, bar.height]).toEqual([8, 8, 8, 56])
+  expect(await style(p, '.user-panel', 'border-top-left-radius')).toEqual(['8px'])
+  // While the page records how he uses the app (its root says so), a dot by his name says so; not otherwise.
+  expect(await p.locator('.recording-mark').isVisible()).toBe(false)
+  await p.evaluate(() => { document.documentElement.dataset['recording'] = 'on' })
+  expect(await p.locator('.recording-mark').isVisible()).toBe(true)
+  expect(await p.getByRole('img', { name: 'Recording how you use the app' }).count()).toBe(1)
+  await p.context().close()
+}, 60_000)
+
+for (const theme of ['vocorum', 'dark'] as const)
+  test.skipIf(!stills)(`stills: the channel list on a phone, ${theme} theme`, async () => {
+    const p = await list({}, theme)
+    await still(p, `phone-list-${theme}`)
+    await p.context().close()
+  }, 90_000)

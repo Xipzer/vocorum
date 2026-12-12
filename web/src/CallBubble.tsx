@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { CallBubbleSpec } from './extensions.tsx'
 import { Icon } from './icons.tsx'
 import { leave, setDeaf, setMute, useVoice } from './voice.ts'
-import { keyboardLift, keyboardOverlay } from './keyboard.ts'
+import { FOOT, keyboardLift, keyboardOverlay } from './keyboard.ts'
 import { listen } from './perf.ts'
 
 const SIZE = 64
@@ -60,12 +60,13 @@ function room(layer: HTMLElement, edge = EDGE) {
   // Where the app lays the keyboard over the page, the message box rises over it by a transform
   // that has only just set off: the room is counted to where the box will stand, so the face
   // moves once, with the box, and not again when the box has arrived.
-  const lift = keyboardLift()
   for (const el of document.querySelectorAll<HTMLElement>('.footer, .user-panel')) {
     const r = el.getBoundingClientRect()
     if (!visible(r) || r.bottom <= h / 2) continue
-    const moved = el.matches('.chat > .footer') && keyboardOverlay() ? parseFloat(getComputedStyle(el).translate.split(' ')[1] ?? '0') || 0 : 0
-    bottom = Math.min(bottom, r.top - moved - (el.matches('.chat > .footer') ? lift : 0) - CLEAR)
+    // A chat's message box is moved with the chat's foot, which holds it (or is it).
+    const foot = el.closest(`.chat > ${FOOT}`)
+    const moved = foot && keyboardOverlay() ? parseFloat(getComputedStyle(foot).translate.split(' ')[1] ?? '0') || 0 : 0
+    bottom = Math.min(bottom, r.top - moved - (foot ? keyboardLift(foot) : 0) - CLEAR)
   }
   return { left: inset(pad.paddingLeft) + edge, right: w - inset(pad.paddingRight) - edge - SIZE, top, bottom: Math.max(top, bottom - SIZE) }
 }

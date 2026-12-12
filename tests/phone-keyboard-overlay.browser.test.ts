@@ -106,21 +106,21 @@ const sampled = (page: Page, up: boolean) => page.evaluate(async ([height, curve
   const [x1, y1, x2, y2] = m.slice(1).map(Number) as [number, number, number, number]
   const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s * s * (1 - s) + s ** 3
   const ease = (x: number) => { let lo = 0, hi = 1; for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (at(x1, x2, mid) < x) lo = mid; else hi = mid } return at(y1, y2, (lo + hi) / 2) }
-  const movers = [...document.querySelectorAll<HTMLElement>('.app .chat > .footer, .app .chat > .jump-dock.bottom, .app .chat > .chat-history')]
+  const movers = [...document.querySelectorAll<HTMLElement>('.app .chat > .chat-foot, .app .chat > .chat-history')]
   const runs = movers.flatMap((el) => el.getAnimations().filter((a) => a.id === 'kb-move').map((a) => ({ el, a: a as Animation })))
-  const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
+  const list = document.querySelector<HTMLElement>('.chat-history')!, foot = document.querySelector<HTMLElement>('.chat > .chat-foot')!, footer = foot.querySelector<HTMLElement>(':scope > .footer')!
   const kb0 = height ? 0 : 336
   const rows: Array<{ box: number; key: number; layout: string }> = []
   for (let ms = 0; ms <= 250; ms += 1000 / 60) {
     const copies = runs.map(({ el, a }) => { const e = a.effect as KeyframeEffect; const c = el.animate(e.getKeyframes(), { ...e.getTiming(), fill: 'both' }); c.pause(); c.currentTime = ms; return c })
     const kb = kb0 + ((height as number) - kb0) * ease(Math.min(1, ms / 250))
-    rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, key: (screen as number) - kb, layout: [list.clientHeight, list.scrollHeight, list.scrollTop, footer.offsetHeight, footer.offsetTop].join(' ') })
+    rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, key: (screen as number) - kb, layout: [list.clientHeight, list.scrollHeight, list.scrollTop, footer.offsetHeight, footer.offsetTop, foot.offsetTop].join(' ') })
     for (const c of copies) c.cancel()
   }
   return { runs: runs.length, rows }
 }, [up ? KEYBOARD : 0, CURVE, SCREEN.height] as const)
 
-test.skipIf(!ready)('overlay: the app is asked for it, and the box rides 10pt above the keyboard at every frame with nothing laid out', async () => {
+test.skipIf(!ready)('overlay: the box covers the same fraction of its travel as the keyboard without relayout', async () => {
   const page = await open(['keyboard', 'keyboard-overlay'])
   await page.waitForFunction(() => document.querySelector('meta[name=vocorum-keyboard]')?.getAttribute('content') === 'overlay' && 'kbOverlay' in document.documentElement.dataset)
   await atEnd(page)
@@ -130,8 +130,15 @@ test.skipIf(!ready)('overlay: the app is asked for it, and the box rides 10pt ab
   const end = await nearBox(page)
   for (const up of [true, false]) {
     const move = await sampled(page, up)
-    expect(move.runs).toBeGreaterThanOrEqual(3)
-    for (const row of move.rows) expect(Math.abs(row.box - Math.min(SCREEN.height - HOME, row.key - 10)), `box ${row.box} keyboard ${row.key}`).toBeLessThanOrEqual(1)
+    // The chat's foot (the box, and the jump button's dock in it) and the list.
+    expect(move.runs).toBeGreaterThanOrEqual(2)
+    // The resting gap includes the home indicator. It narrows throughout the
+    // rise, reaching 10pt only at the open endpoint (and widens on dismissal).
+    for (const row of move.rows) {
+      const progress = (SCREEN.height - row.key) / KEYBOARD
+      const expected = rest + (SCREEN.height - KEYBOARD - 10 - rest) * progress
+      expect(Math.abs(row.box - expected), `box ${row.box} keyboard ${row.key}`).toBeLessThanOrEqual(1)
+    }
     expect(new Set(move.rows.map((r) => r.layout)).size, 'layout during the move').toBe(1)
     await settle(page)
     await page.waitForTimeout(50)
@@ -165,7 +172,7 @@ test.skipIf(!ready)('overlay: the app is asked for it, and the box rides 10pt ab
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const tall = await page.evaluate(() => {
     const r = (s: string) => document.querySelector(s)!.getBoundingClientRect(), area = document.querySelector<HTMLTextAreaElement>('.composer textarea')!
-    return { header: r('.chat-header').bottom, top: Math.min(r('.chat > .footer').top, r('.footer > .status-line').top), box: r('.composer-box').bottom, scrolls: area.scrollHeight > area.clientHeight + 1 }
+    return { header: r('.chat-header').bottom, top: Math.min(r('.chat-foot > .footer').top, r('.footer > .status-line').top), box: r('.composer-box').bottom, scrolls: area.scrollHeight > area.clientHeight + 1 }
   })
   const visible = SCREEN.height - KEYBOARD
   expect(tall.box).toBeLessThanOrEqual(visible - 10 + 1)
@@ -173,6 +180,38 @@ test.skipIf(!ready)('overlay: the app is asked for it, and the box rides 10pt ab
   expect(tall.scrolls).toBe(true)
   await page.context().close()
 }, 90_000)
+
+test.skipIf(!ready)('overlay: overlapping chats each keep their own home inset and history trade', async () => {
+  const page = await open(['keyboard', 'keyboard-overlay'])
+  try {
+    await page.waitForFunction(() => 'kbOverlay' in document.documentElement.dataset)
+    await atEnd(page)
+    // Open the keyboard for an actual field. The initial viewport settle
+    // closes a keyboard that has no focused editor.
+    await page.locator('.composer textarea').tap()
+    // Two views during a navigation. A peer with a different bar must not
+    // inherit the foreground view's home padding or its scroll offset.
+    await page.evaluate(() => {
+      const chat = document.querySelector('.app .chat')!
+      const peer = document.createElement('div')
+      peer.className = 'chat'
+      peer.style.cssText = 'position:fixed;inset:0;visibility:hidden'
+      peer.innerHTML = '<div class="chat-history"></div><div class="chat-foot"><div class="footer" style="padding-bottom:10px"></div></div>'
+      chat.after(peer)
+    })
+    const positions = () => page.evaluate(() => [...document.querySelectorAll('.app .chat')].map(chat => [
+      parseFloat(getComputedStyle(chat.querySelector(':scope > .chat-foot')!).translate.split(' ')[1] ?? '0'),
+      parseFloat(getComputedStyle(chat.querySelector(':scope > .chat-history')!).marginBottom),
+    ]))
+    await overlay(page, true)
+    await settle(page)
+    const lift = KEYBOARD - HOME + 10
+    expect(await positions()).toEqual([[-lift, lift], [-KEYBOARD, KEYBOARD]])
+    await overlay(page, false)
+    await settle(page)
+    expect(await positions()).toEqual([[0, 0], [0, 0]])
+  } finally { await page.context().close() }
+}, 45_000)
 
 test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, and only the chat\'s own parts are styled for it', async () => {
   const page = await open(['keyboard', 'keyboard-overlay'])
@@ -191,7 +230,7 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
     return {
       t0, now: performance.now(), pending: runs.map((a) => a.pending), started: runs.map((a) => Number(a.startTime)),
       root: r.getAttribute('style') ?? '',
-      lift: [value('.chat > .footer', '--kb-lift'), value('.chat-history .message', '--kb-lift'), value('.chat-history', '--kb-lift')],
+      lift: [value('.chat > .chat-foot', '--kb-lift'), value('.chat-history .message', '--kb-lift'), value('.chat-history', '--kb-lift')],
       height: [value('html', '--kb-height'), value('.chat-history .message', '--kb-height')],
     }
   }, [KEYBOARD, CURVE] as const)
@@ -213,14 +252,16 @@ test.skipIf(!ready)('overlay: the move is dated from the app\'s announcement, an
   expect(await boxBottom()).toBe(SCREEN.height - KEYBOARD - 10)
   // The jump button, shown only once he scrolls up with the keyboard already up, stands above it too.
   await page.locator('.chat-history').evaluate((el) => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
-  const jump = page.locator('.chat > .jump-dock.bottom .present-button')
+  const jump = page.locator('.chat > .chat-foot > .jump-dock.bottom .present-button')
   await jump.waitFor()
   expect((await jump.evaluate((el) => el.getBoundingClientRect().bottom))).toBeLessThanOrEqual(SCREEN.height - KEYBOARD)
   // A chat drawn with the keyboard still up has nothing written on it yet: it rests where the others do.
   await page.evaluate(() => { for (const el of document.querySelectorAll<HTMLElement>('.app .chat, .app .chat > .chat-history')) for (const name of ['--kb-lift', '--kb-list', '--kb-spacer']) el.style.removeProperty(name) })
   expect(await boxBottom()).toBe(SCREEN.height - KEYBOARD - 10)
-  // The room at the list's end: its own bottom padding, 16px and the lift.
-  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.chat-history')!).paddingBottom)).toBe(`${16 + LIFT}px`)
+  // The room the list gave up for the lift is off its own box (its bottom margin): it ends where the lifted box
+  // begins, so scrolled up as it is here, none of it shows under or beside the box.
+  expect(await page.evaluate(() => { const s = getComputedStyle(document.querySelector('.chat-history')!); return [s.marginBottom, s.paddingBottom] })).toEqual([`${LIFT}px`, '16px'])
+  expect(await page.evaluate(() => Math.round(document.querySelector('.app .chat > .chat-history')!.getBoundingClientRect().bottom - document.querySelector('.app .chat > .chat-foot > .footer')!.getBoundingClientRect().top))).toBeLessThanOrEqual(0)
   // A sheet opened with the keyboard still up lies above it, and comes down with it.
   await page.locator('.chat-header .chat-title').tap()
   await page.getByRole('button', { name: 'More options' }).tap()
@@ -381,18 +422,18 @@ test.skipIf(!ready)('overlay: an app that says when the keyboard first moved: co
 // it as over the keyboard, by the same transform.
 const sheetState = (page: Page) => page.evaluate(() => {
   const r = (s: string) => { const el = document.querySelector(s); return el ? el.getBoundingClientRect() : null }
-  const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
+  const list = document.querySelector<HTMLElement>('.chat-history')!, foot = document.querySelector<HTMLElement>('.chat > .chat-foot')!, footer = foot.querySelector<HTMLElement>(':scope > .footer')!
   const sheet = r('.attach-sheet')
   // Of the sheet, what is on the screen: with the photo grid its foot hangs below the bottom edge.
-  return { box: Math.round(r('.composer-box')!.bottom), sheet: sheet && [Math.round(sheet.top), Math.round(Math.min(sheet.bottom, innerHeight))], moves: document.getAnimations().filter((a) => a.id === 'kb-move' && a.playState === 'running').length, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' ') }
+  return { box: Math.round(r('.composer-box')!.bottom), sheet: sheet && [Math.round(sheet.top), Math.round(Math.min(sheet.bottom, innerHeight))], moves: document.getAnimations().filter((a) => a.id === 'kb-move' && a.playState === 'running').length, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop, foot.offsetTop].join(' ') }
 })
 // Each frame until nothing moves: where the box's bottom is and what layout says.
 const watched = (page: Page, act: () => Promise<unknown>) => (async () => {
   await page.evaluate(() => {
     const w = window as unknown as { rows: Array<{ box: number; layout: string; drawer: number | null }>; watching: boolean }
     w.rows = []; w.watching = true
-    const list = document.querySelector<HTMLElement>('.chat-history')!, footer = document.querySelector<HTMLElement>('.chat > .footer')!
-    const tick = () => { w.rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop].join(' '), drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top ?? null }); if (w.watching) requestAnimationFrame(tick) }
+    const list = document.querySelector<HTMLElement>('.chat-history')!, foot = document.querySelector<HTMLElement>('.chat > .chat-foot')!, footer = foot.querySelector<HTMLElement>(':scope > .footer')!
+    const tick = () => { w.rows.push({ box: document.querySelector('.composer-box')!.getBoundingClientRect().bottom, layout: [list.clientHeight, footer.offsetHeight, footer.offsetTop, foot.offsetTop].join(' '), drawer: document.querySelector('.attach-sheet')?.getBoundingClientRect().top ?? null }); if (w.watching) requestAnimationFrame(tick) }
     requestAnimationFrame(tick)
   })
   await act()
@@ -530,7 +571,7 @@ test.skipIf(!ready)('without the flag the app keeps resizing its web view, and t
   await resize(page, true)
   await settle(page)
   await page.waitForTimeout(50)
-  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.chat > .footer')!).translate, document.querySelector('.chat > .footer')!.getAnimations().length])).toEqual(['none', 0])
+  expect(await page.evaluate(() => [getComputedStyle(document.querySelector('.chat > .chat-foot')!).translate, document.querySelector('.chat > .chat-foot')!.getAnimations().length])).toEqual(['none', 0])
   expect(await page.evaluate(() => Math.round(document.querySelector('.composer-box')!.getBoundingClientRect().bottom))).toBe(SCREEN.height - KEYBOARD - 10)
   await atEnd(page)
   await page.context().close()

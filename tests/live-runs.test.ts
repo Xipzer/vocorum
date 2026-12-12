@@ -108,6 +108,57 @@ test('a secret is masked even when it arrives split across two deltas', async ()
   expect(seen).toContain('and moving on')
 })
 
+test('first focus restores the active chat and typing even after twenty other subscriptions', async () => {
+  const active = await session('active beyond the limit')
+  const displaced = await session('last sidebar slot')
+  await live(active.id, { seq: 1, run: 'current', reasoning: { block: 'r', text: 'Already here' } })
+  await live(displaced.id, { seq: 1, run: 'other', reasoning: { block: 'r', text: 'Sidebar' } })
+  await active.sendTyping()
+  const seen: Frame[] = []
+  const reader = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { origin: owner.origin, cookie: owner.cookie!, 'tailscale-user-login': LOGIN } })
+  reader.on('message', (raw) => seen.push(JSON.parse(String(raw))))
+  try {
+    await waitFor(() => seen.some((f) => f.t === 'HELLO'))
+    const ids = [...Array.from({ length: 19 }, (_, n) => String(n + 1)), displaced.id, active.id]
+    const focus = (id: string) => reader.send(JSON.stringify({ op: 'focus', d: { channel_id: id, visible: true, live: ids, typing: ids } }))
+    const views = () => seen.filter((f) => f.t === 'THREAD_LIVE').map((f) => f.d)
+    focus(active.id)
+    await waitFor(() => views().length > 0)
+    expect(views()).toMatchObject([{ thread_id: active.id, reasoning: { offset: 0, text: 'Already here' } }])
+    await waitFor(() => seen.some((f) => f.t === 'TYPING_START'))
+    focus(displaced.id)
+    await waitFor(() => views().length === 2)
+    expect(views()[1]).toMatchObject({ thread_id: displaced.id, reasoning: { text: 'Sidebar' } })
+  } finally {
+    reader.close()
+  }
+})
+
+test('a late progress update cannot replace the next run, clear it or resurrect it after its end', async () => {
+  const thread = await session('delayed progress')
+  const progress = (run: string, seq: number) => live(thread.id, { seq, run, reasoning: { block: 'r', text: run } })
+  const read = () => owner.json(`/client/threads/${thread.id}/live`)
+  await progress('first', 1)
+  await progress('second', 3)
+  await progress('first', 2)
+  expect(await read()).toMatchObject({ run: 'second', seq: 3, reasoning: { text: 'second' } })
+  await live(thread.id, { seq: 4, run: 'first', reasoning: null, tools: [] })
+  expect(await read()).toMatchObject({ run: 'second', seq: 3 })
+  await live(thread.id, { seq: 6, run: 'second', reasoning: null, tools: [] })
+  await progress('second', 5)
+  expect(await read()).toMatchObject({ run: null })
+  await progress('third', 7)
+  expect(await read()).toMatchObject({ run: 'third', seq: 7 })
+})
+
+test('a late end for the preceding run does not clear its successor', async () => {
+  const thread = await session('handover')
+  await live(thread.id, { seq: 1, run: 'first', reasoning: { block: 'a', text: 'First' } })
+  await live(thread.id, { seq: 3, run: 'second', reasoning: { block: 'b', text: 'Second' } })
+  await live(thread.id, { seq: 4, run: 'first', reasoning: null, tools: [] })
+  expect(await owner.json(`/client/threads/${thread.id}/live`)).toMatchObject({ run: 'second', seq: 3 })
+})
+
 test('a window that says which threads it shows is sent those only, and the run so far of one it adds', async () => {
   const shown = await session('live shown'), other = await session('live elsewhere')
   const seen: Frame[] = []
@@ -118,6 +169,9 @@ test('a window that says which threads it shows is sent those only, and the run 
     await waitFor(() => seen.some((f) => f.t === 'HELLO'))
     const focus = (live: string[]) => window.send(JSON.stringify({ op: 'focus', d: { channel_id: shown.id, visible: true, live } }))
     focus([shown.id])
+    await waitFor(() => of(shown.id).length === 1)
+    expect(of(shown.id)[0]).toMatchObject({ run: null })
+    seen.length = 0
     await live(shown.id, { seq: 1, run: 'exec_w', reasoning: { block: 'r', offset: 0, text: 'Reading the file' } })
     await live(other.id, { seq: 1, run: 'exec_o', reasoning: { block: 'r', offset: 0, text: 'Elsewhere' } })
     await waitFor(() => of(shown.id).length === 1 && events(other.id).length === 1)
@@ -169,6 +223,73 @@ test('typing notices go to the windows that show the channel, and one that start
   } finally {
     window.close()
   }
+})
+
+test('a sidebar outside the detail set learns about a quiet run starting and ending without focus', async () => {
+  const thread = await session('off screen')
+  const state = async () => (await owner.json('/client/overview')).sessions.find((s: { id: string }) => s.id === thread.id)
+  await live(thread.id, { run: 'quiet', seq: 1, tools: [{ id: 'check', name: 'read', status: 'running' }] })
+  expect(await state()).toMatchObject({ activity: { working: true } })
+  await live(thread.id, { run: 'quiet', seq: 2, tools: [], reasoning: null })
+  expect(await state()).toMatchObject({ activity: { working: false } })
+})
+
+const activityHello = async () => (await hub('/hub/hello', 'POST', { features: ['live', 'activity-v1'] })).json() as Promise<{ activityEpoch: string }>
+
+test('a complete machine report supersedes live detail, fences old connections and clears absent work', async () => {
+  const thread = await session('remote worker')
+  const put = (epoch: string, seq: number, threads: unknown[]) => hub('/hub/activity', 'PUT', { epoch, seq, threads })
+  const first = await activityHello()
+  expect(first.activityEpoch).toBeTruthy()
+  const workers = [{ id: thread.id, running: false, workers: true, waiting: false }]
+  expect((await put(first.activityEpoch, 1, workers)).status).toBe(200)
+  const state = async () => (await owner.json('/client/overview')).sessions.find((s: { id: string }) => s.id === thread.id)
+  expect(await state()).toMatchObject({ state: 'busy', activity: { working: true, workers: true } })
+  await live(thread.id, { run: 'old', seq: 1, tools: [{ id: 'check', name: 'read', status: 'running' }] })
+  expect((await put(first.activityEpoch, 2, [])).status).toBe(200)
+  await put(first.activityEpoch, 1, workers)
+  expect(await state()).toMatchObject({ state: 'idle', activity: { working: false } })
+  const second = await activityHello()
+  expect((await put(first.activityEpoch, 3, workers)).status).toBe(409)
+  expect((await put(second.activityEpoch, 1, workers)).status).toBe(200)
+  expect((await put(second.activityEpoch, 2, [{ id: thread.id }])).status).toBe(400)
+  expect(await state()).toMatchObject({ activity: { working: true } })
+})
+
+test('warming a machine with a complete report skips its old journals, including idle threads', async () => {
+  const active = await session('reported run'), idle = await session('reported idle')
+  const { activityEpoch: epoch } = await activityHello()
+  const startedAt = Date.now() - 3000
+  const threads = [{ id: active.id, running: true, workers: false, waiting: false, startedAt }]
+  expect((await hub('/hub/activity', 'PUT', { epoch, seq: 1, threads })).status).toBe(200)
+  const reads = vi.spyOn(t.hub.sessions.journal, 'startedAt')
+  try {
+    for (const thread of [active, idle]) await t.hub.sessions.recompute(thread.id, { quiet: true })
+    const rows = await t.hub.sessions.forView(new Set([active.id, idle.id]))
+    expect(rows.find(s => s.id === active.id)).toMatchObject({ state: 'busy', runStartedAt: startedAt })
+    expect(rows.find(s => s.id === idle.id)).toMatchObject({ activity: { working: false }, runStartedAt: null })
+    expect(reads).not.toHaveBeenCalledWith(active.id)
+    expect(reads).not.toHaveBeenCalledWith(idle.id)
+    await hub('/hub/hello', 'POST', { features: ['live'] })
+    await t.hub.sessions.recompute(idle.id, { quiet: true })
+    expect(reads).toHaveBeenCalledWith(idle.id)
+  } finally { reads.mockRestore() }
+})
+
+test('a worker report and the idle report after it keep a real unanswered mention visible', async () => {
+  const thread = await session('unanswered mention')
+  const question = await thread.send(`<@${t.config.ownerUserId}> Which file should I use?`)
+  await waitFor(() => t.hub.sessions.summaryOf(thread.id)?.ask?.messageId === question.id)
+  const { activityEpoch: epoch } = await activityHello()
+  for (const [seq, working] of [true, false].entries()) {
+    const threads = working ? [{ id: thread.id, running: false, workers: true, waiting: false }] : []
+    expect((await hub('/hub/activity', 'PUT', { epoch, seq, threads })).status).toBe(200)
+    const state = (await owner.json('/client/overview')).sessions.find((s: { id: string }) => s.id === thread.id)
+    expect(state).toMatchObject({ state: 'waiting', ask: { messageId: question.id }, activity: { working, workers: working } })
+  }
+  await owner.json(`/client/channels/${thread.id}/messages`, { method: 'POST', json: { content: 'Use the first file' } })
+  await waitFor(() => !t.hub.sessions.summaryOf(thread.id)?.ask)
+  expect(t.hub.sessions.list().find(s => s.id === thread.id)).toMatchObject({ state: 'idle', activity: { working: false } })
 })
 
 test('only the thread\'s machine may report it, and a machine that disconnects ends its live runs', async () => {

@@ -58,7 +58,6 @@ export function StatusItems({ state, onDone, onCustom }: { state: HubState; onDo
           </button>
         )}
       </div>
-      <div className="menu-rule" />
     </>
   )
 }

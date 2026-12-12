@@ -36,8 +36,12 @@ Content-Type: application/json
 - Only the thread's machine may send (403 otherwise). A run the bot stops telling about for ten
   minutes, or whose bot disconnects, ends by itself.
 
-Text is masked as boards are (secrets become `[redacted]`), over the whole text each time, so a
-secret split across two sends is still found.
+Text is masked as boards are (secrets become `[redacted]`), and readers are sent what masking the
+whole text would give. A secret split across two sends is still found: each send is masked together
+with the whole line it adds to, and with a private key block from its first line until its end line
+has come. Lines before that are not read again, so the work for a send grows with the line it adds
+to and not with the run so far. Reasoning written as one line with no line break is read whole each
+time: inside a line there is no point before which nothing can change.
 
 ## Reading (devices)
 

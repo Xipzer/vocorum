@@ -25,11 +25,15 @@
   font-weight: 600;
   color: var(--text-strong);
 }
+/* The call grows with a large window, as one rule each: 960px of tiles (a lone tile 720px, an 80px
+   face) up to a 1920px window; then they grow in a straight line with each pixel past it until the
+   call fills the stage it has, to the height that leaves room for the controls (from a 2574px
+   window, where the face is 128px), and goes on filling it on anything larger. */
 .voice-tiles {
   display: grid;
   gap: 8px;
   width: 100%;
-  max-width: 960px;
+  max-width: clamp(960px, 960px + var(--past-1920) * 2.31, min(100%, (100vh - 300px) * 16 / 9));
 }
 .voice-tiles.n2,
 .voice-tiles.n3,
@@ -47,7 +51,7 @@
   transition: box-shadow var(--t-fast);
 }
 .voice-tiles.n1 .voice-tile {
-  max-width: 720px;
+  max-width: calc(720px + var(--past-1920) * 2.68);
   margin: 0 auto;
   width: 100%;
 }
@@ -55,9 +59,11 @@
   box-shadow: inset 0 0 0 2px var(--ok), 0 0 0 1px var(--ok);
 }
 .voice-tile .avatar {
-  width: 80px;
-  height: 80px;
-  font-size: 32px;
+  --face: calc(80px + var(--past-1920) * 0.073395);
+  width: var(--face);
+  height: var(--face);
+  /* 32px in the 80px face, 48px in a 128px one. */
+  font-size: calc((var(--face) + 16px) / 3);
 }
 .voice-tile-name {
   position: absolute;
@@ -76,6 +82,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .voice-flag {
   flex: none;
@@ -189,15 +196,15 @@
 /* Connected: where, floating just above the user panel, with the same edges. */
 .voice-strip {
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: calc(max(8px, env(safe-area-inset-bottom)) + var(--panel-h) + 8px);
+  left: var(--float-edge);
+  right: var(--float-edge);
+  bottom: calc(var(--float-foot) + var(--panel-h) + 8px);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
   padding: 8px 8px 8px 10px;
-  border-radius: var(--r-control);
+  border-radius: var(--float-r);
   background: var(--bg-3);
   box-shadow: inset 0 0 0 1px var(--line-card);
 }
@@ -221,6 +228,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 .voice-strip .icon-button.off {
   color: var(--danger);
@@ -303,5 +311,6 @@ html[data-voice='on'] .side-main {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 

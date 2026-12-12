@@ -42,14 +42,24 @@ check('the user panel menu sets Do Not Disturb and a custom status that clears i
   await p.getByText('Pair this device', { exact: true }).click()
   await p.locator('.sidebar .channel').first().waitFor({ state: 'attached' })
   const panel = p.locator('.user-panel-me')
+  const openStatus = async () => {
+    await panel.click()
+    await p.locator('.self-card').evaluate(async el => { await Promise.all(el.getAnimations().map(animation => animation.finished)) })
+    const banner = p.locator('.self-banner')
+    const before = await banner.boundingBox()
+    await p.getByRole('button', { name: /^Status:/ }).click()
+    const choice = await p.getByRole('menuitemradio', { name: /Do Not Disturb/ }).boundingBox()
+    expect(await banner.boundingBox()).toEqual(before)
+    expect(choice!.x).toBeGreaterThanOrEqual(before!.x + before!.width)
+  }
 
-  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openStatus()
   await p.getByRole('menuitemradio', { name: /Do Not Disturb/ }).click()
   await panel.getByText('Do Not Disturb', { exact: true }).waitFor()
   await expect.poll(() => panel.locator('.system-light').getAttribute('class')).toContain('dnd')
   await expect.poll(async () => (await owner.json('/client/me')).user_status.status).toBe('dnd')
 
-  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openStatus()
   await expect.poll(() => p.getByRole('menuitemradio', { name: /Do Not Disturb/ }).getAttribute('aria-checked')).toBe('true')
   await p.getByRole('button', { name: 'Set Custom Status' }).click()
   const dialog = p.getByRole('dialog', { name: 'Set a custom status' })
@@ -63,7 +73,7 @@ check('the user panel menu sets Do Not Disturb and a custom status that clears i
   expect(custom.expires_at).toBeGreaterThanOrEqual(before + 30 * 60_000 - 1000)
   expect(custom.expires_at).toBeLessThanOrEqual(Date.now() + 30 * 60_000)
 
-  await p.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openStatus()
   await p.getByRole('button', { name: 'Clear Custom Status' }).click()
   await panel.getByText('Do Not Disturb', { exact: true }).waitFor()
   await expect.poll(async () => (await owner.json('/client/me')).user_status.custom_status).toBeNull()

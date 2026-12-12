@@ -51,7 +51,7 @@ export const chatStack = {
 // shadow root, so no selector, script or test (Playwright pierces open ones) finds its rows or
 // its header, under the app's styles. Inert and hidden from assistive tech.
 // Rules that hang on the page's root (`:root[data-gradient='on'] .chat`, `html[data-kb-overlay]
-// .chat > .footer`, the compact messages) find no root inside a shadow root: there they hang on the
+// .chat > .chat-foot`, the compact messages) find no root inside a shadow root: there they hang on the
 // copy's host instead, which carries the root's data attributes (ghost below). Without that the
 // copy lost the chat's backdrop and its rows' spacing, and the chat beneath a push changed in its
 // first frame.

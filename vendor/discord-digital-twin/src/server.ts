@@ -50,6 +50,7 @@ import { DiscordGateway } from './gateway.js'
 import type { GatewayAuthorize, GatewayOfflineClients, GatewayState, UpgradeFallback } from './gateway.js'
 import type { DiscordVoiceServer } from './voice.js'
 import type { ApplicationCommand as ApplicationCommandRow, PrismaClient } from './generated/client.js'
+import { sendKey, SentBefore, type SendOnce } from './send-once.js'
 import {
   userToAPI,
   messageToAPI,
@@ -203,14 +204,21 @@ export interface HttpExtension {
   gatewayUrl?: (host: string | undefined) => string | undefined
 }
 
-async function readMessageBody(request: Request, storeAttachment?: AttachmentStore, to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> | null): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
-  if (!request.headers.get('content-type')?.startsWith('multipart/form-data')) {
-    const body = await request.json() as RESTPostAPIChannelMessageJSONBody
-    return { ...body, uploadedAttachments: [] }
-  }
+// A message body as it arrived: its JSON, and its files not stored yet.
+type MessageDraft = { body: RESTPostAPIChannelMessageJSONBody; form: FormData | null }
+async function readMessageDraft(request: Request): Promise<MessageDraft> {
+  if (!request.headers.get('content-type')?.startsWith('multipart/form-data')) return { body: await request.json() as RESTPostAPIChannelMessageJSONBody, form: null }
   const form = await request.formData()
   const payload = form.get('payload_json')
-  const body = typeof payload === 'string' ? JSON.parse(payload) as RESTPostAPIChannelMessageJSONBody : {}
+  return { body: typeof payload === 'string' ? JSON.parse(payload) as RESTPostAPIChannelMessageJSONBody : {}, form }
+}
+
+async function readMessageBody(request: Request, storeAttachment?: AttachmentStore, to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> | null): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
+  return storeMessageFiles(await readMessageDraft(request), storeAttachment, to)
+}
+
+async function storeMessageFiles({ body, form }: MessageDraft, storeAttachment?: AttachmentStore, to?: Pick<ChannelMessageWrite, 'clientKey' | 'authorId' | 'channelId'> | null): Promise<RESTPostAPIChannelMessageJSONBody & { uploadedAttachments: APIAttachment[] }> {
+  if (!form) return { ...body, uploadedAttachments: [] }
   const uploadedAttachments: APIAttachment[] = []
   for (const [key, file] of form.entries()) {
     if (!/^files\[\d+\]$/.test(key) || typeof file === 'string') continue
@@ -237,9 +245,49 @@ function resolveAttachmentUrls<T>(value: T, attachments: readonly APIAttachment[
   return value
 }
 
+// How long a server keeps a connection with nothing on it, for its caller's next request. Node's
+// own 5 s is shorter than the pause between two requests of a client in use, and shorter than a
+// client keeps a connection itself (undici, which discord.js and fetch use, keeps one a little
+// less long than the server's Keep-Alive header says), so those requests each opened a new
+// connection. 65 s also carries a client that reports once a minute. A stop does not wait for
+// these connections: quiesceServer closes the ones with nothing in flight.
+export const KEEP_ALIVE_MS = 65_000
+
+// The requests a server is answering right now, so a stop can wait for exactly those. A server's
+// own 'close' cannot say it: it also waits for every upgraded socket, which a stop closes later.
+export type RequestsInFlight = { readonly active: number; idle(ms: number): Promise<void> }
+export function trackRequests(server: { on(event: 'request', listener: (req: http.IncomingMessage, res: http.ServerResponse) => void): unknown }): RequestsInFlight {
+  let active = 0
+  const waiting: Array<() => void> = []
+  server.on('request', (_req: http.IncomingMessage, res: http.ServerResponse) => {
+    active++
+    // 'close': the answer was sent, or its connection went away.
+    res.once('close', () => {
+      if (--active === 0) for (const done of waiting.splice(0)) done()
+    })
+  })
+  return {
+    get active() {
+      return active
+    },
+    // Resolves when nothing is being answered, or after ms.
+    idle(ms) {
+      if (active === 0 || ms <= 0) return Promise.resolve()
+      return new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms)
+        waiting.push(() => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
+    },
+  }
+}
+
 export interface ServerComponents {
   privateReplies: PrivateReplies
   httpServer: http.Server
+  requests: RequestsInFlight
   // Who triggered each recent interaction (and the command name), for interaction_metadata on its responses.
   interactions: Map<string, StoredInteraction>
   audiences: Map<string, ReadonlySet<string>>
@@ -455,6 +503,7 @@ export function messageSnapshot(source: { type: number; content: string; embeds:
 
 export function createServer({
   prisma,
+  once,
   botUserId,
   authorize,
   gatewayProxy,
@@ -467,8 +516,11 @@ export function createServer({
   tokenKey,
   directAudience,
   clientUser,
+  gatewayIdentifyTimeoutMs,
 }: {
   prisma: PrismaClient
+  // Where a message is written and announced (send-once.ts).
+  once: SendOnce
   botUserId: string
   authorize: GatewayAuthorize
   // Enforce gateway-proxy REST rules: client tokens only reach routes of
@@ -485,6 +537,8 @@ export function createServer({
   directAudience?: (channelId: string) => ReadonlySet<string> | null
   // gatewayProxy mode: a client token that acts as its own bot user (null: the shared bot).
   clientUser?: (token: string) => string | null
+  // How long a gateway connection may take to identify. Default: the gateway's own.
+  gatewayIdentifyTimeoutMs?: number
 }): ServerComponents {
   // The bot user a REST request acts as: the shared bot, or the client's own user.
   const acting = new AsyncLocalStorage<string>()
@@ -887,56 +941,50 @@ export function createServer({
             { status: 404, headers: { 'Content-Type': 'application/json' } },
           )
         }
-        const body = await readMessageBody(request, storeAttachment, uploadTo(request, channel.id))
-        const messageId = generateSnowflake()
-        return channelWrite(request, { channelId: channel.id, messageId, edit: false, uploaded: body.uploadedAttachments, previous: [], attachments: body.uploadedAttachments }, async () => {
-        await prisma.message.create({
-          data: {
-            id: messageId,
-            channelId: params.channel_id,
-            authorId: actor(),
-            content: body.content ?? '',
-            tts: body.tts ?? false,
-            nonce: body.nonce != null ? String(body.nonce) : null,
-            flags: channelFlags(body.flags ?? 0),
-            embeds: JSON.stringify(body.embeds ?? []),
-            components: JSON.stringify(body.components ?? []),
-            attachments: JSON.stringify(body.uploadedAttachments),
-            messageReference: body.message_reference
-              ? JSON.stringify(body.message_reference)
-              : null,
-            extra: await messageExtras(body, params.channel_id),
-          },
-        })
-        await prisma.channel.update({
-          where: { id: params.channel_id },
-          data: {
-            lastMessageId: messageId,
-            messageCount: { increment: 1 },
-            totalMessageSent: { increment: 1 },
-          },
-        })
-        const dbMessage = await prisma.message.findUniqueOrThrow({
-          where: { id: messageId },
-        })
-        const author = await prisma.user.findUniqueOrThrow({
-          where: { id: actor() },
-        })
-        const guildId = channel.guildId ?? undefined
-        const member = guildId
-          ? await prisma.guildMember.findUnique({
-              where: { guildId_userId: { guildId, userId: actor() } },
-              include: { user: true },
-            })
-          : null
-        const apiMessage = messageToAPI(
-          dbMessage,
-          author,
-          guildId,
-          member ?? undefined,
-        )
-        gateway.broadcastMessageCreate(apiMessage, guildId ?? '')
-        return apiMessage
+        const draft = await readMessageDraft(request)
+        // With a nonce and enforce_nonce (Discord's) the send happens once: made before, it comes
+        // back as the message it made then, and nothing is stored, written or broadcast again.
+        const key = sendKey(draft.body, channel.id, actor())
+        const madeBefore = async (messageId: string): Promise<APIMessage> => {
+          const row = await prisma.message.findUnique({ where: { id: messageId } })
+          // Sent, and deleted since: it is not sent again.
+          if (!row) throw new Response(JSON.stringify({ code: 10008, message: 'This message was sent and has been deleted since', errors: {} }), { status: 410, headers: { 'Content-Type': 'application/json' } })
+          // Written, and the broadcast failed then: it is given now.
+          if (await once.owes(row.id)) return once.announce(gateway, row)
+          const author = await prisma.user.findUniqueOrThrow({ where: { id: row.authorId } })
+          const member = channel.guildId ? await prisma.guildMember.findUnique({ where: { guildId_userId: { guildId: channel.guildId, userId: row.authorId } }, include: { user: true } }) : null
+          return messageToAPI(row, author, channel.guildId ?? undefined, member ?? undefined)
+        }
+        return once.joined(key, async () => {
+          const earlier = key && (await once.sentBefore(key))
+          if (earlier) return madeBefore(earlier)
+          const body = await storeMessageFiles(draft, storeAttachment, uploadTo(request, channel.id))
+          const messageId = generateSnowflake()
+          return channelWrite(request, { channelId: channel.id, messageId, edit: false, uploaded: body.uploadedAttachments, previous: [], attachments: body.uploadedAttachments }, async () => {
+            const row = await once.commit(
+              {
+                id: messageId,
+                channelId: params.channel_id,
+                authorId: actor(),
+                content: body.content ?? '',
+                tts: body.tts ?? false,
+                nonce: body.nonce != null ? String(body.nonce) : null,
+                flags: channelFlags(body.flags ?? 0),
+                embeds: JSON.stringify(body.embeds ?? []),
+                components: JSON.stringify(body.components ?? []),
+                attachments: JSON.stringify(body.uploadedAttachments),
+                messageReference: body.message_reference
+                  ? JSON.stringify(body.message_reference)
+                  : null,
+                extra: await messageExtras(body, params.channel_id),
+              },
+              key,
+            )
+            return once.announce(gateway, row)
+          }).catch((error) => {
+            if (error instanceof SentBefore) return madeBefore(error.messageId)
+            throw error
+          })
         })
       },
     })
@@ -2283,7 +2331,7 @@ export function createServer({
     })
   }
 
-  const httpServer = http.createServer((req, res) => {
+  const httpServer = http.createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (req, res) => {
     // Nothing a client sends may throw out of here: a request that cannot be
     // parsed gets 400, a failure inside gets 500, and the socket never hangs.
     const fail = (status: number) => {
@@ -2363,6 +2411,7 @@ export function createServer({
     tokenKey,
     directAudience,
     clientUser,
+    identifyTimeoutMs: gatewayIdentifyTimeoutMs,
   })
 
   return {
@@ -2370,6 +2419,7 @@ export function createServer({
     audiences,
     privateReplies,
     httpServer,
+    requests: trackRequests(httpServer),
     gateway,
     app,
     typingEvents,
@@ -2399,6 +2449,16 @@ export function startServer(components: ServerComponents, { port = 0, host = '12
       resolve(port)
     })
   })
+}
+
+// The doors, before a stop: no new connections; requests in flight get drainMs to be answered
+// (idle keep-alive connections go at once); then the gateway's sockets get a close frame, after
+// whatever those requests made it send, and graceMs to answer it. stopServer() does the rest.
+export async function quiesceServer(components: ServerComponents, { drainMs = 0, graceMs = 0 }: { drainMs?: number; graceMs?: number } = {}): Promise<void> {
+  components.httpServer.close()
+  components.httpServer.closeIdleConnections()
+  await components.requests.idle(drainMs)
+  await components.gateway.closeClients(graceMs)
 }
 
 export function stopServer(components: ServerComponents): Promise<void> {

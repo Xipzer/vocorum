@@ -55,6 +55,7 @@ const onHub = async (owner: TestDevice, mark: string) =>
   ((await owner.json<{ messages: Array<{ content: string; nonce?: string }> }>(`/client/channels/${demo.thread.id}/messages?limit=50`)).messages)
     .map((m) => m.content).filter((c) => c.startsWith(mark))
 const sending = (page: Page) => page.locator('.messages .message.sending .markdown').allInnerTexts()
+const pending = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k === 'outbox' || k.startsWith('outbox:send:')))
 // His own rows the hub has, not the demo bot's answers that quote them.
 const shown = async (page: Page, mark: string) => (await page.locator('.messages .message:not(.sending) .markdown').allInnerTexts()).filter((t) => t.startsWith(mark))
 const write = async (page: Page, text: string) => {
@@ -64,6 +65,110 @@ const write = async (page: Page, text: string) => {
 }
 const sends = (page: Page, onPost: (route: import('playwright-core').Route) => Promise<void>) =>
   page.route('**/client/channels/*/messages', (route) => (route.request().method() === 'POST' ? onPost(route) : route.fallback()))
+
+test.skipIf(!ready)('the author sees the agent inbox separately from a successful send, even when the receipt beats the row', async () => {
+  const { ctx, page, owner } = await open('inbox-receipts')
+  try {
+    const mark = 'zz-inbox-', channel_id = demo.thread.id
+    const receipt = (state: string, revision: number, reason?: string) => ({ state, revision, at: Date.now(), machine: 'Laptop', reason })
+    const committed = receipt('committed', 1)
+    const accepted = receipt('accepted', 1)
+    const refused = receipt('failed', 1, 'This thread has no session')
+    const moved = { ...receipt('committed', 2), machine: 'Office', at: committed.at - 1000 }
+    let emit: (t: string, d: unknown) => void
+    await page.routeWebSocket('**/client/events', client => {
+      const server = client.connectToServer()
+      emit = (t, d) => client.send(JSON.stringify({ t, d }))
+      server.onMessage(raw => {
+        const frame = JSON.parse(String(raw))
+        if (frame.t === 'MESSAGE_CREATE' && frame.d.content?.startsWith(mark)) return
+        client.send(raw)
+      })
+    })
+    await page.route('**/client/state', async route => {
+      const response = await route.fetch(), state = await response.json()
+      await route.fulfill({ response, json: { ...state, features: [...(state.features ?? []), 'delivery-state'] } })
+    })
+    await page.reload()
+    await page.locator('.messages .message').first().waitFor()
+    await expect.poll(() => typeof emit).toBe('function')
+    const messages = new Map<string, { id: string; content: string }>()
+    await sends(page, async route => {
+      const response = await route.fetch(), message = await response.json()
+      messages.set(message.content, message)
+      if (message.content === mark + 'early') {
+        emit('MESSAGE_DELIVERY', { channel_id, id: message.id, inbox: accepted })
+        emit('MESSAGE_CREATE', { ...message, inbox: committed })
+      }
+      await route.fulfill({ response, json: { ...message, inbox: committed } })
+    })
+    const send = async (suffix: string) => {
+      const content = mark + suffix
+      await write(page, content)
+      await expect.poll(() => shown(page, content)).toEqual([content])
+      const message = messages.get(content)!
+      return { message, row: page.locator(`#m-${message.id}`) }
+    }
+    const a = await send('late')
+    await a.row.getByText('Waiting for Laptop').waitFor()
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: accepted })
+    await a.row.getByText('Received by Laptop').waitFor()
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: committed })
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: refused })
+    emit!('MESSAGE_UPDATE', { ...a.message, content: 'Newer words' })
+    await a.row.getByText('Newer words').waitFor()
+    expect(await a.row.getByText('Received by Laptop').isVisible()).toBe(true)
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: moved })
+    await a.row.getByText('Waiting for Office').waitFor()
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: accepted })
+    emit!('MESSAGE_DELIVERY', { channel_id, id: a.message.id, inbox: { ...moved, state: 'accepted' } })
+    await a.row.getByText('Received by Office').waitFor()
+    const b = await send('early')
+    await b.row.getByText('Received by Laptop').waitFor()
+    const c = await send('refused')
+    emit!('MESSAGE_DELIVERY', { channel_id, id: c.message.id, inbox: refused })
+    await c.row.getByRole('alert').filter({ hasText: 'This thread has no session' }).waitFor()
+    expect(await pending(page)).toEqual([])
+    expect(await onHub(owner, mark)).toHaveLength(3)
+  } finally { await ctx.close() }
+}, 60_000)
+
+test.skipIf(!ready)('a failed local commit leaves the draft intact and does not pretend the message is sending', async () => {
+  const { ctx, page, owner } = await open('outbox-full')
+  try {
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (name, value) {
+        if (name.startsWith('outbox')) throw new DOMException('storage full', 'QuotaExceededError')
+        set.call(this, name, value)
+      }
+    })
+    await write(page, 'zz-full keep this')
+    await page.getByText('Could not save this message on this device.', { exact: false }).first().waitFor({ timeout: 2500 })
+    expect(await page.locator('.composer textarea').inputValue()).toBe('zz-full keep this')
+    expect(await sending(page)).toEqual([])
+    expect(await onHub(owner, 'zz-full')).toEqual([])
+    await page.reload()
+    await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('zz-full keep this')
+  } finally { await ctx.close() }
+})
+
+test.skipIf(!ready)('two offline windows cannot overwrite each other when they send', async () => {
+  const { ctx, page, owner } = await open('outbox-tabs')
+  try {
+    const second = await ctx.newPage()
+    await visit(second, page.url())
+    await second.locator('.messages .message').first().waitFor()
+    await ctx.setOffline(true)
+    await Promise.all([write(page, 'zz-tabs first'), write(second, 'zz-tabs second')])
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('outbox:send:')).length)).toBe(2)
+    await ctx.setOffline(false)
+    await Promise.all([page, second].map((p) => p.evaluate(() => window.dispatchEvent(new Event('online')))))
+    await expect.poll(async () => (await onHub(owner, 'zz-tabs')).sort()).toEqual(['zz-tabs first', 'zz-tabs second'])
+    await expect.poll(() => sending(page)).toEqual([])
+    await expect.poll(() => sending(second)).toEqual([])
+  } finally { await ctx.close() }
+})
 
 test.skipIf(!ready)('sent with no connection: shown at once, kept through a reload, and sent in order once the hub is back', async () => {
   const { ctx, page, owner } = await open('outbox-offline')
@@ -91,7 +196,7 @@ test.skipIf(!ready)('sent with no connection: shown at once, kept through a relo
     await expect.poll(() => onHub(owner, 'zz-off'), { timeout: 15_000 }).toEqual(['zz-off first', 'zz-off second'])
     await expect.poll(() => sending(page)).toEqual([])
     expect(await shown(page, 'zz-off')).toEqual(['zz-off first', 'zz-off second'])
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
     await page.waitForTimeout(1_500)
     expect(await onHub(owner, 'zz-off')).toEqual(['zz-off first', 'zz-off second'])
   } finally { await ctx.close() }
@@ -122,6 +227,100 @@ async function lose(page: Page, mark: string, older = false) {
   return { posts, holdNext: (until: Promise<void>) => { hold = until } }
 }
 
+for (const allowed of [true, false]) test.skipIf(!ready)(`a reconnect refusal checks fresh permissions before ${allowed ? 'retrying once' : 'returning the words and file'}`, async () => {
+  const { ctx, page, owner } = await open('reconnect-permission')
+  try {
+    const mark = allowed ? 'zz-still-allowed' : 'zz-access-changed'
+    const box = page.locator('.composer textarea')
+    const attempts: string[] = []
+    let checked = false
+    await page.route('**/client/state', async (route) => {
+      const response = await route.fetch()
+      const state = await response.json()
+      if (!allowed) for (const t of state.threads) if (t.id === demo.thread.id) t.permissions = '0'
+      if (attempts.length >= 2) checked = true
+      await route.fulfill({ response, json: state })
+    })
+    await sends(page, async (route) => {
+      attempts.push(route.request().postDataJSON().nonce)
+      if (attempts.length === 1) return route.fulfill({ status: 503, json: { error: 'Restarting' } })
+      if (attempts.length === 2 || !checked) return route.fulfill({ status: 403, json: { error: 'Permission denied' } })
+      return route.fallback()
+    })
+    await page.locator('.composer input[type=file]').setInputFiles({ name: 'permission.txt', mimeType: 'text/plain', buffer: Buffer.from('Only this file') })
+    await write(page, mark)
+    await expect.poll(() => checked, { timeout: 6500 }).toBe(true)
+    if (allowed) await expect.poll(() => onHub(owner, mark)).toEqual([mark])
+    else {
+      await expect.poll(() => box.inputValue()).toBe(mark)
+      await page.locator('.composer-box .upload-tile').waitFor()
+      expect(await onHub(owner, mark)).toEqual([])
+    }
+    expect(attempts).toHaveLength(allowed ? 3 : 2)
+    expect(new Set(attempts).size).toBe(1)
+  } finally { await ctx.close() }
+}, 45_000)
+
+test.skipIf(!ready)('a refused file remains recoverable after Cancel on the guard or a permission refusal', async () => {
+  const { ctx, page, owner } = await open('outbox-guard-file')
+  try {
+    const box = page.locator('.composer textarea'), tile = page.locator('.composer-box .upload-tile')
+    let status = 409
+    await sends(page, async (route) => {
+      if (status === 409) return route.fulfill({ status, json: { error: 'Held', reason: 'looks_secret', spans: [{ kind: 'test', start: 0, end: 4 }] } })
+      if (status === 403) return route.fulfill({ status, json: { error: 'Permission refused' } })
+      return route.fallback()
+    })
+    await page.locator('.composer input[type=file]').setInputFiles({ name: 'held.txt', mimeType: 'text/plain', buffer: Buffer.from('kept') })
+    await write(page, 'zz-guard-file')
+    await page.locator('.secret-bar').getByRole('button', { name: 'Cancel' }).click()
+    expect(await tile.count()).toBe(1)
+    expect(await box.inputValue()).toBe('zz-guard-file')
+    status = 403
+    await box.press('Enter')
+    const failed = page.locator('.message.unsent', { hasText: 'zz-guard-file' })
+    await failed.waitFor()
+    status = 200
+    await failed.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 4000 })
+    await expect.poll(() => onHub(owner, 'zz-guard-file')).toEqual(['zz-guard-file'])
+    expect(await tile.count()).toBe(0)
+  } finally { await ctx.close() }
+}, 45_000)
+
+test.skipIf(!ready)('a file lost at the hub after upload is rebuilt from the pending send across reload', async () => {
+  const { ctx, page, owner } = await open('outbox-file-recovery')
+  try {
+    const posts: Array<{ nonce: string; attachmentIds: string[]; descriptions: Record<string, string> }> = []
+    let offline = true
+    await sends(page, async (route) => {
+      posts.push(route.request().postDataJSON())
+      if (offline) return route.abort('internetdisconnected')
+      return route.fallback()
+    })
+    const original = 'the original device bytes'
+    await page.locator('.composer input[type=file]').setInputFiles({ name: 'memo.txt', mimeType: 'text/plain', buffer: Buffer.from(original) })
+    const tile = page.locator('.composer-box .upload-tile:not(.busy)')
+    await tile.getByRole('button', { name: 'Modify Attachment' }).click()
+    await page.getByPlaceholder('Add a description').fill('the original description')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await write(page, 'zz-file-recovered')
+    await expect.poll(() => posts.length).toBeGreaterThan(0)
+    const initial = posts[0]!
+    const id = initial.attachmentIds[0]!
+    expect(initial.descriptions[id]).toBe('the original description')
+    fs.writeFileSync(path.join(t.paths.attachments, id, 'memo.txt'), '')
+    offline = false
+    await page.reload()
+    await expect.poll(() => onHub(owner, 'zz-file-recovered'), { timeout: 8000 }).toEqual(['zz-file-recovered'])
+    const last = posts.at(-1)!, replaced = last.attachmentIds[0]!
+    expect(new Set(posts.map((p) => p.nonce))).toEqual(new Set([initial.nonce]))
+    expect(replaced).not.toBe(id)
+    expect(last.descriptions).toEqual({ [replaced]: 'the original description' })
+    expect(fs.readFileSync(path.join(t.paths.attachments, replaced, 'memo.txt'), 'utf8')).toBe(original)
+    await expect.poll(() => pending(page)).toEqual([])
+  } finally { await ctx.close() }
+}, 60_000)
+
 test.skipIf(!ready)('an answer lost on its way back: sent again with its nonce, the hub gives back the same message, one in the chat', async () => {
   const { ctx, page, owner } = await open('outbox-lost')
   try {
@@ -135,7 +334,7 @@ test.skipIf(!ready)('an answer lost on its way back: sent again with its nonce, 
     expect(posts.map((p) => [p.nonce, p.enforce_nonce])).toEqual([[posts[0]!.nonce, true], [posts[0]!.nonce, true]])
     await page.waitForTimeout(1_500)
     expect([posts.length, await onHub(owner, 'zz-lost')]).toEqual([2, ['zz-lost once']])
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
   } finally { await ctx.close() }
 }, 60_000)
 
@@ -166,7 +365,7 @@ test.skipIf(!ready)('sent, its answer lost, and deleted before the retry: the hu
     release()
     expect((await answered).status()).toBe(410)
     await expect.poll(() => sending(page)).toEqual([])
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
     expect(await page.locator('.composer textarea').inputValue()).toBe('')
     await page.waitForTimeout(1_500)
     expect([posts.length, await onHub(owner, 'zz-gone')]).toEqual([2, []])
@@ -196,14 +395,14 @@ test.skipIf(!ready)('a send the hub refuses stays, failed, with its reason: not 
     await failed.getByRole('button', { name: 'Retry' }).click()
     await expect.poll(() => onHub(owner, 'zz-refused')).toEqual(['zz-refused words'])
     await expect.poll(() => failed.count()).toBe(0)
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
     // Delete: refused again, then taken away, from the chat and the list.
     refuse = true
     await write(page, 'zz-refused twice')
     await failed.waitFor()
     await failed.getByRole('button', { name: 'Delete' }).click()
     await expect.poll(() => failed.count()).toBe(0)
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
     expect(await onHub(owner, 'zz-refused twice')).toEqual([])
   } finally { await ctx.close() }
 }, 60_000)
@@ -242,7 +441,7 @@ test.skipIf(!ready)('a send held back as a likely secret is the exception: no fa
     await page.locator('.secret-bar').waitFor()
     await expect.poll(() => page.locator('.composer textarea').inputValue()).toBe('key zz-secret-1 here')
     expect(await page.locator('.messages .message.unsent').count()).toBe(0)
-    expect(await page.evaluate(() => localStorage.getItem('outbox'))).toBeNull()
+    expect(await pending(page)).toEqual([])
   } finally { await ctx.close() }
 }, 60_000)
 
@@ -301,7 +500,7 @@ test.skipIf(!ready)('each message has its own nonce, the same words sent twice t
     await write(page, 'zz-twice same')
     await write(page, 'zz-twice same')
     await expect.poll(() => sending(page)).toEqual(['zz-twice same', 'zz-twice same'])
-    const kept = await page.evaluate(() => (JSON.parse(localStorage.getItem('outbox') ?? '[]') as Array<{ nonce: string }>).map((o) => o.nonce))
+    const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('outbox:send:')).sort().map((k) => JSON.parse(localStorage.getItem(k)!).nonce))
     expect(kept).toHaveLength(2)
     expect(kept[0]).not.toBe(kept[1])
     // After a reload each goes with the nonce it was given when written. Nothing leaves before

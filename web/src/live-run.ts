@@ -21,7 +21,7 @@ const runs = new Map<string, LiveRun>()
 // The run each thread last saw end, so an answer to an older question does not bring it back.
 const ended = new Map<string, string>()
 const listeners = new Map<string, Set<() => void>>()
-const asking = new Set<string>()
+const asking = new Map<string, { gap: boolean }>()
 // A thread nobody here looks at any more is let go a little later (a row that moves remounts).
 const leaving = new Map<string, ReturnType<typeof setTimeout>>()
 const LET_GO_MS = 5000
@@ -56,24 +56,47 @@ function take(threadId: string, view: ThreadLive) {
   tell(threadId)
 }
 
-export function askLive(threadId: string) {
-  if (asking.has(threadId)) return
-  asking.add(threadId)
-  void api.threadLive(threadId).then((view) => take(threadId, view), () => {}).finally(() => asking.delete(threadId))
+export function askLive(threadId: string, gap = false) {
+  const pending = asking.get(threadId)
+  if (pending) {
+    pending.gap ||= gap
+    return
+  }
+  const request = { gap: false }
+  asking.set(threadId, request)
+  void api.threadLive(threadId).then((view) => {
+    if (asking.get(threadId) !== request) return
+    asking.delete(threadId)
+    // More of the stream arrived while the read was in flight. One follow-up
+    // suffices if this snapshot cannot fill the newest missing prefix.
+    const current = runs.get(threadId)
+    if (request.gap && current && (view.run !== current.run || view.seq < current.seq)) {
+      if (watched(threadId)) askLive(threadId)
+      return
+    }
+    take(threadId, view)
+  }, () => {
+    if (asking.get(threadId) === request) asking.delete(threadId)
+  })
 }
 
 // One event: the reasoning from `offset` on, and the tools.
 export function applyLive(threadId: string, d: ThreadLive) {
   if (!watched(threadId)) return
-  if (d.run === null) return take(threadId, d)
+  if (d.run === null) {
+    asking.delete(threadId)
+    return take(threadId, d)
+  }
   const now = runs.get(threadId)
   if (now?.run === d.run && d.seq <= now.seq) return
   ended.delete(threadId)
   const same = now?.run === d.run ? now : null
   const r = d.reasoning
   const held = r && same?.block === r.block ? same.text : ''
-  // It starts past what is held here: an event was missed, so ask for the whole state.
-  if (r && r.offset > held.length) askLive(threadId)
+  // A usable socket update supersedes an earlier HTTP read, even one that
+  // returns an empty snapshot or a different run with a higher sequence.
+  if (r && r.offset > held.length) askLive(threadId, true)
+  else asking.delete(threadId)
   const text = r ? (r.offset > held.length ? held : held.slice(0, r.offset) + r.text) : ''
   runs.set(threadId, { run: d.run, seq: d.seq, block: r?.block ?? null, text, tools: d.tools as LiveTool[] })
   tell(threadId)
@@ -116,6 +139,10 @@ const subscribe = (threadId: string) => {
           if (set.size) return
           runs.delete(threadId)
           ended.delete(threadId)
+          asking.delete(threadId)
+          listeners.delete(threadId)
+          subscribers.delete(threadId)
+          tellers.delete(threadId)
           tellHub()
         }, LET_GO_MS))
       }

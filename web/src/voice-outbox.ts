@@ -20,7 +20,7 @@ import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { store } from './store.ts'
 import { ownsUnsent } from './unsent.ts'
-import { listVoice, loadVoice, saveVoice, sentKey, voiceChannel, voiceKey, type VoiceDraft } from './voiceDraft.ts'
+import { heldKey, listVoice, loadVoice, recoverVoice, saveVoice, sentKey, voiceBox, voiceChannel, voiceKey, type VoiceDraft } from './voiceDraft.ts'
 import { waveformOf } from './waveform.ts'
 
 /** A kept recording and whether it is on its way now. */
@@ -50,10 +50,16 @@ const tell = (key: string, o: VoiceOutcome) => {
 /** The message box's kept recording (`key`: voiceKey), read from the device when the box opens, and every change to it since. */
 export function useVoiceNote(key: string): VoiceNote {
   useEffect(() => {
-    if (notes.get(key)?.sending) return
-    void loadVoice(key).then((draft) => { if (!notes.get(key)?.sending) set(key, { ...NONE, draft }) }, () => {})
+    void loadVoice(key).then((draft) => { if (draft && !notes.has(key)) set(key, { ...NONE, draft }) }, () => {})
+    void recoverVoice(key).then((drafts) => {
+      for (const draft of drafts) set(draft.key, { ...NONE, draft })
+    }, () => store.notice('Could not check this device for interrupted recordings.'))
   }, [key])
-  return useSyncExternalStore(watch, () => notes.get(key) ?? NONE)
+  // Concurrent windows can leave more than one take. Show each in turn.
+  return useSyncExternalStore(watch, () => {
+    for (const [id, note] of notes) if (id === key || id.startsWith(heldKey(key, ''))) return note
+    return NONE
+  })
 }
 /** How each send of a note of this chat ends, pressed for or not. */
 export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) => void) {
@@ -61,8 +67,6 @@ export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) =>
   heard.set(channelId, list.add(listener))
   return () => void list.delete(listener)
 }
-/** A recording made now: its nonce is its own from here on. */
-export const newVoice = (d: Omit<VoiceDraft, 'nonce' | 'wanted' | 'failed' | 'attachment' | 'meta'>): VoiceDraft => ({ ...d, nonce: nonceNow() })
 /** Kept in the box, not sent: one the microphone cut short waits for him to send, save or discard. */
 export async function keepVoice(d: VoiceDraft) {
   set(d.key, { ...NONE, draft: d })
@@ -70,7 +74,9 @@ export async function keepVoice(d: VoiceDraft) {
 }
 export async function discardVoice(key: string) {
   const d = notes.get(key)?.draft
-  await saveVoice(key)
+  // A failed final save may have left only the encoder chunks. Discard
+  // those in the same transaction or a reload would resurrect the note.
+  await saveVoice(key, undefined, undefined, d?.nonce)
   if (d) letGo(d)
   set(key, NONE)
 }
@@ -92,7 +98,7 @@ const pressed = new Set<string>()
 // Notes whose message the hub was seen to have (its live event), before the send's own answer.
 const seen = new Set<string>()
 /** The note is a row in its chat: he sent it through the hub's own send, and it is kept until the hub has it. */
-const isSent = (d: VoiceDraft) => Boolean(d.nonce && d.key === sentKey(d.key.split(':').slice(0, 3).join(':'), d.nonce))
+const isSent = (d: VoiceDraft) => Boolean(d.nonce && d.key === sentKey(voiceBox(d.key), d.nonce))
 /** The note's row says how it stands: on its way, waiting for the hub, or refused and why. */
 const mark = (d: VoiceDraft) => {
   const channelId = voiceChannel(d.key)
@@ -124,7 +130,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
   const nonce = given.nonce ?? nonceNow()
   // Through the hub's own send it is a message now, kept under its own entry; the box's is free again.
   const from = given.key
-  const key = how.via || isSent(given) ? from : sentKey(from, nonce)
+  const key = how.via ? from : sentKey(voiceBox(from), nonce)
   const { failed: _before, ...again } = given
   let d: VoiceDraft = { ...again, key, nonce, wanted: bySelf }
   set(key, { draft: d, sending: true })
@@ -151,12 +157,17 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
           return 'sent'
         }
       }
-      await saveVoice(key, d).then(() => { durable = true }, () => {})
-      // Kept under its own entry: only then does the box let go of its copy.
-      if (from !== key) {
-        if (durable) await saveVoice(from).catch(() => {})
-        set(from, NONE)
+      try {
+        await saveVoice(key, d, from)
+        durable = true
+      } catch {
+        // The recording still belongs to the box. Keep Save audio available.
+        set(key, NONE)
+        set(from, { ...NONE, draft: given })
+        tell(from, { kind: 'unsent', draft: given, durable: false, waiting: false, inChat: false })
+        return 'unsent'
       }
+      if (from !== key) set(from, NONE)
       if (!d.meta) d = { ...d, meta: await analyse(d.blob).catch(() => ({ durationSecs: 0, waveform: '' })) }
       const meta = d.meta!
       // As a typed message: the note shows in the chat at once, sending, played from this device,

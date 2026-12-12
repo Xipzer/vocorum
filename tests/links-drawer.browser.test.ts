@@ -111,6 +111,8 @@ beforeAll(async () => {
   await say(WORKS, 19, '-# ┣ bash pnpm screenshots --width 1440')
   await say(UNANSWERED, 10, `Export format settled. Can ${link(HUB)} drop the CSV option from the checklist?\n${FOOTER}`)
   vi.useRealTimers()
+  // A step from 19 minutes ago is history. Signal that the agent is still active.
+  await made[WORKS]!.sendTyping()
   for (const id of Object.values(ids)) await hub.sessions.recompute(id).catch(() => {})
   const read = await hub.twin.prisma.channel.findMany({ where: { guildId }, select: { id: true, lastMessageId: true } })
   await hub.store.markRead(owner, read.flatMap((c): Array<[string, string]> => (c.lastMessageId ? [[c.id, c.lastMessageId]] : [])))

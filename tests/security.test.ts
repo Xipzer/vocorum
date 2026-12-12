@@ -17,7 +17,8 @@ let owner: TestDevice
 let general: TextChannel
 
 beforeAll(async () => {
-  t = await startTestHub()
+  // A short identify timeout, so the socket that never identifies (M3) is closed quickly.
+  t = await startTestHub({ gatewayIdentifyTimeoutMs: 3_000 })
   const minted = await t.hub.store.addBot('desktop')
   botToken = `${minted.clientId}:${minted.secret}`
   await t.hub.reload()

@@ -12,7 +12,7 @@
 /** Who takes each property by name, under the element it is written on. Keep in step with the
  *  `--x: inherit` lines in the stylesheets. */
 const TAKERS: Record<string, string> = {
-  '--kb-lift': ':scope > .footer, :scope > .jump-dock.bottom',
+  '--kb-lift': ':scope > .chat-foot',
   '--kb-list': ':scope > .chat-history',
   '--kb-spacer': ':scope > .chat-history',
   '--attach-down': '.attach-bar, .emoji-drawer, .emoji-body, .emoji-rail',

@@ -1,7 +1,7 @@
 // What the window is like: one hook for a media query, and the phone layout's breakpoint.
 
 import { useEffect, useState } from 'react'
-import { keyboardLeads } from './keyboard.ts'
+import { FOOT, keyboardLeads, softKeyboardUp } from './keyboard.ts'
 import { onReduceMotion } from './motion.ts'
 
 export const PHONE = '(max-width: 767px)'
@@ -59,6 +59,25 @@ export function dropKeyboard(when: 'change' | 'settled' = 'change') {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || !el.matches(FIELD)) return
   if (!(when === 'change' ? el.closest('.composer, .sidebar') : offScreen(el))) return
+  letGo(el)
+}
+
+// A drag of the chat's list that scrolls it sends the keyboard down, as Discord's on iPhone and iPad
+// (its list's keyboard dismissal is on drag): either way, from the first frame the list scrolls,
+// and the keyboard then goes by itself. A field in the chat's foot (the message box, a field of
+// its + drawer) lets go, and the app's shell takes the keyboard down with its focus. Only an
+// on-screen keyboard is sent away: with a hardware keyboard (a desktop, an iPad's keyboard with
+// at most its shortcut bar) none covers the chat, and the box keeps his typing.
+export function dragKeyboardDown(list: HTMLElement) {
+  const el = document.activeElement
+  if (!(el instanceof HTMLElement) || !el.matches(FIELD) || !softKeyboardUp()) return false
+  const chat = list.parentElement
+  if (!chat || el.closest(FOOT)?.parentElement !== chat) return false
+  letGo(el)
+  return true
+}
+
+function letGo(el: HTMLElement) {
   // The message box in the iPhone app: the box sets off first, the blur two frames later
   // (keyboardLeads), unless the focus has gone elsewhere by then.
   // Asked twice for one change (a panel's own layer, then the app's views): the box is already on

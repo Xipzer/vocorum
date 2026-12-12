@@ -9,7 +9,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, startTestHub, visit } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -112,7 +112,8 @@ beforeAll(async () => {
   await page.goto(origin)
   await page.getByLabel('Pairing code').fill(await hub.store.createPairing('chromium'))
   await page.getByText('Pair this device').click()
-  await page.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).waitFor()
+  // Read and idle, the demo thread waits behind its channel's "N older" (as Discord lists threads).
+  await page.locator('.sidebar .channel.older[aria-label*="#kimaki"]').waitFor()
 }, 90_000)
 
 afterAll(async () => {
@@ -654,7 +655,7 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   await page.locator('.icon-button.muted-bell').waitFor({ state: 'detached' })
   const header = page.locator('.app > .chat > .chat-header')
   const before = (await header.boundingBox())!
-  await page.getByRole('button', { name: 'Members' }).click()
+  await page.getByRole('button', { name: 'Members', exact: true }).click()
   await page.locator('.member-note', { hasText: 'chromium · here' }).waitFor()
   await page.screenshot({ path: path.join(shots, 'members-panel.png') })
   // Discord's member list: a 264px column with no head of its own, under a header that keeps its full width.
@@ -665,7 +666,7 @@ test.skipIf(!ready)('bell and members: mute a thread from the bell; the member l
   expect(head.x + head.width).toBe(list.x + list.width)
   await expect(members.locator('.panel-head').isVisible()).resolves.toBe(false)
   expect((await members.locator('.panel-section').first().boundingBox())!.y).toBeGreaterThan(head.y + head.height)
-  await page.getByRole('button', { name: 'Members' }).click()
+  await page.getByRole('button', { name: 'Members', exact: true }).click()
   await members.waitFor({ state: 'detached' })
   // Pinned is a 422px popout with its own head, as Discord's.
   await page.getByRole('button', { name: 'Pinned messages' }).click()
@@ -1509,7 +1510,8 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
     await box.fill(`/${name}`)
     if (name === 'model') {
       await box.press('Enter') // choose the zero-argument command; focus must survive removal of the composer
-      await screen.getByText('Enter to run').waitFor()
+      // A touch screen: the form shows its Send button, and no hint for a keyboard.
+      await screen.getByRole('button', { name: 'Run command' }).waitFor()
       await screen.keyboard.press('Enter')
     } else {
       await screen.locator('.slash-item').first().click()
@@ -1950,6 +1952,9 @@ test.skipIf(!ready)('list pills: a row below the fold shows a pill 26px tall, 6p
   const p2 = await ctx2.newPage()
   await visit(p2, `${origin}/#/c/${demo.kimaki.id}`)
   await p2.locator('.channel-list').waitFor()
+  // All of #kimaki's threads, so the demo thread's row is below the fold (read and idle threads
+  // otherwise wait behind "N older").
+  await p2.locator('.sidebar .channel.older[aria-label*="#kimaki"]').click()
   await p2.locator('.channel-list').evaluate((el) => { el.scrollTop = 0 })
   await demo.thread.send('zz-unread ping')
   // The pill follows the message's arrival, which a busy machine can hold back past any fixed wait.
@@ -1981,7 +1986,7 @@ test.skipIf(!ready)('pairing link: #pair=CODE opens on Create passkey, signs the
   await expect(p.getByLabel('Pairing code').inputValue()).resolves.toBe(code)
   await expect(p.getByText('Sign in with passkey').count()).resolves.toBe(0)
   await p.getByRole('button', { name: 'Create passkey' }).click()
-  await p.locator('.sidebar .channel', { hasText: 'Fix footer on short turns' }).waitFor()
+  await p.locator('.sidebar .channel.older[aria-label*="#kimaki"]').waitFor()
   await context.close()
 }, 60_000)
 
@@ -2053,7 +2058,7 @@ test.skipIf(!ready)('requests: an agent asks, the bell counts it, the owner appr
 test.skipIf(!ready)('one chat at a time: switching channels with the Services panel open on a thread leaves no stale chat behind', async () => {
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   const rows = page.locator('.sidebar .channel')
-  await rows.filter({ hasText: 'Fix footer on short turns' }).click()
+  await (await listedThread(page, 'Fix footer on short turns', { channel: 'kimaki' })).click()
   await page.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
   await page.locator('.user-panel > .services-button').click()
   await page.locator('.side-panel').first().waitFor()
@@ -2365,16 +2370,65 @@ test.skipIf(!ready)('a catch-up banner excludes arrivals already read and clears
   await history.evaluate(el=>{el.scrollTop=el.scrollHeight});await expect.poll(() => p.locator('.new-divider').count()).toBe(0)
 },45000)
 
-test.skipIf(!ready)('a slow send keeps the draft and uploads until acknowledged; a rejected send preserves new edits',async()=>{
-  const p=page;await visit(p, `${origin}/#/c/${demo.website.id}`);const box=p.locator('.composer textarea');await box.waitFor()
-  let fail:(()=>void)|undefined
-  await p.route(`**/client/channels/${demo.website.id}/messages`,async r=>{if(r.request().method()!=='POST')return r.continue();await new Promise<void>(resolve=>{fail=resolve});await r.fulfill({status:503,body:'Try again'})})
-  const upload=p.locator('.composer input[type=file]');await upload.setInputFiles({name:'example.txt',mimeType:'text/plain',buffer:Buffer.from('Synthetic file')})
-  await box.fill('Still writing');await box.press('Enter');await expect.poll(()=>!!fail).toBe(true)
-  expect(await box.inputValue()).toBe('Still writing');await box.fill('Still writing more');fail!()
-  await p.getByRole('alert').waitFor();expect(await box.inputValue()).toBe('Still writing more');await p.unroute(`**/client/channels/${demo.website.id}/messages`)
-  const sent=p.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith(`/client/channels/${demo.website.id}/messages`));await box.press('Enter');const m=await(await sent).json();expect(m.attachments).toHaveLength(1);await p.locator(`#m-${m.id}`).waitFor();expect(await p.locator(`#m-${m.id}`).count()).toBe(1);await expect.poll(()=>box.inputValue()).toBe('')
-},30000)
+test.skipIf(!ready)('a slow send keeps its text and upload through a retry; neither acknowledgement nor refusal clears newer edits', async () => {
+  const p = page
+  await visit(p, `${origin}/#/c/${demo.website.id}`)
+  const box = p.locator('.composer textarea')
+  await box.waitFor()
+  const path = `/client/channels/${demo.website.id}/messages`
+  const posts: Array<{ content: string; nonce: string; attachmentIds?: string[] }> = []
+  let release: (() => void) | undefined
+  await p.route(`**${path}`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    posts.push(route.request().postDataJSON())
+    if (posts.length === 2) return route.continue()
+    await new Promise<void>((resolve) => { release = resolve })
+    await route.fulfill({ status: posts.length === 1 ? 503 : 400, json: { error: 'Synthetic refusal' } })
+  })
+  try {
+    await p.locator('.composer input[type=file]').setInputFiles({ name: 'example.txt', mimeType: 'text/plain', buffer: Buffer.from('Synthetic file') })
+    await box.fill('Still writing')
+    await box.press('Enter')
+    await expect.poll(() => !!release).toBe(true)
+    const first = posts[0]!
+    expect(first.nonce).toBeTruthy()
+    expect(first.attachmentIds).toHaveLength(1)
+    // At this point the hub has not answered. The outbox owns the first
+    // message and the composer is available for an independent second one.
+    expect(await p.evaluate((nonce) => JSON.parse(localStorage.getItem(`outbox:send:${nonce}`) ?? 'null'), first.nonce))
+      .toMatchObject({ content: 'Still writing', attachments: [{ id: first.attachmentIds![0], filename: 'example.txt' }] })
+    await expect.poll(() => box.inputValue()).toBe('')
+    await box.fill('Still writing more')
+    const sent = p.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(path) && r.ok())
+    release!()
+    release = undefined
+    const message = await (await sent).json()
+    expect(posts).toEqual([first, first])
+    expect(message.content).toBe('Still writing')
+    expect(message.attachments).toMatchObject([{ filename: 'example.txt' }])
+    await p.locator(`#m-${message.id}`).waitFor()
+    await expect.poll(() => p.evaluate((nonce) => localStorage.getItem(`outbox:send:${nonce}`), first.nonce)).toBeNull()
+    expect(await box.inputValue()).toBe('Still writing more')
+
+    // A definitive refusal stays with the attempted message, never the next draft.
+    await box.press('Enter')
+    await expect.poll(() => !!release).toBe(true)
+    expect(posts[2]?.content).toBe('Still writing more')
+    expect(posts[2]?.nonce).not.toBe(first.nonce)
+    expect(posts[2]?.attachmentIds ?? []).toEqual([])
+    await box.fill('Unrelated new draft')
+    release!()
+    const refused = p.locator('.message.unsent', { hasText: 'Still writing more' })
+    await refused.getByText(/Synthetic refusal/).waitFor()
+    expect(await box.inputValue()).toBe('Unrelated new draft')
+    await refused.getByRole('button', { name: 'Delete' }).click()
+    await refused.waitFor({ state: 'detached' })
+    await box.fill('')
+  } finally {
+    release?.()
+    await p.unroute(`**${path}`)
+  }
+}, 30_000)
 
 // As Discord's desktop app (60 fps captures): someone else's reply lands at the tail on its first frame.
 test.skipIf(!ready)('live replies land at the tail at once, with or without reduced motion',async()=>{
@@ -2420,7 +2474,7 @@ test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves the
   })
   expect(line).toEqual({ h: 1, text: 'NEW', flagH: 13, flagEnd: 0, flagMid: 0.5, above: 8, below: 8 })
   await expect.poll(async () => (await hub.store.readState(hub.options.config.ownerUserId))[demo.thread.id]).toBe(String(BigInt(id) - 1n))
-  await expect.poll(() => otherRow.evaluate((e) => e.classList.contains('unread'))).toBe(true)
+  await expect.poll(() => otherRow.evaluateAll((rows) => rows.some((e) => e.classList.contains('unread')))).toBe(true)
   // Still unread while open: reading it again needs leaving or Mark as read.
   await page.waitForTimeout(800)
   expect((await hub.store.readState(hub.options.config.ownerUserId))[demo.thread.id]).toBe(String(BigInt(id) - 1n))
@@ -2433,7 +2487,7 @@ test.skipIf(!ready)('mark unread: from the menu or Alt+click, the line moves the
   await visit(page, `${origin}/#/c/${demo.kimaki.id}`)
   await page.getByPlaceholder('Message #kimaki').waitFor()
   await visit(page, `${origin}/#/c/${demo.thread.id}`)
-  await expect.poll(() => otherRow.evaluate((e) => e.classList.contains('unread'))).toBe(false)
+  await expect.poll(() => otherRow.evaluateAll((rows) => rows.some((e) => e.classList.contains('unread')))).toBe(false)
   await other.close()
 }, 90_000)
 
@@ -2508,7 +2562,7 @@ test.skipIf(!ready)('scheduled messages: schedule from the + menu, the channel s
 test.skipIf(!ready)('members: a machine in the member list opens its profile card, without Message', async () => {
   const p = await page.context().newPage()
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   const row = p.locator('button.member', { hasText: 'Workstation' }).first()
   await row.click()
   // Discord's popout: 300 wide, left of the list, top level with the row; the machine where roles go.
@@ -2653,9 +2707,9 @@ test.skipIf(!ready)('a friend (no manage rights): Devices opens, panels close, c
   await p.getByRole('button', { name: 'Devices', exact: true }).click({ timeout: 5000 })
   await p.getByRole('heading', { name: 'Devices' }).waitFor({ timeout: 5000 })
   await p.keyboard.press('Escape')
-  await p.getByRole('button', { name: 'Members' }).click({ timeout: 5000 })
+  await p.getByRole('button', { name: 'Members', exact: true }).click({ timeout: 5000 })
   await p.locator('.side-panel').waitFor()
-  await p.getByRole('button', { name: 'Members' }).click({ timeout: 5000 })
+  await p.getByRole('button', { name: 'Members', exact: true }).click({ timeout: 5000 })
   await p.locator('.side-panel').waitFor({ state: 'detached', timeout: 5000 })
   await p.locator('.chat-header button[aria-label="More"]').click()
   await p.locator('.sheet-item', { hasText: 'Edit channel' }).click()

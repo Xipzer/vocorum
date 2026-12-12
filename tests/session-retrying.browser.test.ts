@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { listedThread } from './helpers.ts'
 
 let f: Fold
 let retrying: ThreadChannel
@@ -60,6 +61,9 @@ async function open(feature: boolean, theme: 'vocorum' | 'dark' = 'vocorum') {
     })
   })
   await f.go(p, '#/overview')
+  // Failed threads are behind their channel's "N older" (LIST-009: only working, waiting or unread
+  // ones are listed; the older row is marked failed). Unfolded, their own rows say how each failed.
+  await listedThread(p, 'Nightly import', { channel: 'kimaki' })
   return p
 }
 const row = (p: Page, name: string) => p.locator('.sidebar .channel', { hasText: name })

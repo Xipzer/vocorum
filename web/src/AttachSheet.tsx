@@ -11,21 +11,25 @@
 // through file inputs: what they give is a file, attached as any other.
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { longPress } from './gesture.ts'
-import { Sheet } from './Sheet.tsx'
+import { swallowRelease } from './Sheet.tsx'
 import { Icon, Tick, type IconName } from './icons.tsx'
 import { THUMB, type Photo, type PhotoAccess, type PhotoLibrary } from './photos.ts'
 import { keyboardOverlay, keyboardStandIn } from './keyboard.ts'
 import { haptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
-import { handling, listen } from './perf.ts'
+import { handling, listen, mark } from './perf.ts'
 import { settleAtOnce } from './motion.ts'
 
 export type AttachAction = { key: string; label: string; icon: IconName; run: () => void }
 
 const PAGE = 60
 const length = (secs: number) => `${Math.floor(secs / 60)}:${String(Math.floor(secs) % 60).padStart(2, '0')}`
+// The library's first page as last listed, and the access it was listed with, kept while the page
+// lives: the grid opens with it, as Discord's does, and is listed again behind it. Listed afresh on
+// each opening, it opened on the camera alone for 300 to 430 ms every time (his recording, item 69).
+let kept: { library: PhotoLibrary; access: PhotoAccess; photos: Photo[] } | null = null
+const same = (a: Photo[], b: Photo[]) => a.length === b.length && a.every((p, i) => p.id === b[i]!.id && p.created === b[i]!.created)
 const taken = (p: Photo) => (p.created ? new Date(p.created).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '')
 
 export function AttachSheet({
@@ -37,7 +41,7 @@ export function AttachSheet({
   actions,
   picked,
   onToggle,
-  onEdit,
+  onPreview,
   onPicked,
   onFiles,
   onClose,
@@ -56,8 +60,8 @@ export function AttachSheet({
   /** The library's photos that are in the message. */
   picked: ReadonlySet<string>
   onToggle: (photo: Photo) => void
-  /** Edit Image from a held photo's sheet: it goes into the message and opens in the editor. */
-  onEdit?: (photo: Photo) => void
+  /** A hold opens the same preview as the thumbnail in the draft. */
+  onPreview: (photo: Photo, from: DOMRect) => void
   /** Chosen in iOS's own picker: added as photos from the library, ticked in the grid or not. */
   onPicked: (photos: Photo[]) => void
   onFiles: (files: FileList) => void
@@ -69,7 +73,6 @@ export function AttachSheet({
   // A drawer that can be drawn up to full height: the photo grid's, or the content's.
   const tall = Boolean(library) || Boolean(content)
   // A photo held: it pops up over everything, from its tile, as Discord's grid does; a tap puts it back.
-  const [peek, setPeek] = useState<{ photo: Photo; from: DOMRect } | null>(null)
   // The wait is the app's one long press (gesture.ts): a second finger or a move ends it, as everywhere.
   const hold = useRef<{ off: () => void; x: number; y: number; fired: boolean } | null>(null)
   const holdPhoto = (p: Photo) => ({
@@ -81,7 +84,9 @@ export function AttachSheet({
       hold.current = mine
       mine.off = longPress(() => {
         mine.fired = true
-        setPeek({ photo: p, from: tile.getBoundingClientRect() })
+        // The release can click a preview action now under the finger.
+        swallowRelease()
+        onPreview(p, tile.getBoundingClientRect())
       }, { ms: 450, when: () => hold.current === mine && !drag.current?.on, lost: () => { if (hold.current === mine) hold.current = null } })
     },
     onPointerMove: (e: React.PointerEvent) => {
@@ -99,9 +104,11 @@ export function AttachSheet({
   })
   const camera = useRef<HTMLInputElement>(null)
   const system = useRef<HTMLInputElement>(null)
-  const [access, setAccess] = useState<PhotoAccess | null>(null)
-  const [photos, setPhotos] = useState<Photo[]>([])
-  const [more, setMore] = useState(false)
+  const ours = kept?.library === library ? kept : null
+  const [access, setAccess] = useState<PhotoAccess | null>(ours?.access ?? null)
+  const granted = useRef<PhotoAccess>('granted')
+  const [photos, setPhotos] = useState<Photo[]>(ours?.photos ?? [])
+  const [more, setMore] = useState((ours?.photos.length ?? 0) >= PAGE)
   // The latest listing wins: an older page that arrives after a fresh start is dropped.
   const listing = useRef(0)
   const loading = useRef(false)
@@ -113,8 +120,11 @@ export function AttachSheet({
     try {
       const first = await library.recent({ limit: PAGE })
       if (mine !== listing.current) return
-      setPhotos(first)
+      // The same page as shown is left as it is: nothing is drawn again. Otherwise the tiles shown
+      // are kept (by their photo) and the new ones join them.
+      setPhotos((shown) => (same(shown.slice(0, first.length), first) ? shown : first))
       setMore(first.length >= PAGE)
+      kept = { library, access: granted.current, photos: first }
     } catch {
       if (mine === listing.current) setMore(false)
     } finally {
@@ -139,8 +149,12 @@ export function AttachSheet({
   }
   const allowed = (a: PhotoAccess) => {
     setAccess(a)
+    granted.current = a
     if (a === 'granted' || a === 'limited') void list()
-    else setPhotos([])
+    else {
+      setPhotos([])
+      if (library) kept = { library, access: a, photos: [] }
+    }
   }
   // Listed as the sheet opens and again when the app comes back to the front: the library says
   // nothing when it changes. The system's prompt is shown on first use, where the photos are
@@ -176,6 +190,8 @@ export function AttachSheet({
   // Lifting, it starts below the screen with no room and rises from there; going, it goes back
   // there. Both are a transition of its room, so a turn taken halfway carries on from where it is.
   const [placed, setPlaced] = useState(phase !== 'lift')
+  useLayoutEffect(() => mark('drawer-open', { shown: true }), [])
+  useLayoutEffect(() => { if (phase !== 'leaving' && phase !== 'yielding') return () => mark('drawer-close', { shown: true }) }, [phase])
   useLayoutEffect(() => {
     if (placed) return
     panel.current?.getBoundingClientRect()
@@ -226,11 +242,14 @@ export function AttachSheet({
   }, [tall, height])
   useLayoutEffect(() => {
     if (!over || !panel.current) return
-    // Its half height: what the box stands over, whatever height the drawer is drawn up to.
-    keyboardStandIn(panel.current.offsetHeight - (tall ? limit : 0))
-    return () => keyboardStandIn(0)
+    // Its half height: what the box stands over, whatever height the drawer is drawn up to. Less
+    // the room above its half as just measured (above), not the render's `limit`: on the first
+    // render that is still 0, and the box was lifted to the full height, put down and lifted again.
+    const drawer = panel.current
+    keyboardStandIn(drawer.offsetHeight - (tall ? top.current : 0), drawer)
+    return () => keyboardStandIn(0, drawer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [over, tall, height, limit])
+  }, [over, tall, height])
   // How far down from its full height the drawer stands (`limit` at half, more on its way out),
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.
@@ -304,9 +323,12 @@ export function AttachSheet({
   useEffect(() => {
     const el = panel.current
     if (!el) return
+    // A drag ended other than by its finger lifting (the system took the touch, or a second finger
+    // landed) settles at the nearer of its heights. Dropped where it was, it stayed there, over the box.
+    const cancel = () => { if (drag.current?.on) { const end = Math.max(0, at.current) > fullAt() / 2 ? fullAt() : 0; setHeld(false); at.current = end; show(end); setPos(end) } drag.current = null }
     const start = (e: TouchEvent) => {
       const f = e.touches[0]
-      if (e.touches.length !== 1 || !f) return void (drag.current = null)
+      if (e.touches.length !== 1 || !f) return cancel()
       begin(f.clientY, f.clientX, e.timeStamp)
     }
     const move = (e: TouchEvent) => {
@@ -330,7 +352,6 @@ export function AttachSheet({
       e.preventDefault()
       follow(f.clientY, e.timeStamp)
     }
-    const cancel = () => { if (drag.current?.on) { const end = Math.max(0, at.current) > fullAt() / 2 ? fullAt() : 0; setHeld(false); at.current = end; show(end); setPos(end) } drag.current = null }
     const offStart = listen(el, 'touchstart', start, { passive: true })
     const offMove = listen(el, 'touchmove', move, { passive: false })
     const offLetGo = listen(el, 'touchend', letGo)
@@ -439,16 +460,6 @@ export function AttachSheet({
         ))}
       </div>
       </>}
-      {peek && library && createPortal(<Sheet spec={{
-        tablet: true,
-        title: peek.photo.name || (peek.photo.kind === 'video' ? 'Video' : 'Photo'),
-        // As Discord's: the picture large, Edit Image, and the one way on, Add file (or out again).
-        preview: <img className="attach-held" src={library.thumb(peek.photo.id, 512)} alt="" draggable={false} style={{ aspectRatio: peek.photo.width && peek.photo.height ? `${peek.photo.width} / ${peek.photo.height}` : undefined }} />,
-        groups: [peek.photo.kind === 'image' && library.edit && onEdit ? [{ label: 'Edit Image', icon: 'crop' as const, chevron: true, run: () => onEdit(peek.photo) }] : []],
-        wide: picked.has(peek.photo.id)
-          ? { label: 'Remove file', icon: 'trash', red: true, run: () => onToggle(peek.photo) }
-          : { label: 'Add file', icon: 'image', green: true, run: () => onToggle(peek.photo) },
-      }} onClose={() => setPeek(null)} />, document.body)}
     </div>
   )
 }

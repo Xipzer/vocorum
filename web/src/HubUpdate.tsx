@@ -212,9 +212,14 @@ export function HubUpdateGroup() {
       {(error || failed) && <p className="settings-feedback bad" role="alert">{error ?? `The last update didn't install, so the hub went back to the version it had. ${failed}`}</p>}
       {(releases.length > 0 || running) && <p className="settings-note">{reachNote(update)}</p>}
       {releases.length > 0 && <ChangeList days={changeDays(releases)} />}
-      <Item label="Update automatically" note="The hub installs new versions by itself when no agent is working. Off: it tells you, and you choose when.">
+      <Item label="Update automatically" note="The hub installs new versions by itself. Off: it tells you, and you choose when.">
         <Switch label="Update the hub automatically" checked={update.mode === 'auto'} disabled={update.mode === 'off'} onChange={(on) => void api.hubUpdateMode(on ? 'auto' : 'notify').then(set, (e) => setError(message(e)))} />
       </Item>
+      {update.mode === 'auto' && (
+        <Item label="Wait until no agent is working" note="Off: a new version is installed as soon as it is ready. The app reconnects for a few seconds and agents carry on.">
+          <Switch label="Wait until no agent is working before updating" checked={!update.whileBusy} onChange={(wait) => void api.hubUpdateWhileBusy(!wait).then(set, (e) => setError(message(e)))} />
+        </Item>
+      )}
       {update.mode === 'off' && <p className="settings-note">Update checks are off for this hub. Whoever set it up turned them off; they can turn them back on.</p>}
     </Group>
   )

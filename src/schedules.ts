@@ -234,8 +234,17 @@ export class Schedules {
   private async fire(s: Schedule): Promise<string> {
     const viewer: Viewer = { userId: s.user_id, device: { id: 'schedule', name: 'schedule', userId: s.user_id, kind: 'web', createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
     if (s.kind === 'message') {
-      const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, ...(s.delivery && { delivery: s.delivery }) })
-      return `posted ${message.id}`
+      // One message per occurrence. Its send carries an id made of the schedule and the time it
+      // was due, so the same due time run again (the hub stopped after posting and before the
+      // schedule moved on) posts nothing new.
+      const nonce = crypto.createHash('sha256').update(`${s.id}\0${s.next_at}`).digest('base64url').slice(0, 25)
+      try {
+        const message = await this.hub.api.postMessage(viewer, s.channel_id, { content: s.content, flags: s.flags, nonce, enforce_nonce: true, ...(s.delivery && { delivery: s.delivery }) })
+        return `posted ${message.id}`
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 410) return 'posted, and deleted since'
+        throw error
+      }
     }
     // A reminder: only about something the person can still see.
     if (!(await this.hub.access.can(s.user_id, s.channel_id, 0n))) throw new Error('The channel is no longer visible')

@@ -31,7 +31,6 @@ struct Inner {
   outbox: Option<mpsc::UnboundedSender<String>>,
   connected: bool,
   task: Option<tauri::async_runtime::JoinHandle<()>>,
-  notify: bool,
   pieces: bool,
   piece_id: u64,
 }
@@ -49,12 +48,13 @@ impl Events {
     inner.page = Some(channel);
   }
 
-  pub async fn unsubscribe(&self) {
-    self.0.lock().await.page = None;
+  /// Whether the hub's stream is up now.
+  pub async fn connected(&self) -> bool {
+    self.0.lock().await.connected
   }
 
-  pub async fn set_notify(&self, on: bool) {
-    self.0.lock().await.notify = on;
+  pub async fn unsubscribe(&self) {
+    self.0.lock().await.page = None;
   }
 
   // Where the page is and whether it is in view; the hub uses it for presence and to hold alerts.
@@ -93,13 +93,11 @@ impl Events {
     self.stop().await;
     let events = self.clone();
     let task = tauri::async_runtime::spawn(async move { events.run(app, hub).await });
-    let mut inner = self.0.lock().await;
-    inner.notify = true;
-    inner.task = Some(task);
+    self.0.lock().await.task = Some(task);
   }
 
   async fn run(&self, app: AppHandle, hub: Arc<Hub>) {
-    let mut delay = Duration::from_millis(500);
+    let mut delay = FIRST_RETRY;
     loop {
       // A hub that refuses this device (revoked, or its key is unknown) keeps refusing:
       // ask again every ten minutes, not every few seconds.
@@ -111,20 +109,23 @@ impl Events {
           Err(error.message())
         }
       };
-      match ended {
-        Ok(()) => delay = Duration::from_millis(500),
-        Err(error) => eprintln!("[vocorum] event socket: {error}"),
+      if let Err(error) = &ended {
+        eprintln!("[vocorum] event socket: {error}");
       }
-      {
+      // Whether the hub had greeted this connection (HELLO): read before the state is cleared.
+      let connected = {
         let mut inner = self.0.lock().await;
+        let was = inner.connected;
         inner.connected = false;
         inner.outbox = None;
         if let Some(page) = &inner.page {
           let _ = page.send(json!({ "t": "CLOSED", "d": {} }));
         }
-      }
-      tokio::time::sleep(if refused { Duration::from_secs(600) } else { delay }).await;
-      delay = (delay * 2).min(Duration::from_secs(15));
+        was
+      };
+      let (wait, next) = retry(delay, connected || ended.is_ok());
+      tokio::time::sleep(if refused { Duration::from_secs(600) } else { wait }).await;
+      delay = next;
     }
   }
 
@@ -192,11 +193,15 @@ impl Events {
       inner.connected = true;
       send_focus(&inner);
     }
-    if kind == "UI_BUNDLE" {
+    if kind == "UI_BUNDLE" || kind == "HELLO" {
       crate::bundles::check_now(app.clone());
     }
+    // What happened to the shell while the hub could not be reached is told now (reports.rs).
+    if kind == "HELLO" {
+      crate::reports::flush_soon(app.clone());
+    }
     if kind == "NOTIFY" {
-      if inner.notify {
+      if alerts(&app.state::<crate::State>().dir) {
         notify(app, frame.get("d").cloned().unwrap_or(Value::Null));
       }
       return;
@@ -223,6 +228,46 @@ impl Events {
       }
     }
   }
+}
+
+// "Notifications off for this device" is this device's own choice and is kept with it: a marker file
+// beside the hub record (as "Update automatically" is, updates.rs), there while alerts are off, so a
+// device that never chose has them on. It was a flag in memory that every start of the event stream set
+// back to on (each launch, each pairing, each change of network or return to the front), so alerts
+// turned off came back by themselves. The file is the one copy: each alert asks it.
+fn alerts_off(dir: &std::path::Path) -> std::path::PathBuf {
+  dir.join("alerts-off")
+}
+
+/// Whether this device shows the hub's alerts.
+pub fn alerts(dir: &std::path::Path) -> bool {
+  !alerts_off(dir).exists()
+}
+
+/// Keeps the choice. An error means it was not kept, and alerts are as they were.
+pub fn set_alerts(dir: &std::path::Path, on: bool) -> Result<(), String> {
+  let file = alerts_off(dir);
+  if !on {
+    std::fs::write(&file, b"").map_err(|e| e.to_string())
+  } else if file.exists() {
+    std::fs::remove_file(&file).map_err(|e| e.to_string())
+  } else {
+    Ok(())
+  }
+}
+
+const FIRST_RETRY: Duration = Duration::from_millis(500);
+const SLOWEST_RETRY: Duration = Duration::from_secs(15);
+
+/// How long to wait before the next try, and the wait to use after that one fails. Waits double up
+/// to 15 s while the hub cannot be reached. A connection that was made starts over at the shortest
+/// wait however it ended: the wait used to start over only after a clean close, so each hub restart
+/// that cut the connection left the next reconnect slower (15 to 45 s from the second restart on,
+/// 12 Dec). A change of network or a return to the front does not wait at all: State::refresh starts
+/// the stream again.
+fn retry(delay: Duration, connected: bool) -> (Duration, Duration) {
+  let wait = if connected { FIRST_RETRY } else { delay };
+  (wait, (wait * 2).min(SLOWEST_RETRY))
 }
 
 // For measuring only (Mac performance's A/B slots): when the file `frame-log` exists in the app's
@@ -360,8 +405,56 @@ mod toast {
 
 #[cfg(test)]
 mod tests {
-  use super::{pieces, PIECES_FROM};
+  use super::{alerts, pieces, retry, set_alerts, Events, FIRST_RETRY, PIECES_FROM, SLOWEST_RETRY};
   use serde_json::json;
+  use std::time::Duration;
+
+  #[test]
+  fn alerts_turned_off_stay_off_and_a_device_that_never_chose_has_them_on() {
+    let dir = std::env::temp_dir().join(format!("vocorum-alerts-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Never chosen: on.
+    assert!(alerts(&dir));
+    // Turned off: off, and nothing in memory holds another answer. A start of the event stream (a
+    // launch, a pairing, a change of network) has a new Events at most, and cannot turn them on.
+    set_alerts(&dir, false).unwrap();
+    assert!(!alerts(&dir));
+    let _restarted = Events::default();
+    assert!(!alerts(&dir));
+    // Off twice is off; on again is on, and on twice is on.
+    set_alerts(&dir, false).unwrap();
+    assert!(!alerts(&dir));
+    set_alerts(&dir, true).unwrap();
+    assert!(alerts(&dir));
+    set_alerts(&dir, true).unwrap();
+    assert!(alerts(&dir));
+    // A choice that cannot be kept is an error, not a silent "done".
+    assert!(set_alerts(&dir.join("missing"), false).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+  }
+
+  #[test]
+  fn a_connection_that_was_made_starts_the_waits_over_however_it_ended() {
+    // The hub cannot be reached: 0.5, 1, 2, 4, 8, 15, 15 s.
+    let mut delay = FIRST_RETRY;
+    let mut waits = Vec::new();
+    for _ in 0..7 {
+      let (wait, next) = retry(delay, false);
+      waits.push(wait.as_millis());
+      delay = next;
+    }
+    assert_eq!(waits, [500, 1000, 2000, 4000, 8000, 15000, 15000]);
+    // It connects, and the hub restarts under it (the connection is cut, not closed): the next try
+    // comes after the shortest wait, and so after every later restart.
+    for _ in 0..3 {
+      let (wait, next) = retry(delay, true);
+      assert_eq!(wait, FIRST_RETRY);
+      assert_eq!(next, Duration::from_secs(1));
+      delay = next;
+    }
+    assert!(retry(SLOWEST_RETRY, false).1 == SLOWEST_RETRY);
+  }
 
   #[test]
   fn a_large_frame_is_cut_into_pieces_that_each_go_by_the_first_path_and_join_back() {

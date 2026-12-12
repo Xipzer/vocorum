@@ -96,7 +96,7 @@
   --needs-bar: #ea9800;
   --mentioned-bg: rgb(240 177 50 / 0.1);
   --mentioned-bar: #f0b132;
-  --highlight-bg: rgb(var(--accent-rgb) / 0.29);
+  --highlight-bg: rgb(var(--accent-rgb) / 0.161);
   --new-line: #d22d39;
   --pill-bg: #2c2d32;
   --pill-line: #414248;

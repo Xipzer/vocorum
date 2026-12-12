@@ -9,7 +9,7 @@ import { developerMode, setDeveloperMode } from './developer.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LoadingMark } from './components.tsx'
 import { createPortal } from 'react-dom'
-import { api, signedIn, type Channel, type DeviceInfo, type HubState, type NotifyLevel, type User } from './api.ts'
+import { api, signedIn, type Channel, type DeviceInfo, type FeltMark, type HubState, type NotifyLevel, type User } from './api.ts'
 import { applyGradient, applyTheme, gradients, sameAsDevice, savedGradient, savedTheme, setSameAsDevice, themes, type Theme, type ThemeInfo } from './themes.ts'
 import { removeWallpaper, savedWallpaperDim, setWallpaper, setWallpaperDim, useWallpaper, WALLPAPER_DIMS } from './chat-wallpaper.ts'
 import { ACCENT_PRESETS, ACCENT_SWATCHES, accentHex, chosenAccent, saveAccent, savedAccent } from './accent.ts'
@@ -26,6 +26,7 @@ import { appInfo, native } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { signOut } from './signout.ts'
 import { store, THREAD_TYPES, useStore } from './store.ts'
+import { whenHubAnswers } from './hub-away.ts'
 import { clock, leave, motion, plain, topicText } from './text.ts'
 import { LIFECYCLE_NOTE, LIFECYCLE_TEXT, wasTitle } from './thread-names.ts'
 import { ago, ColourChoice, Confirm, currentGuild, Feedback, Group, hex, ImagePicker, Item, message, mutedText, Page, Pending, Radios, Slider, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
@@ -1009,7 +1010,62 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
         <Feedback text={feedback.text} />
       </Group>
       {!server && <LinkPreviews state={state} />}
+      {!server && <UseRecording state={state} />}
+      {!server && recordsUse(state) && state.telemetry === true && <FeltWrong />}
     </Page>
+  )
+}
+
+// Who is shown the recording switch: the hub's owner, on a hub that can record.
+const recordsUse = (state: HubState) => state.hub_owner === true && state.features?.includes('telemetry') === true
+
+// Recording how the hub's owner uses the app (docs/telemetry.md): his switch, off until he turns it
+// on, and erasing what his hub kept. The switch shows the store's value, which follows the hub's
+// TELEMETRY event, so a change made on another of his devices shows here at once; the hub's answer
+// to his own change goes the same way, in case the event is late.
+function UseRecording({ state }: { state: HubState }) {
+  const feedback = useFeedback()
+  const [erasing, setErasing] = useState(false)
+  if (!recordsUse(state)) return null
+  return (
+    <Group title="How you use the app">
+      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
+        <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
+      </Item>
+      {erasing ? (
+        <Confirm text="Erase everything recorded so far? This can’t be undone." action="Erase" onCancel={() => setErasing(false)} onConfirm={() => void feedback.run(async () => {
+          await api.eraseTelemetry()
+          setErasing(false)
+        }, 'What was recorded is erased.')} />
+      ) : (
+        <Item label="Erase what was recorded" note="Removes everything recorded so far from your hub.">
+          <button className="button small soft-danger" onClick={() => setErasing(true)}>
+            Erase
+          </button>
+        </Item>
+      )}
+      <Feedback text={feedback.text} />
+    </Group>
+  )
+}
+
+// His "felt wrong" marks (a shake of his phone, telemetry.ts), the latest first, each with how the
+// gestures of the seconds before it felt: from the touch to the first change, and the frames lost.
+// Read once as the page opens; kinds and numbers only, as the hub keeps them.
+function FeltWrong() {
+  const [marks, setMarks] = useState<FeltMark[] | null>(null)
+  useEffect(() => {
+    let live = true
+    api.feltMarks().then((answer) => live && setMarks(answer.marks), () => live && setMarks([]))
+    return () => void (live = false)
+  }, [])
+  if (!marks?.length) return null
+  return (
+    <Group title="Felt wrong" note="Each time you shake your phone to say something felt wrong: the gestures of the ten seconds before.">
+      {marks.map((mark) => (
+        <Item key={`${mark.device}-${mark.at}`} stack label={`${clock(new Date(mark.at).toISOString())} · ${mark.name ?? 'a device'} · ${mark.app}${mark.ui ? ` · screens ${mark.ui.slice(0, 7)}` : ''}`} note={mark.events.length ? mark.events.map((e, i) => <div key={i}>{`${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`}</div>) : 'No gesture in the ten seconds before.'} />
+      ))}
+    </Group>
   )
 }
 
@@ -1320,7 +1376,8 @@ export function Settings({ initial, onClose }: { initial?: string; onClose: () =
   const section = picked ?? (phone ? null : 'account')
   const guild = currentGuild(state)
   const user: NavGroup[] = [
-    { heading: 'User Settings', items: USER_SECTIONS },
+    // The owner's Privacy also holds his recording switch: only his search knows its words.
+    { heading: 'User Settings', items: recordsUse(state) ? USER_SECTIONS.map((i) => (i.id === 'privacy' ? { ...i, keywords: `${i.keywords} record how i use the app recording erase what was recorded` } : i)) : USER_SECTIONS },
     // Updates: this app's on desktop, the hub's own for its owner.
     { heading: 'App Settings', items: APP_SECTIONS.filter((i) => i.id !== 'updates' || desktopUpdates || state.hub_owner === true) },
     ...(signedIn.local ? [] : [{ items: [{ id: 'signout', label: 'Log Out', icon: 'signout' as const, red: true, run: askLogOut }] }]),
@@ -1524,7 +1581,7 @@ function ArchivePage({ channel }: { channel: Channel }) {
     <Page title="Archive">
       <Group title="This thread" note="Archived threads leave the channel list and come back when someone posts.">
         <Item label={archived ? 'Archived' : 'Active'}>
-          <button className="button medium" onClick={() => void feedback.run(() => api.patchThread(channel.id, { archived: !archived }).then((c) => store.apply('THREAD_UPDATE', c)))}>
+          <button className="button medium" onClick={() => void feedback.run(() => whenHubAnswers(() => api.patchThread(channel.id, { archived: !archived }), archived ? 'The thread was not unarchived.' : 'The thread was not archived.').then((c) => store.apply('THREAD_UPDATE', c)))}>
             {archived ? 'Unarchive' : 'Archive now'}
           </button>
         </Item>
@@ -1638,7 +1695,8 @@ export function SettingsHost() {
   const [open, setOpen] = useState<{ kind: 'user'; section?: string; n: number } | { kind: 'channel'; id: string; section?: string; n: number } | null>(null)
   useEffect(() => {
     sessionActions.settings = (section) => setOpen({ kind: 'user', section, n: Date.now() })
-    sessionActions.channelSettings = (id) => setOpen({ kind: 'channel', id, n: Date.now() })
+    // At one of its sections too (a channel start's Add members or roles opens its Permissions).
+    sessionActions.channelSettings = (id: string, section?: string) => setOpen({ kind: 'channel', id, section, n: Date.now() })
     return () => {
       delete sessionActions.settings
       delete sessionActions.channelSettings
@@ -1647,5 +1705,5 @@ export function SettingsHost() {
   if (!open) return null
   // Only this layer: a closing fade that ends after another layer opened leaves that one alone.
   const close = () => setOpen((now) => (now?.n === open.n ? null : now))
-  return open.kind === 'user' ? <Settings key={open.n} initial={open.section} onClose={close} /> : <ChannelSettings key={open.n} channelId={open.id} onClose={close} />
+  return open.kind === 'user' ? <Settings key={open.n} initial={open.section} onClose={close} /> : <ChannelSettings key={open.n} channelId={open.id} initial={open.section} onClose={close} />
 }

@@ -434,7 +434,10 @@ button:is(.model-name, .model-effort):focus-visible { z-index: 1; outline: 2px s
 .model-conclusion > .model-conclusion-mark { flex: none; color: var(--ok); }
 .model-conclusion > .model-conclusion-tail { color: var(--text-muted); font: 400 14px/20px var(--font); }
 .model-conclusion .model-badge { font-size: 13px; line-height: 18px; }
-.model-conclusion .model-name, .model-conclusion .model-effort { white-space: nowrap; max-width: none; }
+/* A name longer than the line ends in an ellipsis inside the chip, and the effort beside it stays whole.
+   The name is clipped across only: its 44pt target for a finger stands taller than the chip. */
+.model-conclusion .model-name { white-space: nowrap; max-width: none; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+.model-conclusion .model-effort { white-space: nowrap; max-width: none; flex-shrink: 0; }
 
 /* Discord parity, from a side-by-side comparison: */
 .md-gap {

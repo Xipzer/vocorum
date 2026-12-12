@@ -207,18 +207,22 @@ function maskAssigned(text: string) {
 const BASE64_RUN = /(?:data:[\w.+-]+\/[\w.+-]+(?:;[\w.+-]+=[\w.+-]+)*;base64,)?[A-Za-z0-9+/]{1024,}={0,2}/g
 export const encodedRuns = (text: string) => [...text.matchAll(BASE64_RUN)].filter((m) => m[0].startsWith('data:') || /[+/]/.test(m[0]))
 
-function mask(text: string) {
-  if (text.length < 1024) return maskPlain(text)
+// Where a key block stood in the text, from its first character to past its last. `blocks`,
+// when given, is told of each one.
+type Span = [start: number, end: number]
+function mask(text: string, blocks?: Span[]) {
+  if (text.length < 1024) return maskPlain(text, 0, blocks)
   let out = '', from = 0
   for (const run of encodedRuns(text)) {
-    out += maskPlain(text.slice(from, run.index)) + run[0]
+    out += maskPlain(text.slice(from, run.index), from, blocks) + run[0]
     from = run.index + run[0].length
   }
-  return from ? out + maskPlain(text.slice(from)) : maskPlain(text)
+  return from ? out + maskPlain(text.slice(from), from, blocks) : maskPlain(text, 0, blocks)
 }
 
-function maskPlain(text: string) {
-  let safe = text.replace(PEM, REDACTED)
+// `at` is where this part starts in the whole text.
+function maskPlain(text: string, at = 0, blocks?: Span[]) {
+  let safe = text.replace(PEM, (block, _label, index: number) => { blocks?.push([at + index, at + index + block.length]); return REDACTED })
   // The scanner's key and token shapes. Its NAME=value rule is for its rotate list; here the rule above decides.
   for (const [kind, regex] of Object.entries(SECRET_PATTERNS)) if (kind !== 'env_secret') safe = safe.replace(regex, REDACTED)
   safe = safe.replace(AUTHORIZATION, (all, lead: string, value: string) => (secretLike(value, WEAK, false) ? lead + REDACTED : all))
@@ -228,6 +232,44 @@ function maskPlain(text: string) {
 
 // The same masking for a line of text kept elsewhere (agent-queues.ts).
 export const maskSecrets = (text: string) => mask(text)
+
+// --- A text that grows a piece at a time (a live run's reasoning), masked as it grows and not
+// from its start each time. Of the rules above only a key block reads past the end of a line:
+// it hides everything up to its end line, or to the end of the text while that has not come.
+// Every other rule reads inside one line, and encoded data stands on one line. So the text can
+// be cut at the start of any line that is in no key block: the two parts masked apart are the
+// whole masked, whatever is written after. What is before the last such cut is `kept` and never
+// read again; what is after it (the line being written, or a key block from its first line on)
+// is `open` and is masked whole with every piece.
+// A line is never cut: what stands at its start decides whether its last word is shown (an env
+// line's value, a seed phrase and a quoted value run to the end of the line), and a key shape
+// has no longest length. tests/live-runs-masking compares every step with the whole masked.
+export class MaskedText {
+  static readonly empty = new MaskedText('', '', '', '')
+  private constructor(private readonly kept: string, private readonly keptShown: string, private readonly open: string, private readonly openShown: string) {}
+  get length() { return this.kept.length + this.open.length }
+  get shown() { return this.keptShown + this.openShown }
+
+  // The text with `text` in place of what it holds from `offset` on. `from` is where what is
+  // shown first differs from what was shown before, and `rest` is what is shown from there on.
+  write(offset: number, text: string): { text: MaskedText; from: number; rest: string } {
+    // A change before the cut (the writer sends again what is already here): only then is the
+    // text read from its start.
+    const base = offset < this.kept.length ? new MaskedText('', '', this.kept + this.open, this.shown) : this
+    const open = base.open.slice(0, offset - base.kept.length) + text
+    const blocks: Span[] = []
+    const shown = mask(open, blocks)
+    let same = 0
+    while (same < shown.length && shown.charCodeAt(same) === base.openShown.charCodeAt(same)) same++
+    // The last line start that no key block reaches across. A block that ends on the line
+    // where the next one begins takes the cut back to its own first line.
+    let cut = open.lastIndexOf('\n') + 1
+    for (let i = blocks.length - 1; i >= 0 && cut; i--) if (blocks[i]![0] < cut && cut <= blocks[i]![1]) cut = open.lastIndexOf('\n', blocks[i]![0]) + 1
+    const after = cut ? mask(open.slice(cut)) : shown
+    const next = cut ? new MaskedText(base.kept + open.slice(0, cut), base.keptShown + shown.slice(0, shown.length - after.length), open.slice(cut), after) : new MaskedText(base.kept, base.keptShown, open, shown)
+    return { text: next, from: base.keptShown.length + same, rest: shown.slice(same) }
+  }
+}
 
 // A value kept beside a name: a status item's value under a label that is a secret's name, a
 // table cell in a row or a column that starts with one, a JSON field whose key is one. One

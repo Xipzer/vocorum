@@ -11,6 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { THREAD_TYPES } from './access.ts'
 import type { HubConfig, HubPaths } from './config.ts'
+import { folderOwner } from './folder-owner.ts'
 
 type Row = Record<string, unknown>
 const safe = (name: string) => (name.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, '-').replace(/^[.\s-]+|[.\s]+$/g, '').slice(0, 80) || 'unnamed')
@@ -166,6 +167,9 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   }
   // Processes started without a service.
   const pids: Array<[string, number | null]> = [['hub', backgroundPid(paths)], ['admin agent', readPid(adminPaths(paths).pid)]]
+  // A hub started by hand has the folder too (folder-owner.ts), also while it starts with its port closed.
+  const owner = folderOwner(paths)
+  if (owner?.what === 'hub' && !owner.self && !pids.some(([, pid]) => pid === owner.pid)) pids.push(['hub', owner.pid])
   for (const [what, pid] of pids) if (pid) await step('process', `stop the ${what} (pid ${pid})`, () => {
     try {
       process.kill(pid)
@@ -183,7 +187,13 @@ export async function uninstall(config: HubConfig | null, paths: HubPaths, { exe
   const shim = path.join(process.env['LOCALAPPDATA'] ?? '', 'Microsoft', 'WindowsApps', 'vocorum.cmd')
   if (usual && fs.existsSync(link) && fs.lstatSync(link).isSymbolicLink() && fs.readlinkSync(link) === path.join(repo, 'bin/vocorum.js')) await step('command', `remove ${link}`, () => fs.rmSync(link))
   if (usual && WINDOWS && fs.existsSync(shim) && fs.readFileSync(shim, 'utf8').includes(repo)) await step('command', `remove ${shim}`, () => fs.rmSync(shim))
-  if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, () => fs.rmSync(paths.root, { recursive: true, force: true, maxRetries: 10 }))
+  if (deleteData && fs.existsSync(paths.root)) await step('data', `delete ${paths.root} (messages, files, keys, backups in it)`, async () => {
+    // Not under a hub that still runs from it: one that was stopped above takes up to its 5 s to end.
+    for (let i = 0; i < 50 && folderOwner(paths); i++) await new Promise((resolve) => setTimeout(resolve, 200))
+    const left = folderOwner(paths)
+    if (left) throw new Error(`A ${left.what === 'hub' ? 'hub' : 'restore'} is still running from ${paths.root} (pid ${left.pid}), so its data was not deleted. Stop it, then run this again.`)
+    fs.rmSync(paths.root, { recursive: true, force: true, maxRetries: 10 })
+  })
   else if (fs.existsSync(paths.root)) steps.push({ step: 'data', detail: `kept: ${paths.root} (delete it with --delete-data, or by hand)`, done: false })
   return {
     steps,

@@ -16,7 +16,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 import { Client, GatewayIntentBits, type Interaction, type Message, type TextChannel } from 'discord.js'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, pairedDevice, startTestHub, visit } from './helpers.ts'
 
 const other = process.env['WAIT_DIST']
 const webDir = other || path.resolve(import.meta.dirname, '../web/dist')
@@ -238,6 +238,8 @@ check('its thread is marked failed in the channel list, as a failed run is', asy
         return false
       }, { timeout: 8000 }).toBe(true)
     }
+    // A failed thread is behind its channel's "N older" (LIST-009), which is marked failed: unfolded, its own row is.
+    if (!other) await listedThread(p, 'Write the release notes')
     const row = p.locator('.sidebar .channel[data-thread-row]', { hasText: 'Write the release notes' })
     if (!other) await expect.poll(() => row.getAttribute('data-thread-activity')).toBe('failed')
     await shoot(p, 'thread', width)

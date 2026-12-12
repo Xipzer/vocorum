@@ -9,6 +9,31 @@ button.member {
   color: inherit;
   cursor: pointer;
 }
+/* A phone and an iPad, as Discord's iOS member lists (his iPad capture of 11 Dec; ledger A20): each
+   group of members is a card 16pt from the page's sides with 12pt corners, its rows 56pt with the
+   picture 12pt in, and a hairline between rows that starts where the names do. */
+.member-card {
+  margin: 0 8px;
+  border-radius: var(--r-group);
+  background: var(--group);
+  overflow: hidden;
+}
+.member-card > button.member {
+  position: relative;
+  min-height: var(--sheet-row-h);
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 0;
+}
+.member-card > button.member + button.member::before {
+  content: '';
+  position: absolute;
+  left: 56px;
+  right: 0;
+  top: 0;
+  height: 1px;
+  background: var(--group-line);
+}
 .routine-meta {
   display: flex;
   align-items: center;

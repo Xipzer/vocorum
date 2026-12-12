@@ -1,7 +1,8 @@
 // UI over the air on the iPhone app, in the iOS Simulator on a Mac reached over SSH: an app built
 // with a UI key (apps/desktop/src-tauri/ui-pubkey.txt) takes a signed bundle from a throwaway hub,
 // runs it from its next start, tells the hub, and moves to a newer one when the page chooses to.
-// Exits 1 when a check fails.
+// Then, with that app still paired and a bundle running: the page's process ended by the system, and
+// a memory warning (ios-page-lost.ts). Exits 1 when a check fails.
 //
 //   node --import tsx tests/apps-e2e/ios-ota.ts --key <the matching ed25519 private key, PEM> --dist <the built web app> \
 //        [--mac mac] [--app '~/vocorum-staging.noindex/ios-sim/VocorumSimulator.app'] [--keep]
@@ -15,6 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { HUB_API } from '../../src/ui-bundles.ts'
+import { pageLost } from './ios-page-lost.ts'
 
 const arg = (name: string, fallback: string) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -96,7 +98,19 @@ const pageScript = (want: number, move: boolean) => `
 type Report = { signedIn?: boolean; ui?: { running: number | null; ready: number | null; builtin: number }; marker?: string | null; drawn?: number; error?: string }
 // One start of the app with a page script; the report that satisfies `done`, or the last one seen.
 async function start(want: number, move: boolean, done: (r: Report) => boolean, link?: string): Promise<Report | null> {
-  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, `cat > ${T}/script.js`], { input: pageScript(want, move) })
+  launch(pageScript(want, move), link)
+  let last: Report | null = null
+  for (let i = 0; i < 70; i++) {
+    await sleep(3000)
+    last = posted<Report>() ?? last
+    if (last && done(last)) return last
+  }
+  return last
+}
+
+// Starts the app afresh with a script its page runs each time it loads.
+function launch(script: string, link?: string) {
+  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, `cat > ${T}/script.js`], { input: script })
   if (link) execFileSync('ssh', ['-o', 'BatchMode=yes', mac, `umask 077; cat > ${T}/link`], { input: link })
   ssh(`
     cd ${T}; udid=$(cat udid)
@@ -105,21 +119,18 @@ async function start(want: number, move: boolean, done: (r: Report) => boolean, 
     SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=${T}/stderr.log "$udid" ${BUNDLE} ${link ? '--pair "$(cat link)"' : ''} >/dev/null
     rm -f link
   `)
-  let last: Report | null = null
-  for (let i = 0; i < 70; i++) {
-    await sleep(3000)
-    const text = ssh(`udid=$(cat ${T}/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && cat "$data/tmp/e2e-report.json" 2>/dev/null || true`)
-    if (!text.trim()) continue
-    last = JSON.parse(text) as Report
-    if (done(last)) return last
-  }
-  return last
+}
+
+// What the page's script last posted (POST /app/e2e/report), or null when it has not yet.
+function posted<R>(): R | null {
+  const text = ssh(`udid=$(cat ${T}/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && cat "$data/tmp/e2e-report.json" 2>/dev/null || true`)
+  return text.trim() ? (JSON.parse(text) as R) : null
 }
 
 const hub = await throwawayHub()
 const listener = hub.hub.privateListener!
 const forward = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ExitOnForwardFailure=yes', '-N', '-R', `${listener.port}:127.0.0.1:${listener.port}`, '-R', `${listener.httpPort}:127.0.0.1:${listener.httpPort}`, mac], { stdio: 'ignore' })
-const reports = () => [...((hub.hub.uiBundles as unknown as { reports: Map<string, { seq: number | null; status: string }> }).reports.values())]
+const reports = () => hub.hub.uiBundles.kept()
 try {
   // The first bundle waits before the app starts, so its first check (15 s after the start) finds it.
   publish(1, 'one')
@@ -156,6 +167,9 @@ try {
   await sleep(4000)
   const fourth = await start(2, false, (r) => r.ui?.running === 2 || Boolean(r.error))
   check('it is kept over a restart', fourth?.ui?.running === 2 && fourth.marker === 'two', JSON.stringify(fourth))
+
+  // With the Simulator, the paired app and a running bundle at hand: the page's process ended by the system.
+  await pageLost({ ssh, launch, said: posted, reports, check, sleep, udidFile: `${T}/udid`, bundle: BUNDLE })
 } finally {
   if (!keep) {
     try {

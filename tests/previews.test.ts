@@ -24,7 +24,8 @@ async function upload(name: string, type: string, data: Buffer) {
 }
 
 test('widths round up to the fixed set; others get the original', () => {
-  expect([previewWidth('1'), previewWidth('400'), previewWidth('640'), previewWidth('1921'), previewWidth('x'), previewWidth(null)]).toEqual([160, 640, 640, null, null, null])
+  expect([previewWidth('1'), previewWidth('400'), previewWidth('640'), previewWidth('1921'), previewWidth('x'), previewWidth(null)]).toEqual([80, 400, 640, null, null, null])
+  for (let w = 80; w <= 1920; w++) expect(previewWidth(String(w))!).toBeLessThanOrEqual(w * 1.3)
 })
 
 test('a large photo comes back scaled to the width asked for, cached on disk, with the same auth', async () => {
@@ -35,8 +36,8 @@ test('a large photo comes back scaled to the width asked for, cached on disk, wi
   expect(res.headers.get('content-type')).toBe('image/webp')
   expect(res.headers.get('cache-control')).toContain('immutable')
   const meta = await sharp(Buffer.from(await res.arrayBuffer())).metadata()
-  expect([meta.format, meta.width, meta.height]).toEqual(['webp', 640, 427])
-  const cached = path.join(t.paths.attachments, up.id, '.previews', '640.webp')
+  expect([meta.format, meta.width, meta.height]).toEqual(['webp', 400, 267])
+  const cached = path.join(t.paths.attachments, up.id, '.previews', '400.webp')
   expect((fs.statSync(cached).mode & 0o777).toString(8)).toBe('600')
   expect((fs.statSync(path.dirname(cached)).mode & 0o777).toString(8)).toBe('700')
   // Without a signature or a session: nothing, preview or not.

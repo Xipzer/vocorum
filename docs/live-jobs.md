@@ -45,7 +45,7 @@ thread may write its jobs.
 | `unit` | Text, up to 16. |
 | `detail` | Text, up to 500: one line under the bar, such as the last log line. |
 | `error` | Text, up to 500: why it failed. |
-| `stale_after_s` | 10 to 86400, default 120. |
+| `stale_after_s` | 10 to 86400. Unset, a job is stalled after three times the longest of its last five gaps between PUTs, from 10 to 120 s (120 s until its second PUT); the field still reads 120. |
 | `message_id` | The bot's own message for this job in the thread, if it posted one. An app draws its card in that message's place. |
 | `at` | When the bot measured this, in ms. A PUT with an older `at` than the last is answered `{"job", "stale": true}` and changes nothing. |
 
@@ -79,13 +79,14 @@ in every thread, for a bot that restarted. `DELETE /hub/jobs/{thread}/{id}` remo
 }
 ```
 
-Times are ms by the hub's clock. `updated_at` is when the last PUT arrived, so "updated 20 s ago" does
-not depend on the machine's clock.
+Times are ms by the hub's clock. `updated_at` is when the last PUT arrived, so neither the time a card
+says ("No update since 04:12") nor the pace its bar moves at (the time between the last two PUTs)
+depends on the machine's clock. A running card says nothing about how fresh it is.
 
 ## Stalled
 
-- A `running` job with no PUT for `stale_after_s` becomes `stalled`: the hub changes the state and
-  tells the readers.
+- A `running` job with no PUT for `stale_after_s` (or, when the job set none, three of its own
+  recent intervals, as above) becomes `stalled`: the hub changes the state and tells the readers.
 - The next PUT with `running` makes it `running` again.
 - The bot may PUT `stalled` itself.
 - After a hub restart the wait starts again: the bot could not reach the hub meanwhile.

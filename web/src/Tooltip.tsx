@@ -1,20 +1,21 @@
 // Tooltips for chrome controls: a dark label above the control, at once on hover as Discord's
 // header icons (sidebar rows after a short delay), and at once on keyboard focus. It takes over native `title`s on controls inside the app
-// chrome (icon buttons, the search bar, rail icons, sidebar thread rows), so the two
+// chrome (icon buttons, the search bar, rail icons, sidebar thread rows) and on messages' times, so the two
 // never show together.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from './text.ts'
 import { listen } from './perf.ts'
 
-const SCOPE = '.icon-button, .accent-swatch, .silent-mark, .search-field, .rail-item, .message-actions > button, .row-gear, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
+const SCOPE = '.icon-button, .start-who-member, .accent-swatch, .silent-mark, .recording-mark, [data-tip-wide], .search-field, .rail-item, .message-actions > button, .row-gear, .message-head .message-time, .message .row-time, .channel-list .channel[data-nav], .channel-list .linked-row, .used-command'
 // Beside the control, as Discord does: server icons and sidebar rows, whose tooltip
 // above would cover the rows over them.
 const BESIDE = '.rail-item, .channel-list .channel'
 // Sidebar rows wait, so running the pointer down the list stays quiet.
 const ROW_DELAY = 400
 
-type Tip = { text: string; x: number; y: number; side: 'above' | 'below' | 'right'; out?: boolean }
+/** `wide`: a sentence, not a control's label (`data-tip-wide` on what it explains): it may be wider than a label's 190px. */
+type Tip = { text: string; x: number; y: number; side: 'above' | 'below' | 'right'; out?: boolean; wide?: boolean }
 
 function label(el: HTMLElement): string {
   const title = el.getAttribute('title')
@@ -23,6 +24,14 @@ function label(el: HTMLElement): string {
     el.removeAttribute('title')
   }
   return el.dataset['tip'] ?? el.getAttribute('aria-label') ?? ''
+}
+
+// A control held on a touch screen says what a mouse's hover and a keyboard's focus say: the
+// control's own long press (usePress) asks for it here, so the three ways give one explanation.
+const EXPLAIN = 'vocorum-explain'
+const SAID_MS = 3000
+export function explain(el: HTMLElement | null) {
+  if (el) window.dispatchEvent(new CustomEvent(EXPLAIN, { detail: el }))
 }
 
 export function Tooltips() {
@@ -46,7 +55,8 @@ export function Tooltips() {
     let up = false
     const show = (el: HTMLElement, now: boolean) => {
       const text = label(el)
-      if (!text) return
+      // A control with nothing to say (a thread row has its own card) ends the last one's tip.
+      if (!text) return hide()
       current = el
       clearTimeout(timer)
       const place = () => {
@@ -56,7 +66,7 @@ export function Tooltips() {
         // Server icons and sidebar rows speak to the right, as in Discord; others above (below at the top edge).
         if (el.matches(BESIDE)) return setTip({ text, x: r.right, y: r.top + r.height / 2, side: 'right' })
         const below = r.top < 44
-        setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom : r.top, side: below ? 'below' : 'above' })
+        setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom : r.top, side: below ? 'below' : 'above', wide: 'tipWide' in el.dataset })
       }
       // Moving between controls keeps the tooltip up without waiting again.
       if (now || !el.matches('.channel-list *') || Date.now() - lastHidden < 600) place()
@@ -84,12 +94,24 @@ export function Tooltips() {
       const el = (e.target as HTMLElement).closest?.<HTMLElement>(SCOPE)
       if (el && el.matches(':focus-visible')) show(el, true)
     }
+    // Asked for by a held control: shown at once, and gone by itself (the next touch hides it sooner).
+    let said = 0
+    const told = (e: Event) => {
+      const el = (e as CustomEvent<HTMLElement>).detail
+      show(el, true)
+      clearTimeout(said)
+      // Long enough to read: a sentence stays longer than a label.
+      said = window.setTimeout(() => current === el && hide(), Math.max(SAID_MS, label(el).length * 60))
+    }
+    window.addEventListener(EXPLAIN, told)
     window.addEventListener('pointerover', over)
     window.addEventListener('pointerdown', hide, true)
     window.addEventListener('focusin', focus)
     window.addEventListener('focusout', hide)
     const offHide = listen(window, 'scroll', hide, true)
     return () => {
+      window.removeEventListener(EXPLAIN, told)
+      clearTimeout(said)
       window.removeEventListener('pointerover', over)
       window.removeEventListener('pointerdown', hide, true)
       window.removeEventListener('focusin', focus)
@@ -103,9 +125,9 @@ export function Tooltips() {
   const m = / \(((?:Ctrl|Alt|Shift|Esc|Enter|⌘|⌥|⇧)[^)]*)\)$/.exec(tip.text)
   const [main, keys] = m ? [tip.text.slice(0, m.index), m[1]] : [tip.text, undefined]
   return (
-    <div ref={ref} className={`tip ${tip.side}${tip.out ? ' out' : ''}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
+    <div ref={ref} className={`tip ${tip.side}${tip.wide ? ' wide' : ''}${tip.out ? ' out' : ''}`} role="tooltip" style={{ left: tip.x, top: tip.y }}>
       {main}
-      {keys && <kbd>{keys}</kbd>}
+      {keys && <span className="tip-keys">{keys.split(/\s*\+\s*|\s+/).map((key, i) => <kbd key={i}>{key}</kbd>)}</span>}
     </div>
   )
 }

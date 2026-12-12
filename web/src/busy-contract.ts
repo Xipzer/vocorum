@@ -54,6 +54,8 @@ export type QueueResult = 'done' | 'started' | 'gone' | 'unanswered' | 'changed'
 
 type Raw = Record<string, unknown>
 const raw = (v: unknown): Raw => (v && typeof v === 'object' ? (v as Raw) : {})
+/** The most of a sleep's reason the app keeps: a bound against a runaway report, well past what a line or its tooltip shows. */
+export const SLEEP_REASON_MAX = 500
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : undefined)
 /** A time as epoch ms, from ms or an ISO string. */
 const time = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN)
@@ -74,7 +76,9 @@ export const queuedOf = (session: SessionSummary | undefined) => {
 export function sleepOf(session: SessionSummary | undefined): Sleep | null {
   const s = raw(raw(session)[SLEEP])
   const until = time(s['until'])
-  return Number.isFinite(until) ? { until, reason: text(s['reason'], 80) ?? '' } : null
+  // The reason is shown as long as the hub sends it: how much of it fits is the line's to decide,
+  // by the room it has (SendWay.tsx), not a count of characters here.
+  return Number.isFinite(until) ? { until, reason: text(s['reason'], SLEEP_REASON_MAX) ?? '' } : null
 }
 
 export const deliveryOf = (m: Message): Delivery | undefined => {

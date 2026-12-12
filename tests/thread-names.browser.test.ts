@@ -8,7 +8,7 @@ import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Hub } from '../src/hub.ts'
-import { LOGIN, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
+import { LOGIN, listedThread, pairedDevice, startTestHub, type TestDevice, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const webDir = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -65,15 +65,23 @@ test.skipIf(!ready)('a thread shows its role under its name, what it was called 
 
   const p = await open(`#/c/${fixer.id}`)
   const row = (id: string) => p.locator(`.sidebar [data-nav="${id}"]`)
-  await row(plain.id).waitFor()
+  // The other two are read and idle, so they are behind #kimaki's "N older" (as Discord lists only active or unread threads).
+  await listedThread(p, 'Quick question about fonts', { channel: 'kimaki' })
   // The list: the role under the name on one line, the first title on hover, a routine's mark.
   expect(await row(fixer.id).locator('.channel-role').innerText()).toBe('Keeps the footer on every turn, short ones too')
-  expect(await row(fixer.id).getAttribute('title')).toContain('was: Fix footer on short turns')
+  // The first title in the row's hover card.
+  await row(fixer.id).hover()
+  await expect.poll(() => p.locator('.thread-peek-was').textContent()).toBe('Was: Fix footer on short turns')
+  await p.mouse.move(800, 600)
+  await p.locator('.thread-peek').waitFor({ state: 'detached' })
   expect(await row(watcher.id).getByRole('img', { name: 'Routine' }).count()).toBe(1)
   expect(await row(fixer.id).getByRole('img', { name: 'Routine' }).count()).toBe(0)
   // A thread never renamed and with no role is the row it always was.
   expect(await row(plain.id).locator('.channel-role').count()).toBe(0)
-  expect(await row(plain.id).getAttribute('title')).not.toContain('was:')
+  await row(plain.id).hover()
+  await p.locator('.thread-peek').waitFor()
+  expect(await p.locator('.thread-peek-was').count()).toBe(0)
+  await p.mouse.move(800, 600)
   const [tall, short] = [(await row(fixer.id).boundingBox())!, (await row(plain.id).boundingBox())!]
   expect(Math.round(short.height)).toBe(32)
   expect(Math.round(tall.height)).toBe(46)

@@ -1,29 +1,43 @@
 // `vocorum backup` and `vocorum restore`: everything a hub is, so it can come
 // back on another machine with every paired device still trusting it.
 //
-// A backup holds both databases (a consistent snapshot while the hub runs),
-// the config, the secrets (admin token, cookie signing key, push keys, bot env
-// files), the CA and server certificate, the stored files, and the hub's own
-// Kimaki data (its sessions and their threads). Stored files are hard links
-// when the backup is on the same disk: no extra space. A manifest records
-// what was there, and restore checks the copy against it.
+// A backup holds every database (each one consistent snapshot, taken by SQLite
+// while the hub runs), the config, the secrets (admin token, cookie signing key,
+// push keys, bot env files), the CA and server certificate, the stored files, and
+// the hub's own Kimaki data (its sessions and their threads). Stored files are
+// hard links when the backup is on the same disk: no extra space. A manifest
+// records what was there, and restore checks the copy against it.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { HubPaths } from './config.ts'
+import { claimFolder, OWNER_FILE, releaseFolder } from './folder-owner.ts'
 
-// Never part of a backup: older backups, logs, pid files, SQLite's side files (the databases
-// are copied by SQLite itself), and Kimaki's lock files (they belong to a running process).
-const SKIP = /^(backups|updates|restore-on-start\.json|.*\.db\.failed|.*\.db-(wal|shm)\.failed|.*\.log|.*\.pid|.*\.db-(wal|shm|journal)|lock-port|lock-token)$/
+// Never part of a backup, among what the hub keeps in its own folder: older backups, an update's
+// working files and what it leaves for the next start (update-stage.ts, switch-fence.ts), logs,
+// pid files (switch-fence.ts's writer-<pid>.pid among them), and the databases a rolled back
+// update set aside. Nor the owner's interaction telemetry (telemetry.ts): a trail of how he uses
+// the app is kept in one place for 30 days and does not travel with copies of the hub. These are names in that folder itself: further down, a file with such a name is one a
+// person stored, and is kept.
+const OWN = /^(backups|updates|telemetry|((restore|copy)-on-start|restore-claimed|refused-start|switch-seen|port-opened)\.json(\.tmp)?|.*\.db\.restoring|.*\.db(-(wal|shm|journal))?\.failed(-.*)?|.*\.log|.*\.pid(\.tmp)?)$/
+// The same in a Kimaki folder: its logs, and its lock files (they belong to a running process).
+const KIMAKI_OWN = /^(.*\.log|.*\.pid|lock-port|lock-token)$/
 const DATABASES = ['hub.db', 'twin.db']
-// The hub's own Kimaki and the admin agent's: their databases go through SQLite as well.
+// The hub's own Kimaki and the admin agent's.
 const KIMAKI_DIRS = ['kimaki-data', 'admin-kimaki']
-const KIMAKI_DATABASES = ['kimaki.db', 'discord-sessions.db']
-// Files that are never changed once written: linked instead of copied.
-const LINKED = new Set(['attachments', 'media', 'apps'])
-const BIG = 1024 * 1024
+// What people stored: left out of a backup made without files.
+const STORED = ['attachments', 'media', 'apps']
+// Of those, the folders whose files get their name only once they are whole and are never written
+// again (attachments.ts keep and makePreview, app-releases.ts publish: written under another name,
+// then renamed), so a backup can hold them as hard links. What is still being written in them is
+// under these other names, and is no part of a backup. Pictures (media) are written in place when
+// someone changes theirs, so they are copied: a link would change every earlier backup with them.
+const LINKED = new Map<string, (parts: string[]) => boolean>([
+  ['attachments', (parts) => parts[0] === '.incoming' || (parts.at(-2) === '.previews' && parts.at(-1)!.endsWith('.tmp.webp'))],
+  ['apps', (parts) => parts[0]!.startsWith('.publish-')],
+])
 
 export type Manifest = {
   format: 1
@@ -74,7 +88,7 @@ function fingerprintOf(root: string) {
   return fs.existsSync(file) ? new crypto.X509Certificate(fs.readFileSync(file)).fingerprint256 : null
 }
 
-// A file into the copy: linked when it never changes (or is big and only ever replaced), else copied.
+// A file into the copy: a hard link when it never changes and the copy is on the same disk.
 function place(from: string, to: string, link: boolean) {
   if (link) {
     try {
@@ -87,69 +101,162 @@ function place(from: string, to: string, link: boolean) {
   fs.copyFileSync(from, to)
 }
 
-function copyTree(from: string, to: string, link: (file: string, size: number) => boolean): number {
+// A folder into the copy, with everything in it whatever it is called. link: which of its files
+// may be hard links. unfinished: what is still being written in it and is left out. Both are asked
+// with the path inside the folder, in parts.
+function copyTree(from: string, to: string, { link = () => false, unfinished = () => false }: { link?: (parts: string[]) => boolean; unfinished?: (parts: string[]) => boolean } = {}, parts: string[] = []): number {
   let files = 0
   fs.mkdirSync(to, { recursive: true, mode: 0o700 })
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    if (SKIP.test(entry.name)) continue
+    const here = [...parts, entry.name]
+    if (unfinished(here)) continue
     const a = path.join(from, entry.name)
     const b = path.join(to, entry.name)
-    if (entry.isDirectory()) files += copyTree(a, b, link)
+    if (entry.isDirectory()) files += copyTree(a, b, { link, unfinished }, here)
     else if (entry.isFile()) {
-      place(a, b, link(a, fs.statSync(a).size))
+      place(a, b, link(here))
       files++
     }
   }
   return files
 }
 
-export async function backup(paths: HubPaths, dir: string, { files = true } = {}) {
-  const started = Date.now()
-  if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} is not empty. Give a new folder.`)
-  if (path.resolve(dir).startsWith(path.resolve(paths.root) + path.sep) && !path.resolve(dir).startsWith(path.join(path.resolve(paths.root), 'backups') + path.sep)) throw new Error('Put the backup outside the hub folder, or in its backups folder.')
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const { openSqlite } = await import('./sqlite.ts')
-  // VACUUM INTO reads one snapshot, so each copy is consistent while the hub writes.
-  for (const name of DATABASES) {
-    const db = openSqlite(`file:${path.join(paths.root, name)}`)
-    try {
-      await db.execute({ sql: 'VACUUM INTO ?', args: [path.join(dir, name)] })
-    } finally {
-      db.close()
+// The first hundred bytes of a SQLite database and how long the file is, or null when the file is
+// not one (by what it holds, not by its name).
+function databaseHeader(file: string): { head: Buffer; size: number } | null {
+  let fd: number
+  try {
+    fd = fs.openSync(file, 'r')
+  } catch {
+    return null
+  }
+  try {
+    const head = Buffer.alloc(100)
+    return fs.readSync(fd, head, 0, head.length, 0) === head.length && head.toString('latin1', 0, 16) === 'SQLite format 3\0' ? { head, size: fs.fstatSync(fd).size } : null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+type Opened = { execute(statement: { sql: string; args: string[] }): Promise<unknown>; close(): void }
+
+// One consistent copy of a database, made by SQLite itself from a single read of it while the
+// program that owns it goes on writing: what was committed last is in it, also when that is still
+// in the write-ahead log beside the file. A copy of the file alone misses that, and a copy of the
+// file and its log, taken a moment apart, can be of two different states. A lock another
+// connection holds for a moment is waited for.
+export async function snapshot(open: (file: string) => Opened, from: string, to: string) {
+  const db = open(from)
+  try {
+    await db.execute({ sql: 'PRAGMA busy_timeout = 20000', args: [] })
+    await db.execute({ sql: 'VACUUM INTO ?', args: [to] })
+  } finally {
+    db.close()
+  }
+}
+
+// SQLite's own word that a file is not a database it can read: not one at all, or damaged.
+function unreadable(error: unknown) {
+  const { rawCode, errcode } = error as { rawCode?: unknown; errcode?: unknown }
+  const code = Number(rawCode ?? errcode) & 0xff
+  return code === 11 || code === 26
+}
+
+// The folder a running program keeps its state in (the hub's, or a Kimaki's) into the copy: each
+// database in it through SQLite, never its side files, its other files as they are, and `folder`
+// for each folder in it. own: what in it is no part of a backup. A file that starts as a database
+// but that SQLite cannot read (a damaged copy someone left there) is kept as the file it is; not
+// so one of `needed`, without which there is nothing to back up.
+async function copyState(from: string, to: string, open: (file: string) => Opened, own: RegExp, folder: (name: string, from: string, to: string) => number | Promise<number>, needed: string[] = []): Promise<number> {
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 })
+  const entries = fs.readdirSync(from, { withFileTypes: true }).filter((entry) => !own.test(entry.name))
+  const databases = entries.filter((entry) => entry.isFile() && databaseHeader(path.join(from, entry.name))).map((entry) => entry.name)
+  const sides = new Set(databases.flatMap((name) => [`${name}-wal`, `${name}-shm`, `${name}-journal`]))
+  let files = 0
+  for (const entry of entries) {
+    const a = path.join(from, entry.name)
+    const b = path.join(to, entry.name)
+    if (entry.isDirectory()) files += await folder(entry.name, a, b)
+    else if (entry.isFile() && !sides.has(entry.name)) {
+      const copied = databases.includes(entry.name) && (await snapshot(open, a, b).then(() => true, (error: unknown) => {
+        if (needed.includes(entry.name) || !unreadable(error)) throw error
+        fs.rmSync(b, { force: true })
+        return false
+      }))
+      if (!copied) fs.copyFileSync(a, b)
+      files++
     }
   }
-  const { createClient } = await import('@libsql/client')
-  let count = 0
-  for (const entry of fs.readdirSync(paths.root, { withFileTypes: true })) {
-    const from = path.join(paths.root, entry.name)
-    const to = path.join(dir, entry.name)
-    if (SKIP.test(entry.name) || DATABASES.includes(entry.name)) continue
-    if (entry.isFile()) {
-      fs.copyFileSync(from, to)
-      count++
-    } else if (!entry.isDirectory()) continue
-    else if (LINKED.has(entry.name)) {
-      if (files) count += copyTree(from, to, () => true)
-    } else if (KIMAKI_DIRS.includes(entry.name)) {
-      // Kimaki keeps its database open: SQLite copies it, the rest is copied as files.
-      count += copyTree(from, to, () => false)
-      for (const name of KIMAKI_DATABASES) {
-        const file = path.join(from, name)
-        if (!fs.existsSync(file)) continue
-        fs.rmSync(path.join(to, name), { force: true })
-        const db = createClient({ url: `file:${file}` })
-        try {
-          await db.execute({ sql: 'VACUUM INTO ?', args: [path.join(to, name)] })
-        } finally {
-          db.close()
-        }
-      }
-    } else count += copyTree(from, to, (_, size) => size > BIG)
+  return files
+}
+
+// A SQLite file that is all there: it starts as one and is as long as its own first page says
+// (page size times page count). A copy that was cut short, or never written, is not.
+export function wholeDatabase(file: string): boolean {
+  const found = databaseHeader(file)
+  if (!found) return false
+  const pageSize = found.head.readUInt16BE(16) === 1 ? 65536 : found.head.readUInt16BE(16)
+  // The page count is only meant when these two numbers agree (SQLite's rule: something older
+  // than 3.7 wrote the file last otherwise). Then whole pages are all that can be asked.
+  const counted = found.head.readUInt32BE(24) === found.head.readUInt32BE(92) ? found.head.readUInt32BE(28) : 0
+  return counted ? found.size === pageSize * counted : found.size > 0 && found.size % pageSize === 0
+}
+
+// The manifest of a backup that is whole, or null: the manifest is written last, so a folder
+// without one was interrupted, and each database must be as long as it says itself (a copy of the
+// folder that stopped half-way has a manifest too).
+export function readManifest(dir: string): Manifest | null {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')) as Manifest | null
+    return manifest?.format === 1 && DATABASES.every((name) => wholeDatabase(path.join(dir, name))) ? manifest : null
+  } catch {
+    return null
   }
+}
+
+// The name a backup is written under until it is whole.
+export const PARTIAL = '.partial'
+
+export async function backup(paths: HubPaths, to: string, { files = true } = {}) {
+  const started = Date.now()
+  const dir = path.resolve(to)
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length) throw new Error(`${dir} is not empty. Give a new folder.`)
+  if (path.resolve(dir).startsWith(path.resolve(paths.root) + path.sep) && !path.resolve(dir).startsWith(path.join(path.resolve(paths.root), 'backups') + path.sep)) throw new Error('Put the backup outside the hub folder, or in its backups folder.')
+  // A backup has its name only once it is whole: it is written beside that name and renamed at the
+  // end, so what a power cut or a full disk leaves is never taken for one. (An empty folder that is
+  // already there, a drive's own say, is filled in place: without its manifest it is no backup either.)
+  const inPlace = fs.existsSync(dir)
+  const work = inPlace ? dir : `${dir}${PARTIAL}`
+  if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
+  try {
+    const manifest = await fill(paths, work, files)
+    if (!inPlace) fs.renameSync(work, dir)
+    return { dir, manifest, seconds: (Date.now() - started) / 1000 }
+  } catch (error) {
+    if (!inPlace) fs.rmSync(work, { recursive: true, force: true })
+    else for (const entry of fs.readdirSync(dir)) fs.rmSync(path.join(dir, entry), { recursive: true, force: true })
+    throw error
+  }
+}
+
+// Writes the backup into `dir`, the manifest last.
+async function fill(paths: HubPaths, dir: string, files: boolean): Promise<Manifest> {
+  // Opening a database that is not there would make an empty one, here and in the copy.
+  for (const name of DATABASES) if (!databaseHeader(path.join(paths.root, name))) throw new Error(`${path.join(paths.root, name)} is missing or is not a database: there is no whole hub here to back up.`)
+  const { openSqlite } = await import('./sqlite.ts')
+  const { createClient } = await import('@libsql/client')
+  const count = await copyState(paths.root, dir, openSqlite, OWN, (name, from, to) => {
+    const unfinished = LINKED.get(name)
+    if (STORED.includes(name)) return files ? copyTree(from, to, unfinished && { link: () => true, unfinished }) : 0
+    // Kimaki has its databases open, and writes its other files in place (also the files people
+    // sent it, which it saves again under the same name): all of them are copied, none linked.
+    if (KIMAKI_DIRS.includes(name)) return copyState(from, to, (file) => createClient({ url: `file:${file}` }), KIMAKI_OWN, (_, a, b) => copyTree(a, b))
+    return copyTree(from, to)
+  }, DATABASES)
   const manifest: Manifest = { format: 1, created: new Date().toISOString(), host: os.hostname(), ca_fingerprint: fingerprintOf(paths.root), counts: await counts(dir), files: count }
-  fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
   protect(dir)
-  return { dir, manifest, seconds: (Date.now() - started) / 1000 }
+  fs.writeFileSync(path.join(dir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`, { mode: 0o600 })
+  return manifest
 }
 
 // Owner only: the folder and everything in it.
@@ -165,34 +272,59 @@ function protect(dir: string) {
   walk(dir)
 }
 
+// Whether a hub answers on this hub's own port. Its databases are never replaced, nor copied as
+// "the hub when it stopped", beside a hub that still writes. Asked after the folder's owner
+// (folder-owner.ts), which a hub is from the start of its start: this finds a hub of a version
+// from before that.
+export async function hubAnswers(paths: HubPaths): Promise<boolean> {
+  const { loadConfig } = await import('./config.ts')
+  const config = loadConfig(paths)
+  return config ? fetch(`http://127.0.0.1:${config.port}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false) : false
+}
+
 // Restores a backup into this machine's hub folder. The folder must be empty, or --replace
 // moves what is there aside first. The hub must not be running.
 export async function restore(paths: HubPaths, dir: string, { replace = false } = {}) {
   const started = Date.now()
   const source = path.resolve(dir)
   for (const required of ['config.json', 'hub.db', 'twin.db', 'admin-token', 'signing-key']) if (!fs.existsSync(path.join(source, required))) throw new Error(`${source} is not a Vocorum backup (no ${required}).`)
-  const manifest = fs.existsSync(path.join(source, 'manifest.json')) ? (JSON.parse(fs.readFileSync(path.join(source, 'manifest.json'), 'utf8')) as Manifest) : null
+  const manifest = readManifest(source)
   const root = path.resolve(paths.root)
   const { loadConfig } = await import('./config.ts')
-  const current = loadConfig(paths)
-  if (current) {
-    const answering = await fetch(`http://127.0.0.1:${current.port}/`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false)
-    if (answering) throw new Error(`A hub is running from ${root}. Stop it first (vocorum uninstall --keep-data stops it and removes its service, or stop the service), then restore.`)
+  const running = (pid: number | null) => new Error(`A hub is running from ${root}${pid ? ` (pid ${pid})` : ''}. Stop it first (vocorum uninstall --keep-data stops it and removes its service, or stop the service), then restore.`)
+  // The folder is the restore's until it is done (folder-owner.ts): a hub that is starting there,
+  // its port still closed, keeps it, and one that would start there now waits for the restore.
+  const hold = () => {
+    const owner = claimFolder(paths, 'restore')
+    if (owner) throw owner.what === 'hub' ? running(owner.pid) : new Error(`Another restore is putting a hub into ${root} (pid ${owner.pid}).`)
   }
+  if (await hubAnswers(paths)) throw running(null)
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 })
+  hold()
   let movedAside: string | null = null
-  if (fs.existsSync(root) && fs.readdirSync(root).length) {
-    if (!replace) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`)
-    movedAside = `${root}.before-restore-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`
-    fs.renameSync(root, movedAside)
+  let files: number
+  try {
+    if (fs.readdirSync(root).some((name) => name !== OWNER_FILE)) {
+      if (!replace) throw new Error(`${root} is not empty. Restore into an empty folder (set VOCORUM_DIR), or pass --replace to move what is there aside first.`)
+      movedAside = `${root}.before-restore-${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}`
+      fs.renameSync(root, movedAside)
+      fs.rmSync(path.join(movedAside, OWNER_FILE), { force: true })
+      fs.mkdirSync(root, { mode: 0o700 })
+      hold()
+    }
+    // Everything the backup holds. The stored files as links when it is on this disk (no extra
+    // space): the hub never writes into one. The rest as copies of its own.
+    files = copyTree(source, root, { link: (parts) => LINKED.has(parts[0]!) })
+    fs.rmSync(path.join(root, 'manifest.json'), { force: true })
+  } finally {
+    releaseFolder(paths, 'restore')
   }
-  // Links when the backup is on this disk (no extra space); copies otherwise.
-  const files = copyTree(source, root, (file) => LINKED.has(path.relative(source, file).split(path.sep)[0]!))
-  fs.rmSync(path.join(root, 'manifest.json'), { force: true })
   protect(root)
   const now = await counts(root)
   const fingerprint = fingerprintOf(root)
   const problems: string[] = []
-  if (manifest) {
+  if (!manifest) problems.push('the backup has no manifest, or a database in it is cut short: it was not finished, or a copy of it was not. Nothing could be checked against it')
+  else {
     for (const [key, value] of Object.entries(manifest.counts)) if (now[key as keyof Manifest['counts']] !== value) problems.push(`${key}: ${now[key as keyof Manifest['counts']]} restored, ${value} in the backup`)
     if (manifest.ca_fingerprint !== fingerprint) problems.push('the CA differs from the backup\'s')
   }

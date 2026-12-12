@@ -44,6 +44,7 @@ export class Notifications {
   readonly keys: VapidKeys
   private unobserve: (() => void) | null = null
   private waiting = new Set<string>()
+  private started = Date.now()
   // Deferred replies ("is thinking…"): they notify once, when the reply lands, and are
   // forgotten when deleted or when their interaction token expires unanswered.
   private thinking = new Map<string, NodeJS.Timeout>()
@@ -73,6 +74,7 @@ export class Notifications {
   }
 
   async start() {
+    this.started = Date.now()
     for (const s of this.hub.sessions.list()) if (s.state === 'waiting') this.waiting.add(s.id)
     const ttl = this.options.thinkingTtlMs ?? THINKING_TTL_MS
     const think = (id: string, since = Date.now()) => this.thinking.set(id, setTimeout(() => this.thinking.delete(id), since + ttl - Date.now()).unref())
@@ -111,7 +113,10 @@ export class Notifications {
     return this.queue
   }
 
-  // Hub events: a session that starts waiting on the owner.
+  // Hub events: a session that starts waiting on the owner. One whose question was asked before
+  // this hub started is not news: the hub that ran then told them. Who waits is known only in
+  // memory and is learnt again after a restart, as threads are read and bots say hello, so without
+  // this every restart pushed every open question once more.
   hubEvent(event: string, data: unknown) {
     if (event !== 'SESSION_STATE') return
     const summary = data as SessionSummary & { removed?: boolean }
@@ -121,7 +126,7 @@ export class Notifications {
       return
     }
     this.waiting.add(summary.id)
-    if (!was) this.enqueue(() => this.onWaiting(summary))
+    if (!was && !(Date.parse(summary.since) < this.started)) this.enqueue(() => this.onWaiting(summary))
   }
 
   private enqueue(job: () => Promise<void>) {

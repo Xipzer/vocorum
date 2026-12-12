@@ -182,7 +182,7 @@ test.skipIf(!ready)('a touch tablet (an iPad), as Discord\'s: the thumbnail abov
     await thumb.locator('.upload-thumb-open').tap()
     const sheet = page.locator('.sheet-layer.phone.tablet .sheet')
     await sheet.waitFor()
-    expect(await sheet.locator('.sheet-title').innerText()).toBe('halves.png')
+    expect(await sheet.locator('.sheet-title').isVisible()).toBe(false)
     expect(await sheet.getByRole('menuitem').or(sheet.getByRole('menuitemcheckbox')).allInnerTexts().then((all) => all.map((s) => s.split('\n')[0]))).toEqual(['Image Description', 'Mark as spoiler', 'Edit Image', 'Remove file'])
     const box = (await sheet.boundingBox())!
     expect(Math.abs(box.x + box.width / 2 - 590)).toBeLessThanOrEqual(1)

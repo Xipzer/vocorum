@@ -2,14 +2,15 @@
 // One sentence of where things stand; each machine with what it is doing and, while the page is
 // open, its CPU, memory and disk; the sessions (OverviewBody) on the page's own ground; the owner's accounts and keys on the right; and each machine's Kimaki log, read only.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { call } from './api.ts'
 import { Icon } from './icons.tsx'
 import { OverviewBody } from './Overview.tsx'
 import { TerminalPanel } from './Terminal.tsx'
+import { Replicas } from './Replicas.tsx'
 import { authorColor } from './scope.ts'
 import { store, useMachineName, useStore } from './store.ts'
-import { inOrder, kindLine, share, stateOf, stateText, tightest, title, usedLeft, resets, type PlanAccount } from './plans.ts'
+import { inOrder, kindLine, share, stateOf, stateText, moment, title, usedLeft, resets, type PlanAccount } from './plans.ts'
 
 // Hubs that send each machine's numbers and Kimaki log (docs/terminal.md) list these in
 // /client/state features. Until then those parts are not drawn at all.
@@ -204,9 +205,16 @@ function Machines({ live, log, onLog, terminal, onTerminal }: { live: Record<str
 type Spend = { spend?: { today?: number; month?: number; unit?: string }; spend_limit?: { month: number; unit?: string } }
 const money = (n: number, unit = 'USD') => (unit === 'USD' ? `$${n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: n < 100 ? 2 : 0 })}` : `${n} ${unit}`)
 
+const actionNeeded = (a: PlanAccount) => a.status === 'credit' || (a.status === 'login' && (a.active || a.threads.length > 0))
+const priority = (a: PlanAccount) => actionNeeded(a) ? 0 : a.status === 'limited' || stateOf(a) === 'close' ? 1 : a.active || a.threads.length ? 2 : a.status === 'login' ? 4 : 3
+
 function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
-  const st = stateOf(a)
-  const status = stateText(a, now)
+  const st = actionNeeded(a) ? 'stopped' : priority(a) === 1 ? 'close' : 'ok'
+  const model = a.limited_by?.model?.replace(/^claude-/i, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replaceAll('-', ' ').replace(/^./, c => c.toUpperCase())
+  const status = a.status === 'ok' ? (st === 'close' ? 'Near limit' : '')
+    : a.status === 'credit' ? 'Out of credit' : a.status === 'login' ? (actionNeeded(a) ? 'Sign in again' : 'Signed out')
+    : a.status === 'unreachable' ? 'Not reachable'
+    : `${model ? `${model} ` : ''}${a.until && a.until > now ? `${model ? 'back' : 'Back'} ${moment(a.until, now)}` : model ? 'limited' : 'Limited'}`
   return (
     <li className={`db-acct ${st}`}>
       <div className="db-acct-head">
@@ -216,7 +224,7 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
         <span className="db-acct-name" title={title(a)}>
           {title(a)}
         </span>
-        {status && <span className={`db-acct-state ${st}`}>{status}</span>}
+        {status && <span className={`db-acct-state ${st}`} title={stateText(a, now)}>{status}</span>}
       </div>
       <div className="db-acct-kind">
         {kindLine(a)}
@@ -226,9 +234,7 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
         a.spend?.month !== undefined ? (
           <div className={`db-limit ${a.spend_limit ? tone(pct(a.spend.month, a.spend_limit.month)) : 'ok'}`}>
             <span className="db-limit-label">This month</span>
-            <span className="db-limit-track">
-              <i style={{ width: `${a.spend_limit ? pct(a.spend.month, a.spend_limit.month) : 0}%` }} />
-            </span>
+            {a.spend_limit && <span className="db-limit-track"><i style={{ width: `${pct(a.spend.month, a.spend_limit.month)}%` }} /></span>}
             <span className="db-limit-num num">
               <b>{money(a.spend.month)}</b>
               {a.spend_limit ? ` of ${money(a.spend_limit.month)}` : ''}
@@ -238,6 +244,7 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
         ) : null
       ) : (
         a.limits.map((l) => {
+          if (!Number.isFinite(l.used)) return <div key={l.id} className="db-limit"><span className="db-limit-label">{l.label}</span><span className="db-limit-when">Unavailable</span></div>
           const t = usedLeft(l)
           const r = resets(l, now)
           return (
@@ -246,10 +253,8 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
               <span className="db-limit-track">
                 <i style={{ width: `${share(l)}%` }} />
               </span>
-              <span className="db-limit-num num">
-                <b>{t.used}</b> · {t.left}
-              </span>
-              {r && <span className="db-limit-when">{r.words}</span>}
+              <span className="db-limit-num num" title={`${t.used} · ${t.left}`}><b>{t.used.replace(/ used$/, '')}</b></span>
+              {r && <span className="db-limit-when" title={r.at}>{r.words.replace('resets in', 'in').replace('not used yet', 'Unused')}</span>}
             </div>
           )
         })
@@ -260,13 +265,25 @@ function AccountRow({ a, now }: { a: PlanAccount & Spend; now: number }) {
 
 function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; now: number; onOpen: (id: string) => void }) {
   const [all, setAll] = useState(false)
+  const section = useRef<HTMLElement>(null)
+  const [capacity, setCapacity] = useState(6)
+  useEffect(() => {
+    const el = section.current
+    const work = el?.closest('.db-columns')?.querySelector('.db-main > .ov')
+    if (!work || !el) return
+    const observer = new ResizeObserver(() => {
+      const beside = el.getBoundingClientRect().left > work.getBoundingClientRect().left
+      setCapacity(beside ? Math.max(6, Math.round((work.clientHeight - 64) / 94)) : 6)
+    })
+    observer.observe(work)
+    return () => observer.disconnect()
+  }, [!!accounts?.length])
   if (!accounts?.length) return null
-  const ordered = inOrder(accounts)
-  // In use, limited soon or refused first; signed-out logins nobody uses fold away.
-  const shown = all ? ordered : ordered.filter((a) => a.active || a.threads.length || (a.status !== 'login' && (tightest(a) || a.kind === 'key'))).slice(0, 6)
+  const ordered = inOrder(accounts).sort((a,b) => priority(a) - priority(b))
+  const shown = all ? ordered : ordered.slice(0, Math.max(capacity, ordered.filter(actionNeeded).length))
   const room = accounts.filter((a) => stateOf(a) !== 'stopped').length
   return (
-    <section className="db-side-block" aria-label="Accounts">
+    <section ref={section} className="db-side-block" aria-label="Accounts">
       <h3 className="db-h">
         <Icon name="key" size={16} />
         Accounts <span className="num">{room} of {accounts.length} with room</span>
@@ -277,7 +294,7 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
         ))}
       </ul>
       <div className="db-side-foot">
-        {shown.length < ordered.length && (
+        {(all || shown.length < ordered.length) && (
           <button className="link-button" onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `Show all ${ordered.length}`}
           </button>
@@ -291,20 +308,30 @@ function Accounts({ accounts, now, onOpen }: { accounts: PlanAccount[] | null; n
 }
 
 // ---- log ----
+export function foldLog(lines: LogLine[]) {
+  const rows: (LogLine & { count: number })[] = []
+  for (const line of lines) {
+    const last = rows.at(-1)
+    if (last && last.level === line.level && last.text === line.text) last.count++
+    else rows.push({ ...line, count: 1 })
+  }
+  return rows
+}
+
 function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: string) => void }) {
+  const [expanded, setExpanded] = useState(false)
   const machines = useStore((d) => d.machines)
   const machineName = useMachineName()
   const on = useFeature(MACHINE_LOG_FEATURE)
   const { lines, quiet } = useMachineLog(on ? machine : null)
   if (!machines.length || !on) return null
   return (
-    <section className="db-side-block db-log" aria-label="Kimaki log">
+    <section className="db-side-block db-log" data-expanded={expanded} aria-label="Kimaki log">
       <h3 className="db-h">
         <Icon name="feed" size={16} />
         Kimaki log
-        <span className="db-live">
-          <i /> live
-        </span>
+        <span className="db-live">{!quiet && lines && <><i /> live</>}</span>
+        <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse log' : 'Expand log'}</button>
       </h3>
       <div className="db-tabs" role="tablist">
         {machines.map((m) => (
@@ -316,10 +343,10 @@ function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: st
       </div>
       <div className="db-log-body" role="log" aria-live="off">
         {quiet ? <div className="db-quiet">{quiet}</div> : lines === null && <div className="db-quiet">Reading…</div>}
-        {lines?.map((l, i) => (
+        {lines && foldLog(lines).map((l, i) => (
           <div key={i} className={`db-log-line ${l.level}`}>
             <span className="num">{new Date(l.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-            <span>{l.text}</span>
+            <span>{l.count > 1 && <b className="db-repeat">×{l.count}</b>}{l.text}</span>
           </div>
         ))}
       </div>
@@ -364,6 +391,7 @@ export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       </header>
       <Machines live={live} log={logOf} onLog={setLog} terminal={terminal} onTerminal={setTerminal} />
+      <Replicas />
       {terminal && <TerminalPanel key={terminal} machine={terminal} onClose={() => setTerminal(null)} />}
       <div className="db-columns">
         <div className="db-main">
@@ -371,9 +399,9 @@ export function DashboardBody({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
         <aside className="db-side">
           <Accounts accounts={accounts} now={now} onOpen={onOpen} />
-          <Log machine={logOf} onMachine={setLog} />
         </aside>
       </div>
+      <Log machine={logOf} onMachine={setLog} />
     </div>
   )
 }

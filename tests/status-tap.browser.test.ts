@@ -191,3 +191,27 @@ test.skipIf(!ready)('reduced motion: straight to the top', async () => {
   expect([r.asked, r.atOnce, r.passed]).toEqual([['auto'], 0, []])
   await page.context().close()
 })
+
+// The tap is his, as a finger or a wheel is: at the newest message, a row that grows in the same
+// moment (a live job's card taking a line, an image coming in) does not make the list take it for
+// the page's layout and keep him at the end.
+test.skipIf(!ready)('at the newest message, the tap goes to the top even when a row grows as it lands', async () => {
+  const page = await phone(true)
+  const list = page.locator('.app > .chat .messages')
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight))
+  await page.waitForFunction(() => { const el = document.querySelector('.app > .chat .messages')!; return el.scrollHeight - el.clientHeight - el.scrollTop <= 1 })
+  const tops = await list.evaluate(async (el) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(r))
+    await frame(); await frame()
+    // The tap and the row's change come as tasks of their own, as the shell's event and the hub's do.
+    await new Promise((r) => setTimeout(r))
+    const rows = el.querySelectorAll<HTMLElement>('.message')
+    rows[rows.length - 1]!.style.paddingBottom = '120px'
+    window.dispatchEvent(new Event('vocorum:status-tap'))
+    const seen: number[] = []
+    for (let i = 0; i < 20; i++) { await frame(); seen.push(Math.round(el.scrollTop)) }
+    return seen
+  })
+  expect(tops.every((top) => top <= 1), `the list stayed at its top: ${tops.join(' ')}`).toBe(true)
+  await page.context().close()
+})

@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react'
 import { busy } from './busy.ts'
 import { native, nativeVoiceSocket } from './native.ts'
+import { droppedInApp, newPlayout, playFrame, type Playout, type PlayoutStats } from './playout.ts'
 
 export type NoiseMode = 'standard' | 'none'
 export type VoiceUi = {
@@ -54,7 +55,7 @@ const hasEncoder = typeof window !== 'undefined' && 'AudioEncoder' in window
 const hasDecoder = typeof window !== 'undefined' && 'AudioDecoder' in window
 const SPEAKING_LEVEL = 0.02
 
-type Peer = { decoder: AudioDecoder | null; next: number; out: GainNode; analyser: AnalyserNode | null }
+type Peer = { decoder: AudioDecoder | null; playout: Playout; out: GainNode; analyser: AnalyserNode | null }
 type Session = {
   ws: WebSocket
   ctx: AudioContext
@@ -96,6 +97,10 @@ export function analyser(userId: string): AnalyserNode | null {
   }
   return peer.analyser
 }
+// How each speaker's playout coped with audio that came faster than real time (by user id), for
+// reading from the console or a test: frames let go, times the bound was hit, the most that waited.
+export const playoutStats = (): Record<string, PlayoutStats> =>
+  Object.fromEntries([...(session?.peers ?? [])].map(([id, peer]) => [id, { ...peer.playout.stats }]))
 let mic = 0
 export const micLevel = () => (session?.capture && !ui.mute && !ui.listenOnly ? mic : 0)
 
@@ -234,9 +239,12 @@ export async function join(channelId: string, meId: string) {
   ws.onmessage = (e) => {
     if (session !== s) return
     if (typeof e.data === 'string') {
-      const msg = JSON.parse(e.data) as { op: string; user_id?: string; speaking?: boolean; message?: string }
+      const msg = JSON.parse(e.data) as { op?: string; __voice?: string; user_id?: string; speaking?: boolean; message?: string; dropped?: number }
       if (msg.op === 'speaking' && msg.user_id) set({ speaking: { ...ui.speaking, [msg.user_id]: Boolean(msg.speaking) } })
       if (msg.op === 'error') set({ error: msg.message ?? 'Voice error' })
+      // From the iPhone and iPad app: it let go of a speaker's audio that came too late (once per
+      // speaker per burst). Counted with that speaker's playout; there is no audio in it.
+      if (msg.__voice === 'late' && msg.user_id) droppedInApp(peerFor(s, msg.user_id).playout, Number(msg.dropped) || 0)
       return
     }
     receive(s, new Uint8Array(e.data as ArrayBuffer))
@@ -297,17 +305,7 @@ function receive(s: Session, data: Uint8Array) {
   const idLength = data[0]!
   const userId = new TextDecoder().decode(data.subarray(1, 1 + idLength))
   const payload = data.subarray(1 + idLength)
-  let peer = s.peers.get(userId)
-  if (!peer) {
-    peer = { decoder: null, next: 0, out: s.ctx.createGain(), analyser: null }
-    peer.out.connect(s.mix)
-    if (hasDecoder) {
-      const p = peer
-      p.decoder = new AudioDecoder({ output: (audio) => play(s, p, audio), error: () => (p.decoder = null) })
-      p.decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 })
-    }
-    s.peers.set(userId, peer)
-  }
+  const peer = peerFor(s, userId)
   if (peer.decoder) {
     peer.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: 0, data: payload }))
     return
@@ -318,6 +316,21 @@ function receive(s: Session, data: Uint8Array) {
   schedule(s, peer, samples)
 }
 
+function peerFor(s: Session, userId: string): Peer {
+  let peer = s.peers.get(userId)
+  if (!peer) {
+    peer = { decoder: null, playout: newPlayout(), out: s.ctx.createGain(), analyser: null }
+    peer.out.connect(s.mix)
+    if (hasDecoder) {
+      const p = peer
+      p.decoder = new AudioDecoder({ output: (audio) => play(s, p, audio), error: () => (p.decoder = null) })
+      p.decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 })
+    }
+    s.peers.set(userId, peer)
+  }
+  return peer
+}
+
 function play(s: Session, peer: Peer, audio: AudioData) {
   const samples = new Float32Array(audio.numberOfFrames)
   audio.copyTo(samples, { planeIndex: 0, format: 'f32-planar' })
@@ -325,16 +338,6 @@ function play(s: Session, peer: Peer, audio: AudioData) {
   schedule(s, peer, samples)
 }
 
-// A small jitter buffer per speaker: 60 ms behind live, played back to back.
 function schedule(s: Session, peer: Peer, samples: Float32Array<ArrayBuffer>) {
-  if (!samples.length) return
-  const buffer = s.ctx.createBuffer(1, samples.length, 48000)
-  buffer.copyToChannel(samples, 0)
-  const source = s.ctx.createBufferSource()
-  source.buffer = buffer
-  source.connect(peer.out)
-  const now = s.ctx.currentTime
-  if (peer.next < now || peer.next > now + 0.5) peer.next = now + 0.06
-  source.start(peer.next)
-  peer.next += buffer.duration
+  playFrame(s.ctx, peer.playout, peer.out, samples)
 }

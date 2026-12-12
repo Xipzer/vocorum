@@ -1,0 +1,132 @@
+/* The start of a channel (ChannelStart.tsx) on a computer, as Discord's desktop app draws it,
+   measured at 1:1 from his pair of the same channel (parity walk, 12 Dec 2026): a 68px disc with
+   a glyph 38px across, the title at 32/40 bold, the line under it at 16/20, two 32px buttons 8px apart,
+   and for a private channel who can see it: 24px pictures overlapping by 6, then role pills.
+   A phone and an iPad keep Discord iOS's form (24-metrics-phone.css): Add members or roles and
+   the row are a computer's, and their wrapper lays the Edit button out as it was before. */
+.channel-start .start-actions {
+  display: contents;
+}
+.channel-start .start-add,
+.channel-start .start-who {
+  display: none;
+}
+@media (min-width: 1025px) and (pointer: fine) {
+  .channel-start:not(.dm-start) {
+    padding-top: 16px;
+    padding-bottom: 2px;
+  }
+  .channel-start:not(.dm-start) .start-icon {
+    width: 68px;
+    height: 68px;
+    margin-bottom: 8px;
+  }
+  /* Discord's glyph is 38px of ink, drawn heavier than the app's 1.75 line. The app's glyphs (the
+     list's lock among them) leave a margin in their 24 box, so the box is 50; at 3.6 the lock's
+     body reads solid. */
+  .channel-start:not(.dm-start) .start-icon svg {
+    width: 50px;
+    height: 50px;
+    stroke-width: 3.6px;
+  }
+  .channel-start:not(.dm-start) h2 {
+    margin: 0 0 8px;
+    font: 800 32px/40px var(--font);
+  }
+  /* In the text's own colour, not muted, as Discord's. */
+  .channel-start:not(.dm-start) p {
+    font: var(--fw-regular) 16px/20px var(--font);
+    color: var(--text);
+  }
+  .channel-start:not(.dm-start) p b {
+    font-weight: var(--fw-bold);
+    color: var(--text-strong);
+  }
+  .channel-start .start-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .channel-start .start-add {
+    display: inline-flex;
+  }
+  .channel-start .start-actions .button {
+    flex: none;
+    height: 32px;
+    margin: 0;
+    padding: 0 12px;
+    gap: 4px;
+    border-radius: 8px;
+    font: var(--fw-medium) 14px/16px var(--font);
+  }
+  .channel-start .start-actions .button svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  /* Who can see a private channel: one line, what does not fit counted at its end. */
+  .channel-start .start-who {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 26px;
+    margin-top: 16px;
+    overflow: hidden;
+  }
+  .start-who-members {
+    display: flex;
+    flex: none;
+  }
+  .start-who-member {
+    display: block;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+  }
+  /* Each over the one before it, ringed in the page's colour, as Discord's stack. */
+  .start-who-member + .start-who-member {
+    margin-left: -6px;
+    box-shadow: 0 0 0 2px var(--bg-2);
+  }
+  .start-who-member:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .start-who-member .avatar {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    font-size: 11px;
+  }
+  .start-who-role {
+    --role: var(--text-faint);
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid color-mix(in srgb, var(--role) 22%, var(--line-strong));
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--role) 8%, var(--bg-3));
+    color: var(--text-strong);
+    font: var(--fw-medium) 12px/16px var(--font);
+    white-space: nowrap;
+  }
+  .start-who-role > i {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--role);
+  }
+  .start-who-more {
+    flex: none;
+    color: var(--text-muted);
+    font: var(--fw-semibold) 12px/16px var(--font);
+    white-space: nowrap;
+  }
+}

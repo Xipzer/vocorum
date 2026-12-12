@@ -1,4 +1,5 @@
-import type { Channel } from './api.ts'
+import type { Channel, SessionSummary } from './api.ts'
+import { activityState, isWorking } from './activity.ts'
 
 // Thread IDs carry their creation order, including ties in the same millisecond.
 export function newestThreadFirst(a: { id: string }, b: { id: string }) {
@@ -7,31 +8,27 @@ export function newestThreadFirst(a: { id: string }, b: { id: string }) {
 
 export const snowflakeTime = (id: string | null | undefined) => id ? Number((BigInt(id) >> 22n) + 1420070400000n) : 0
 
-// Until when a thread stays in the list: its last activity plus its archive delay (0 once
-// archived). Activity decides whether a thread is in the list, never where it appears.
-// `newest` is the id of its newest message (the store keeps those apart from the threads).
-export function listedUntil(thread: Channel, newest: string | undefined) {
-  const meta = thread.thread_metadata
-  if (meta?.archived) return 0
-  const last = Math.max(snowflakeTime(thread.id), snowflakeTime(newest), Date.parse(meta?.archive_timestamp ?? '') || 0)
-  return last + (meta?.auto_archive_duration ?? 1440) * 60_000
+// A thread whose agent works or waits for him, read the way its row reads it (activity.ts): the
+// hub's activity where it reports one, else the summary's state without its guess of busy for a
+// message still unanswered.
+export function isActiveThread(session: SessionSummary | undefined) {
+  const state = activityState(session?.state, isWorking(session))
+  return state === 'busy' || state === 'waiting'
 }
 
-export function indexThreads(threads: Channel[], lasts: Record<string, string>, now: number) {
+// A channel's threads, newest first, and those listed under it, as Discord lists them: a thread
+// whose agent works or waits for him, or that is unread (`listed` says which). The rest wait
+// behind the channel's "N older" row. Whether a thread is listed never decides where it appears.
+export function indexThreads(threads: Channel[], listed: (thread: Channel) => boolean) {
   const byParent = new Map<string, Channel[]>()
   const visible = new Set<string>()
-  let nextExpiry = Infinity
   for (const thread of threads) {
     if (!thread.parent_id) continue
     let siblings = byParent.get(thread.parent_id)
     if (!siblings) byParent.set(thread.parent_id, siblings = [])
     siblings.push(thread)
-    const expires = listedUntil(thread, lasts[thread.id])
-    if (expires > now) {
-      visible.add(thread.id)
-      nextExpiry = Math.min(nextExpiry, expires)
-    }
+    if (!thread.thread_metadata?.archived && listed(thread)) visible.add(thread.id)
   }
   for (const siblings of byParent.values()) siblings.sort(newestThreadFirst)
-  return { byParent, visible, nextExpiry }
+  return { byParent, visible }
 }

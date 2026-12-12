@@ -1,0 +1,234 @@
+// Interaction telemetry, the hub's side (src/telemetry.ts): nothing a person wrote and nothing that
+// says which channel, thread or person is kept, whatever a page sends; only the hub's owner turns
+// it on, sends and reads; it is off until he does. The page's side: tests/telemetry-page.test.ts.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, RECORDING_DEFAULT, Telemetry } from '../src/telemetry.ts'
+import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
+
+test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
+  const classes = new Set(['composer', 'icon-button', 'mic', 'sidebar', 'thread-row'])
+  expect(cleanName('footer.footer > div.composer > button.icon-button.mic', classes)).toBe('footer > div.composer > button.icon-button.mic')
+  expect(cleanName('nav.sidebar > a.thread-row[role=treeitem]', classes)).toBe('nav.sidebar > a.thread-row[role=treeitem]')
+  expect(cleanName('div.search > input[type=search]', classes)).toBe('div > input[type=search]')
+  // Words that are not the app's own are left out or become "x"; they are never kept as sent.
+  expect(cleanName('a.thread-1400000000000000123.thread-row', classes)).toBe('a.thread-row')
+  expect(cleanName('secret.plan > button.Password', classes)).toBe('x > button')
+  expect(cleanName('button[role=sesame]', classes)).toBe('button')
+  // A label, a sentence, an address, another script, too many parts: nothing is kept.
+  for (const n of ['Save draft', 'he said "hi"', 'Speed up cold start', '#/c/123', 'https://example.com', 'Привет', 'Xavier', 'div > div > div > div > div', 'x'.repeat(300), '', 7, null]) expect(cleanName(n, classes), String(n)).toBeUndefined()
+  // Open layers: parts joined by spaces.
+  expect(cleanName('dialog.composer div[role=menu]', classes, ' ')).toBe('dialog.composer div[role=menu]')
+  expect(cleanView('thread', new Set())).toBe('thread')
+  expect(cleanView('thread:board', new Set())).toBe('thread:board')
+  expect(cleanView('page:dashboard', new Set(['dashboard']))).toBe('page:dashboard')
+  expect(cleanView('page:My secret page', new Set(['dashboard']))).toBe('page:other')
+  for (const v of ['1400000000000000123', 'Save draft', 'thread:1400000000000000123', 'general']) expect(cleanView(v, new Set()), v).toBeUndefined()
+})
+
+test("the class vocabulary is what the app's stylesheets define", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-telemetry-'))
+  fs.mkdirSync(path.join(dir, 'assets'))
+  fs.writeFileSync(path.join(dir, 'assets', 'index-abc.css'), '.composer{color:red}.icon-button.mic:hover>.dot{margin:.5rem 0}@media (min-width:1.5px){.sidebar{top:0}}')
+  fs.writeFileSync(path.join(dir, 'index.html'), '<p class="not-a-sheet">')
+  expect([...classVocabulary(dir)].sort()).toEqual(['composer', 'dot', 'icon-button', 'mic', 'sidebar'])
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('what comes beside the events is rebuilt too: the app from its parts, the session as a mark', () => {
+  expect(cleanApp('0.2.70; build 2612112054; ios', '')).toBe('0.2.70; build 2612112054; ios')
+  expect(cleanApp('0.2.71-preview; windows', '')).toBe('0.2.71-preview; windows')
+  expect(cleanApp('0.2.70; build 12; my secret words', '')).toBe('0.2.70; build 12')
+  // A label of free words is never kept as sent.
+  for (const sent of ['Save draft', 'secret-plan 1', 'ios', 'x'.repeat(200)]) expect(cleanApp(sent, 'Mozilla/5.0 Chrome/140'), sent).toBe('app')
+  expect(cleanApp(undefined, 'Mozilla/5.0 (Macintosh) AppleWebKit/605 Version/27 Safari/605')).toBe('Safari')
+  expect(cleanApp(undefined, 'Save draft')).toBe('browser')
+  // The session: the same mark for the same page on the same device, and never the word itself.
+  const mark = cleanSession('savedraft1', 'device-a')
+  expect(mark).toMatch(/^[0-9a-f]{12}$/)
+  expect(mark).toBe(cleanSession('savedraft1', 'device-a'))
+  expect(mark).not.toBe(cleanSession('savedraft1', 'device-b'))
+  for (const sent of [undefined, 7, '', 'x'.repeat(65)]) expect(cleanSession(sent, 'device-a')).toBe('unknown')
+})
+
+test('the hub keeps only known kinds and fields, and only words from its vocabulary', () => {
+  const t = Date.now()
+  const classes = new Set(['composer', 'mic'])
+  expect(cleanEvent({ k: 'tap', t, m: 1200.4, v: 'thread', n: 'div.composer > button.mic', x: 0.5, y: 0.25, ms: 90, text: 'hello', content: 'secret', label: 'Speed up cold start' }, classes)).toEqual({ k: 'tap', t, m: 1200.4, v: 'thread', n: 'div.composer > button.mic', x: 0.5, y: 0.25, ms: 90 })
+  // A name that is a label or a sentence: the event stays, the name goes.
+  for (const n of ['Save draft', 'Привет', 'he said "hi"', '#/c/123', 'https://example.com', 'x'.repeat(300)]) expect(cleanEvent({ k: 'tap', t, m: 1, n }, classes), n).toEqual({ k: 'tap', t, m: 1 })
+  expect(cleanEvent({ k: 'view', t, m: 1, v: '1400000000000000123' })).toEqual({ k: 'view', t, m: 1 })
+  expect(cleanEvent({ k: 'app', t, m: 1, s: 'front' })).toEqual({ k: 'app', t, m: 1, s: 'front' })
+  expect(cleanEvent({ k: 'app', t, m: 1, s: 'password' })).toEqual({ k: 'app', t, m: 1 })
+  expect(cleanEvent({ k: 'tap', t, m: 1, x: 7, y: 'left', dx: Infinity, c: -1 })).toEqual({ k: 'tap', t, m: 1 })
+  for (const bad of [null, 'tap', { k: 'message', t, m: 1 }, { k: 'tap', t: 'now', m: 1 }, { k: 'tap', t: 12, m: 1 }, { k: 'tap', t }]) expect(cleanEvent(bad)).toBeNull()
+})
+
+test("a gesture's feel keeps its kind, its time to the first change and its frames lost, and nothing else", () => {
+  const t = Date.now()
+  const classes = new Set(['composer', 'mic'])
+  for (const k of GESTURES) {
+    expect(KINDS).toContain(k)
+    expect(cleanEvent({ k, t, m: 5, v: 'thread', ms: 512, c: 2, n: 'div.composer > button.mic', x: 0.5, y: 0.5, dx: 4, s: 'open', text: 'hello', id: '1400000000000000123' }, classes), k).toEqual({ k, t, m: 5, v: 'thread', ms: 512, c: 2 })
+  }
+  expect(cleanEvent({ k: 'list-scroll', t, m: 5, c: 0 })).toEqual({ k: 'list-scroll', t, m: 5, c: 0 })
+  expect(cleanEvent({ k: 'sheet-wobble', t, m: 5, ms: 3 })).toBeNull()
+})
+
+describe('on a hub', () => {
+  let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice
+  const event = (extra: Record<string, unknown> = {}) => ({ k: 'tap', t: Date.now(), m: 100, v: 'thread', n: 'div.composer > button.mic', x: 0.9, y: 0.9, ms: 80, ...extra })
+  const batch = (events: unknown[], gen = t.hub.telemetry.generation) => ({ gen, session: 'abcd1234', sent: Date.now(), size: [390, 844], app: '0.2.70; build 2612112054; ios', dropped: 0, events })
+  const dir = () => path.join(t.paths.root, 'telemetry')
+
+  beforeAll(async () => {
+    vi.stubEnv('VOCORUM_SYSTEMCTL', '/bin/false')
+    t = await startTestHub({ extensions: [] })
+    // The test hub serves a stub page with no stylesheet: the words its controls may carry are set here.
+    t.hub.telemetry.classes = new Set(['composer', 'mic'])
+    owner = await pairedDevice(t.hub)
+    const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+    await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
+    await t.hub.reload()
+    member = new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' })
+    await member.pair(invite.code)
+  })
+  afterAll(async () => {
+    try {
+      if (t) await t.cleanup()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('it is off until the owner turns it on, and nothing is kept while off', async () => {
+    expect((await owner.json('/client/state')).telemetry).toBe(false)
+    expect(await owner.json('/client/telemetry', { method: 'POST', json: batch([event()]) })).toMatchObject({ on: false })
+    expect(fs.existsSync(dir())).toBe(false)
+  })
+
+  test('only the owner turns it on, sends and reads; a member is not even told', async () => {
+    expect((await member.fetch('/client/telemetry/setting', { method: 'PUT', json: { on: true } })).status).toBe(403)
+    expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })).toMatchObject({ on: true })
+    expect((await owner.json('/client/state')).telemetry).toBe(true)
+    expect((await owner.json('/client/state')).telemetry_gen).toBe(t.hub.telemetry.generation)
+    expect('telemetry_gen' in (await member.json('/client/state'))).toBe(false)
+    expect('telemetry' in (await member.json('/client/state'))).toBe(false)
+    // Nor that the hub can record at all: the feature word is the owner's alone too.
+    expect((await member.json('/client/state')).features).not.toContain('telemetry')
+    expect((await owner.json('/client/state')).features).toContain('telemetry')
+    expect((await member.fetch('/client/telemetry', { method: 'POST', json: batch([event()]) })).status).toBe(403)
+    expect((await member.fetch('/client/telemetry/days')).status).toBe(403)
+    expect(fs.existsSync(dir())).toBe(false)
+  })
+
+  test('a batch is kept cleaned, per device and day, for the hub\'s user only, and read back by the owner', async () => {
+    const sent = batch([event(), event({ k: 'swipe', s: 'right', dx: 200, dy: 3, n: 'a.thread-1400000000000000123', text: 'typed words' }), { k: 'message', content: 'secret' }, event({ k: 'keys', c: 12, key: 'p' })])
+    expect(await owner.json('/client/telemetry', { method: 'POST', json: sent })).toEqual({ on: true, gen: t.hub.telemetry.generation })
+    const { days } = await owner.json('/client/telemetry/days')
+    expect(days).toHaveLength(1)
+    const file = path.join(dir(), days[0].device, `${days[0].day}.jsonl`)
+    expect(fs.statSync(file).mode & 0o077).toBe(0)
+    expect(fs.statSync(path.dirname(file)).mode & 0o077).toBe(0)
+    const raw = fs.readFileSync(file, 'utf8')
+    expect(raw).not.toMatch(/secret|typed words|1400000000000000123|"key"/)
+    const { batches } = await owner.json(`/client/telemetry?device=${days[0].device}&day=${days[0].day}`)
+    expect(batches).toHaveLength(1)
+    expect(batches[0]).toMatchObject({ session: cleanSession('abcd1234', days[0].device), size: [390, 844], app: '0.2.70; build 2612112054; ios', dropped: 0 })
+    expect(raw).not.toContain('abcd1234')
+    expect(batches[0].at).toBeGreaterThanOrEqual(sent.sent)
+    expect(batches[0].events.map((e: { k: string }) => e.k)).toEqual(['tap', 'swipe', 'keys'])
+    expect(batches[0].events[0]).toMatchObject({ n: 'div.composer > button.mic' })
+    expect(batches[0].events[1]).toMatchObject({ n: 'a' })
+    expect(batches[0].events[2]).toMatchObject({ c: 12 })
+  })
+
+  test('a backup of the hub does not carry it', async () => {
+    const { backup } = await import('../src/backup.ts')
+    const to = fs.mkdtempSync(path.join(os.tmpdir(), 'vocorum-telemetry-backup-'))
+    await backup(t.paths, to)
+    expect(fs.existsSync(path.join(to, 'telemetry'))).toBe(false)
+    expect(fs.existsSync(dir())).toBe(true)
+    fs.rmSync(to, { recursive: true, force: true })
+  })
+
+  test('an erase draws a line: a batch another device still held, or one on its way, is not kept after it', async () => {
+    const before = t.hub.telemetry.generation
+    const lines = () => (fs.existsSync(dir()) ? fs.readdirSync(dir(), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.jsonl')).map((f) => fs.readFileSync(path.join(dir(), f), 'utf8')).join('').split('\n').filter(Boolean).length : 0)
+    // A second device of his holds a batch from before the erase.
+    const second = await pairedDevice(t.hub, 'second')
+    const held = batch([event({ k: 'hold' })], before)
+    // One is on its way while Erase is pressed: its body arrives after the erase is done.
+    const { port } = new URL(t.hub.localUrl)
+    const http = await import('node:http')
+    const text = JSON.stringify(batch([event({ k: 'swipe', s: 'left' })], before))
+    const slow = http.request({ host: '127.0.0.1', port, path: '/client/telemetry', method: 'POST', headers: { 'tailscale-user-login': LOGIN, origin: second.origin, cookie: second.cookie!, 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) } })
+    const answered = new Promise<string>((resolve, reject) => slow.on('response', (res) => { let body = ''; res.on('data', (c) => (body += c)); res.on('end', () => resolve(body)) }).on('error', reject))
+    slow.write(text.slice(0, 20))
+    await new Promise((r) => setTimeout(r, 200))
+    const erased = await owner.json('/client/telemetry', { method: 'DELETE' })
+    expect(erased).toEqual({ erased: true, gen: before + 1 })
+    slow.end(text.slice(20))
+    expect(JSON.parse(await answered)).toEqual({ on: true, gen: before + 1 })
+    expect(await second.json('/client/telemetry', { method: 'POST', json: held })).toEqual({ on: true, gen: before + 1 })
+    expect(lines()).toBe(0)
+    // What is recorded after the erase, with the new number, is kept.
+    expect(await second.json('/client/telemetry', { method: 'POST', json: batch([event()]) })).toEqual({ on: true, gen: before + 1 })
+    expect(lines()).toBe(1)
+    // Turning it off moves the number on too, and it survives a restart of the hub's module.
+    expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })).toEqual({ on: false, gen: before + 2 })
+    await t.hub.telemetry.start()
+    expect(t.hub.telemetry.generation).toBe(before + 2)
+    t.hub.telemetry.classes = new Set(['composer', 'mic'])
+    await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: true } })
+    await second.json('/client/telemetry', { method: 'POST', json: batch([event()]) })
+  })
+
+  test('a "felt wrong" mark is kept as one flagged batch with the screens the device runs, and listed for the owner', async () => {
+    const phone = await pairedDevice(t.hub, 'felt')
+    const id = (await t.hub.store.listDevices()).find((d) => d.name === 'felt')!.id
+    await t.hub.store.setDeviceApp(id, { version: '0.2.71', build: '5', platform: 'ios', ui: { commit: 'abcdef1234567', source: 'bundle', seq: 3 } })
+    const gesture = (k: string, ms: number, c: number) => ({ k, t: Date.now(), m: 100, v: 'thread', ms, c })
+    await phone.json('/client/telemetry', { method: 'POST', json: batch([gesture('press-sheet', 540, 0)]) })
+    await phone.json('/client/telemetry', { method: 'POST', json: { ...batch([gesture('press-sheet', 540, 0), gesture('sheet-drag', 18, 3)]), felt: 'wrong' } })
+    // A flag of any other word is not one: the batch is kept as an ordinary one.
+    await phone.json('/client/telemetry', { method: 'POST', json: { ...batch([gesture('list-scroll', 30, 0)]), felt: 'Save draft' } })
+    // A mark with nothing before it is still a mark.
+    await phone.json('/client/telemetry', { method: 'POST', json: { ...batch([]), felt: 'wrong' } })
+    expect((await member.fetch('/client/telemetry/felt')).status).toBe(403)
+    const { marks } = await owner.json('/client/telemetry/felt')
+    expect(marks).toHaveLength(2)
+    const [empty, full] = [marks.find((m: { events: unknown[] }) => m.events.length === 0), marks.find((m: { events: unknown[] }) => m.events.length > 0)]
+    expect(empty).toMatchObject({ device: id, name: 'felt', felt: 'wrong', ui: 'abcdef1234567', app: '0.2.70; build 2612112054; ios' })
+    expect(full).toMatchObject({ felt: 'wrong', ui: 'abcdef1234567' })
+    expect(full.events.map((e: Record<string, unknown>) => Object.keys(e).sort())).toEqual([['c', 'k', 'm', 'ms', 't', 'v'], ['c', 'k', 'm', 'ms', 't', 'v']])
+    expect(full.events.map((e: { k: string; ms: number; c: number }) => [e.k, e.ms, e.c])).toEqual([['press-sheet', 540, 0], ['sheet-drag', 18, 3]])
+    const raw = fs.readdirSync(path.join(dir(), id)).map((f) => fs.readFileSync(path.join(dir(), id, f), 'utf8')).join('')
+    expect(raw).not.toContain('Save draft')
+    fs.rmSync(path.join(dir(), id), { recursive: true, force: true })
+  })
+
+  test('recording is off for a hub whose owner never chose, unless the default says on', async () => {
+    expect(RECORDING_DEFAULT).toBe(false)
+    await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
+    const fresh = new Telemetry(t.hub)
+    await fresh.start()
+    expect(fresh.enabled).toBe(false)
+    fresh.byDefault = true
+    await fresh.start()
+    expect(fresh.enabled).toBe(true)
+  })
+
+  test('days past the keeping time go, and the owner can erase everything', async () => {
+    const { days } = await owner.json('/client/telemetry/days')
+    const old = new Date(Date.now() - (KEEP_DAYS + 2) * 86_400_000).toISOString().slice(0, 10)
+    fs.writeFileSync(path.join(dir(), days[0].device, `${old}.jsonl`), '{}\n')
+    t.hub.telemetry.prune()
+    expect((await owner.json('/client/telemetry/days')).days.map((d: { day: string }) => d.day)).toEqual([days[0].day])
+    expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })).toMatchObject({ on: false })
+    expect(await owner.json('/client/telemetry', { method: 'DELETE' })).toMatchObject({ erased: true })
+    expect(fs.existsSync(dir())).toBe(false)
+  })
+})

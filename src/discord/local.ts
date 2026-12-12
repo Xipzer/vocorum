@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { openSqlite } from '../sqlite.ts'
+import { outsideWriter } from '../switch-fence.ts'
 import { readSecret, type HubConfig, type HubPaths } from '../config.ts'
 
 export type TokenSource = { tokenFile?: string; kimaki?: boolean | string; stateDir?: string }
@@ -102,13 +103,33 @@ export class HubAdmin {
 }
 
 export function openTwin(paths: HubPaths) {
-  return openSqlite(paths.twinDb)
+  return outsideDb(paths, paths.twinDb)
+}
+
+// A database of the hub for a vocorum command other than the hub (switch-fence.ts outsideWriter).
+function outsideDb(paths: HubPaths, file: string) {
+  const release = outsideWriter(paths)
+  try {
+    const db = openSqlite(file)
+    const close = db.close.bind(db)
+    db.close = () => {
+      try {
+        close()
+      } finally {
+        release()
+      }
+    }
+    return db
+  } catch (error) {
+    release()
+    throw error
+  }
 }
 
 // hub.db and twin.db go through the same SQLite as the running hub
 // (node:sqlite): two SQLite libraries on one file in one process can corrupt it.
 export function openHubDb(paths: HubPaths) {
-  return openSqlite(paths.hubDb)
+  return outsideDb(paths, paths.hubDb)
 }
 
 export function jobDir(paths: HubPaths, name: 'import' | 'purge') {

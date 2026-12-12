@@ -98,3 +98,24 @@ test.skipIf(!ready)('a role\'s colour is chosen as on Discord: default, custom, 
     await p.context().close()
   }
 }, 90_000)
+
+// A name in a line of the chat is in the colour the message head gives it: who a reply is to, who
+// pinned (and every other system row, which writes its names the same way). (They were plain: only the
+// head, and "used /command", took the colour.)
+test.skipIf(!ready)('in the chat, a name in a reply line and in system rows is in the colour the message head gives it', async () => {
+  const first = await f.demo.kimaki.send('The build is green.')
+  await first.reply('Replying to my own report.')
+  await first.pin()
+  const p = await f.page('desktop')
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.message.system:has-text("pinned")').last().waitFor()
+    const [name, colour] = await p.locator('.message', { hasText: 'The build is green.' }).last().locator('.message-head .author, .message-head b, .message-head .name').first().evaluate((e) => [e.textContent, getComputedStyle(e).color])
+    expect(colour).toMatch(/^rgb\((255, 0, 0|181, 0, 255)\)$/)
+    const named = (row: string) => p.locator(row).last().locator('strong').first().evaluate((e) => [e.textContent, getComputedStyle(e).color])
+    expect(await named('.message .reply-preview:not(.interaction):not(.missing)')).toEqual([name, colour])
+    expect(await named('.message.system:has-text("pinned")')).toEqual([name, colour])
+  } finally {
+    await p.context().close()
+  }
+}, 90_000)

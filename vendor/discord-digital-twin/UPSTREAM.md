@@ -55,7 +55,10 @@ order by position then id.
   `app_permissions` on interactions.
 - `observeDispatches`, `observeGatewayConnections`, `sendToGatewayToken`, `attachServer`
   (serve the same app on a second listener), and `port`/`host` options.
-- Twin test: hub-hooks. Hub tests: extensions, origins, interaction-scope.
+- `start()` is `prepare()` then `listen()`. A host that must know its clients before
+  anyone reaches it opens the port with `listen()` once it does: until then a client
+  finds the port closed and tries again, instead of an Identify closed with 4004.
+- Twin test: hub-hooks. Hub tests: extensions, origins, interaction-scope, hub-starting.
 
 ## 4. Private (ephemeral) replies
 
@@ -127,9 +130,12 @@ order by position then id.
   reaches observers.
 - `close()` terminates sockets and `stopServer` closes keep-alive connections, so stop
   does not wait 30 seconds.
+- The server keeps an idle connection for 65 seconds (`KEEP_ALIVE_MS`) instead of Node's 5,
+  so a client that asks every few seconds, or once a minute, stays on one connection. A
+  stop still closes idle connections at once.
 - `resume_gateway_url` follows the Host or `gatewayUrlOverride`.
 - The server binds 127.0.0.1 by default.
-- Hub tests: security, voice.
+- Hub tests: security, voice, private-keepalive.
 
 ## 9. Voice
 

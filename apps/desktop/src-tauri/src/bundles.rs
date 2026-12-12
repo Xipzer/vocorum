@@ -12,10 +12,12 @@
 // A new bundle waits until the page chooses to move (when that costs the person nothing, as a
 // browser tab moves to a new build), or until the app next starts: a start has nothing on screen
 // to move under him, so it takes a waiting bundle at once. Either way the bundle is then on trial:
-// it becomes the "good" one only when its own page has booted and mounted (the page says so, and
-// the app asks it each second). If that does not happen within 20 s with a window on screen, or
-// the app is closed first, the app goes back to the last good bundle, or to its built-in files.
-// Time in the background does not count: a page that is not shown may not run at all.
+// it becomes the "good" one only when its own page has booted and mounted. Only the page's own
+// code can say so (web/src/fresh.ts): what the app could read from outside is also there in a page
+// whose script never ran (index.html carries a splash). If that does not happen within 20 s with a window on screen, or
+// the app is closed first after a window opened, the app goes back to the last good bundle, or to
+// its built-in files. Time in the background does not count: a page that is not shown may not run
+// at all, and an app started in the background has no page until a window opens.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -64,21 +66,30 @@ struct Saved {
   trial: Option<u64>,
   ready: Option<u64>,
   highest: u64,
+  // Whether the bundle on trial has had a window to draw in. One that never had (the app started
+  // in the background and was closed there) has not failed anything yet.
+  #[serde(default)]
+  trial_shown: bool,
 }
 
 impl Saved {
   // What a start makes of the state the last run left.
   fn at_start(&mut self) {
-    // A bundle still on trial when the app last closed never drew: it is not taken again.
-    if let Some(trial) = self.trial.take() {
-      eprintln!("[vocorum] UI bundle {trial} did not load before the app closed; back to the last good one");
-      self.current = self.good;
+    // A bundle still on trial when the app last closed, though it had a window, never drew: it is
+    // not taken again. One that never had a window stays on trial.
+    if let Some(trial) = self.trial {
+      if self.trial_shown {
+        eprintln!("[vocorum] UI bundle {trial} did not load before the app closed; back to the last good one");
+        self.trial = None;
+        self.current = self.good;
+      }
     }
     // A bundle that was downloaded and waiting is taken now, on trial (see `start`).
     if let Some(ready) = self.ready.take() {
       self.current = Some(ready);
       self.trial = Some(ready);
     }
+    self.trial_shown = false;
   }
 }
 
@@ -226,6 +237,7 @@ impl Bundles {
     // A trial is of the bundle being served: one that did not check out is no trial.
     if saved.trial != saved.current {
       saved.trial = None;
+      saved.trial_shown = false;
     }
     if saved.good.is_some_and(|g| Some(g) != saved.current && self.load(g, app_version).is_err()) {
       saved.good = saved.current;
@@ -275,6 +287,16 @@ impl Bundles {
     self.saved.lock().unwrap().trial
   }
 
+  /// A window is on screen: the bundle on trial, if any, has its chance to draw from now. Kept on
+  /// disk at once, so a page that takes the app down as it draws is not tried again at the next start.
+  pub fn shown(&self) {
+    let mut saved = self.saved.lock().unwrap();
+    if saved.trial.is_some() && !saved.trial_shown {
+      saved.trial_shown = true;
+      self.save(&saved);
+    }
+  }
+
   /// The page chose to move to the ready bundle: it is served from now on, on trial.
   pub fn apply(&self, app_version: &str) -> Result<u64, String> {
     let mut saved = self.saved.lock().unwrap();
@@ -282,6 +304,7 @@ impl Bundles {
     let active = self.load(seq, app_version)?;
     saved.ready = None;
     saved.trial = Some(seq);
+    saved.trial_shown = false;
     saved.current = Some(seq);
     self.save(&saved);
     *self.active.lock().unwrap() = Some(active);
@@ -294,6 +317,7 @@ impl Bundles {
     let running = self.running();
     if saved.trial.is_some() && saved.trial == running {
       saved.trial = None;
+      saved.trial_shown = false;
       saved.good = running;
       saved.highest = saved.highest.max(running.unwrap_or(0));
       self.save(&saved);
@@ -311,6 +335,7 @@ impl Bundles {
         return false;
       }
       saved.trial = None;
+      saved.trial_shown = false;
       saved.current = saved.good;
       saved.highest = saved.highest.max(seq);
       self.save(&saved);
@@ -350,16 +375,13 @@ struct Offer {
   hub_api: serde_json::Value,
 }
 
-async fn report(app: &AppHandle, body: serde_json::Value) {
-  let Some(hub) = app.state::<State>().hub() else { return };
-  let mut headers = reqwest::header::HeaderMap::new();
-  headers.insert(reqwest::header::CONTENT_TYPE, reqwest::header::HeaderValue::from_static("application/json"));
-  let _ = hub.send(reqwest::Method::POST, "/client/ui/report", headers, body.to_string().into_bytes()).await;
-}
+// One check at a time: the timer, the hub's announcement and a new connection may ask together.
+static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 // One check: fetch the hub's newest manifest, and the bundle when it is new and checks out.
 async fn check(app: &AppHandle) -> Result<(), String> {
   let Some(key) = PUBKEY else { return Ok(()) };
+  let _one = CHECKING.lock().await;
   let state = app.state::<State>();
   let Some(hub) = state.hub().filter(|h| !h.config.signed_out) else { return Ok(()) };
   let response = hub.send(reqwest::Method::GET, "/client/ui/manifest", Default::default(), Vec::new()).await.map_err(|e| e.message())?;
@@ -370,7 +392,7 @@ async fn check(app: &AppHandle) -> Result<(), String> {
   let manifest = match verify(key, offer.manifest.as_bytes(), &offer.signature) {
     Ok(m) => m,
     Err(error) => {
-      report(app, serde_json::json!({ "seq": null, "status": "refused", "reason": error })).await;
+      crate::reports::send(app, serde_json::json!({ "seq": null, "status": "refused", "reason": error })).await;
       return Err(error);
     }
   };
@@ -391,13 +413,15 @@ async fn check(app: &AppHandle) -> Result<(), String> {
   }
   let archive = response.bytes().await.map_err(|e| e.to_string())?;
   if let Err(error) = bundles.store(offer.manifest.as_bytes(), &offer.signature, &manifest, &archive) {
-    report(app, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
+    crate::reports::send(app, serde_json::json!({ "seq": manifest.seq, "status": "refused", "reason": error })).await;
     return Err(error);
   }
   Ok(())
 }
 
-/// A check at once, when the hub announces a new bundle (the UI_BUNDLE event).
+/// A check at once: when the hub announces a new bundle (the UI_BUNDLE event), and each time the
+/// event stream connects, since an announcement made while this app was not connected (asleep, a
+/// network change, the hub restarting after the signer wrote the bundle) is never sent again.
 pub fn check_now(app: AppHandle) {
   if PUBKEY.is_none_or(str::is_empty) {
     return;
@@ -432,6 +456,9 @@ pub fn start(app: AppHandle) {
 /// The page moves to the ready bundle, on trial.
 pub fn apply(app: &AppHandle) -> Result<u64, String> {
   let seq = app.state::<State>().bundles.apply(&app.package_info().version.to_string())?;
+  if on_screen(app) {
+    app.state::<State>().bundles.shown();
+  }
   watch_trial(app, seq);
   Ok(seq)
 }
@@ -469,18 +496,17 @@ fn watch_trial(app: &AppHandle, seq: u64) {
       if app.state::<State>().bundles.trial() != Some(seq) {
         return;
       }
-      // The page is asked, too: its own word comes from a frame callback in bundles made before
-      // 11 Dec, and a window that is not shown, or is covered, gets no frames.
-      if let Some(window) = app.get_webview_window(crate::MAIN) {
-        let _ = window.eval("(() => { const r = document.getElementById('root'); if (r && r.childElementCount > 0 && window.__TAURI_INTERNALS__) window.__TAURI_INTERNALS__.invoke('ui_loaded').catch(() => {}) })()");
+      let visible = on_screen(&app);
+      if visible {
+        app.state::<State>().bundles.shown();
       }
-      if trial_tick(&mut shown, on_screen(&app)) {
+      if trial_tick(&mut shown, visible) {
         break;
       }
     }
     if app.state::<State>().bundles.fail_trial(seq, &version) {
       eprintln!("[vocorum] UI bundle {seq} did not draw within {}s; back to the last good one", TRIAL.as_secs());
-      report(&app, serde_json::json!({ "seq": seq, "status": "fell-back", "reason": "the page did not draw within 20 s" })).await;
+      crate::reports::send(&app, serde_json::json!({ "seq": seq, "status": "fell-back", "reason": "the page did not draw within 20 s" })).await;
       for window in app.webview_windows().values() {
         let _ = window.eval("location.reload()");
       }
@@ -492,7 +518,7 @@ pub async fn loaded(app: &AppHandle) {
   let bundles = &app.state::<State>().bundles;
   bundles.loaded();
   if let Some(seq) = bundles.running() {
-    report(app, serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" })).await;
+    crate::reports::send(app, serde_json::json!({ "seq": seq, "commit": bundles.running_commit(), "status": "loaded" })).await;
   }
 }
 
@@ -553,16 +579,29 @@ mod tests {
   #[test]
   fn a_start_takes_a_waiting_bundle_on_trial() {
     // Downloaded while the app ran bundle 2, then the app was closed: the next start runs 3.
-    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2 };
+    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false };
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(3), Some(2), Some(3), None));
-    // Closed before its page drew: the start after goes back to the good one, and takes nothing.
+    // Closed before its page drew, with a window open: the start after goes back to the good one.
+    saved.trial_shown = true;
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(2), Some(2), None, None));
     // A trial that never drew and a newer bundle waiting: the newer one is taken.
-    let mut saved = Saved { current: Some(3), good: Some(2), trial: Some(3), ready: Some(4), highest: 2 };
+    let mut saved = Saved { current: Some(3), good: Some(2), trial: Some(3), ready: Some(4), highest: 2, trial_shown: true };
     saved.at_start();
     assert_eq!((saved.current, saved.good, saved.trial, saved.ready), (Some(4), Some(2), Some(4), None));
+  }
+
+  #[test]
+  fn a_trial_that_never_had_a_window_survives_a_restart() {
+    // Started in the background (login), took 3 on trial, closed before any window opened.
+    let mut saved = Saved { current: Some(2), good: Some(2), trial: None, ready: Some(3), highest: 2, trial_shown: false };
+    saved.at_start();
+    saved.at_start();
+    assert_eq!((saved.current, saved.good, saved.trial, saved.ready, saved.trial_shown), (Some(3), Some(2), Some(3), None, false));
+    // A state file from before the flag reads as never shown.
+    let old: Saved = serde_json::from_str(r#"{"current":3,"good":2,"trial":3,"ready":null,"highest":2}"#).unwrap();
+    assert!(!old.trial_shown);
   }
 
   #[test]

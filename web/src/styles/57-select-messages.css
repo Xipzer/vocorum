@@ -1,9 +1,9 @@
 /* Select messages borrows the avatar gutter and the composer dock. Neither
    the text column nor its drag-to-copy behaviour changes in ordinary chat. */
-.picking > :is(.footer, .archived-bar, .output-bar) { display: none; }
+.picking > .chat-foot > :is(.footer, .archived-bar, .output-bar) { display: none; }
 .pick-row { position: relative; }
 .pick-row, .pick-row .message .markdown { -webkit-user-select: none; user-select: none; }
-.pick-row.picked { background: rgb(var(--accent-rgb) / .10); }
+.pick-row.picked { background: var(--fill-picked); }
 .pick-row.unavailable .message { opacity: .62; }
 .pick-row:not(.unavailable) :is(.message-head .avatar.inline, .message.system > svg),
 .pick-row .message-actions { visibility: hidden; }

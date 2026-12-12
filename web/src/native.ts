@@ -94,6 +94,8 @@ export function sendNativeFocus(focus: { channel_id: string | null; visible: boo
 }
 
 export const setNativeAlerts = (on: boolean) => invoke<string>('set_alerts', { on })
+/** Whether this device shows alerts, as the app keeps it (app feature "alerts"); undefined from an app that cannot say. */
+export const nativeAlertsOn = (): Promise<boolean | undefined> => appReady.then(() => (appCan('alerts') ? invoke<boolean>('alerts_on').catch(() => undefined) : undefined))
 export const pairApp = (link: string) => invoke('pair', { link })
 // A code typed from another device's screen (app feature "pair-code"). hub: the name shown under the
 // code, when the app found no hub by itself (its error then starts with NO_HUB). Errors start with a
@@ -117,6 +119,8 @@ export const confirmSecretInApp = (name: string, action: 'reveal' | 'change', bo
 // WebSocket from the page cannot reach the hub or carry its token. This object behaves as the
 // small part of WebSocket that voice.ts uses. Frames to the hub go one at a time, in order; if more
 // than half a second of audio is waiting (a stalled link), the oldest audio is dropped.
+// The app's own late-audio notice ({__voice: 'late', user_id, dropped, kept}) is handed on as
+// text, as hub text frames are; voice.ts counts it.
 export function nativeVoiceSocket(query: string): WebSocket {
   type Sent = string | ArrayBuffer | ArrayBufferView
   const socket = {

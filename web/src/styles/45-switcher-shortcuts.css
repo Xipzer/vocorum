@@ -3,8 +3,13 @@
   place-items: start center;
   padding-top: min(18vh, 160px);
 }
+/* The card grows with a large window, as one rule: 680px up to a 1920px window, then in a straight
+   line until it is 37.3% of the window (960px at 2574px), and that share of anything larger (1432px
+   at 3840px), so longer names show. Its height limit on desktop grows the same way (560px, 800px at
+   2574px), within the window. */
 .switcher {
-  width: min(680px, 100%);
+  --switcher-max-h: calc(560px + var(--past-1920) * 0.366973);
+  width: min(clamp(680px, 680px + var(--past-1920) * 0.428135, 37.3vw), 100%);
   background: var(--float-bg, var(--sheet));
   border: 1px solid var(--float-line, var(--line-raised));
   border-radius: var(--r-control);
@@ -71,6 +76,8 @@
   color: var(--text-strong);
 }
 .switcher-label {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -80,10 +87,6 @@
 .switcher-item > svg {
   flex: none;
 }
-.switcher-label {
-  flex: 0 1 auto;
-  min-width: 0;
-}
 .switcher-sub {
   flex: none;
   position: relative;
@@ -92,6 +95,9 @@
   color: var(--text-faint);
   font: 400 11px/14px var(--font);
   white-space: nowrap;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .switcher-why,
 .switcher-gap {
@@ -105,6 +111,7 @@
   white-space: nowrap;
   color: var(--text-faint);
   font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  min-width: 0;
 }
 .switcher-side {
   flex: none;
@@ -128,7 +135,8 @@
   color: var(--text);
   font: var(--fw-semibold) var(--fs-meta) / var(--lh-meta) var(--font);
 }
-/* Shortcut sheet: one raised cap per key, capitals, with a lower lip. */
+/* Shortcut sheet: one raised cap per key, capitals, with a lower lip. The tooltip's shortcut keys
+   (28-tooltip.css, .tip-keys) are the same caps. */
 .shortcut-row .keys {
   flex: none;
   display: inline-flex;
@@ -137,7 +145,8 @@
   color: var(--text-muted);
   font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
 }
-.shortcut-row kbd {
+.shortcut-row kbd,
+.tip-keys kbd {
   display: inline-grid;
   place-items: center;
   min-width: 21px;
@@ -150,9 +159,27 @@
   font: 700 11px/15px var(--font);
   text-transform: uppercase;
 }
+/* The sheet widens with a large window, as one rule (in the desktop block below): the dialog width
+   up to a 1920px window, then in a straight line until it is 40.41% of the window (1040px at
+   2574px), and that share of anything larger. Once two columns each as wide as the one column fit
+   (2 x 394px, the 48px between them and the 24px sides), the list sits in two: a threshold on the
+   sheet's own width, because a second column has to appear at some width. */
+.modal.shortcuts {
+  container: shortcuts / inline-size;
+}
 .shortcuts .modal-body {
   gap: 0;
   padding-bottom: 24px;
+}
+@container shortcuts (min-width: 884px) {
+  .shortcuts .modal-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 48px;
+  }
+  .shortcuts .shortcut-row:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
 }
 .shortcut-row {
   display: flex;
@@ -182,13 +209,16 @@
   display: none;
 }
 @media (min-width: 768px) {
+  .modal.shortcuts {
+    max-width: clamp(var(--dialog-w), var(--dialog-w) + var(--past-1920) * 0.914374, 40.41vw);
+  }
   .switcher-overlay {
     padding-top: max(56px, calc(50dvh - 203px));
   }
   .switcher {
     position: relative;
     overflow: visible;
-    max-height: min(560px, calc(100dvh - max(56px, calc(50dvh - 203px)) - 16px));
+    max-height: min(var(--switcher-max-h), calc(100dvh - max(56px, calc(50dvh - 203px)) - 16px));
   }
   .switcher-title {
     display: block;

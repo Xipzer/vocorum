@@ -10,7 +10,7 @@ import path from 'node:path'
 import { HttpError } from './auth.ts'
 import { match, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
-import { imageType } from './settings.ts'
+import { imageType, writeImage } from './settings.ts'
 import type { Viewer } from './client-api.ts'
 
 export const MACHINE_ICON_KINDS = ['avatar', 'guild_icon'] as const
@@ -55,8 +55,7 @@ export class MachineIconStore {
     const file = this.file(name, kind)
     if (data) {
       if (!imageType(data)) throw new HttpError(400, 'Send a PNG, JPEG, GIF or WebP image')
-      fs.mkdirSync(this.hub.options.paths.media, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(file, data, { mode: 0o600 })
+      writeImage(file, data)
       const hash = crypto.createHash('sha256').update(data).digest('hex').slice(0, 32)
       await this.hub.store.db.execute({
         sql: 'INSERT INTO machine_icons (machine, kind, hash, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(machine, kind) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at',

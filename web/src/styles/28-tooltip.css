@@ -8,7 +8,7 @@
   border-radius: var(--r-control);
   border: 1px solid var(--float-line, var(--line-raised));
   background: var(--float-bg, var(--bg-4));
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.4);
+  box-shadow: var(--tip-shadow);
   font: var(--tooltip-font);
   color: var(--tip-text, var(--text-strong));
   /* Discord's: a long label wraps at 190px, the box and its edge included (.tooltip_3_v8qp). */
@@ -19,6 +19,10 @@
   overflow-wrap: break-word;
   transform: translate(-50%, calc(-100% - 8px));
   animation: tip-in var(--tip-in) var(--pop-ease);
+}
+/* A sentence (a sleep's reason), not a label: as wide as reads well, inside the screen. */
+.tip.wide {
+  max-width: min(360px, calc(100vw - 2 * var(--page-inset)));
 }
 .tip.out {
   animation: tip-out var(--tip-out) var(--pop-ease) forwards;
@@ -56,10 +60,12 @@
   bottom: auto;
   transform: rotate(225deg);
 }
-.tip kbd {
-  margin-left: 8px;
-  font: inherit;
-  color: var(--text-muted);
+/* A shortcut: on its own line under the label, one raised cap per key (the cap is the shortcut
+   sheet's, 45-switcher-shortcuts.css), as Discord's "Go back" over ALT and the arrow. */
+.tip-keys {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
 }
 /* Reduced motion: no transitions or animations anywhere, including hard-coded ones. */
 @media (prefers-reduced-motion: reduce) {

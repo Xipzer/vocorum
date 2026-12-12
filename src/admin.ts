@@ -196,8 +196,8 @@ export async function adminSetup(config: HubConfig, paths: HubPaths, options: Ad
   const command = resolveKimaki(kimaki)
 
   // 1. the Admin server, only the owner in it
-  const { HubStore } = await import('./store.ts')
-  const store = new HubStore(`file:${paths.hubDb}`)
+  const { outsideStore } = await import('./store.ts')
+  const store = outsideStore(paths)
   await store.migrate()
   let guildId = config.adminGuildId ?? null
   try {
@@ -388,8 +388,8 @@ export async function adminStatus(config: HubConfig, paths: HubPaths): Promise<C
   } finally {
     twin.close()
   }
-  const { HubStore } = await import('./store.ts')
-  const store = new HubStore(`file:${paths.hubDb}`)
+  const { outsideStore } = await import('./store.ts')
+  const store = outsideStore(paths)
   try {
     await store.migrate()
     const memberships = await store.botGuilds()

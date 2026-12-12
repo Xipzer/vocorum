@@ -108,8 +108,9 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect.poll(() => menu(p).allInnerTexts()).toEqual(ITEMS)
     // Not the message's menu.
     expect(await p.locator('.sheet-item', { hasText: 'Reply' }).count()).toBe(0)
-    // Copy Media Link writes the file's address.
+    // A narrow cell displays a sized preview. Copy Media Link still writes the original.
     const src = new URL((await cell.getAttribute('src'))!, url)
+    src.searchParams.delete('width')
     await menu(p).filter({ hasText: 'Copy Media Link' }).click()
     await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toBe(`${src.origin}${src.pathname}${src.search}`)
     // Copy Image puts a PNG on the clipboard.
@@ -126,6 +127,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     expect(await p.locator('.sheet-item', { hasText: 'Reply' }).count()).toBe(0)
     await shoot(p, 'viewer', width)
     const full = new URL((await big.getAttribute('src'))!, url)
+    expect(full.href).toBe(src.href)
     await menu(p).filter({ hasText: 'Open Media Link' }).click()
     await expect.poll(() => p.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([full.href])
     // The viewer stays open after the menu.

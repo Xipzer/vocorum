@@ -8,7 +8,7 @@ import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { readBody, TEXT_LIMIT } from './http.ts'
 import type { Hub } from './hub.ts'
-import { maskSecrets } from './workspace-board.ts'
+import { MaskedText, maskSecrets } from './workspace-board.ts'
 
 export const LIVE_FEATURE = 'live'
 const TOOL_STATES = new Set(['running', 'done', 'failed'])
@@ -17,7 +17,8 @@ const STALE_MS = 10 * 60_000
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
 
 type Tool = { id: string; name: string; title: string | null; status: string; progress: string | null }
-type Live = { machine: string; seq: number; run: string; block: string | null; raw: string; shown: string; tools: Tool[]; at: number }
+// `toolTexts`: the titles and progress of the tools as the bot last sent them, and each as it was masked.
+type Live = { machine: string; seq: number; run: string; block: string | null; text: MaskedText; tools: Tool[]; toolTexts: Map<string, string>; at: number }
 // What a reader is sent: the reasoning from `offset` on replaces what it has from there.
 export type LiveView = { thread_id: string; run: string; seq: number; reasoning: { block: string; offset: number; text: string } | null; tools: Tool[] } | { thread_id: string; run: null }
 
@@ -25,15 +26,12 @@ const bad = (message: string): never => {
   throw new HttpError(400, message)
 }
 const str = (value: unknown, name: string, max = 4096) => (typeof value === 'string' && value.length <= max ? value : bad(`${name} must be text`))
-const commonPrefix = (a: string, b: string) => {
-  const n = Math.min(a.length, b.length)
-  let i = 0
-  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++
-  return i
-}
 
 export class LiveRuns {
   private readonly live = new Map<string, Live>()
+  // A terminal update has no live payload, but its sequence still fences
+  // progress already in flight. Keep only the number for a bounded interval.
+  private readonly ended = new Map<string, { machine: string; seq: number; at: number }>()
   private timer: NodeJS.Timeout | null = null
 
   constructor(private readonly hub: Hub) {}
@@ -41,6 +39,7 @@ export class LiveRuns {
   start() {
     this.timer = setInterval(() => {
       for (const [thread, entry] of this.live) if (Date.now() - entry.at > STALE_MS) this.clear(thread)
+      for (const [thread, end] of this.ended) if (Date.now() - end.at > STALE_MS) this.ended.delete(thread)
     }, 60_000)
     this.timer.unref()
   }
@@ -53,16 +52,18 @@ export class LiveRuns {
   read(thread: string): LiveView {
     const entry = this.live.get(thread)
     if (!entry) return { thread_id: thread, run: null }
-    return { thread_id: thread, run: entry.run, seq: entry.seq, reasoning: entry.block === null ? null : { block: entry.block, offset: 0, text: entry.shown }, tools: entry.tools }
+    return { thread_id: thread, run: entry.run, seq: entry.seq, reasoning: entry.block === null ? null : { block: entry.block, offset: 0, text: entry.text.shown }, tools: entry.tools }
   }
 
   // A machine's bot lost its connection: its runs are no longer live.
   machineGone(machine: string) {
     for (const [thread, entry] of this.live) if (entry.machine === machine) this.clear(thread)
+    for (const [thread, end] of this.ended) if (end.machine === machine) this.ended.delete(thread)
   }
 
   private clear(thread: string) {
     if (!this.live.delete(thread)) return
+    this.hub.sessions.liveChanged(thread)
     this.hub.events.send('THREAD_LIVE', { thread_id: thread, run: null }, { channelId: thread, live: thread })
   }
 
@@ -88,34 +89,56 @@ export class LiveRuns {
     if (!ID.test(run)) bad('run must be an id')
     const before = this.live.get(thread)
     if (before && before.machine !== machine) throw new HttpError(409, 'Another machine runs this thread')
-    // Out of order: the newer state is already there.
-    if (before && before.run === run && seq <= before.seq) return { seq: before.seq, length: before.raw.length, stale: true }
+    // The bot sequences across runs, not just within one. A delayed update
+    // must not replace the successor or revive a run after its own end.
+    if (before && seq <= before.seq) return { seq: before.seq, length: before.run === run ? before.text.length : 0, stale: true }
+    const ended = this.ended.get(thread)
+    if (ended?.machine === machine && seq <= ended.seq) return { seq: ended.seq, length: 0, stale: true }
 
     const reasoning = body['reasoning']
     const toolsIn = Array.isArray(body['tools']) ? body['tools'] : body['tools'] === undefined ? (before?.run === run ? null : []) : bad('tools must be a list')
     if (reasoning === null && Array.isArray(toolsIn) && toolsIn.length === 0) {
+      // Different runs can have PUTs in flight at the same time. A retry of a
+      // terminal update is an acknowledgement of that run only.
+      if (before && before.run !== run) return { seq, length: 0, stale: true }
+      this.ended.set(thread, { machine, seq, at: Date.now() })
+      if (!before) return { seq, length: 0, stale: true }
       this.clear(thread)
       return { seq, length: 0 }
     }
     const same = before?.run === run ? before : null
     let block = same?.block ?? null
-    let raw = same?.raw ?? ''
+    let text = same?.text ?? MaskedText.empty
+    // Readers get the masked text from where it first differs from what they were sent. A secret
+    // split across two deltas is still found: the line a delta adds to is masked whole again.
+    let from = text.shown.length, rest = ''
     if (reasoning !== undefined) {
       if (reasoning === null) {
         block = null
-        raw = ''
+        text = MaskedText.empty
       } else {
         if (!reasoning || typeof reasoning !== 'object') bad('reasoning must be an object or null')
         const r = reasoning as Record<string, unknown>
         const id = str(r['block'], 'reasoning.block', 128)
         const offset = Number.isSafeInteger(r['offset']) && (r['offset'] as number) >= 0 ? (r['offset'] as number) : 0
-        const text = typeof r['text'] === 'string' ? r['text'] : bad('reasoning.text must be text')
-        const current = id === block ? raw : ''
+        const delta = typeof r['text'] === 'string' ? r['text'] : bad('reasoning.text must be text')
+        const current = id === block ? text : MaskedText.empty
         // A delta that does not follow what the hub has: the bot sends the whole text again.
         if (offset > current.length) throw new HttpError(409, `reasoning.offset is past the text the hub has (${current.length} characters): send it whole`)
         block = id
-        raw = current.slice(0, offset) + text
+        const written = current.write(offset, delta)
+        text = written.text
+        from = written.from
+        rest = written.rest
       }
+    }
+    // The bot sends every tool of the run again when one of them changes: a title or progress
+    // that reads as it did in the last list was masked then, and is not masked again.
+    const toolTexts = toolsIn === null ? (same?.toolTexts ?? new Map<string, string>()) : new Map<string, string>()
+    const masked = (value: string) => {
+      const safe = same?.toolTexts.get(value) ?? maskSecrets(value)
+      toolTexts.set(value, safe)
+      return safe
     }
     const tools: Tool[] =
       toolsIn === null
@@ -128,19 +151,16 @@ export class LiveRuns {
             return {
               id: str(o['id'], `tools[${i}].id`, 128),
               name: str(o['name'], `tools[${i}].name`, 128),
-              title: o['title'] === undefined || o['title'] === null ? null : maskSecrets(str(o['title'], `tools[${i}].title`)),
+              title: o['title'] === undefined || o['title'] === null ? null : masked(str(o['title'], `tools[${i}].title`)),
               status,
-              progress: o['progress'] === undefined || o['progress'] === null ? null : maskSecrets(str(o['progress'], `tools[${i}].progress`)),
+              progress: o['progress'] === undefined || o['progress'] === null ? null : masked(str(o['progress'], `tools[${i}].progress`)),
             }
           })
-    // Masked as a whole each time, so a secret split across two deltas is still found; readers get
-    // the masked text from where it first differs from what they were sent.
-    const shown = block === null ? '' : maskSecrets(raw)
-    const was = same && same.block === block ? same.shown : ''
-    const offset = commonPrefix(was, shown)
-    this.live.set(thread, { machine, seq, run, block, raw, shown, tools, at: Date.now() })
-    const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset, text: shown.slice(offset) }, tools }
+    this.ended.delete(thread)
+    this.live.set(thread, { machine, seq, run, block, text, tools, toolTexts, at: Date.now() })
+    if (!same) this.hub.sessions.liveChanged(thread)
+    const d: LiveView = { thread_id: thread, run, seq, reasoning: block === null ? null : { block, offset: from, text: rest }, tools }
     this.hub.events.send('THREAD_LIVE', d, { channelId: thread, live: thread })
-    return { seq, length: raw.length }
+    return { seq, length: text.length }
   }
 }

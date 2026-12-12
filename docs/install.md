@@ -143,6 +143,7 @@ hub's owner sees an update button at the bottom left of the app. It opens
 
 - **Update now** installs it. The hub backs itself up, installs the new version and restarts. The app reconnects after a few seconds and reloads.
 - **Update automatically** lets the hub install new versions by itself, when no agent is in the middle of a turn.
+- **Wait until no agent is working** (shown with it, on by default): turn it off and a version is installed as soon as it is ready. The apps reconnect for a few seconds. Kimaki sends again what the hub refused while it restarted, so agents carry on; a bot that does not can lose what it sent in those seconds.
 - **Check now** asks straight away.
 
 From a terminal on the hub computer:
@@ -153,8 +154,9 @@ vocorum update           # shows what is new, asks, installs
 ```
 
 If an update fails at any step, the hub goes back to the version it had and
-starts again. The reason is in `update.log` in the hub's folder, and the
-backup taken before it is in `backups/pre-update-<time>` (the three newest are kept).
+starts again, with everything it took in while the update ran. The reason is in
+`update.log` in the hub's folder, and the backup taken before it is in
+`backups/pre-update-<time>` (the three newest are kept).
 
 Good to know:
 

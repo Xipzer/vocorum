@@ -2,12 +2,13 @@
 
 Styles and a small script that make an agent's HTML page in the Workspace look like Vocorum:
 the app's colours and font, tables, buttons, form fields, cards, callouts, charts, Briefings
-(v2), and a bridge for buttons that talk back to the agent. Using it is optional. A page that
+(v2 on), and a bridge for buttons that talk back to the agent. Using it is optional. A page that
 ignores it still works.
 
-The newest version is **v2**: v1 and the Briefing, a green go button
-(`vk-btn-go`), and controls that turn off on an earlier version of the page. Name `/kit/v2/` in
-new pages; pages on `/kit/v1/` keep drawing as they did.
+The newest version is **v3**: v2 with the Briefing drawn decision first (below, "Briefings").
+**v2** is v1 and the Briefing, a green go button (`vk-btn-go`), and controls that turn off on an
+earlier version of the page. Name `/kit/v3/` in new pages; pages on `/kit/v1/` and `/kit/v2/` keep
+drawing as they did.
 
 Pages run in a sandboxed iframe on the hub's content host, with no network: no CDNs, no fetch,
 no outside images or fonts. The kit is served by that same host, so it is the one thing a page
@@ -22,20 +23,20 @@ can load besides what it has inline.
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Deploy dashboard</title>
-  <link rel="stylesheet" href="/kit/v2/kit.css">
-  <script type="module" src="/kit/v2/kit.js"></script>
+  <link rel="stylesheet" href="/kit/v3/kit.css">
+  <script type="module" src="/kit/v3/kit.js"></script>
 </head>
 <body class="vk">
   <main class="vk-page vk-stack">…</main>
   <script type="module">
-    import { vk } from '/kit/v2/kit.js'
+    import { vk } from '/kit/v3/kit.js'
     vk.chart('#sales', { type: 'bar', labels: ['Mon', 'Tue'], series: [{ name: 'Orders', values: [12, 19] }] })
   </script>
 </body>
 </html>
 ```
 
-- Always name a version (`/kit/v2/`), never `/kit/latest/`: a page is never rebuilt, and a
+- Always name a version (`/kit/v3/`), never `/kit/latest/`: a page is never rebuilt, and a
   pinned version keeps drawing the same for as long as the page exists.
 - Put `class="vk"` on `<body>`. Bare elements inside it (headings, paragraphs, lists, links,
   `code`, `pre`, `kbd`, `blockquote`, `hr`, inputs, selects, textareas, checkboxes, radios) get
@@ -49,7 +50,7 @@ can load besides what it has inline.
 host only, through the bridge, which sets `data-theme` on `<html>`; the system's light or dark
 preference is ignored.
 
-- **v2** takes the app's own theme ids: `vocorum` (ours, the default), `light`, `ash`, `dark`
+- **v2 on** takes the app's own theme ids: `vocorum` (ours, the default), `light`, `ash`, `dark`
   (Discord's Dark, once called OG) and `onyx`, each with its values from the app's theme sheets
   (Light from the measured table its sheet is made from). Every colour is a token per theme,
   overlays included (`--vk-overlay-rgb`), so nothing is drawn white on white under Light. An id
@@ -91,7 +92,7 @@ row, 8px gaps), `vk-spacer` (pushes the rest of a row right), `vk-grid` (auto-fi
 `-warn`, `-bad` (`vk-badge-ok`, `vk-pill-warn`, …); add `vk-dot` for a status dot.
 
 **Buttons:** `vk-btn` plus `vk-btn-primary`, `vk-btn-secondary` (the default look),
-`vk-btn-go` (v2: green, for approve, confirm and go), `vk-btn-danger` or `vk-btn-ghost`; sizes `vk-btn-sm` (24px), default (32px), `vk-btn-lg` (40px);
+`vk-btn-go` (v2 on: green, for approve, confirm and go), `vk-btn-danger` or `vk-btn-ghost`; sizes `vk-btn-sm` (24px), default (32px), `vk-btn-lg` (40px);
 `vk-btn-block` for full width. On touch screens every button and field is at least 44px tall.
 
 **Forms:** `vk-form` (column of fields), `vk-field` (a `<label>` wrapping `vk-label`, the control
@@ -143,17 +144,29 @@ script, put the spec in the element:
 Tables can also be wired by hand: `vk.sortable(table)`, `vk.sortTable(table, column, 'ascending' | 'descending')`.
 For content added after load, call `vk.init(element)`.
 
-### Briefings (v2)
+### Briefings (v2 on)
 
 ```html
 <script type="application/json" data-vk-briefing>{"title":"Where things stand","sections":[…]}</script>
 ```
 
 or `vk.briefing(element, spec)`. The JSON is the `briefing` skill's; what the person sees and what
-the agent gets are in [docs/briefing.md](../../docs/briefing.md). The model is `/kit/v2/briefing.js`
-(`src/briefing.ts` with its types taken out: do not edit it by hand).
+the agent gets are in [docs/briefing.md](../../docs/briefing.md). The model is `/kit/v3/briefing.js`
+(`src/briefing.ts` with its types taken out: do not edit it by hand; `node scripts/kit-briefing.mjs`
+writes it into the newest version, and v2 keeps the copy it was served with).
 
-### Pictures (v2)
+**v3 draws the decision first.** While there is something to answer, the stat tiles follow the
+last section that asks (in v2 they lead), so the first screen holds the heading, the callouts and
+the first question with its choices. With nothing to answer (a report, one opened again after it
+was sent, an earlier version) the tiles lead as before. The order is set as the page opens and a
+Send moves nothing. The answers bar on a narrow page is two short rows until something is answered
+(the line about what is left open comes with the first answer or with Review), and it never lies
+over what is being answered: what comes before the bar has a `scroll-margin-bottom` of the bar's
+height, so a focused or scrolled-to control stops above it, and a choice, Change, Skip or a box
+that would end under the bar is moved clear. A tile's
+figure, label and note wrap inside it. A page that is not a Briefing draws the same in v2 and v3.
+
+### Pictures (v2 on)
 
 Every picture a page draws opens in the kit's viewer on a tap or click, and zooms INTO its own
 pixels so a dense screenshot can be read: two fingers or the wheel (a trackpad's pinch too) zoom
@@ -162,9 +175,9 @@ the mouse moves it, a swipe steps to the next or (downwards) closes, Escape or a
 closes; `+`, `-` and `0` zoom from the keyboard. Pictures in a link or button are left alone, as is
 anything under `data-vk-no-zoom`, and so are small ones (under 160 px). `vk.viewer([{src, caption}],
 index)` opens it from a script. The gestures are the app's own viewer's (`web/src/pinch.ts`); the
-viewer is `web/src/kit-viewer.ts`, served as `/kit/v2/viewer.js` and `pinch.js` with their
+viewer is `web/src/kit-viewer.ts`, served as `/kit/v<N>/viewer.js` and `pinch.js` (v2 on) with their
 types taken out (`node scripts/kit-shared.mjs`; `tests/kit-viewer.browser.test.ts` fails while they
-differ). v1 is served immutable and keeps drawing as it did: pages that want the viewer use v2.
+differ). v1 is served immutable and keeps drawing as it did: pages that want the viewer use v2 or later.
 Carry pictures at full resolution: the viewer can only show what is there.
 
 ### Talking to the agent
@@ -205,16 +218,16 @@ JSON-RPC 2.0 over `postMessage` to `window.parent`, a subset of MCP Apps (protoc
 | `vocorum/action` (request) | `vk.send` | `{ name, data }` |
 | `ui/message` (request) | `vk.message` | `{ role: 'user', content: [{ type: 'text', text }] }` |
 | `ui/open-link` (request) | `vk.openLink` | `{ url }` |
-| `vocorum/open-newest` (request, v2) | `vk.openNewest` | `{}` |
-| `vocorum/briefing/state` (request, v2) | a Briefing loads | `{ id }`; answers `{ draft, sent }` |
-| `vocorum/briefing/draft` (request, v2) | an answer changes | `{ id, picks }` |
-| `vocorum/briefing/send` (request, v2) | Send | `{ id, briefing, picks }`; answers `{ sent: { v, at, picks } }` |
+| `vocorum/open-newest` (request, v2 on) | `vk.openNewest` | `{}` |
+| `vocorum/briefing/state` (request, v2 on) | a Briefing loads | `{ id }`; answers `{ draft, sent }` |
+| `vocorum/briefing/draft` (request, v2 on) | an answer changes | `{ id, picks }` |
+| `vocorum/briefing/send` (request, v2 on) | Send | `{ id, briefing, picks }`; answers `{ sent: { v, at, picks } }` |
 
 The page reads `hostContext` from the `ui/initialize` answer and from
-`ui/notifications/host-context-changed`; `theme` sets `data-theme` (v2: the app's id; v1:
+`ui/notifications/host-context-changed`; `theme` sets `data-theme` (v2 on: the app's id; v1:
 `og`, or `dark` for any other value). The Workspace tells each page its theme in the words of the
-kit version the page named in `ui/initialize` (`appInfo.version`, `vocorum-kit-v2`). `workspace: { v, newest }` says which version is shown: on an earlier
-one, v2 turns off every `data-vk-action` button and Briefing, titled "Answers go from the
+kit version the page named in `ui/initialize` (`appInfo.version`, `vocorum-kit-v3`). `workspace: { v, newest }` says which version is shown: on an earlier
+one, v2 and later turn off every `data-vk-action` button and Briefing, titled "Answers go from the
 newest version".
 
 `ui/message` carries `content` as a list of content items, as the MCP Apps SDK sends it (the
@@ -234,9 +247,15 @@ responses need `Access-Control-Allow-Origin: *`.
   copies every version folder to `web/dist/workspace-kit/v<N>/` and writes
   `web/dist/workspace-kit/manifest.json`: `latest`, and each version's files with bytes and sha256.
 - A page names its version and is never rebuilt, so **anything that could change how an
-  existing page draws goes into a new version beside the old one** (copy `v1` to `v2` and change
-  `v2`). Old versions stay in the source and in dist for good.
+  existing page draws goes into a new version beside the old one** (copy `v2` to `v3` and change
+  `v3`). Old versions stay in the source and in dist for good. A version's files are served
+  immutable for a year, so a device that has opened a page keeps the files it fetched: a change
+  made inside a published version would not reach it. v3 exists for that reason: the Briefing's
+  new order redraws every Briefing, so it could not go into v2.
+- The pages the hub makes itself (a Briefing published as JSON, `briefingPage` in
+  `src/briefing.ts`) name the newest version. One published before keeps the version it named and
+  draws as it did, until its agent publishes it again.
 - Additive fixes may stay in the same version: a new class, a new function, a bug fix that only
   makes broken output right.
 - Bundled libraries are pinned copies inside the version folder with their licence beside them.
-  v1 and v2 have none beyond the Inter font.
+  v1, v2 and v3 have none beyond the Inter font.

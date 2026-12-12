@@ -12,9 +12,16 @@ use tauri::{AppHandle, Manager, UriSchemeResponder};
 use crate::hub::HubError;
 use crate::State;
 
-// The web app's policy without frames (no remote players inside the app) and with
-// Tauri's IPC endpoints. Images from Discord's CDN stay, as in the browser.
-pub const CSP: &str = "default-src 'self'; img-src 'self' data: blob: https://cdn.discordapp.com https://media.discordapp.net https://images-ext-1.discordapp.net https://images-ext-2.discordapp.net https://i.ytimg.com; media-src 'self' blob: https://cdn.discordapp.com https://media.discordapp.net; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; worker-src 'none'; frame-src hubws: https://hubws.invalid; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/// The page's policy. One source: tauri.conf.json, which Tauri sends with the page built into the app;
+/// this file sends the same with a page from a UI bundle. (They were two texts until 12 Dec, and the
+/// second had fallen behind: a page from a bundle could not frame a Workspace site, the first could.)
+pub fn csp() -> &'static str {
+  static POLICY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+  POLICY.get_or_init(|| {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json is JSON");
+    config["app"]["security"]["csp"].as_str().expect("tauri.conf.json has app.security.csp").to_string()
+  })
+}
 
 // Vocorum Live only (VOCORUM_LIVE_URL at build time): the page's files come from a dev server
 // on this PC, so a UI edit shows within seconds. No other build has this path to outside code.
@@ -111,7 +118,7 @@ const LIVE_BADGE: &str = r#"<script>(() => {
 
 // The dev server's page needs its inline hot-reload preamble and its socket on this PC.
 fn live_csp() -> String {
-  CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+  csp().replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
     .replace("connect-src 'self'", "connect-src 'self' ws://127.0.0.1:* ws://localhost:*")
 }
 
@@ -166,7 +173,7 @@ fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
         .header("referrer-policy", "no-referrer")
         .header(header::CACHE_CONTROL, if html { "no-cache" } else { "no-store" });
       if html {
-        response = response.header("content-security-policy", CSP);
+        response = response.header("content-security-policy", csp());
       }
       return response.body(Cow::Owned(bytes)).unwrap();
     }
@@ -184,7 +191,7 @@ fn asset(app: &AppHandle, path: &str) -> Response<Cow<'static, [u8]>> {
     .header("referrer-policy", "no-referrer")
     .header(header::CACHE_CONTROL, if html { "no-cache" } else { "max-age=31536000, immutable" });
   if html {
-    response = response.header("content-security-policy", asset.csp_header.as_deref().unwrap_or(CSP));
+    response = response.header("content-security-policy", asset.csp_header.as_deref().unwrap_or(csp()));
   }
   response.body(Cow::Owned(asset.bytes)).unwrap()
 }
@@ -213,28 +220,48 @@ fn mime(path: &str) -> &'static str {
   }
 }
 
-// What this shell can do that an older one could not ("photos": the attach sheet's library, src/photos.rs).
-#[cfg(target_os = "ios")]
-// "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
-// "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
-// "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
+// What this shell can do that an older one could not, for a page that may be newer or older than it
+// (/app/info "features"; the page asks with appCan, web/src/native.ts). One list: what every system's
+// app does, then what only some do. There were two whole lists, one for the iPhone and iPad and one for
+// every other system, each repeating the shared words by hand, and a word added to one was not added to
+// the other: the desktop app has had hub_fresh, confirm_step_up and the hub_socket commands since they
+// were written, and never said so, so its page never used them.
+//
+// "upload-pieces": a file goes to the hub in pieces through /app/upload (uploads.rs).
 // "resumed": window event "vocorum:resumed" { hiddenMs } when he comes back to the app (Resumed.swift, lib.rs).
-// "keyboard-overlay": the page may opt in with <meta name="vocorum-keyboard" content="overlay"> (Keyboard.swift).
-// "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
-// "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
-// "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
-// "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor (photos.rs).
-// "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand; "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
-// "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key; "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
-// "hub-fresh": hub_fresh renews the connections to the hub (after a network change or a return to the front); iOS also sends vocorum:network on a path change.
-// "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
-const FEATURES: &[&str] = &["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket"];
-#[cfg(not(target_os = "ios"))]
-// "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 // "workspace": Workspace items load in frames from the app's second scheme (workspace.rs, workspaceUrl in native.ts).
 // "workspace-sites": the site_frame command turns a Workspace site's url into its proxy on this device to frame (sites.rs).
 // "pair-code": pair_by_code finds the hub for a typed code; "pair-advanced": pair_advanced takes every part by hand (pairing.rs).
-const FEATURES: &[&str] = &["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced"];
+// "hub-fresh": hub_fresh renews the connections to the hub (after a network change or a return to the front); iOS also sends vocorum:network on a path change.
+// "hub-socket": hub_socket_open/send/close bridge the hub's sockets on PATHS (sockets.rs).
+// "alerts": the alerts_on command says whether this device shows alerts (his choice, kept by the app, and the system's permission; lib.rs, events.rs).
+const EVERYWHERE: &[&str] = &["upload-pieces", "resumed", "workspace", "workspace-sites", "pair-code", "pair-advanced", "hub-fresh", "hub-socket", "alerts"];
+// Where the app has an approval key to answer with (approval.rs: Touch ID, Face ID, Windows Hello; Linux has none).
+// "step-up": confirm_step_up answers the hub's confirm routes (secrets, a machine's terminal) with the approval key.
+const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up"];
+// The iPhone and iPad app.
+// "photos": the attach sheet's library (src/photos.rs); "photos-pick": iOS's own picker; "photos-edit": GET /app/photos/thumb/<id>?edit=1&w=N gives a picture at up to 4096 px for the page's editor.
+// "keyboard": the web view itself ends at the keyboard's top (photos/ios/Sources/Keyboard.swift).
+// "keyboard-overlay": the page may opt in with <meta name="vocorum-keyboard" content="overlay"> (Keyboard.swift).
+// "keyboard-moving": every keyboard move also writes data-kb-moving, when its top first moved on screen (Keyboard.swift).
+// "status-tap": a tap on the status bar arrives as the window event "vocorum:status-tap" (StatusTap.swift).
+// "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
+// "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
+// "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport"];
+// The Mac, Windows and Linux apps.
+// "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
+const ON_DESKTOP: &[&str] = &["copy-image"];
+
+/// The feature words of the app built for `os` (std::env::consts::OS).
+fn features_on(os: &str) -> Vec<&'static str> {
+  let mut words = EVERYWHERE.to_vec();
+  if matches!(os, "macos" | "ios" | "windows") {
+    words.extend(WITH_AN_APPROVAL_KEY);
+  }
+  words.extend(if os == "ios" { ON_IOS } else { ON_DESKTOP });
+  words
+}
 
 /// What the app is, for the hub's record of each device: "0.2.55; build 412; ios" (no build where
 /// there is none; "0.2.57-preview; macos" from a preview), then which UI it draws: "ui <12 hex>
@@ -294,7 +321,7 @@ fn info(app: &AppHandle) -> Response<Cow<'static, [u8]>> {
     "update": update,
     "ui": { "running": state.bundles.running(), "ready": state.bundles.ready(), "builtin": crate::bundles::builtin_seq() },
     // What this shell can do that an older one could not, for a page that may be newer or older than it.
-    "features": FEATURES,
+    "features": features_on(std::env::consts::OS),
   });
   reply(StatusCode::OK, "application/json", body.to_string().into_bytes())
 }
@@ -395,17 +422,48 @@ async fn proxy(app: &AppHandle, request: Request<Vec<u8>>) -> Response<Cow<'stat
 
 #[cfg(test)]
 mod tests {
-  use super::{capped_range, CSP};
+  use super::{capped_range, csp, features_on, EVERYWHERE};
 
   #[test]
-  fn the_policy_matches_the_config_and_allows_no_remote_code() {
-    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-    assert_eq!(config["app"]["security"]["csp"].as_str(), Some(CSP));
+  fn every_system_s_app_says_the_shared_features_and_none_twice() {
+    for os in ["ios", "macos", "windows", "linux"] {
+      let words = features_on(os);
+      for shared in EVERYWHERE {
+        assert!(words.contains(shared), "{os} lacks {shared}");
+      }
+      let mut once = words.clone();
+      once.sort();
+      once.dedup();
+      assert_eq!(once.len(), words.len(), "{os} says a word twice");
+      // The three the desktop app had and did not say (12 Dec); confirming needs an approval key, which Linux lacks.
+      assert!(words.contains(&"hub-fresh") && words.contains(&"hub-socket"), "{os}");
+      assert_eq!(words.contains(&"step-up"), os != "linux", "{os}");
+    }
+    // Nothing either list said before is gone.
+    let mut ios = features_on("ios");
+    ios.sort();
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts"];
+    was.sort();
+    assert_eq!(ios, was);
+    for word in ["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {
+      for os in ["macos", "windows", "linux"] {
+        assert!(features_on(os).contains(&word), "{os} lost {word}");
+      }
+    }
+    // What only a phone has stays off the desktop, and the other way round.
+    assert!(!features_on("macos").contains(&"photos") && !features_on("ios").contains(&"copy-image"));
+  }
+
+  #[test]
+  fn the_policy_is_the_config_s_and_allows_no_remote_code() {
+    #[allow(non_snake_case)]
+    let CSP = csp();
     let directive = |name: &str| CSP.split(';').map(str::trim).find(|d| d.starts_with(&format!("{name} "))).unwrap().to_string();
     assert_eq!(directive("script-src"), "script-src 'self'");
     assert_eq!(directive("connect-src"), "connect-src 'self' ipc: http://ipc.localhost");
-    // Frames: only the app's own second scheme, which carries Workspace items (workspace.rs).
-    assert_eq!(directive("frame-src"), "frame-src hubws: https://hubws.invalid");
+    // Frames: only the app's own second scheme, which carries Workspace items (workspace.rs), and
+    // this device's own loopback, where the app's proxy carries a Workspace site (sites.rs).
+    assert_eq!(directive("frame-src"), "frame-src hubws: https://hubws.invalid http://127.0.0.1:*");
     for name in ["worker-src", "object-src", "frame-ancestors", "base-uri", "form-action"] {
       assert!(directive(name).ends_with("'none'"), "{name}");
     }

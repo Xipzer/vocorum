@@ -77,9 +77,9 @@
 }
 .system-pop {
   position: fixed;
-  left: 8px;
-  bottom: calc(var(--panel-h) + 16px + env(safe-area-inset-bottom));
-  width: min(320px, calc(100vw - 16px));
+  left: var(--float-edge);
+  bottom: calc(var(--float-foot) + var(--panel-h) + 8px);
+  width: min(320px, calc(100vw - 2 * var(--float-edge)));
   display: none;
   flex-direction: column;
   gap: 6px;
@@ -163,14 +163,11 @@
 /* A phone's parts read their role tokens (01-tokens-base.css), so a theme sets the phone's colours
    with tokens alone in its phone block, never with selectors of its own. */
 @media (max-width: 767px) {
-  /* Raised: it starts under the status bar (not behind it, as the rail does), its top-left corner
-     round, a hairline along its top and left. */
+  /* Raised: it starts under the status bar (not behind it, as the rail does); its edge is the
+     list panel's on every form factor (02-rail-sidebar.css). */
   .sidebar .side-main {
     margin-top: env(safe-area-inset-top);
     padding-top: 0;
-    border: solid var(--list-panel-line);
-    border-width: 1px 0 0 1px;
-    border-top-left-radius: var(--list-panel-r);
     background: var(--list-panel);
     --fill-selected: var(--list-selected);
     --text-quiet: var(--list-text);

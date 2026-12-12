@@ -1,13 +1,23 @@
 // Row 4 of the fold defaults: while the pointer rests on the channel list its threads stay as
 // they are. A thread an agent starts meanwhile joins the list when the pointer leaves, so the row
-// under the pointer is still the one he was about to click. FOLD_SHOTS takes the pair's stills.
+// under the pointer is still the one he was about to click. A thread already there that turns
+// unread meanwhile joins the same way. FOLD_SHOTS takes the pair's stills.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, places, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { waitFor } from './helpers.ts'
 
 let f: Fold
 const TITLES = ['Speed up the search index', 'Retry uploads on a flaky link', 'Dark mode for the docs', 'Trim the bundle size', 'Fix the tooltip flicker']
+// The threads whose agents are at work: only those (and unread ones) are listed under the channel
+// (LIST-009). A thread that is read and idle stays behind "N older".
+const working: string[] = []
+let epoch = ''
+let seq = 0
+const report = () => f.hub.sessions.activity.report('workstation', { epoch, seq: ++seq, threads: working.map((id) => ({ id, running: true, workers: false, waiting: false })) })
+let quiet: ThreadChannel
 
 beforeAll(async () => {
   if (!ready) return
@@ -15,7 +25,13 @@ beforeAll(async () => {
   for (const title of TITLES) {
     const t = await f.demo.kimaki.threads.create({ name: title })
     await t.send(`Working on: ${title.toLowerCase()}.`)
+    working.push(t.id)
   }
+  quiet = await f.demo.kimaki.threads.create({ name: 'Read the crash reports' })
+  await quiet.send('Read them all.')
+  await waitFor(() => [...working, quiet.id].every((id) => f.hub.sessions.summaryOf(id)))
+  epoch = f.hub.sessions.activity.hello('workstation')
+  report()
 }, 120_000)
 afterAll(async () => { if (ready) await f.stop() })
 
@@ -24,6 +40,9 @@ const rows = (p: Page) => places(p, '.sidebar .channel-list .channel').then((all
 async function start(title: string) {
   const t = await f.demo.kimaki.threads.create({ name: title })
   await t.send(`Started: ${title}.`)
+  await waitFor(() => f.hub.sessions.summaryOf(t.id))
+  working.push(t.id)
+  report()
   await f.hub.events.flush()
   return t
 }
@@ -46,6 +65,27 @@ test.skipIf(!behaviour)('a thread started while the pointer rests on the list jo
   expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.channel')?.textContent, [box.x + 40, box.y + box.height / 2])).toContain('Trim the bundle size')
   await p.mouse.move(900, 500)
   await row(p, name).waitFor()
+  await p.context().close()
+}, 60_000)
+
+test.skipIf(!behaviour)('a thread turning unread while the pointer rests on the list joins it only when the pointer leaves', async () => {
+  const p = await f.page()
+  await f.go(p, `#/c/${f.demo.website.id}`)
+  const target = row(p, 'Trim the bundle size')
+  await target.waitFor()
+  expect(await row(p, 'Read the crash reports').count()).toBe(0)
+  const box = (await target.boundingBox())!
+  await p.mouse.move(box.x + 40, box.y + box.height / 2)
+  await p.waitForTimeout(200)
+  const before = await rows(p)
+  await quiet.send('Two of them are the same bug.')
+  await f.hub.events.flush()
+  await p.waitForTimeout(1500)
+  expect(await row(p, 'Read the crash reports').count()).toBe(0)
+  expect(await rows(p)).toEqual(before)
+  expect(await p.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.channel')?.textContent, [box.x + 40, box.y + box.height / 2])).toContain('Trim the bundle size')
+  await p.mouse.move(900, 500)
+  await row(p, 'Read the crash reports').waitFor()
   await p.context().close()
 }, 60_000)
 

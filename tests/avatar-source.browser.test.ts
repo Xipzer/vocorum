@@ -43,7 +43,7 @@ test.skipIf(!behaviour)('a picture from Discord that arrives after the person sh
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.message', { hasText: 'Morning, Sam here.' }).waitFor()
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   await p.locator('.members-panel .member', { hasText: 'Sam' }).waitFor()
   // Asked before the bytes came: the letter, in both places.
   await expect.poll(() => pictures(p).then((x) => [x.message, x.member])).toEqual(['initial', 'initial'])
@@ -57,7 +57,7 @@ test.skipIf(!behaviour)('every surface reads the version from the hub: a new pic
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.message', { hasText: 'Morning, Sam here.' }).waitFor()
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   await p.locator('.members-panel .member', { hasText: 'Sam' }).waitFor()
   await f.hub.twin.simulateUserUpdate({ userId: SAM, avatar: 'n3wh4sh' })
   const versions = () =>
@@ -74,7 +74,7 @@ test.skipIf(!behaviour)('every surface reads the version from the hub: a new pic
 test.skipIf(!behaviour)('a machine and its Discord bot in one row keep the bot\'s picture and the machine\'s line', async () => {
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.website.id}`)
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   const row = p.locator('.members-panel .member', { hasText: 'Workstation PC' })
   await row.waitFor()
   expect(await row.count()).toBe(1)
@@ -94,7 +94,7 @@ for (const theme of ['vocorum', 'dark'] as const)
   test.skipIf(!stills)(`stills: the member list with Sam and the machine, ${theme}`, async () => {
     const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
     await f.go(p, `#/c/${f.demo.website.id}`)
-    await p.getByRole('button', { name: 'Members' }).click()
+    await p.getByRole('button', { name: 'Members', exact: true }).click()
     await p.locator('.members-panel .member', { hasText: 'Sam' }).waitFor()
     await p.waitForTimeout(600)
     await still(p, `members-${theme}`)
@@ -126,7 +126,7 @@ test.skipIf(!behaviour)('a picture that fails to load once comes back by itself;
   await p.unroute(`**/client/avatars/${me}*`)
   let samAsks = 0
   await p.route(`**/client/avatars/${SAM}*`, (route) => { samAsks++; return route.fulfill({ status: 404, body: 'No avatar' }) })
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   const sam = p.locator('.members-panel .member', { hasText: 'Sam' }).locator('.avatar')
   await expect.poll(() => sam.evaluate((el) => el.tagName)).toBe('SPAN')
   await p.waitForTimeout(3_000)
@@ -155,7 +155,7 @@ test.skipIf(!behaviour)('a picture the hub does not have: one check, which ends,
   await p.waitForLoadState('networkidle', { timeout: 8_000 })
   expect(checks).toEqual({ made: 1, ended: 1 })
   // Shown again elsewhere (the member list), it is not asked about again.
-  await p.getByRole('button', { name: 'Members' }).click()
+  await p.getByRole('button', { name: 'Members', exact: true }).click()
   await expect.poll(() => p.locator('.members-panel .member', { hasText: 'Pat' }).locator('.avatar').evaluate((el) => el.tagName)).toBe('SPAN')
   await p.waitForTimeout(500)
   expect(checks).toEqual({ made: 1, ended: 1 })

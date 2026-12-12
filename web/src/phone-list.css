@@ -1,0 +1,166 @@
+/* The channel list on a phone, measured against Discord's iPhone app (his capture of 12 Dec 2026,
+   the same server at the same moment, 440pt wide at 3x; the numbers are in the parity ledger's
+   size-phone-discord.md and the tokens in 01-tokens-base.css). Our own colours and icons. */
+@media (max-width: 767px) {
+  /* The You bar. Discord's is a card tucked well inside the screen (24pt each side, over the rail
+     and the list alike), 56pt tall with 16pt corners; his picture is 60pt, so it stands 2pt over
+     the card above and below, and sits on the card's left end, which is rounded to it. Then his
+     name with a chevron and a line under it. What the bar holds is ours (his ruling of 12 Dec):
+     the device's name on that line, and the bell, Scheduled and Services with their counts. Where it stands and its corners
+     are the tokens every floating card of the list reads (--float-edge, --float-foot, --float-r). */
+  .sidebar > .user-panel {
+    padding: 0 6px 0 0;
+    gap: 0;
+    align-items: center;
+    border-radius: calc(var(--panel-h) / 2) var(--float-r) var(--float-r) calc(var(--panel-h) / 2);
+  }
+  .sidebar .user-panel-me {
+    align-self: stretch;
+    gap: var(--phone-gap);
+    padding: 0;
+    margin-left: -1px;
+    border-radius: inherit;
+  }
+  .sidebar .user-panel-me .avatar.panel {
+    width: var(--you-face);
+    height: var(--you-face);
+    font-size: 24px;
+    /* Cut out of what it lies on: a thin ring of the page's own colour. */
+    box-shadow: 0 0 0 2px var(--backdrop, var(--bg-1));
+  }
+  /* His status dot: its centre on the picture's edge, at the lower right. */
+  .sidebar .user-panel-me .system-light {
+    width: calc(var(--you-dot) + 2 * var(--you-dot-ring));
+    height: calc(var(--you-dot) + 2 * var(--you-dot-ring));
+    right: -1px;
+    bottom: -1px;
+  }
+  .sidebar .user-panel-me .system-light > i {
+    width: var(--you-dot);
+    height: var(--you-dot);
+  }
+  .sidebar .user-panel-name {
+    font: var(--fw-semibold) 16px/20px var(--font);
+  }
+  .sidebar .user-panel-name small {
+    font: var(--fw-regular) 12px/16px var(--font);
+  }
+  /* The bell, Scheduled and Services: three quiet marks of one size, each a 44pt touch. */
+  .sidebar > .user-panel > .icon-button {
+    margin: 0;
+    width: var(--hit);
+    min-width: var(--hit);
+    height: var(--hit);
+    padding: 0;
+    color: var(--text-muted);
+  }
+  .sidebar > .user-panel > .icon-button > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The rail beside the list's card (his capture of 12 Dec, item 70). The card is the one edge
+     between them: a hairline at its top and left, a 24pt corner (--list-panel-r) that starts under
+     the status bar, no gap to the rail and no rule on the rail (02-rail-sidebar.css). The rail runs
+     to the top of the screen and scrolls under the status bar; at rest its first mark starts 6pt
+     under the card's top. */
+  .sidebar .rail {
+    padding-top: max(12px, calc(env(safe-area-inset-top) + 6px));
+  }
+
+  /* The head of the list. Discord's: the server's name in 20pt bold with a small chevron that
+     leads on; under it one row from 16pt in to 16pt in. */
+  /* The name's capitals are centred 28pt under the panel's top and the field starts 49pt under
+     it (the name's line is 24pt and its own pressed pill adds 6 above and below). */
+  .sidebar .side-head {
+    padding: 8px var(--page-inset) 8px;
+    gap: 5px;
+  }
+  .sidebar .side-title {
+    font-weight: var(--fw-bold);
+    line-height: 24px;
+  }
+  .sidebar .side-title-pill {
+    gap: 5px;
+  }
+  .sidebar .side-head > .admin-note {
+    margin-bottom: 6px;
+  }
+  .sidebar .side-title-pill > svg {
+    flex: none;
+    color: var(--text-muted);
+  }
+  /* Beside Search, 12pt apart (the squares themselves are below, for an iPad too). */
+  .sidebar .thread-search-tools {
+    gap: var(--phone-gap);
+  }
+  .sidebar .thread-search-tools > .search {
+    height: var(--phone-tool);
+    border-radius: var(--r-control);
+  }
+
+  /* The NEW pill: a small pill inside the list, in the middle of it, never wider than the list
+     less a page's inset each side, and clear of the You bar by the gap between two controls. */
+  .side-main > .list-pill-dock.bottom {
+    left: var(--page-inset);
+    right: var(--page-inset);
+    --pill-gap: var(--phone-gap);
+  }
+  /* While the pill shows, the foot of the list fades into the panel behind it, so the pill never
+     cuts a row's name mid-word: the row under it dissolves and it floats on the panel's own
+     colour. No taller than the pill and its gap plus a few points, so the list loses one row at
+     most: solid behind the pill, clear by 8pt over its top. */
+  .side-main > .list-pill-dock.bottom.shown::before {
+    content: '';
+    position: absolute;
+    left: calc(-1 * var(--page-inset));
+    right: calc(-1 * var(--page-inset));
+    bottom: var(--pill-lift, 0px);
+    height: calc(var(--pill-gap) + 26px + 8px);
+    background: linear-gradient(to top, var(--list-panel, var(--bg-1)) calc(var(--pill-gap) + 26px), transparent);
+    pointer-events: none;
+  }
+  .sidebar .list-pill {
+    left: 50%;
+    right: auto;
+    translate: -50% 0;
+    width: max-content;
+    max-width: 100%;
+    padding: 0 12px;
+  }
+}
+
+/* The squares beside the list's Search on a phone and an iPad, as Discord's iOS list has them:
+   32pt, 8pt corners, a field's own fill (.field-box, 27-states.css). Invite, as Discord's, and
+   our thread filter where Discord has Events. Each still answers a 44pt touch around it. */
+.side-filter {
+  display: contents;
+}
+.side-tool {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--phone-tool);
+  height: var(--phone-tool);
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--r-control);
+  color: var(--text-muted);
+}
+.side-tool .mark-trigger {
+  width: calc(var(--phone-tool) - 2px);
+  height: calc(var(--phone-tool) - 2px);
+  border-radius: inherit;
+  color: inherit;
+}
+.side-tool .mark-trigger[data-filtered] {
+  color: var(--accent);
+}
+button.side-tool::after,
+.side-tool .mark-trigger::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}

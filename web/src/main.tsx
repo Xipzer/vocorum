@@ -1,11 +1,12 @@
-import { Profiler, StrictMode } from 'react'
+import { Profiler, StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import './motion.ts'
 import './stylesheets.ts'
 import { App } from './App.tsx'
+import { call } from './api.ts'
 import './display.ts'
 import { installEmojiCopy } from './emoji.tsx'
-import { keepFresh } from './fresh.ts'
+import { keepFresh, uiMounted } from './fresh.ts'
 import { installKeyboardDock, installKeyboardOverlay } from './keyboard.ts'
 import { installStatusTap } from './status-tap.ts'
 import { installStill } from './still.ts'
@@ -14,6 +15,7 @@ import { markDesktop } from './viewport.ts'
 import { markNavScroll } from './nav-scroll.ts'
 import { rendered } from './perf.ts'
 import { store } from './store.ts'
+import { installTelemetry } from './telemetry.ts'
 import './outbox.ts'
 import { TitleBar } from './TitleBar.tsx'
 import { UpdateCheck } from './UpdateCheck.tsx'
@@ -26,7 +28,15 @@ installHubFresh()
 markDesktop()
 markNavScroll()
 installEmojiCopy()
+installTelemetry({ state: () => store.data.state, subscribe: store.subscribe, send: (batch) => call<{ on: boolean; gen?: number }>('/client/telemetry', { method: 'POST', json: batch }) })
 keepFresh((check) => store.onEvent((type) => void (type === 'RESYNC' && check())))
+
+// Committed with the rest of the tree, or not at all: the desktop and phone apps keep an interface
+// update only once it has said this (fresh.ts).
+function Mounted() {
+  useEffect(uiMounted, [])
+  return null
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -35,6 +45,7 @@ createRoot(document.getElementById('root')!).render(
       <App />
     </Profiler>
     <UpdateCheck />
+    <Mounted />
   </StrictMode>,
 )
 

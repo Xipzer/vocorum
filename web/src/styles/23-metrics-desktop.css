@@ -61,6 +61,10 @@
   .tree .channel.unread {
     font-weight: var(--fw-semibold);
   }
+  /* "N older" at a thread row's size, still quiet. */
+  .tree .channel.older {
+    font: var(--fw-regular) var(--fs-small) / var(--lh-small) var(--font);
+  }
   .category-name {
     padding: 0 8px 6px;
     font: var(--fw-medium) var(--fs-small) / var(--lh-small) var(--font);
@@ -123,8 +127,8 @@
   height: 40px;
   font-size: var(--fs-body);
 }
-.message:has(.reply-preview) .message-head .avatar.inline {
-  top: calc(var(--row-pad) + 24px);
+.message:has(.reply-preview) {
+  --avatar-top: calc(var(--row-pad) + 24px);
 }
 .author {
   font: var(--fw-medium) var(--fs-body) / 22px var(--font);
@@ -272,6 +276,43 @@
   .message.thread-created .thread-card {
     margin-bottom: 5px;
   }
+  /* "X started a thread" draws the thread glyph with 18px of ink, centred on the avatar column,
+     its top 3px above the words' capitals and its foot 4px under their line. The row reads in
+     Discord's quiet grey, glyph and words alike. */
+  .message.system {
+    color: var(--text-quiet);
+  }
+  .message.system.thread-created > svg {
+    top: calc(var(--row-pad) - 1px);
+    left: 25px;
+    width: 22px;
+    height: 22px;
+  }
+  /* The spine, as Discord's: a 2px line in the reply spine's colour, centred on the avatar (or the
+     glyph), from 4px under it down and round an 8px corner to 3px short of the card, meeting the
+     card's side 31px down it. The card is 56 tall and last in its row, so the line's foot is
+     measured from the row's foot: 25px up the card, past the row's padding (and the notice
+     card's 5px below it). */
+  .message .thread-spine {
+    display: block;
+    position: absolute;
+    left: 35px;
+    width: calc(var(--gutter) - 38px);
+    top: calc(var(--avatar-top) + 44px);
+    bottom: calc(var(--row-pad) + 25px);
+    border-left: 2px solid var(--spine);
+    border-bottom: 2px solid var(--spine);
+    border-bottom-left-radius: 8px;
+    pointer-events: none;
+  }
+  .message.thread-created .thread-spine {
+    top: calc(var(--row-pad) + 24px);
+    bottom: calc(var(--row-pad) + 30px);
+  }
+  /* A follow-up row has no avatar to run from. */
+  .message.compact .thread-spine {
+    display: none;
+  }
   .thread-card-count {
     margin-left: 0;
     padding-left: 0;
@@ -314,6 +355,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 100%;
+  min-width: 0;
 }
 .member-name {
   flex-wrap: nowrap;

@@ -24,8 +24,13 @@ import { JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
+import { ACTIVITY_FEATURE } from './thread-activity.ts'
+import { DELIVERY_FEATURE } from './inbox.ts'
 
 export const FEATURE = 'delivery'
+// A bot's own send with a nonce and enforce_nonce happens once (the twin's send-once.ts). A bot
+// that sends again from an outbox asks for this word at each hello: a hub without it posts twice.
+export const SEND_ONCE_FEATURE = 'send-once'
 export const DELIVERIES = ['queue', 'fork'] as const
 export type Delivery = (typeof DELIVERIES)[number]
 export const isDelivery = (v: unknown): v is Delivery => typeof v === 'string' && (DELIVERIES as readonly string[]).includes(v)
@@ -39,7 +44,7 @@ export type QueueAction = (typeof QUEUE_ACTIONS)[number]
 // What the bot answers to an action: done; started (the item had begun, so nothing was done);
 // gone (it was no longer in the list).
 export const ACTION_RESULTS = ['done', 'started', 'gone'] as const
-export const QUEUE_CAPS = { items: 50, parts: 200, id: 64, text: 160, name: 80, reason: 80, left: 200, threads: 200 } as const
+export const QUEUE_CAPS = { items: 50, parts: 200, id: 64, text: 160, name: 80, undelivered: 80, sleepReason: 300, left: 200, threads: 200 } as const
 const SWEEP_LIMIT = 4 * JSON_LIMIT
 
 export type QueueFrom = { kind: (typeof FROM_KINDS)[number]; name: string; userId?: string }
@@ -119,6 +124,7 @@ export class AgentQueues {
   private forget(machine: string) {
     // Its live runs end with the connection, said hello or not.
     this.hub.liveRuns.machineGone(machine)
+    this.hub.sessions.activity.forget(machine)
     if (!this.hellos.delete(machine)) return
     this.changed(this.threadsOf(machine))
   }
@@ -211,6 +217,12 @@ export class AgentQueues {
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
     const m = machine.toLowerCase()
     if (pathname === '/hub/hello' && req.method === 'POST') return this.hello(m, req)
+    if (pathname === '/hub/activity' && req.method === 'PUT') {
+      const body = await json(req, JSON_LIMIT)
+      const hello = this.hellos.get(m)
+      if (!hello?.features.has(ACTIVITY_FEATURE) || !this.hub.twin.connectedGatewayTokens().has(hello.key)) throw new HttpError(409, 'Connect and announce activity first')
+      return this.hub.sessions.activity.report(m, body)
+    }
     if (pathname === '/hub/queues' && req.method === 'PUT') {
       const body = await json(req, SWEEP_LIMIT)
       if (!Array.isArray(body['threads']) || body['threads'].length > QUEUE_CAPS.threads) bad(`threads must be a list of at most ${QUEUE_CAPS.threads}`)
@@ -239,9 +251,13 @@ export class AgentQueues {
     this.changed(this.threadsOf(machine))
     this.hub.machineLive.helloed(machine)
     this.hub.events.send('TERMINAL_UPDATE', { machine: machine.toLowerCase() }, { hubOwner: true })
+    // What the machine's bot still owes an answer for is given to this connection now.
+    await this.hub.inbox.hello(machine, key, features)
     // limits.message: the longest message text the hub takes from a bot (null: no limit), so a
     // reply goes whole instead of in Discord-sized pieces.
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE].filter((f) => features.includes(f)), limits: { message: null } }
+    const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
+    if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch }
   }
 
   // A thread of the hub in one of the machine's servers.
@@ -253,6 +269,13 @@ export class AgentQueues {
 
   // Every thread with a queue or a sleep, at connect. The machine's other lists are empty from now.
   private async sweep(machine: string, threads: unknown[]) {
+    // What each thread of the machine had said when the sweep arrived. The sweep is the truth as
+    // of then: a thread that says something while the sweep is being taken is newer than it.
+    const before = new Map<string, Row>()
+    for (const [thread, machines] of this.rows) {
+      const row = machines.get(machine)
+      if (row) before.set(thread, row)
+    }
     const seen = new Set<string>()
     const refused: Array<{ thread: string; status: number; message: string }> = []
     for (const entry of threads) {
@@ -269,14 +292,15 @@ export class AgentQueues {
     }
     const now = Date.now()
     const emptied: string[] = []
-    for (const [thread, machines] of this.rows) {
-      const row = machines.get(machine)
-      if (!row || seen.has(thread)) continue
-      await this.serial(thread, async () => {
+    for (const [thread, row] of before) {
+      if (seen.has(thread)) continue
+      const done = await this.serial(thread, async () => {
+        if (this.rows.get(thread)?.get(machine) !== row) return false
         const empty: Row = { seq: row.seq, items: [], total: 0, sleep: null, reportedAt: now }
         await this.store(thread, machine, empty)
+        return true
       })
-      emptied.push(thread)
+      if (done) emptied.push(thread)
     }
     this.changed([...seen, ...emptied])
     return { threads: seen.size - refused.length, emptied: emptied.length, refused }
@@ -328,7 +352,7 @@ export class AgentQueues {
       const item: QueueItem = entry(v, '')
       if (ids.has(item.id)) bad('item ids must differ')
       ids.add(item.id)
-      if (v['undelivered'] !== undefined && v['undelivered'] !== null) item.undelivered = shown(v['undelivered'], QUEUE_CAPS.reason, 'undelivered')
+      if (v['undelivered'] !== undefined && v['undelivered'] !== null) item.undelivered = shown(v['undelivered'], QUEUE_CAPS.undelivered, 'undelivered')
       // A merged item: the messages that went into it, in order. Their ids differ within the item,
       // as items' do in the list.
       const kept = partsOf.get(v)
@@ -344,7 +368,7 @@ export class AgentQueues {
       if (ids.has(id)) bad('item ids must differ')
       ids.add(id)
     }
-    const sleep = report.sleep === undefined || report.sleep === null ? null : isObj(report.sleep) ? { until: when(report.sleep['until'], 'sleep.until'), reason: shown(report.sleep['reason'] ?? '', QUEUE_CAPS.reason, 'sleep.reason') } : bad('sleep must be an object')
+    const sleep = report.sleep === undefined || report.sleep === null ? null : isObj(report.sleep) ? { until: when(report.sleep['until'], 'sleep.until'), reason: shown(report.sleep['reason'] ?? '', QUEUE_CAPS.sleepReason, 'sleep.reason') } : bad('sleep must be an object')
     const left = report.left.slice(0, QUEUE_CAPS.left).map((v) => {
       if (!isObj(v)) return bad('left must hold objects')
       const outcome = OUTCOMES.find((o) => o === v['outcome']) ?? bad(`outcome must be one of ${OUTCOMES.join(', ')}`)

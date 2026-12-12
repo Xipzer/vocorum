@@ -12,11 +12,16 @@ import path from 'node:path'
 import readline from 'node:readline/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { HUB_NODE_FLAGS, initHub, loadConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
+import { HUB_NODE_FLAGS, initHub, loadConfig, type HubConfig, type HubPaths, type PrivateListenerConfig } from './config.ts'
 import { doctor, hubLatency, printLine, type Check } from './doctor.ts'
+import { folderOwner } from './folder-owner.ts'
 import { installTask, launchdFile, launchdLabel, NODE_MIN, nodeSupported, restartTask, taskState, tool, WINDOWS } from './platform.ts'
 
 const run = promisify(execFile)
+
+// Whether no hub runs from this folder: none answers, and none has it (one that starts has its
+// port closed until it knows its bots: restarting it then would only start it again).
+const down = async (config: HubConfig, paths: HubPaths) => (await hubLatency(config, paths)) === null && folderOwner(paths)?.what !== 'hub'
 
 // The service for this hub: "vocorum" for ~/.vocorum, its own name for any
 // other state folder, so a second hub (or a trial run) never touches the first.
@@ -66,8 +71,9 @@ export async function stopBackground(paths: HubPaths) {
   for (let i = 0; i < 50 && backgroundPid(paths); i++) await new Promise((r) => setTimeout(r, 200))
 }
 
-// Restarts this hub (its service, or its background process) and waits until it answers.
-export async function restartHub(paths: HubPaths, repo: string): Promise<{ unit: string; seconds: number }> {
+// Restarts this hub (its service, or its background process) and waits until it answers, for
+// `within` seconds (an update's start has more to do first: update-stage.ts startAllowance).
+export async function restartHub(paths: HubPaths, repo: string, within = 30): Promise<{ unit: string; seconds: number }> {
   const config = loadConfig(paths)
   if (!config) throw new Error(`No hub at ${paths.root}`)
   const unit = serviceName(paths)
@@ -75,8 +81,12 @@ export async function restartHub(paths: HubPaths, repo: string): Promise<{ unit:
   const installed = manager === 'systemd' ? fs.existsSync(path.join(os.homedir(), `.config/systemd/user/${unit}.service`)) : manager === 'launchd' ? fs.existsSync(launchdFile(unit)) : manager === 'task' ? (await taskState(unit)) !== null : false
   // No service: the hub runs as a background process (setup started it, or the @reboot line).
   if (!installed || backgroundPid(paths)) {
+    const background = backgroundPid(paths)
     await stopBackground(paths)
-    if (typeof (await hubLatency(config, paths)) === 'number') throw new Error('A hub is answering that vocorum did not start (no service, no hub.pid). Stop it where it runs, then: vocorum restart')
+    // One that has the folder is running there, its port closed while it starts.
+    const owner = folderOwner(paths)
+    if (owner?.what === 'hub' && owner.pid === background) throw new Error(`The hub (pid ${owner.pid}) did not stop within 10 s. Stop it, then: vocorum restart`)
+    if (owner?.what === 'hub' || typeof (await hubLatency(config, paths)) === 'number') throw new Error(`A hub is ${owner?.what === 'hub' ? `running (pid ${owner.pid})` : 'answering'} that vocorum did not start (no service, no hub.pid). Stop it where it runs, then: vocorum restart`)
     await startBackground(paths, repo)
   } else if (manager === 'task') await restartTask(unit, config.port)
   else {
@@ -85,11 +95,11 @@ export async function restartHub(paths: HubPaths, repo: string): Promise<{ unit:
   }
   const started = Date.now()
   let latency: number | null | 'other' = null
-  while (Date.now() - started < 30_000 && typeof latency !== 'number') {
+  while (Date.now() - started < within * 1000 && typeof latency !== 'number') {
     await new Promise((r) => setTimeout(r, 300))
     latency = await hubLatency(config, paths)
   }
-  if (typeof latency !== 'number') throw new Error(`The hub did not come back within 30 s. ${installed && manager === 'systemd' ? `journalctl --user -u ${unit} -n 50` : `See the end of ${path.join(paths.root, 'hub.log')}`}`)
+  if (typeof latency !== 'number') throw new Error(`The hub did not come back within ${within} s. ${installed && manager === 'systemd' ? `journalctl --user -u ${unit} -n 50` : `See the end of ${path.join(paths.root, 'hub.log')}`}`)
   return { unit, seconds: (Date.now() - started) / 1000 }
 }
 
@@ -314,7 +324,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   if (options.service && manager) {
     if (WINDOWS) {
       const { changed, file } = await installTask(paths, options.repo, serviceName(paths))
-      if (changed || restart || (await hubLatency(config, paths)) === null) await restartTask(serviceName(paths), config.port)
+      if (changed || restart || (await down(config, paths))) await restartTask(serviceName(paths), config.port)
       log({ step: 'service', status: changed ? 'done' : 'already', detail: `Task Scheduler task Vocorum\\${serviceName(paths)} (${file}), starts at logon` })
     } else if (process.platform === 'darwin') {
       const file = launchdFile(serviceName(paths))
@@ -340,7 +350,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
         await out('systemctl', ['--user', 'daemon-reload'])
         await out('systemctl', ['--user', 'enable', '--now', serviceName(paths)])
         if (ours) await out('systemctl', ['--user', 'restart', serviceName(paths)])
-      } else if (restart || (await hubLatency(config, paths)) === null) await out('systemctl', ['--user', 'restart', serviceName(paths)])
+      } else if (restart || (await down(config, paths))) await out('systemctl', ['--user', 'restart', serviceName(paths)])
       const linger = (await out('loginctl', ['show-user', os.userInfo().username, '-p', 'Linger']))?.includes('yes')
       log({ step: 'service', status: exists ? 'already' : 'done', detail: `${file}${exists && fs.readFileSync(file, 'utf8') !== body ? ' (kept your own unit)' : ''}${linger ? '' : ', stops when you log out'}`, ...(!linger && { fix: 'loginctl enable-linger $USER' }) })
     }
@@ -355,7 +365,9 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   } else {
     let latency = await hubLatency(config, paths)
     if (latency === 'other') throw new Error(`Port ${config.port} is held by something else. Give this hub its own port: vocorum init --port <free port>`)
-    const running = typeof latency === 'number'
+    // One that has the folder runs, though its port is closed while it starts.
+    const starting = typeof latency === 'number' ? null : folderOwner(paths)
+    const running = typeof latency === 'number' || starting?.what === 'hub'
     // Whether the running hub is one this setup started: asked before stopping it, which forgets its pid.
     const ours = backgroundPid(paths) !== null
     if (running && restart) await stopBackground(paths)
@@ -370,7 +382,7 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
         }
         log({ step: 'start', status: typeof latency === 'number' ? 'done' : 'failed', detail: typeof latency === 'number' ? `in the background, answering in ${latency} ms (log: ${path.join(paths.root, 'hub.log')})` : 'the hub did not answer within 15 s', ...(typeof latency !== 'number' && { fix: `tail -50 ${path.join(paths.root, 'hub.log')}` }) })
       }
-    } else log({ step: 'start', status: 'already', detail: `answering in ${latency} ms` })
+    } else log({ step: 'start', status: 'already', detail: typeof latency === 'number' ? `answering in ${latency} ms` : `starting (pid ${starting?.pid})` })
   }
 
   // 7. a `vocorum` command on PATH, so people and their agents can just type it
@@ -413,8 +425,8 @@ export async function setup(paths: HubPaths, options: SetupOptions): Promise<{ s
   if (listener && typeof (await hubLatency(config, paths)) === 'number') await listening(listener.address, listener.port, 10_000)
   const checks = await doctor(paths, { repo: options.repo })
   let pairing: { code: string; ttlMinutes: number } | null = null
-  const { HubStore } = await import('./store.ts')
-  const store = new HubStore(`file:${paths.hubDb}`)
+  const { outsideStore } = await import('./store.ts')
+  const store = outsideStore(paths)
   await store.migrate()
   try {
     // A first code only where a device can use one.

@@ -1,0 +1,167 @@
+// The private listener speaks HTTP/2 to the apps that offer it (many requests on one connection)
+// and HTTP/1.1 to everything else, WebSockets included, with the same answers on both.
+
+import fs from 'node:fs'
+import http2 from 'node:http2'
+import https from 'node:https'
+import type net from 'node:net'
+import type tls from 'node:tls'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import WebSocket from 'ws'
+import { initHub } from '../src/config.ts'
+import { Hub } from '../src/hub.ts'
+import { SoftAuthenticator } from './authenticator.ts'
+import { startTestHub } from './helpers.ts'
+
+const NAME = 'hub.home.arpa'
+let t: Awaited<ReturnType<typeof startTestHub>>
+let hub: Hub
+let ca: Buffer
+let session: http2.ClientHttp2Session
+let cookie = ''
+
+const port = () => hub.privateListener!.port
+const origin = () => `https://${NAME}:${port()}`
+
+beforeAll(async () => {
+  t = await startTestHub()
+  await t.hub.stop()
+  const config = initHub(t.paths, { privateListener: { address: '127.0.0.1', port: 0, httpPort: null, names: [NAME], allowedCidrs: ['127.0.0.0/8'] } })
+  hub = new Hub({ paths: t.paths, config, port: 0, webDir: `${t.paths.root}/web` })
+  await hub.start()
+  ca = fs.readFileSync(hub.privateListener!.files.caCert)
+}, 60_000)
+
+afterAll(async () => {
+  session?.destroy()
+  await hub.stop()
+  fs.rmSync(t.paths.root, { recursive: true, force: true })
+})
+
+const connect = () => {
+  const s = http2.connect(`https://127.0.0.1:${port()}`, { ca, servername: NAME })
+  s.on('error', () => {})
+  return s
+}
+
+type Reply = { status: number; headers: Record<string, unknown>; body: string }
+function h2(s: http2.ClientHttp2Session, pathname: string, { method = 'GET', headers = {}, body }: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  return new Promise<Reply>((resolve, reject) => {
+    const stream = s.request({ ':method': method, ':path': pathname, ':authority': `${NAME}:${port()}`, origin: origin(), ...(cookie && { cookie }), ...headers })
+    let status = 0, replyHeaders: Record<string, unknown> = {}, text = ''
+    stream.on('response', (h) => ((status = Number(h[':status'])), (replyHeaders = h)))
+    stream.setEncoding('utf8')
+    stream.on('data', (chunk: string) => (text += chunk))
+    stream.on('end', () => resolve({ status, headers: replyHeaders, body: text }))
+    stream.on('error', reject)
+    stream.end(body)
+  })
+}
+
+function h1(pathname: string, { method = 'GET', headers = {}, body }: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  return new Promise<Reply & { alpn: string | false }>((resolve, reject) => {
+    // A client that offers only HTTP/1.1, as one without HTTP/2 does.
+    const options: https.RequestOptions & Pick<tls.ConnectionOptions, 'ALPNProtocols'> = { host: '127.0.0.1', port: port(), path: pathname, method, ca, servername: NAME, agent: false, ALPNProtocols: ['http/1.1'], headers: { host: `${NAME}:${port()}`, origin: origin(), ...(cookie && { cookie }), ...headers } }
+    const req = https.request(options, (res) => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', (c: string) => (text += c))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: text, alpn: (res.socket as tls.TLSSocket).alpnProtocol ?? false }))
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+test('over HTTP/2 an app pairs, signs in and reads its state as over HTTP/1.1', async () => {
+  session = connect()
+  await new Promise((resolve, reject) => session.once('connect', resolve).once('error', reject))
+  expect((session.socket as tls.TLSSocket).alpnProtocol).toBe('h2')
+  const json = { 'content-type': 'application/json' }
+  expect((await h2(session, '/client/state')).status).toBe(401)
+  // A POST with a body: the passkey options name the hub by the name the app used.
+  const options = await h2(session, '/client/auth/register/options', { method: 'POST', headers: json, body: JSON.stringify({ code: await hub.store.createPairing('ipad') }) })
+  expect(options.status).toBe(200)
+  const { options: opts, challengeId } = JSON.parse(options.body)
+  expect(opts.rp.id).toBe(NAME)
+  const verified = await h2(session, '/client/auth/register/verify', { method: 'POST', headers: json, body: JSON.stringify({ challengeId, response: new SoftAuthenticator().register(opts, origin()) }) })
+  expect(verified.status).toBe(200)
+  const set = verified.headers['set-cookie'] as string[] | undefined
+  cookie = set![0]!.split(';')[0]!
+  const viaH2 = await h2(session, '/client/state')
+  expect(viaH2.status).toBe(200)
+  // The same answer over HTTP/1.1, which a client that does not offer h2 still gets.
+  const viaH1 = await h1('/client/state')
+  expect(viaH1.alpn).toBe('http/1.1')
+  expect(viaH1.status).toBe(200)
+  expect(Object.keys(JSON.parse(viaH2.body)).sort()).toEqual(Object.keys(JSON.parse(viaH1.body)).sort())
+  // The listener's own routes and the bots' API answer over HTTP/2 too.
+  expect((await h2(session, '/setup/ok.svg')).headers['content-type']).toBe('image/svg+xml')
+  expect((await h2(session, '/api/v10/gateway/bot', { headers: { authorization: 'Bot x:y' } })).status).toBe(401)
+})
+
+test("over HTTP/2 a bot's REST call is told the gateway on the name it used", async () => {
+  const minted = await hub.store.addBot('remote')
+  await hub.reload()
+  const reply = await h2(session, '/api/v10/gateway/bot', { headers: { authorization: `Bot ${minted.clientId}:${minted.secret}` } })
+  expect(reply.status).toBe(200)
+  expect(JSON.parse(reply.body).url).toBe(`wss://${NAME}:${port()}/gateway`)
+})
+
+test('ten requests at once go over one HTTP/2 connection', async () => {
+  const server = hub.privateListener!['servers'][0] as net.Server
+  let connections = 0
+  const count = () => connections++
+  server.on('connection', count)
+  try {
+    const s = connect()
+    const replies = await Promise.all(Array.from({ length: 10 }, () => h2(s, '/client/state')))
+    expect(replies.map((r) => r.status)).toEqual(Array(10).fill(200))
+    expect(connections).toBe(1)
+    s.close()
+  } finally {
+    server.off('connection', count)
+  }
+})
+
+test('a WebSocket still opens over HTTP/1.1', async () => {
+  const ws = new WebSocket(`wss://127.0.0.1:${port()}/client/events`, { ca, servername: NAME, headers: { origin: origin(), cookie, host: `${NAME}:${port()}` } } as ConstructorParameters<typeof WebSocket>[2])
+  const hello = await new Promise<{ t: string }>((resolve, reject) => ws.once('message', (raw) => resolve(JSON.parse(String(raw)))).once('error', reject))
+  expect(hello.t).toBe('HELLO')
+  ws.close()
+})
+
+test('a stop answers an HTTP/2 request in flight, then closes the connection', async () => {
+  const s = connect()
+  const closed = new Promise<number>((resolve) => s.once('close', () => resolve(Date.now())))
+  const idle = connect()
+  await new Promise((resolve) => idle.once('connect', resolve))
+  const idleClosed = new Promise<void>((resolve) => idle.once('close', () => resolve()))
+  const told = new Promise<number>((resolve) => idle.once('goaway', () => resolve(Date.now())))
+  // The body arrives in two parts: the hub has the first and waits for the rest.
+  const body = JSON.stringify({ code: await hub.store.createPairing('phone') })
+  const stream = s.request({ ':method': 'POST', ':path': '/client/auth/register/options', ':authority': `${NAME}:${port()}`, origin: origin(), 'content-type': 'application/json' })
+  let status = 0, text = ''
+  stream.on('response', (h) => (status = Number(h[':status'])))
+  stream.setEncoding('utf8')
+  stream.on('data', (c: string) => (text += c))
+  const answered = new Promise<number>((resolve) => stream.once('end', () => resolve(Date.now())))
+  stream.write(body.slice(0, 6))
+  await new Promise((r) => setTimeout(r, 150))
+
+  const started = Date.now()
+  const stopped = hub.stop().then(() => Date.now())
+  await new Promise((r) => setTimeout(r, 200))
+  stream.end(body.slice(6))
+  expect(await answered).toBeGreaterThan(started)
+  expect(status).toBe(200)
+  expect(JSON.parse(text).options.rp.id).toBe(NAME)
+  // Every connection is told at once that it takes no new requests; one with nothing in flight
+  // goes then, the busy one once it is answered.
+  expect(await told).toBeLessThan(await answered)
+  await idleClosed
+  expect(await closed).toBeLessThan(started + 1_500)
+  expect(await stopped).toBeLessThan(started + 1_500)
+  hub = new Hub({ paths: t.paths, config: initHub(t.paths, {}), port: 0, webDir: `${t.paths.root}/web` })
+  await hub.start()
+})

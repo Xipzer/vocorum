@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
+import { footerItems, parseReceipt, switchedLine } from '../../src/thread-model.ts'
 
 // The model and its optional effort travel together. Keep the exact identifier
 // available even when the visible model name is easier to read.
@@ -35,39 +36,19 @@ export function ModelBadge({ id, effort, source, name: shown }: Model) {
   )
 }
 
-// Run footers put the model after elapsed time and optional context usage.
-// An agent can follow it. A branch called foo#high is not a model field.
+// Run footers put the model after elapsed time and optional context usage; Kimaki's model lines
+// are read in one place, shared with the hub (src/thread-model.ts).
 export function footerModel(items: string[]): { at: number; model: Model } | null {
-  const elapsed = items.findIndex((v) => /^(?:\d+h\s*)?(?:\d+m\s*)?(?:<?\d+(?:\.\d+)?s)?$/.test(v) && /\d/.test(v))
-  if (elapsed < 0) return null
-  const at = elapsed + (/^\d+(?:\.\d+)?%$/.test(items[elapsed + 1] ?? '') ? 2 : 1)
-  const source = items[at]
-  const m = source && /^([\w.\-/:]+)(?:#([\w-]+))?$/.exec(source)
-  if (!m || (!m[2] && !/[-.:/\d]/.test(m[1]!))) return null
-  return { at, model: { id: m[1]!, effort: m[2], source } }
+  const found = footerItems(items)
+  return found && { at: found.at, model: { id: found.id, effort: found.effort, source: found.source } }
 }
-
-// Kimaki follows a session switch with "-# Switched model to Claude Opus 5.5 (high)".
-export function switchedLine(text: string) {
-  const m = /^-# Switched model to (.+?)(?: \(([\w-]+)\))?$/.exec(text.trim())
-  return m ? { name: m[1]!, effort: m[2] } : null
-}
+export { switchedLine }
 
 const SCOPES = {
-  'Model set for this session:': { lead: 'Switched to', tail: 'this session' },
-  'Model preference set for this channel:': { lead: 'New sessions use', tail: 'this channel' },
-  'Model preference set for all channels:': { lead: 'New sessions use', tail: 'all channels' },
+  session: { lead: 'Switched to', tail: 'this session' },
+  channel: { lead: 'New sessions use', tail: 'this channel' },
+  global: { lead: 'New sessions use', tail: 'all channels' },
 } as const
-
-function parseReceipt(text: string) {
-  const lines = text.trim().split('\n')
-  if (lines.length !== 4) return null
-  const scope = SCOPES[lines[0] as keyof typeof SCOPES]
-  const display = /^\*\*([^*]+)\*\* \/ \*\*([^*]+)\*\*(?: \(([\w-]+)\))?$/.exec(lines[1]!)
-  const raw = /^`([^`]+)`$/.exec(lines[2]!)?.[1]
-  if (!scope || !display || !raw || !raw.endsWith(`/${display[2]}${display[3] ? ` (${display[3]})` : ''}`) || !lines[3]) return null
-  return { scope, id: display[2]!, effort: display[3], raw, note: lines[3], text: lines.join('\n') }
-}
 
 // The /model reply that a matching "Switched model to" line can fold into.
 export function isModelReceipt(text: string) {
@@ -79,8 +60,9 @@ export function isModelReceipt(text: string) {
 // One sentence: what is in use, where, and from when. The friendly name from
 // Kimaki's follow-up line replaces the ID when that line was folded in.
 export function modelReceipt(text: string, switched?: { name: string; effort?: string } | null) {
-  const r = parseReceipt(text)
-  if (!r) return null
+  const parsed = parseReceipt(text)
+  if (!parsed) return null
+  const r = { ...parsed, scope: SCOPES[parsed.scope] }
   const name = switched && switched.effort === r.effort ? switched.name : undefined
   return (
     <div className="model-receipt model-conclusion" title={`${r.text.replace(/\*\*|`/g, '')}${switched ? `\nSwitched model to ${switched.name}${switched.effort ? ` (${switched.effort})` : ''}` : ''}`}>

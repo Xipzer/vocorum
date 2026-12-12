@@ -1,0 +1,67 @@
+# Interaction telemetry
+
+The hub's owner can record how he himself uses the app, on his own devices, to see which screens and
+controls are used most and where a gesture goes wrong. It is **off by default**, stays on the hub,
+and is never sent anywhere else.
+
+- **Who:** only devices signed in as the hub's owner record, and only while he has turned it on.
+  Nobody else's device records, sends or is even told the setting exists.
+- **What is recorded:** the kind of view (a channel, a thread, a direct message, Overview, a page:
+  never which one), taps, long presses, swipes (direction, distance), scrolls (which list, how far,
+  how long), focus, key presses as a count per burst, layers that open (menus, sheets, dialogs),
+  the app going to the back and coming to the front, the keyboard, the network, the window's size.
+  Each with a time, and a place as a share of the window.
+- **How a control is named:** by what the source code calls it: tags, class names and roles of the
+  control and of up to three things that hold it (`footer.footer > div.composer > button.mic`).
+- **What is never recorded:** typed text, which keys, message content, labels, titles, names, and
+  the ids of channels, threads, messages and people. The page does not collect them, and the hub
+  does not trust the page: it rebuilds every event from a fixed list of kinds and fields, and keeps
+  a word only when it is in a fixed vocabulary. A view is one of a short list (`channel`, `thread`,
+  `dm`, `overview` ...) or a page this hub has. A state word is one of a short list. A control's
+  name must be a path of at most four parts, each an HTML tag (an unknown one is kept as `x`),
+  class names that the web app's own stylesheets define, an ARIA role and an input type. A word
+  outside its list is left out; a name of any other shape (a label such as "Save draft", a
+  sentence, an address) is dropped whole.
+  What comes beside the events is rebuilt the same way: the app's label from a version, a build
+  number and a platform out of a list (or a browser's family), and the page's session as a short
+  mark the hub makes itself. The commit of the screens the device runs (`ui`) is added by the hub
+  from what the app told it when it connected, never taken from the batch.
+- **Where it is kept:** `<hub data>/telemetry/<device id>/<UTC day>.jsonl`, one line per batch with
+  the time the hub received it, readable by the hub's user only. 30 days and 500 MB at most; the
+  oldest days go first. It is not part of the Discord copy, and a backup of the hub does not carry it.
+- **While it records** the page's root carries `data-recording="on"`, for the app to show a mark.
+- **How gestures felt:** for the gestures timed by the stall log (`web/src/perf.ts` `GESTURE_KINDS`:
+  `mic-hold`, `mic-lock`, `mic-cancel`, `drawer-open`, `drawer-close`, `kb-dismiss-scroll`, `press-sheet`,
+  `sheet-open`, `sheet-drag`, `list-scroll`), one event each: its kind, `ms` from the touch to the first
+  frame that showed a change, and `c` the frames lost while it moved, at the screen's real rate. The hub
+  keeps nothing else of them (no name, place or state word).
+- **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
+  sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
+  `felt: "wrong"`. Settings, How you use the app, lists the latest marks.
+- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (off).
+
+## Routes (the owner only; anyone else gets 403)
+
+- `PUT /client/telemetry/setting {on}`: on or off for the hub. The owner's open pages follow at
+  once (the `TELEMETRY {on}` event). `/client/state` carries `telemetry` for the owner, and the
+  feature `telemetry`.
+- `POST /client/telemetry`: a batch `{gen, session, sent, size: [w, h], app, dropped, felt?, events}`; answers
+  `{on, gen}` (a page told `on: false` stops; a batch with another `gen` is not kept). At most 256 KB and 500 events.
+- `GET /client/telemetry/days`: `{on, days: [{device, name, day, bytes}]}`.
+- `GET /client/telemetry/felt`: `{marks}`, the latest 20 "felt wrong" batches with `device` and `name`.
+- `GET /client/telemetry?device=<id>&day=<YYYY-MM-DD>`: `{batches}`.
+- `DELETE /client/telemetry`: erases everything recorded, and answers `{erased, gen}`.
+
+**An erase draws a line.** The hub keeps a generation number (`telemetry_gen` in the owner's
+`/client/state`, `gen` in the `TELEMETRY` event and in every answer above). A batch is kept only when
+its `gen` is the current one. Erasing, and turning recording off, move the number on: a batch another
+device still held, or one on its way while Erase was pressed, is dropped when it arrives, and a page
+that hears the new number throws away what it had waiting. Recording that is on stays on after an
+erase and starts from nothing.
+
+An event: `{k, t, m, v?, n?, s?, x?, y?, dx?, dy?, ms?, c?}`. `k` is the kind (`view`, `tap`,
+`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, or a
+gesture's kind above), `t`
+the device's clock in ms, `m` ms since the page loaded, `v` the kind of view, `n` the control or
+list, `s` a state word (a direction, `front`, `up` ...), `x`, `y` a share of the window, `dx`, `dy`
+px, `ms` a duration, `c` a count.
