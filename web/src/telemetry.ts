@@ -1,5 +1,5 @@
 // Interaction telemetry: how the hub's owner uses the app, recorded on his own devices and sent to
-// his hub only (src/telemetry.ts keeps it and checks every event again). Off unless he turned it on
+// his hub only (src/telemetry.ts keeps it and checks every event again). On unless he turned it off
 // for the hub; a device signed in as anyone else never records.
 //
 // What is recorded: the kind of view he is on (a channel, a thread, Overview ... never which), and
@@ -13,12 +13,13 @@
 // scrolls (positions come from the events themselves), so recording costs the app no frame.
 
 import { appReady } from './native.ts'
-import { feltSince, onFeel, type GestureKind, type GestureRecord } from './perf.ts'
+import { feltSince, onFeel, type FeltRecord, type GestureKind, type NativeKind } from './perf.ts'
 
 // Each gesture perf.ts times (GESTURE_KINDS) is an event of its own kind: `ms` from the touch to the
-// first changed frame, `c` the frames lost while it moved, `t` and `m` when the touch was.
-export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind
-export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number }
+// first changed frame, `c` the frames lost while it moved, `t` and `m` when the touch was. A move the
+// app timed itself (NATIVE_KINDS) keeps its own numbers: `ms`, `frames`, `late`, `longestMs`, `hz`.
+export type Kind = 'view' | 'tap' | 'hold' | 'swipe' | 'scroll' | 'focus' | 'keys' | 'layer' | 'app' | 'keyboard' | 'network' | 'resize' | GestureKind | NativeKind
+export type Ev = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }
 
 /** What the namer reads of an element: nothing that holds content. */
 export type Named = { tagName: string; className?: unknown; getAttribute(name: string): string | null; parentElement: Named | null }
@@ -103,6 +104,8 @@ export class Gestures {
 
 const FLUSH_MS = 10_000
 const FLUSH_AT = 200
+// Refused sends in a row before the mark by his name says recording has failed (one may be a hub restarting).
+const REFUSED_MOST = 2
 const WAITING_MOST = 2000
 const SCROLL_END_MS = 150
 // How long after his touch, wheel, press or key a scroll that starts is still his (a flick runs on).
@@ -111,7 +114,8 @@ const KEYS_END_MS = 1000
 const LAYERS = 'dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]'
 // What a "felt wrong" mark takes: the gestures of the seconds before it.
 export const FELT_MS = 10_000
-const felt = (r: GestureRecord) => ({ k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost })
+const felt = (r: FeltRecord): Omit<Ev, 'v'> =>
+  'lost' in r ? { k: r.kind, t: r.at, m: r.m, ...(r.ms !== undefined && { ms: r.ms }), c: r.lost } : { k: r.kind, t: r.at, m: r.m, ms: r.ms, frames: r.frames, late: r.late, longestMs: r.longestMs, hz: r.hz }
 
 /** The recorder: `start` listens and sends, `stop` ends both. One per page. */
 export class Recorder {
@@ -127,6 +131,10 @@ export class Recorder {
   private gen: number | undefined
   private erasedThrough = -1
   private resetPending?: () => void
+  // Sends the hub answered with a refusal or an error, one after another: at REFUSED_MOST the mark by his
+  // name turns to failed (styles/03-user-panel.css), and the next batch the hub keeps turns it back.
+  // Unreachable (offline, the hub away) is not a failure: the batches wait and go later.
+  private refused = 0
   running = false
 
   constructor(private readonly send: (batch: unknown) => Promise<{ on: boolean; gen?: number }>, private readonly view: () => string) {}
@@ -164,12 +172,14 @@ export class Recorder {
     this.dropped = 0
     try {
       const answer = await this.send({ gen: this.gen, session: this.session, sent: Date.now(), size: [innerWidth, innerHeight], app: this.app, dropped, events })
+      this.answered(true)
       // Erased since this page last heard (the hub did not keep that batch): the rest goes too.
       if (this.gen !== gen) return
       this.generation(answer.gen)
       // Turned off on the hub since this page last heard.
       if (answer.on === false) this.stop()
-    } catch {
+    } catch (error) {
+      this.answered(false, error)
       // Offline or the hub is away: they wait, the oldest going first when there are too many.
       if (!this.running || this.gen !== gen) return
       this.waiting.unshift(...events)
@@ -179,6 +189,15 @@ export class Recorder {
         this.dropped++
       }
     }
+  }
+
+  /** How a send went: kept, refused by the hub (an answer with an error status), or not answered at all. */
+  private answered(kept: boolean, error?: unknown) {
+    const status = (error as { status?: unknown } | undefined)?.status
+    if (kept) this.refused = 0
+    else if (typeof status === 'number' && status >= 400) this.refused++
+    else return
+    if (this.running) document.documentElement.dataset['recording'] = this.refused >= REFUSED_MOST ? 'failed' : 'on'
   }
 
   /** He marked that something felt wrong: the gestures of the last FELT_MS go to the hub at once, as one batch flagged so. */

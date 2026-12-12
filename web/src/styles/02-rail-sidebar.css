@@ -250,7 +250,7 @@ button img,
   margin-top: 4px;
 }
 /* The list's first group starts where its first row would: no gap under the search. */
-.list-pill-dock.top + .category {
+.channel-list:not(.dm-list) > .category:first-child {
   margin-top: 0;
 }
 .category-name {

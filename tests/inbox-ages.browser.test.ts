@@ -38,12 +38,20 @@ const gap = (title: Locator, age: Locator) => Promise.all([title.boundingBox(), 
 
 test.skipIf(!behaviour)('a mention, a session that needs him and an unread line each read their age right after their title', async () => {
   const p = await inbox('desktop')
+  const tabs = p.getByRole('tablist', { name: 'Inbox' })
+  expect(await tabs.getByRole('tab').count()).toBe(6)
+  for (const [name, empty] of [['Bookmarks', 'No bookmarks'], ['Reminders', 'No reminders'], ['Scheduled', 'Nothing scheduled']] as const) {
+    await tabs.getByRole('tab', { name }).click()
+    await p.locator('.inbox-panel').getByText(empty).waitFor()
+  }
+  await tabs.getByRole('tab', { name: 'For you' }).click()
   const mention = p.locator('.mention-row').first()
   await mention.waitFor()
-  // The age follows the author, before where it was said.
-  // A machine's message is named as the chat names it: by its machine.
-  expect(await mention.locator('.ov-title').innerText()).toMatch(/^Workstation\s*\d{2}:\d{2}\s*Home · #website$/)
-  expect(await mention.locator('.ov-main > .ov-age').count()).toBe(0)
+  // The path is on the card, with the author, APP tag and time on the message.
+  expect(await mention.locator('.cm-author').innerText()).toBe('Workstation')
+  expect(await mention.locator('.bot-tag').innerText()).toBe('APP')
+  expect(await mention.locator('.title-age').innerText()).toMatch(/^\d{2}:\d{2}$/)
+  expect(await p.locator('.inbox-card .cm-server').first().innerText()).toContain('Home')
   const needs = p.locator('.thread-row').first()
   await needs.waitFor()
   expect(await gap(needs.locator('.link-title b'), needs.locator('.title-age'))).toBeLessThanOrEqual(12)
@@ -55,16 +63,16 @@ test.skipIf(!behaviour)('a mention, a session that needs him and an unread line 
   // Hovered, the mention keeps its age (the dismiss button no longer sits on it).
   await mention.hover()
   expect(await mention.locator('.title-age').isVisible()).toBe(true)
-  // Hovered, Jump and × show, as on the Mentions page; at rest they are hidden.
+  // The desktop Inbox keeps Jump available without hovering.
   await p.mouse.move(0, 0)
-  expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(false)
+  expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(true)
   await mention.hover()
   expect(await mention.getByRole('button', { name: 'Jump' }).isVisible()).toBe(true)
   expect(await mention.getByRole('button', { name: 'Dismiss' }).isVisible()).toBe(true)
   await p.getByRole('tab', { name: /Unreads/ }).click()
   const line = p.locator('.unread-chat .cm-row').first()
   await line.waitFor()
-  expect(await gap(line.locator('.cm-author'), line.locator('.title-age'))).toBeLessThanOrEqual(12)
+  expect(await gap(line.locator('.bot-tag'), line.locator('.title-age'))).toBeLessThanOrEqual(12)
   expect(await line.locator('.cm-meta').count()).toBe(0)
   // × takes a mention out of the inbox for good; Jump opens it.
   await p.getByRole('tab', { name: /For you/ }).click()

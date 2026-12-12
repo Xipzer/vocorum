@@ -35,5 +35,18 @@
   <true/>
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
+  <!-- vocorum:// links (lib.rs take_link): the deep-link plugin's "mobile" scheme in tauri.conf.json
+       reaches the app only if the system knows the app takes it, and the iOS build does not write it. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>dev.xipz.vocorum</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>vocorum</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

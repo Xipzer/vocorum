@@ -50,6 +50,7 @@ import { VoiceRooms } from './voice.ts'
 import { Schedules } from './schedules.ts'
 import { Vault } from './vault.ts'
 import { DiscordCopySwitch } from './discord-copy.ts'
+import { Fixtures } from './fixtures.ts'
 import { LinkPreviews, PREVIEW_UPLOAD } from './link-previews.ts'
 import { Telemetry } from './telemetry.ts'
 import { AppReleases, sendDownload } from './app-releases.ts'
@@ -148,6 +149,7 @@ export class Hub {
   readonly schedules: Schedules
   readonly vault: Vault
   readonly discordCopy: DiscordCopySwitch
+  readonly fixtures: Fixtures
   readonly linkPreviews: LinkPreviews
   readonly telemetry: Telemetry
   readonly apps: AppReleases
@@ -291,7 +293,7 @@ export class Hub {
             ? {}
             : { channelId: state.id }
           : event === 'SESSION_LINKS'
-            ? { shape: async (userId) => { const visible = await this.access.visibleChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
+            ? { shape: async (userId) => { const visible = await this.access.listedChannels(userId); return Object.fromEntries(Object.entries(data as Record<string, number>).filter(([id]) => visible.has(id))) } }
             : { hubOwner: true }
       if (event === 'SERVICES') {
         // The list changes often (a unit starts, a timer moves on) and is large: a window that said
@@ -314,6 +316,7 @@ export class Hub {
     this.schedules = new Schedules(this)
     this.vault = new Vault(this)
     this.discordCopy = new DiscordCopySwitch(this)
+    this.fixtures = new Fixtures(this)
     this.linkPreviews = new LinkPreviews(this)
     this.telemetry = new Telemetry(this)
     this.apps = new AppReleases(paths.apps)
@@ -452,6 +455,8 @@ export class Hub {
     await timed('file index', () => this.files.init())
     void this.files.fill()
     await timed('direct messages', () => this.dms.start())
+    // Before the port opens: no list is sent before the hub knows what to leave out of it.
+    await timed('test fixtures', () => this.fixtures.start())
     await this.routines.start()
     await timed('guilds, bots, logins', async () => {
       await this.syncGuilds()
@@ -956,7 +961,7 @@ export class Hub {
     const user = await this.twin.prisma.user.findFirst({ where: { username: name.toLowerCase(), bot: false } })
     if (!user) throw new HttpError(404, `No person "${name}"`)
     const view = await this.access.view(user.id)
-    const channels = await this.twin.prisma.channel.findMany({ where: { id: { in: [...view.channels.keys()] }, type: { in: [0, 2, 4, 5, 15] } }, select: { id: true, name: true, type: true, guildId: true, parentId: true } })
+    const channels = await this.twin.prisma.channel.findMany({ where: { id: { in: [...view.listed.keys()] }, type: { in: [0, 2, 4, 5, 15] } }, select: { id: true, name: true, type: true, guildId: true, parentId: true } })
     const roles = await this.twin.prisma.role.findMany({ where: { guildId: { in: [...view.guilds.keys()] } } })
     const servers = [...view.guilds.entries()].map(([id, g]) => {
       const names = roles.filter((r) => g.roles.includes(r.id)).map((r) => r.name)

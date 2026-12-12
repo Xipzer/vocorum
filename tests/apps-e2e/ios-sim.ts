@@ -36,8 +36,112 @@ function check(name: string, ok: boolean, detail = '') {
   console.log(`${ok ? 'pass' : 'FAIL'}  ${name}${detail ? `: ${detail}` : ''}`)
 }
 
+// The muted preview of a library video (feature photos-video, GET|HEAD /app/photos/video/<id>), as
+// the page would use it: fetch, byte ranges, and a <video muted> that plays and seeks.
+const videoProbe = `async (recent) => {
+  const ov = {}
+  try {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const small = recent.find((i) => i.name === 'vocorum-test-video.mp4'), wide = recent.find((i) => i.name === 'preview-source.mp4'), photo = recent.find((i) => i.name === 'vocorum-test-png.png')
+    const V = (id) => '/app/photos/video/' + encodeURIComponent(id)
+    const ask = (url, init = {}) => fetch(url, { cache: 'no-store', ...init })
+    ov.ids = { small: small?.id, wide: wide?.id }
+    ov.headFirst = (await ask(V(wide.id), { method: 'HEAD' })).status
+    const waiting = ask(V(wide.id)).then((r) => r.status, (e) => String(e))
+    await wait(50)
+    ov.headOther = (await ask(V(small.id), { method: 'HEAD' })).status
+    ov.stoppedWait = await waiting
+    const both = await Promise.all([ask(V(small.id)), ask(V(small.id))])
+    ov.shared = await Promise.all(both.map(async (r) => ({ status: r.status, bytes: (await r.arrayBuffer()).byteLength, total: Number((r.headers.get('content-range') ?? '/').split('/')[1]) || null })))
+    const head = await ask(V(small.id), { method: 'HEAD' })
+    ov.headReady = { status: head.status, length: head.headers.get('content-length') }
+    const mp4 = (b) => {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength)
+      const text = (at) => String.fromCharCode(...b.slice(at, at + 4))
+      const boxes = (from, to) => { const out = []; let at = from; while (at + 8 <= to) { let size = dv.getUint32(at), head = 8; if (size === 1) { size = Number(dv.getBigUint64(at + 8)); head = 16 } else if (size === 0) size = to - at; if (size < head) break; out.push({ type: text(at + 4), at, start: at + head, end: at + size }); at += size } return out }
+      const child = (box, type) => boxes(box.start, box.end).find((x) => x.type === type)
+      const top = boxes(0, b.length), moov = top.find((x) => x.type === 'moov')
+      if (!moov) return { top: top.map((x) => x.type).join(','), tracks: [] }
+      const tracks = boxes(moov.start, moov.end).filter((x) => x.type === 'trak').map((trak) => {
+        const tkhd = child(trak, 'tkhd'), mdia = child(trak, 'mdia'), hdlr = child(mdia, 'hdlr'), stsd = child(child(child(mdia, 'minf'), 'stbl'), 'stsd')
+        return { handler: text(hdlr.start + 8), codec: text(stsd.start + 12), width: dv.getUint32(tkhd.end - 8) / 65536, height: dv.getUint32(tkhd.end - 4) / 65536 }
+      })
+      return { top: top.map((x) => x.type).join(','), tracks }
+    }
+    ov.files = {}
+    for (const item of [small, wide]) {
+      const r = await ask(V(item.id))
+      const parts = [new Uint8Array(await r.arrayBuffer())]
+      const total = r.status === 206 ? Number(r.headers.get('content-range').split('/')[1]) : parts[0].length
+      for (let at = parts[0].length; at < total; ) { const p = new Uint8Array(await (await ask(V(item.id), { headers: { range: 'bytes=' + at + '-' } })).arrayBuffer()); if (!p.length) break; parts.push(p); at += p.length }
+      const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { all.set(p, at); at += p.length }
+      ov.files[item.name] = { status: r.status, type: r.headers.get('content-type'), accept: r.headers.get('accept-ranges'), cache: r.headers.get('cache-control'), total, bytes: all.length, ...mp4(all) }
+      if (item === wide) {
+        const sameAs = async (range, from, to) => { const p = await ask(V(item.id), { headers: { range } }); const b = new Uint8Array(await p.arrayBuffer()); return { status: p.status, range: p.headers.get('content-range'), same: b.length === to - from && b.every((x, n) => x === all[from + n]) } }
+        ov.ranges = [await sameAs('bytes=100-1099', 100, 1100), await sameAs('bytes=-500', all.length - 500, all.length), await sameAs('bytes=' + (all.length - 10) + '-', all.length - 10, all.length)]
+        ov.past = (await ask(V(item.id), { headers: { range: 'bytes=' + all.length + '-' } })).status
+      }
+    }
+    const v = document.createElement('video')
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.style.cssText = 'position:fixed;left:0;top:0;width:160px;height:90px;z-index:99999'
+    const until = (names, ms) => new Promise((res) => { const t = setTimeout(() => res('timeout'), ms); for (const n of names) v.addEventListener(n, () => { clearTimeout(t); res(n) }, { once: true }) })
+    const meta = until(['loadedmetadata', 'error'], 60000)
+    v.src = V(wide.id); document.body.appendChild(v)
+    const el = (ov.element = {})
+    el.meta = await meta
+    el.width = v.videoWidth; el.height = v.videoHeight; el.duration = v.duration; el.audioTracks = v.audioTracks ? v.audioTracks.length : null
+    el.play = await v.play().then(() => 'ok', (e) => String(e))
+    const t0 = v.currentTime; await wait(1000); el.advanced = v.currentTime > t0
+    v.pause()
+    const seeked = until(['seeked', 'error'], 20000)
+    el.target = v.duration / 2; v.currentTime = el.target
+    el.seeked = await seeked; el.at = v.currentTime; el.readyState = v.readyState; el.error = v.error ? v.error.code : null
+    v.remove()
+    ov.photo = (await ask(V(photo.id))).status
+    ov.gone = (await ask(V('bm90LWFuLWlk'))).status
+    ov.bad = [(await ask(V('../etc passwd'))).status, (await ask(V('pick-1234'))).status, (await ask('/app/photos/video/')).status]
+    ov.post = (await ask(V(small.id), { method: 'POST', body: 'x' })).status
+    // The id the page sends is the one photos_recent gives (URL-safe base64 of the library's own
+    // identifier, which has slashes); the library's raw identifier is not an id here.
+    const local = atob(small.id.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - small.id.length % 4) % 4))
+    ov.idForm = { id: small.id, url: V(small.id), sameAsPhotosTs: V(small.id) === '/app/photos/video/' + encodeURIComponent(small.id), local, raw: (await ask(V(local))).status, rawUrl: V(local) }
+    // Closing a preview while it is made, as the page does (Composer.tsx FilePreview: pause, drop
+    // src, load()). A dropped request goes on and its preview is kept; the next video asked for stops it.
+    const longer = recent.find((i) => i.name === 'preview-long.mp4'), shorter = recent.find((i) => i.name === 'preview-long-2.mp4')
+    const c = (ov.close = { ids: { long: longer.id, long2: shorter.id }, durations: { long: longer.durationSecs, long2: shorter.durationSecs } })
+    const open = (id) => { const v = document.createElement('video'); v.muted = true; v.playsInline = true; document.body.appendChild(v); v.src = V(id); return v }
+    const close = (v) => { v.pause(); v.removeAttribute('src'); v.load(); v.remove() }
+    let el2 = open(shorter.id)
+    await wait(400)
+    close(el2)
+    el2 = open(longer.id)
+    const opened = performance.now()
+    await wait(400)
+    close(el2)
+    const closed = performance.now()
+    await fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify({ mid: true, ids: c.ids }) })
+    c.heads = []
+    for (let i = 0; i < 480; i++) { const h = await ask(V(longer.id), { method: 'HEAD' }); c.heads.push(h.status); if (h.status !== 202) { c.length = Number(h.headers.get('content-length')); break } await wait(250) }
+    c.readyAfterOpenMs = Math.round(performance.now() - opened)
+    c.readyAfterCloseMs = Math.round(performance.now() - closed)
+    let t = performance.now()
+    const got = await ask(V(longer.id), { headers: { range: 'bytes=0-99' } })
+    c.later = { status: got.status, range: got.headers.get('content-range'), bytes: (await got.arrayBuffer()).byteLength, ms: Math.round(performance.now() - t) }
+    c.long2Head = (await ask(V(shorter.id), { method: 'HEAD' })).status
+    t = performance.now()
+    const again = await ask(V(shorter.id), { headers: { range: 'bytes=0-99' } })
+    c.long2Later = { status: again.status, range: again.headers.get('content-range'), bytes: (await again.arrayBuffer()).byteLength, ms: Math.round(performance.now() - t) }
+    c.long2Length = Number((await ask(V(shorter.id), { method: 'HEAD' })).headers.get('content-length'))
+  } catch (e) {
+    ov.error = String(e && e.stack || e)
+  }
+  return ov
+}`
+
 // What the page does once it is signed in. It may only use what a page has.
-const pageScript = (bigVideoName: string, probeUrl: string) => `
+// fixture: a test fixture's thread (src/fixtures.ts), in no list; the test opens it with the deep
+// link vocorum://open/c/<id> and the page says where it went.
+const pageScript = (bigVideoName: string, probeUrl: string, fixture: { id: string; name: string }) => `
   const out = { errors: [] }
   const post = () => fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(out) })
   const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a)
@@ -80,6 +184,7 @@ const pageScript = (bigVideoName: string, probeUrl: string) => `
       }
     }
     out.missingThumb = (await fetch('/app/photos/thumb/bm90LWFuLWlk?w=256')).status
+    out.video = await (${videoProbe})(out.recent)
     out.edits = []
     for (const item of out.recent.filter((i) => i.name?.startsWith('vocorum-test'))) {
       const r = await fetch('/app/photos/thumb/' + item.id + '?edit=1&w=4096')
@@ -133,9 +238,18 @@ const pageScript = (bigVideoName: string, probeUrl: string) => `
     out.goneUpload = await inv('photos_upload', { id: 'bm90LWFuLWlk', token: 't-gone', progress: channel([]) }).then(() => 'uploaded', (e) => String(e))
     // Last: an agent's Workspace page in a frame tries to unpair the phone (workspace-probe.ts).
     out.workspace = { features: out.info.features, ...(await ${frameProbe(probeUrl)}), paired: (await fetch('/app/info').then((r) => r.json())).paired }
+    // The deep link: the test opens it once it reads linkWait, and the page waits to be moved there.
+    const want = '#/c/' + ${JSON.stringify(fixture.id)}
+    out.linkFrom = location.hash
+    out.linkWait = true
+    await post()
+    const chatBox = () => document.querySelector('.chat:not(.split) .composer textarea')
+    for (let i = 0; i < 120 && !(location.hash === want && (chatBox()?.placeholder ?? '').includes(${JSON.stringify(fixture.name)})); i++) await new Promise((r) => setTimeout(r, 500))
+    out.link = { hash: location.hash, box: chatBox()?.placeholder ?? null, listed: (document.querySelector('.sidebar')?.textContent ?? '').includes(${JSON.stringify(fixture.name)}) }
   } catch (e) {
     out.errors.push(String(e && e.stack || e))
   }
+  delete out.linkWait
   await post()
   // After the report: Log Out, as the profile sheet does. The test checks from the hub's side that the
   // device was revoked there, not only forgotten by the app.
@@ -160,11 +274,30 @@ try {
   // Noise does not compress, so two seconds are a few megabytes: enough to see progress and to cancel.
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'nullsrc=s=640x360:r=30,geq=random(1)*255:128:128', '-t', '4', '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '40M', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path.join(work, 'vocorum-test-video.mp4')])
   const video = fs.readFileSync(path.join(work, 'vocorum-test-video.mp4'))
+  // For the muted preview: larger than its bound (960 px) and with a sound track it must leave out.
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-movflags', '+faststart', path.join(work, 'preview-source.mp4')])
+  // For closing a preview while it is made: long enough that making it takes seconds.
+  for (const [name, secs] of [['preview-long.mp4', 90], ['preview-long-2.mp4', 30]] as const) {
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', String(secs), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '38', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-movflags', '+faststart', path.join(work, name)])
+  }
+  const sourceStreams = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', path.join(work, 'preview-source.mp4')], { encoding: 'utf8' }).trim().split('\n')
   const link = await hub.pairLink('iPhone simulator')
   const probeUrl = await publishProbe(hub, 'forget_hub', {})
-  const tarball = execFileSync('tar', ['-czf', '-', '-C', work, 'vocorum-test-png.png', 'heic-source.png', 'vocorum-test-video.mp4'], { maxBuffer: 256 * 1024 * 1024 })
+  // A test fixture, as the device rigs make one: a category of
+  // its own, marked, with a channel and a thread in it.
+  const owner = { userId: hub.ownerId, device: { id: 'ios-sim', name: 'ios-sim', userId: null, kind: 'web' as const, createdAt: 0, lastSeenAt: null, revokedAt: null, local: false } }
+  const guildId = hub.hub.options.config.guildId
+  const category = await hub.hub.twin.simulateChannelCreate({ guildId, name: 'Test fixtures', type: 4 })
+  const parent = await hub.hub.twin.simulateChannelCreate({ guildId, name: 'devices-fixtures', type: 0, parentId: category.id })
+  // Made here as the hub's create path makes them (settings.ts): only what the hub made can be a fixture.
+  for (const id of [category.id, parent.id]) await hub.hub.store.db.execute({ sql: 'INSERT INTO hub_made (channel_id, at) VALUES (?, ?)', args: [id, Date.now()] })
+  const starter = await hub.hub.api.postMessage(owner, parent.id, { content: 'Test thread for device tests' })
+  const fixture = { id: (await hub.hub.api.startThread(owner, parent.id, starter.id, { name: 'devices-fixture-7f3a91' })).id, name: 'devices-fixture-7f3a91' }
+  await hub.hub.api.postMessage(owner, fixture.id, { content: 'A synthetic line in the fixture.' })
+  await hub.hub.fixtures.set(category.id, true)
+  const tarball = execFileSync('tar', ['-czf', '-', '-C', work, 'vocorum-test-png.png', 'heic-source.png', 'vocorum-test-video.mp4', 'preview-source.mp4', 'preview-long.mp4', 'preview-long-2.mp4'], { maxBuffer: 256 * 1024 * 1024 })
   execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'rm -rf /tmp/vocorum-ios-sim && mkdir -p /tmp/vocorum-ios-sim && tar xzf - -C /tmp/vocorum-ios-sim'], { input: tarball })
-  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'cat > /tmp/vocorum-ios-sim/script.js'], { input: pageScript('vocorum-test-video.mp4', probeUrl) })
+  execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'cat > /tmp/vocorum-ios-sim/script.js'], { input: pageScript('vocorum-test-video.mp4', probeUrl, fixture) })
   execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'umask 077; cat > /tmp/vocorum-ios-sim/link'], { input: link })
   const booted = ssh(`
     cd /tmp/vocorum-ios-sim
@@ -174,7 +307,7 @@ try {
     echo "$udid" > udid
     xcrun simctl boot "$udid"
     xcrun simctl bootstatus "$udid" -b >/dev/null
-    xcrun simctl addmedia "$udid" vocorum-test-png.png vocorum-test-heic.heic vocorum-test-video.mp4
+    xcrun simctl addmedia "$udid" vocorum-test-png.png vocorum-test-heic.heic vocorum-test-video.mp4 preview-source.mp4 preview-long.mp4 preview-long-2.mp4
     xcrun simctl install "$udid" ${app}
     xcrun simctl privacy "$udid" grant photos ${BUNDLE}
     SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat script.js)" xcrun simctl launch --stderr=/tmp/vocorum-ios-sim/stderr.log "$udid" ${BUNDLE} --pair "$(cat link)" >/dev/null
@@ -183,11 +316,28 @@ try {
   `).trim()
   console.log(`Simulator: iPhone 17, ${booted.split('.').pop()}`)
 
+  // The previews' folder on the phone: "<name> <bytes>" per file.
+  const previews = () => ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); dir="$(xcrun simctl get_app_container "$udid" ${BUNDLE} data)/Library/Caches/video-previews"; cd "$dir" 2>/dev/null && for f in *; do [ -e "$f" ] && echo "$f $(stat -f %z "$f")"; done; true`).trim().split('\n').filter(Boolean).map((l) => { const [name, size] = l.split(' '); return { name: name!, size: Number(size) } })
   let report: any = null
-  for (let i = 0; i < 100 && !report; i++) {
-    await sleep(3000)
+  let midFiles: { name: string; size: number }[] | null = null
+  let linked = ''
+  for (let i = 0; i < 140 && !(report && !report.linkWait); i++) {
+    await sleep(midFiles === null ? 3000 : 1500)
     const text = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && cat "$data/tmp/e2e-report.json" 2>/dev/null || true`)
-    if (text.trim()) report = JSON.parse(text)
+    if (!text.trim()) continue
+    const seen = JSON.parse(text)
+    // Midway through the close test (both previews closed, the longer one still being made).
+    if (seen.mid) {
+      if (midFiles === null) midFiles = previews()
+      continue
+    }
+    report = seen
+    // The page waits for the deep link: the system opens it once, as a test rig's XCUIDevice.system.open does.
+    if (report?.linkWait && !linked) {
+      ssh(`xcrun simctl openurl "$(cat /tmp/vocorum-ios-sim/udid)" ${JSON.stringify(`vocorum://open/c/${fixture.id}`)}`)
+      await sleep(2000)
+      linked = ssh(`xcrun simctl spawn "$(cat /tmp/vocorum-ios-sim/udid)" log show --last 30s --style compact --predicate 'eventMessage CONTAINS "url scheme: vocorum" OR eventMessage CONTAINS "Open in"' 2>/dev/null | grep -oE 'handle url scheme: vocorum|title: Open in [^;]*' | sort -u || true`).trim()
+    }
   }
   if (!report) throw new Error('the app never reported (five minutes)')
   fs.writeFileSync(arg('report', path.join(os.tmpdir(), 'vocorum-ios-sim-report.json')), JSON.stringify(report, null, 2))
@@ -195,6 +345,12 @@ try {
   const names = (report.recent ?? []).map((i: any) => i.name)
   const item = (name: string) => (report.recent ?? []).find((i: any) => i.name === name)
   const upload = (name: string) => (report.uploads ?? []).find((u: any) => u.name === name)
+  check('iOS hands vocorum:// links to the app', linked.includes('handle url scheme: vocorum'), linked.replace(/\n/g, '; ') || 'no app takes the scheme')
+  // A link from outside the app asks the person first ("Open in Vocorum?"), and a headless Simulator has
+  // no one to say yes: the page moving is then shown, not judged. A rig on a device taps Open (Pad.swift).
+  const moved = report.link?.hash === `#/c/${fixture.id}` && (report.link?.box ?? '').includes(fixture.name) && report.link?.listed === false && report.linkFrom !== report.link?.hash
+  if (moved || !/Open in/.test(linked)) check('vocorum://open/c/<id> moves the page to a test fixture no list shows', moved, JSON.stringify({ from: report.linkFrom, ...report.link }))
+  else console.log(`      not judged here: iOS asked "${linked.match(/Open in [^\n]*/)?.[0]}" and nobody can answer it headless; the page stayed at ${JSON.stringify(report.link)}`)
   check('the page ran without an error', (report.errors ?? []).length === 0, (report.errors ?? []).join(' | ').slice(0, 300))
   // What the app said while pairing from --pair ("[vocorum] pairing failed: ...").
   const said = report.signedIn === true ? '' : ssh('grep -a "\\[vocorum\\]" /tmp/vocorum-ios-sim/stderr.log 2>/dev/null | tail -3 || true').trim()
@@ -226,6 +382,56 @@ try {
   check('thumbnails are JPEGs with the shorter side asked for', thumbs.length >= 6 && !badThumb, badThumb ? JSON.stringify(badThumb) : `${thumbs.length} thumbnails, ${Math.round(thumbs.reduce((n, t) => n + t.bytes, 0) / thumbs.length / 1024)} KB on average`)
   check('a thumbnail may be kept by the page', thumbs.every((t) => /max-age=\d+/.test(t.cache ?? '')), thumbs[0]?.cache)
   check('a photo that is gone answers 404', report.missingThumb === 404, String(report.missingThumb))
+  const pv = report.video ?? {}
+  check('the preview page ran without an error', !pv.error, String(pv.error ?? '').slice(0, 300))
+  check('says it has video previews (photos-video)', (report.info?.features ?? []).includes('photos-video'), JSON.stringify(report.info?.features))
+  check(
+    'a HEAD answers 202 at once while a preview is made, and asking for another video stops it (its waiting GET gets 503)',
+    pv.headFirst === 202 && pv.headOther === 202 && pv.stoppedWait === 503,
+    `HEAD ${pv.headFirst}, other HEAD ${pv.headOther}, the stopped GET ${pv.stoppedWait}`,
+  )
+  // Without a Range: 200 with the whole preview up to 4 MB, else 206 with its first 4 MB.
+  const whole = (r: any) => (r.status === 200 && r.bytes <= 4194304 && !r.total) || (r.status === 206 && r.bytes === 4194304 && r.total > r.bytes)
+  check('two GETs at once wait for one preview and both get it', pv.shared?.length === 2 && pv.shared.every((r: any) => whole(r) && r.bytes === pv.shared[0].bytes), JSON.stringify(pv.shared))
+  check('a HEAD once it is made: 200 with its length', pv.headReady?.status === 200 && Number(pv.headReady.length) === (pv.shared?.[0]?.total ?? pv.shared?.[0]?.bytes), JSON.stringify(pv.headReady))
+  const files = Object.entries(pv.files ?? {}) as [string, any][]
+  const badFile = files.find(([, f]) => ![200, 206].includes(f.status) || f.type !== 'video/mp4' || f.accept !== 'bytes' || f.cache !== 'private, max-age=3600' || f.bytes !== f.total || !f.tracks?.length || f.tracks.some((t: any) => t.handler !== 'vide' || t.codec !== 'avc1' || Math.max(t.width, t.height) > 960))
+  check(
+    'a preview is H.264 in MP4, picture only (the source has sound), the longer side at most 960 px',
+    sourceStreams.includes('audio') && files.length === 2 && !badFile && Math.max(pv.files['preview-source.mp4']?.tracks?.[0]?.width, pv.files['preview-source.mp4']?.tracks?.[0]?.height) === 960,
+    `source streams ${sourceStreams.join('+')}; ` + files.map(([n, f]) => `${n}: ${f.status} ${f.type}, ${f.bytes} bytes, tracks ${(f.tracks ?? []).map((t: any) => `${t.handler}/${t.codec} ${t.width}x${t.height}`).join(' ')}`).join('; '),
+  )
+  check(
+    'a byte range gives 206 with exactly those bytes, past the end 416',
+    (pv.ranges ?? []).length === 3 && pv.ranges.every((r: any) => r.status === 206 && r.same && /^bytes \d+-\d+\/\d+$/.test(r.range)) && pv.past === 416,
+    JSON.stringify(pv.ranges) + ` past ${pv.past}`,
+  )
+  const el = pv.element ?? {}
+  check(
+    'a <video muted> plays the preview and seeks to the middle',
+    el.meta === 'loadedmetadata' && el.play === 'ok' && el.advanced === true && el.seeked === 'seeked' && el.readyState >= 2 && Math.abs(el.at - el.target) < 0.5 && Math.max(el.width, el.height) <= 960 && el.audioTracks !== 1,
+    JSON.stringify(el),
+  )
+  const idf = pv.idForm ?? {}
+  check(
+    "the page's own URL for an id (encodeURIComponent of photos_recent's id) finds the video; the library's raw identifier is not an id",
+    idf.sameAsPhotosTs === true && /^[A-Za-z0-9_-]+$/.test(idf.id) && /\/L0\/001$/.test(idf.local) && idf.rawUrl?.includes('%2F') && idf.raw === 400 && pv.files?.['vocorum-test-video.mp4']?.tracks?.[0]?.width === 640 && pv.files?.['preview-source.mp4']?.tracks?.[0]?.width === 960 && pv.ranges?.[0]?.same === true,
+    `id ${idf.id} (library ${idf.local}) -> ${idf.url}: 640x360 preview of the 640x360 video, 960x540 of the 1920x1080 one, range ok; raw ${idf.rawUrl} -> ${idf.raw}`,
+  )
+  const cl = pv.close ?? {}
+  const of = (files: { name: string; size: number }[] | null, id: string) => (files ?? []).filter((f) => id && f.name.startsWith(id + '-'))
+  const endFiles = previews()
+  check(
+    'a preview closed while it is made: the one after it stops the first (nothing of it left), the closed one is finished and kept, never half a file',
+    midFiles !== null && of(midFiles, cl.ids?.long2).length === 0 && !endFiles.some((f) => f.name.includes('.part')) && of(endFiles, cl.ids?.long).some((f) => f.name.endsWith('.mp4') && f.size === cl.length),
+    `midway: long ${JSON.stringify(of(midFiles, cl.ids?.long))}, long-2 ${JSON.stringify(of(midFiles, cl.ids?.long2))}; at the end ${endFiles.map((f) => `${f.name.slice(-16)} ${f.size}`).join(', ')}; long ${cl.length} bytes`,
+  )
+  check(
+    'after closing, asking again joins the same preparation or gets the kept file; the stopped one is made again on request',
+    cl.heads?.[0] !== undefined && cl.heads.at(-1) === 200 && cl.heads.slice(0, -1).every((s: number) => s === 202) && cl.later?.status === 206 && cl.later.bytes === 100 && cl.long2Head === 202 && cl.long2Later?.status === 206 && cl.long2Later.bytes === 100,
+    `long (${cl.durations?.long} s): ${cl.heads?.length} HEADs (${cl.heads?.filter((s: number) => s === 202).length} x 202), ready ${cl.readyAfterOpenMs} ms after it was opened, ${cl.readyAfterCloseMs} ms after it was closed, then a range in ${cl.later?.ms} ms; long-2 (${cl.durations?.long2} s): HEAD ${cl.long2Head}, made again and a range in ${cl.long2Later?.ms} ms, ${cl.long2Length} bytes`,
+  )
+  check('a photo or a gone id answers 404, a bad id 400, another method 405', pv.photo === 404 && pv.gone === 404 && (pv.bad ?? []).every((s: number) => s === 400) && pv.bad?.length === 3 && pv.post === 405, `photo ${pv.photo}, gone ${pv.gone}, bad ${JSON.stringify(pv.bad)}, POST ${pv.post}`)
   const edits: any[] = report.edits ?? []
   const editPics = edits.filter((e) => e.kind !== 'video')
   const badEdit = editPics.find((e) => e.status !== 200 || e.type !== 'image/jpeg' || Math.max(e.width, e.height) !== Math.min(4096, Math.max(e.itemWidth, e.itemHeight)))
@@ -261,6 +467,27 @@ try {
   check('Log Out revokes this device on the hub', active.length === 0, active.length ? `still active: ${active.join(', ')}` : 'revoked')
   const leftover = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); ls "$data/tmp/photo-uploads" 2>/dev/null | wc -l`).trim()
   check('no temporary file is left on the phone', leftover === '0', `${leftover} left`)
+  // Last: photo access taken away, the app launched again; the preview route refuses with 403.
+  if (pv.ids?.small) {
+    const denied = `(async () => { const out = { phase: 'denied' }; try { const u = '/app/photos/video/' + ${JSON.stringify(pv.ids.small)}; out.status = await window.__TAURI_INTERNALS__.invoke('photos_status'); out.get = (await fetch(u, { cache: 'no-store' })).status; out.head = (await fetch(u, { method: 'HEAD', cache: 'no-store' })).status } catch (e) { out.error = String(e) } await fetch('/app/e2e/report', { method: 'POST', body: JSON.stringify(out) }) })()`
+    execFileSync('ssh', ['-o', 'BatchMode=yes', mac, 'cat > /tmp/vocorum-ios-sim/denied.js'], { input: denied })
+    ssh(`
+      udid=$(cat /tmp/vocorum-ios-sim/udid)
+      xcrun simctl terminate "$udid" ${BUNDLE} 2>/dev/null || true
+      data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data); rm -f "$data/tmp/e2e-report.json"
+      xcrun simctl privacy "$udid" revoke photos ${BUNDLE}
+      SIMCTL_CHILD_VOCORUM_E2E_EVAL="$(cat /tmp/vocorum-ios-sim/denied.js)" xcrun simctl launch "$udid" ${BUNDLE} >/dev/null
+    `)
+    let second: any = null
+    for (let i = 0; i < 40 && !second; i++) {
+      await sleep(3000)
+      const text = ssh(`udid=$(cat /tmp/vocorum-ios-sim/udid); data=$(xcrun simctl get_app_container "$udid" ${BUNDLE} data 2>/dev/null) && cat "$data/tmp/e2e-report.json" 2>/dev/null || true`)
+      if (text.trim()) second = JSON.parse(text)
+    }
+    check('with photo access denied the preview answers 403', second?.status === 'denied' && second.get === 403 && second.head === 403, JSON.stringify(second))
+  } else {
+    check('with photo access denied the preview answers 403', false, 'no video id from the first run')
+  }
 } finally {
   if (!keep) {
     try {

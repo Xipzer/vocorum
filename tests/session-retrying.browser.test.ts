@@ -7,7 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { ThreadChannel } from 'discord.js'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
-import { listedThread } from './helpers.ts'
+import { listedThread, rewriteState } from './helpers.ts'
 
 let f: Fold
 let retrying: ThreadChannel
@@ -39,12 +39,10 @@ async function edited(p: Page, answer: () => Promise<void>) {
 async function open(feature: boolean, theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page('desktop', theme === 'dark' ? { theme: 'dark' } : {})
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
-  await p.route('**/client/state', (r) => edited(p, async () => {
-    const answer = await r.fetch()
-    const state = (await answer.json()) as { features?: string[] }
-    const features = (state.features ?? []).filter((x) => x !== 'session-retrying')
-    await r.fulfill({ response: answer, json: { ...state, features: feature ? [...features, 'session-retrying'] : features } })
-  }))
+  await rewriteState(p, state => {
+    const features = state.features.filter(x => x !== 'session-retrying')
+    return { ...state, features: feature ? [...features, 'session-retrying'] : features }
+  })
   const failed = (id: string, more: Record<string, unknown>) => ({ state: 'failed', since: new Date(Date.now() - 4 * 60_000).toISOString(), error: ERROR, ...more, id })
   const edit = (s: Record<string, unknown>) => (s['id'] === retrying.id ? { ...s, ...failed(retrying.id, { retrying: true }) } : s['id'] === broken.id ? { ...s, ...failed(broken.id, {}) } : s)
   await p.route('**/client/overview', (r) => edited(p, async () => {

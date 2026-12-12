@@ -9,7 +9,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { chromium, type Browser, type Page } from 'playwright-core'
-import { LOGIN, listedThread, startTestHub, visit } from './helpers.ts'
+import { LOGIN, listedThread, rewriteState, startTestHub, visit } from './helpers.ts'
 import { readSecret } from '../src/config.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
@@ -1508,15 +1508,10 @@ test.skipIf(!ready)('command results: private receipt, paged picker, edited next
   const command = async (name: string) => {
     const box = screen.locator('.composer textarea')
     await box.fill(`/${name}`)
-    if (name === 'model') {
-      await box.press('Enter') // choose the zero-argument command; focus must survive removal of the composer
-      // A touch screen: the form shows its Send button, and no hint for a keyboard.
-      await screen.getByRole('button', { name: 'Run command' }).waitFor()
-      await screen.keyboard.press('Enter')
-    } else {
-      await screen.locator('.slash-item').first().click()
-      await screen.getByRole('button', { name: 'Run command' }).click()
-    }
+    // A command with no options runs as it is picked, by Enter or by a tap, as on Discord.
+    if (name === 'model') await box.press('Enter')
+    else await screen.locator('.slash-item').first().click()
+    await expect.poll(() => box.inputValue()).toBe('')
   }
   try {
     await command('accounts')
@@ -2234,12 +2229,7 @@ test.skipIf(!ready)("can't reach the hub: a plain card with Try again, and it re
 
 test.skipIf(!ready)('a server with no channels welcomes the owner with first steps', async () => {
   const p = await page.context().newPage()
-  await p.route('**/client/state', async (r) => {
-    const j = await (await r.fetch()).json()
-    j.channels = []
-    j.threads = []
-    await r.fulfill({ json: j })
-  })
+  await rewriteState(p, state => ({ ...state, channels: [], threads: [] }))
   // An earlier test may have left Overview as the last view; ask for a channel that isn't there.
   await visit(p, `${origin}/#/c/1`)
   await p.getByRole('heading', { name: /Welcome to/ }).waitFor()
@@ -2271,11 +2261,7 @@ test.skipIf(!ready)('a hub no machine has connected to shows its owner the first
   await page.keyboard.press('Escape')
   // A new hub: no machine yet.
   const p = await page.context().newPage()
-  await p.route('**/client/state', async (r) => {
-    const j = await (await r.fetch()).json()
-    j.machines = []
-    await r.fulfill({ json: j })
-  })
+  await rewriteState(p, state => ({ ...state, machines: [] }))
   await visit(p, `${origin}/#/c/${general}`)
   for (const step of ['Connect a machine', 'Move from Discord', 'Add a device', 'Invite people']) await p.locator('.channel-start .welcome-step', { hasText: step }).waitFor()
   // A hub with no private network: Add a device says no other device can reach it yet.
@@ -2672,11 +2658,7 @@ test.skipIf(!ready)('the Admin server is marked apart: last in the rail, a shiel
   const adminGuild = await hub.store.addGuild('Admin')
   await hub.reload()
   const p = await page.context().newPage()
-  await p.route('**/client/state', async (r) => {
-    const j = await (await r.fetch()).json()
-    j.admin_guild_id = adminGuild.id
-    await r.fulfill({ json: j })
-  })
+  await rewriteState(p, state => ({ ...state, admin_guild_id: adminGuild.id }))
   await visit(p, `${origin}/#/c/${demo.kimaki.id}`)
   const rail = p.getByRole('navigation', { name: 'Servers' })
   await rail.locator('.rail-item.admin').waitFor()

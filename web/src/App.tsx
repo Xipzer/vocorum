@@ -68,7 +68,7 @@ import { Forum } from './Forum.tsx'
 import { Notice } from './Notice.tsx'
 import { CallPill, VoicePeople, VoiceStrip, VoiceView } from './Voice.tsx'
 import { plain, displayName, motion, topicText } from './text.ts'
-import { indexThreads, isActiveThread, newestThreadFirst, snowflakeTime } from './thread-list.ts'
+import { indexThreads, isActiveThread, newestThreadFirst, recentUntil, snowflakeTime } from './thread-list.ts'
 import { useLinkedList } from './linked-list.ts'
 import { drawn, listen, rendered } from './perf.ts'
 import { waitsToRetry } from './retrying.ts'
@@ -1466,7 +1466,17 @@ const ListPills = memo(function ListPills({ list, edge }: { list: React.RefObjec
   }
   const placeRef = useRef(place)
   placeRef.current = place
-  useLayoutEffect(() => place())
+  // The top pill stands in a band of its own over the list (the list starts under it, so it covers
+  // no row). The band takes its height from the list's top: the list scrolls by as much, before the
+  // paint, so no row moves when the pill comes or goes; those it hides lie above the list's new top.
+  const bandRef = useRef(0)
+  useLayoutEffect(() => {
+    place()
+    if (edge !== 'top' || !dockRef.current || !list.current) return
+    const band = dockRef.current.offsetHeight
+    if (band !== bandRef.current) list.current.scrollTop += band - bandRef.current
+    bandRef.current = band
+  })
   const target = useRef<HTMLElement | null>(null)
   useEffect(() => {
     const el = list.current
@@ -1553,8 +1563,8 @@ function sameSidebar(a: SidebarProps, b: SidebarProps) {
   for (const key of Object.keys(b.state) as Array<keyof HubState>) if (key !== 'channels' && key !== 'threads' && a.state[key] !== b.state[key]) return false
   return sameRows(a.state.channels, b.state.channels) && sameRows(a.state.threads, b.state.threads)
 }
-// The marks a read position or a newest message decides: whether a row is unread, which also
-// decides whether a thread is in the list. Only the ids that moved are asked about.
+// The marks a read position or a newest message decides: whether a row is unread, and whether a
+// thread is recent; both decide whether it is in the list. Only the ids that moved are asked about.
 function sameMarks(a: SidebarProps, b: SidebarProps) {
   const unread = (p: SidebarProps, id: string) => snowflakeGt(p.lasts[id], p.seen[id])
   if (a.seen !== b.seen) {
@@ -1562,7 +1572,13 @@ function sameMarks(a: SidebarProps, b: SidebarProps) {
     for (const id in a.seen) if (!(id in b.seen)) return false
   }
   if (a.lasts !== b.lasts) {
-    for (const id in b.lasts) if (b.lasts[id] !== a.lasts[id] && unread(a, id) !== unread(b, id)) return false
+    const now = Date.now()
+    for (const id in b.lasts) {
+      if (b.lasts[id] === a.lasts[id]) continue
+      if (unread(a, id) !== unread(b, id)) return false
+      const thread = byId(b.state.threads, id)
+      if (thread && recentUntil(thread, a.lasts[id]) > now !== recentUntil(thread, b.lasts[id]) > now) return false
+    }
     for (const id in a.lasts) if (!(id in b.lasts) && unread(a, id)) return false
   }
   return true
@@ -1663,12 +1679,12 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // The threads whose agent works or waits for him, as one string so the list redraws only when
   // that set changes, not for every step of a run.
   const activeIds = useStore((d) => Object.keys(d.sessions).filter((id) => isActiveThread(d.sessions[id])).sort().join(' '))
-  // Under a channel, as Discord: the threads that are active or unread (or mention him), and the
-  // open one. The rest are behind "N older".
+  // Under a channel, as Discord: the threads that are recent (read or not), active or unread (or
+  // mention him), and the open one. The rest are behind "N older".
   const listedNow = useMemo(() => {
     const working = new Set(activeIds.split(' '))
-    return indexThreads(state.threads, (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a mute's end (the clock)
+    return indexThreads(state.threads, lasts, Date.now(), (t) => working.has(t.id) || unread(t) || (mentionCounts[t.id] ?? 0) > 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unread() reads these, and a recent thread's or a mute's end (the clock)
   }, [state, activeIds, lasts, seen, held, mentionCounts, clock])
   // While the pointer rests on the channel list, or keyboard focus is in it, its threads stay as they
   // are: one gone quiet and read, or one he opened and then left for another, does not pull the rows
@@ -1690,7 +1706,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     if (!kept) return { ...listedNow, opened: new Set<string>() }
     const byParent = new Map<string, Channel[]>()
     for (const [parent, list] of listedNow.byParent) byParent.set(parent, list.filter((t) => kept.ids.has(t.id) || t.id === current))
-    return { byParent, visible: kept.visible, opened: kept.opened }
+    return { byParent, visible: kept.visible, opened: kept.opened, nextExpiry: listedNow.nextExpiry }
   }, [listedNow, holding, sessionsRead, current])
   const holdHandlers = {
     onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHolding(true),
@@ -1699,9 +1715,10 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
     onFocus: (e: React.FocusEvent) => (e.target as Element).matches(':focus-visible') && setHolding(true),
     onBlur: (e: React.FocusEvent) => !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover') && setHolding(false),
   }
-  // The list redraws when a mute ends.
+  // The list redraws when a recent thread stops being recent and when a mute ends: one timer for the
+  // soonest of them. Under a resting pointer the hold above keeps the rows until it leaves.
   const settings = state.notifications?.settings
-  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), Infinity), [settings, clock])
+  const nextChange = useMemo(() => Object.values(settings ?? {}).reduce((soonest, s) => (s.muted_until && s.muted_until > Date.now() ? Math.min(soonest, s.muted_until) : soonest), listedNow.nextExpiry), [settings, listedNow.nextExpiry, clock])
   useEffect(() => {
     if (!Number.isFinite(nextChange)) return
     const timer = window.setTimeout(() => tick((n) => n + 1), Math.max(1, Math.min(2_147_483_647, nextChange - Date.now())))
@@ -1889,8 +1906,8 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
           {/* The thread filter, ours, takes the place Discord gives Events: there it is a square like Invite. */}
           <span className={desktop ? 'side-filter' : 'side-filter side-tool field-box'}><ThreadFilter key={guild} mask={mask} change={changeMask}/></span></div>
       </div>
+      <ListPills list={listRef} edge="top" />
       <div className="channel-list" ref={listRef} {...holdHandlers}>
-        <ListPills list={listRef} edge="top" />
         {!q && extensions.map((e) => e.SidebarRow && <e.SidebarRow key={e.id} active={current === `x:${e.id}`} onOpen={() => onOpen(`x:${e.id}`)} />)}
         {filtering && !state.threads.some(t=>inGuild(t)&&hit(t)&&passes(t)) && <div className="mark-empty" role="status">No matching threads. <button onClick={()=>changeMask(ALL_MARKS)}>Show all statuses</button></div>}
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
@@ -2200,6 +2217,7 @@ function ServicesForView({ page, channel, ...props }: { page?: ClientExtension; 
 function Main() {
   drawn('app')
   const state = useStore((d) => d.state)
+  const opened = useStore((d) => d.opened)
   const [current, setCurrent] = useRoute()
   const [drawer, setDrawer] = useState(() => !location.hash && isPhone())
   // Phones: the pane that is covered (the chat under the list, or the list under a chat) is hidden
@@ -2558,9 +2576,15 @@ function Main() {
     setShared((now) => now === shared ? null : now)
     if (shared) void discardShare(shared).catch(() => store.notice('Could not clear the shared files on this device.'))
   }
+  // A chat no list shows (a test fixture) is not a recent visit either: it opens by its link alone.
+  const routeListed = Boolean(current && state && (byId(state.channels, current) || byId(state.threads, current)))
   useEffect(() => {
-    if (current && current !== 'overview' && current !== 'inbox') rememberVisit(current)
-  }, [current])
+    if (current && current !== 'overview' && current !== 'inbox' && routeListed) rememberVisit(current)
+  }, [current, routeListed])
+  // A link to a chat no list shows opens it by id rather than another channel.
+  useEffect(() => {
+    if (current && /^\d+$/.test(current) && state && !routeListed) void store.openById(current)
+  }, [current, Boolean(state), routeListed])
   // Discord's navigation keys. Alt+arrows walk the sidebar rows in the order shown.
   useEffect(() => {
     // From the URL, not React state: the route updates a task after the hash changes.
@@ -2748,10 +2772,12 @@ function Main() {
     // On a phone the panel covers the thread: close it so the jump is visible.
     if (isPhone()) setPanel(null)
   }
-  const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current))
+  const routed = current && (state.channels.find((c) => c.id === current) ?? state.threads.find((c) => c.id === current) ?? opened[current])
   // Direct messages picked with none open: their own empty page, not some server's channel.
   const dmHome = !overview && !inbox && !page && guildPick === DM_GUILD && !routed
-  const channel = overview || inbox || page || dmHome ? undefined : routed || state.channels.find((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === guildPick) || state.channels.find((c) => c.type === 0)
+  // A link to a chat no list has: nothing in its place until the hub says what it is.
+  const asking = Boolean(current && /^\d+$/.test(current) && !routed && opened[current] === undefined)
+  const channel = overview || inbox || page || dmHome || asking ? undefined : routed || state.channels.find((c) => c.type === 0 && (c.guild_id ?? state.guild.id) === guildPick) || state.channels.find((c) => c.type === 0)
   searchHere.current = channel?.id ?? null
   // The server shown in the sidebar: the open channel's, else the one picked last.
   const guildIds = [...store.guilds().map((g) => g.id), ...(state.private_channels ? [DM_GUILD] : [])]

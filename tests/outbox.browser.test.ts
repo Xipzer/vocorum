@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 
 const built = process.env['VOCORUM_REVIEW_WEB'] ?? path.resolve(import.meta.dirname, '../web/dist')
@@ -85,10 +85,7 @@ test.skipIf(!ready)('the author sees the agent inbox separately from a successfu
         client.send(raw)
       })
     })
-    await page.route('**/client/state', async route => {
-      const response = await route.fetch(), state = await response.json()
-      await route.fulfill({ response, json: { ...state, features: [...(state.features ?? []), 'delivery-state'] } })
-    })
+    await rewriteState(page, state => ({ ...state, features: [...state.features, 'delivery-state'] }))
     await page.reload()
     await page.locator('.messages .message').first().waitFor()
     await expect.poll(() => typeof emit).toBe('function')
@@ -209,11 +206,7 @@ async function lose(page: Page, mark: string, older = false) {
     const server = client.connectToServer()
     server.onMessage((raw) => { if (!String(raw).includes(mark)) client.send(raw) })
   })
-  if (older) await page.route('**/client/state', async (route) => {
-    const response = await route.fetch()
-    const state = await response.json()
-    await route.fulfill({ response, json: { ...state, features: (state.features ?? []).filter((f: string) => f !== 'message-nonce') } })
-  })
+  if (older) await rewriteState(page, state => ({ ...state, features: state.features.filter(f => f !== 'message-nonce') }))
   await page.reload()
   await page.locator('.messages .message').first().waitFor()
   const posts: Array<{ nonce?: string; enforce_nonce?: boolean }> = []
@@ -234,12 +227,10 @@ for (const allowed of [true, false]) test.skipIf(!ready)(`a reconnect refusal ch
     const box = page.locator('.composer textarea')
     const attempts: string[] = []
     let checked = false
-    await page.route('**/client/state', async (route) => {
-      const response = await route.fetch()
-      const state = await response.json()
+    await rewriteState(page, state => {
       if (!allowed) for (const t of state.threads) if (t.id === demo.thread.id) t.permissions = '0'
       if (attempts.length >= 2) checked = true
-      await route.fulfill({ response, json: state })
+      return state
     })
     await sends(page, async (route) => {
       attempts.push(route.request().postDataJSON().nonce)

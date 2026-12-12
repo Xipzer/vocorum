@@ -16,6 +16,9 @@
   background: var(--scrim);
   animation: sheet-dim var(--sheet-move) var(--sheet-ease);
 }
+.sheet-layer.phone::before {
+  animation: sheet-dim var(--popsheet-in) var(--popsheet-in-ease);
+}
 @keyframes sheet-dim {
   from {
     opacity: 0;
@@ -101,7 +104,7 @@
   touch-action: pan-y;
   overscroll-behavior: contain;
   transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease);
-  animation: sheet-in var(--sheet-move) var(--sheet-ease);
+  animation: sheet-in var(--popsheet-in) var(--popsheet-in-ease);
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
   will-change: transform;
@@ -284,15 +287,15 @@
 .sheet-layer.phone .choice-options .sheet-item + .sheet-item::before { left: 12px; }
 /* Discord's select options: the name in bold over a regular description, desktop and phone. */
 .choice-options .sheet-item-text > :first-child { font-weight: 600; }
-/* On its way out (leave() in text.ts, on --sheet-out): the sheet slides back down from where it
-   stands, a drag's offset included, as the backdrop clears, on the same curve it came up on. */
+/* On its way out (leave() in text.ts, on --popsheet-out): the sheet slides back down from where it
+   stands, a drag's offset included, as the backdrop clears. It is taken away when the slide ends. */
 .sheet-layer.phone[data-leaving]::before {
   opacity: 0;
-  transition: opacity var(--sheet-out) var(--sheet-out-ease);
+  transition: opacity var(--popsheet-out) var(--popsheet-out-ease);
 }
 .sheet-layer.phone[data-leaving] .sheet {
   transform: translateY(100%) !important;
-  transition: transform var(--sheet-out) var(--sheet-out-ease) !important;
+  transition: transform var(--popsheet-out) var(--popsheet-out-ease) !important;
   animation: none !important;
 }
 .sheet-layer.phone[data-leaving] .sheet.half {

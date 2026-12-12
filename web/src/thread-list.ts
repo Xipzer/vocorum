@@ -16,19 +16,38 @@ export function isActiveThread(session: SessionSummary | undefined) {
   return state === 'busy' || state === 'waiting'
 }
 
-// A channel's threads, newest first, and those listed under it, as Discord lists them: a thread
-// whose agent works or waits for him, or that is unread (`listed` says which). The rest wait
-// behind the channel's "N older" row. Whether a thread is listed never decides where it appears.
-export function indexThreads(threads: Channel[], listed: (thread: Channel) => boolean) {
+// How long a thread stays listed after its last activity when it names no window of its own: a day,
+// Discord's default auto-archive duration. Discord keeps a thread in its list until it archives,
+// whether he has read it or not.
+export const RECENT_MINUTES = 1440
+
+// Until when a thread is recent: its last activity (made, newest message, or reopened) plus its own
+// auto-archive window. `newest` is the id of its newest message (the store keeps those apart).
+export function recentUntil(thread: Channel, newest: string | undefined) {
+  const meta = thread.thread_metadata
+  const last = Math.max(snowflakeTime(thread.id), snowflakeTime(newest), Date.parse(meta?.archive_timestamp ?? '') || 0)
+  return last + (meta?.auto_archive_duration ?? RECENT_MINUTES) * 60_000
+}
+
+// A channel's threads, newest first, and those listed under it, as Discord lists them: a thread not
+// archived that is recent (its last activity within its auto-archive window, read or not), or whose
+// agent works or waits for him, or that is unread (`listed` says those). The rest wait behind the
+// channel's "N older" row. Whether a thread is listed never decides where it appears. `nextExpiry`
+// is when the first recent thread stops being recent, so the list is drawn again then.
+export function indexThreads(threads: Channel[], lasts: Record<string, string>, now: number, listed: (thread: Channel) => boolean) {
   const byParent = new Map<string, Channel[]>()
   const visible = new Set<string>()
+  let nextExpiry = Infinity
   for (const thread of threads) {
     if (!thread.parent_id) continue
     let siblings = byParent.get(thread.parent_id)
     if (!siblings) byParent.set(thread.parent_id, siblings = [])
     siblings.push(thread)
-    if (!thread.thread_metadata?.archived && listed(thread)) visible.add(thread.id)
+    if (thread.thread_metadata?.archived) continue
+    const until = recentUntil(thread, lasts[thread.id])
+    if (until > now) nextExpiry = Math.min(nextExpiry, until)
+    if (until > now || listed(thread)) visible.add(thread.id)
   }
   for (const siblings of byParent.values()) siblings.sort(newestThreadFirst)
-  return { byParent, visible }
+  return { byParent, visible, nextExpiry }
 }

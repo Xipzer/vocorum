@@ -4,7 +4,7 @@ import path from 'node:path'
 import { hubPaths, initHub } from '../src/config.ts'
 import { Hub, type HubOptions } from '../src/hub.ts'
 import { SoftAuthenticator } from './authenticator.ts'
-import type { Locator, Page } from 'playwright-core'
+import type { BrowserContext, Locator, Page } from 'playwright-core'
 
 export const LOGIN = 'owner@example.com'
 
@@ -106,6 +106,27 @@ export async function listedThread(page: Page, name: string, { channel, timeout 
   while (!(await row.count()) && (await folded.count())) await folded.click()
   await row.waitFor({ timeout })
   return row
+}
+
+// A test that changes state needs the whole snapshot on every request. A hub
+// checkpoint describes the original sections, not the fixture's replacements.
+// Timing-only routes and tests of the real reconnect protocol do not use this.
+export async function rewriteState(target: Page | BrowserContext, edit: (state: Awaited<ReturnType<Hub['api']['state']>>) => unknown) {
+  await target.route('**/client/state', async route => {
+    try {
+      const response = await route.fetch({ headers: { ...(await route.request().allHeaders()), 'x-vocorum-state': '' } })
+      const body = response.ok() ? await response.json().catch(() => null) : null
+      if (!Array.isArray(body?.channels) || !Array.isArray(body.threads)) {
+        await route.fulfill({ response })
+        return
+      }
+      delete body.checkpoint
+      await route.fulfill({ response, json: edit(body) })
+    } catch (error) {
+      // Some tests close a context with a state request still in flight.
+      if (!/has been disposed|has been closed/.test(String(error))) throw error
+    }
+  })
 }
 
 // To a page of the app by its address. A freshly paired app with a session waiting takes itself

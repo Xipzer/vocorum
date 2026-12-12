@@ -439,6 +439,18 @@ export type GestureKind = (typeof GESTURE_KINDS)[number]
  *  page's steady clock. `ms`: from the touch to the first frame that showed a change (left out when
  *  nothing changed within a second). `lost`: the frames lost while it moved. */
 export type GestureRecord = { kind: GestureKind; at: number; m: number; ms?: number; lost: number }
+// The iPhone and iPad app's own moves (feature native-moves): it times the keyboard from its
+// announcement until it is done and the page's top held still, and a touch from the first finger
+// down to the last up, on the app's main thread against the screen, which this page cannot see. It
+// tells the page once each is done (window event "vocorum:native-move"). They are kept here beside
+// the page's own, a second source: what the page measured of the same touch stays as it is.
+export const NATIVE_KINDS = ['native-keyboard', 'native-touch'] as const
+export type NativeKind = (typeof NATIVE_KINDS)[number]
+/** One move of the app's, as it told it. `ms`: how long it lasted; `frames`: the frames the app's
+ *  display link gave; `late`: the gaps over a frame and a half; `longestMs`: the longest gap, never
+ *  more than `ms`; `hz`: the screen's rate. `at` and `m`: when it began, as a gesture's touch. */
+export type NativeRecord = { kind: NativeKind; at: number; m: number; ms: number; frames: number; late: number; longestMs: number; hz: number }
+export type FeltRecord = GestureRecord | NativeRecord
 type Feel = { kind: GestureKind; start: number; at: number; ms?: number; lost?: number; waiting: boolean; done: boolean; scroll: boolean }
 
 const FELT_KEPT = 60
@@ -448,8 +460,8 @@ const TOUCH_MS = 1500
 // How long a gesture waits for its first change, and how long its move is watched at least.
 const CHANGE_MS = 1000
 const WATCH_MS = 300
-const felt: GestureRecord[] = []
-const feelers = new Set<(r: GestureRecord) => void>()
+const felt: FeltRecord[] = []
+const feelers = new Set<(r: FeltRecord) => void>()
 let touched = -1e9
 let awaiting: Feel[] = []
 let changes: MutationObserver | null = null
@@ -459,11 +471,28 @@ function settle(f: Feel) {
   f.done = true
   // A scroll that never moved its list was a tap, not a scroll.
   if (f.scroll && f.ms === undefined) return
-  const r: GestureRecord = { kind: f.kind, at: f.at, m: Math.round(f.start), ...(f.ms !== undefined && { ms: Math.round(f.ms) }), lost: f.lost }
+  kept({ kind: f.kind, at: f.at, m: Math.round(f.start), ...(f.ms !== undefined && { ms: Math.round(f.ms) }), lost: f.lost })
+}
+
+function kept(r: FeltRecord) {
   felt.push(r)
   if (felt.length > FELT_KEPT) felt.splice(0, felt.length - FELT_KEPT)
   for (const fn of feelers) fn(r)
 }
+
+/** A move the app timed (NativeRecord), from the event's detail: numbers only, or nothing when one is not a number it could have measured. */
+export function nativeMove(detail: unknown) {
+  if (!detail || typeof detail !== 'object') return
+  const d = detail as Record<string, unknown>
+  const kind = d['kind'] === 'keyboard' ? 'native-keyboard' : d['kind'] === 'touch' ? 'native-touch' : null
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null)
+  const ms = count(d['ms']), frames = count(d['frames']), late = count(d['late']), longest = count(d['longestMs']), hz = count(d['hz'])
+  if (!kind || ms === null || frames === null || late === null || longest === null || hz === null || hz === 0) return
+  // A move that began before the page loaded (the keyboard rising as the app opens) is put at its load.
+  const now = clock()
+  kept({ kind, at: Math.round(Date.now() - ms), m: Math.max(0, Math.round(now - ms)), ms: Math.round(ms), frames: Math.round(frames), late: Math.round(late), longestMs: Math.round(Math.min(longest, ms)), hz: Math.round(hz * 10) / 10 })
+}
+if (typeof window !== 'undefined') window.addEventListener('vocorum:native-move', (e) => nativeMove((e as CustomEvent).detail))
 
 // The first frame after a change: what was changed is drawn in it.
 function drawnNext(list: Feel[]) {
@@ -552,8 +581,8 @@ export function ownScroll(list: EventTarget | null, kind: GestureKind) {
   return () => offs.forEach((off) => off())
 }
 
-/** Told each gesture as it is done. Returns what stops it. */
-export function onFeel(fn: (r: GestureRecord) => void) {
+/** Told each gesture, and each move of the app's, as it is done. Returns what stops it. */
+export function onFeel(fn: (r: FeltRecord) => void) {
   feelers.add(fn)
   return () => void feelers.delete(fn)
 }

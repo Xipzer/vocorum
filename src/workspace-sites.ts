@@ -248,7 +248,7 @@ export class WorkspaceSites {
 
   // GET /client/workspace: what this person can read, with the thread's name and machine.
   async list(userId: string) {
-    const visible = await this.hub.access.visibleChannels(userId)
+    const visible = await this.hub.access.listedChannels(userId)
     const items = (await this.db.execute('SELECT thread, id, kind, title, machine, v, updated_at FROM workspace_items ORDER BY updated_at DESC')).rows.filter((r) => visible.has(String(r['thread'])))
     const names = new Map((await this.hub.twin.prisma.channel.findMany({ where: { id: { in: [...new Set(items.map((r) => String(r['thread'])))] } }, select: { id: true, name: true } })).map((c) => [c.id, c.name ?? '']))
     return { items: await Promise.all(items.map(async (r) => ({ ...(await this.entry(r)), machine: String(r['machine']), thread_name: names.get(String(r['thread'])) ?? '' }))) }

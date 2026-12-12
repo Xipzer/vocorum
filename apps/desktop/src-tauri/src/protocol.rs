@@ -83,6 +83,11 @@ pub fn handle(app: &AppHandle, request: Request<Vec<u8>>, responder: UriSchemeRe
     tauri::async_runtime::spawn(async move { responder.respond(crate::photos::thumbnail(&app, request).await) });
     return;
   }
+  if path.starts_with("/app/photos/video/") {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { responder.respond(crate::photos::video(&app, request).await) });
+    return;
+  }
   if path == "/app/upload" || path.starts_with("/app/upload/") {
     let app = app.clone();
     tauri::async_runtime::spawn(async move { responder.respond(crate::uploads::handle(&app, request).await) });
@@ -248,7 +253,8 @@ const WITH_AN_APPROVAL_KEY: &[&str] = &["step-up"];
 // "haptics": the haptic and haptic_prepare commands play taps (Haptics.swift).
 // "scan": scan_qr reads a pairing QR code with the camera (pairing.rs).
 // "viewport": the app is the page's one source for its size and the keyboard (--app-width, --app-height, --kb-height, --kb-cover, data-kb, event vocorum:viewport; Keyboard.swift).
-const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport"];
+// "photos-video": GET/HEAD /app/photos/video/<id> gives a muted preview of a library video by byte ranges (photos.rs).
+const ON_IOS: &[&str] = &["photos", "keyboard", "status-tap", "haptics", "photos-pick", "keyboard-overlay", "keyboard-moving", "photos-edit", "scan", "viewport", "photos-video"];
 // The Mac, Windows and Linux apps.
 // "copy-image": the copy_image command puts an attachment on the system clipboard as an image (lib.rs).
 const ON_DESKTOP: &[&str] = &["copy-image"];
@@ -442,7 +448,7 @@ mod tests {
     // Nothing either list said before is gone.
     let mut ios = features_on("ios");
     ios.sort();
-    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts"];
+    let mut was = vec!["upload-pieces", "photos", "keyboard", "status-tap", "haptics", "photos-pick", "resumed", "keyboard-overlay", "keyboard-moving", "workspace", "workspace-sites", "photos-edit", "pair-code", "pair-advanced", "scan", "viewport", "hub-fresh", "step-up", "hub-socket", "alerts", "photos-video"];
     was.sort();
     assert_eq!(ios, was);
     for word in ["upload-pieces", "resumed", "copy-image", "workspace", "workspace-sites", "pair-code", "pair-advanced", "alerts"] {

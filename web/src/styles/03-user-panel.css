@@ -77,18 +77,25 @@
   flex: none;
 }
 /* While this page records how he uses the app (docs/telemetry.md: the page's root carries
-   data-recording="on"), a small steady dot by his name says so, in the colour of a recording. */
+   data-recording="on"), a quiet mark by his name says so: a small hollow ring in the muted text
+   colour, so it never reads as an alert and never as a status (his status is the filled dot on his
+   picture). Red only when recording has failed (data-recording="failed"), the one time it needs him. */
 .recording-mark {
   display: none;
   flex: none;
-  width: 8px;
-  height: 8px;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
   margin-left: 6px;
   border-radius: 50%;
-  background: var(--danger);
+  border: 1.5px solid var(--text-muted);
 }
-:root[data-recording='on'] .recording-mark {
+:root:is([data-recording='on'], [data-recording='failed']) .recording-mark {
   display: block;
+}
+:root[data-recording='failed'] .recording-mark {
+  border-color: var(--danger);
+  background: var(--danger);
 }
 .avatar {
   border-radius: 50%;

@@ -3,7 +3,7 @@
 .self-card .self-flyout { position: absolute; left: calc(100% + 8px); bottom: 0; max-height: calc(100dvh - 124px); overflow-y: auto; width: 288px; padding: 8px; background: var(--sheet); border: 1px solid var(--line-strong); box-shadow: var(--shadow-float); }
 .self-banner { height: 92px; margin-inline: -12px; background: var(--accent); }
 .self-card .self-face { display: block; position: relative; width: 88px; height: 88px; margin: -44px 0 8px; padding: 6px; border-radius: 50%; background: inherit; }
-.self-card .self-body { background: inherit; }
+.self-card .self-body { background: inherit; --menu-surface: var(--fill-hover); }
 .self-card .self-face .avatar { width: 76px; height: 76px; font-size: 30px; }
 .self-card .self-face .system-light { scale: 1.4; right: 8px; bottom: 8px; }
 .self-name { display: grid; gap: 2px; margin: 0 6px 16px; overflow-wrap: anywhere; font: 400 14px/20px var(--font); }
@@ -11,7 +11,12 @@
 .self-name small { color: var(--text-muted); font-size: var(--fs-meta); }
 .self-group { background: var(--fill-hover); padding: 4px; border-radius: var(--r-group); margin-top: 8px; }
 .self-group .menu-item { min-height: 40px; overflow-wrap: anywhere; }
+html[data-desktop] .self-group { display: grid; gap: var(--menu-inset); }
+html[data-desktop] .self-group .menu-item { min-height: 32px; padding-block: 6px; }
+html[data-desktop] .self-group .menu-rule { margin-block: 0; }
 .self-group .menu-item[aria-expanded] svg:last-child { margin-left: auto; }
 .self-group .menu-item[aria-expanded=true] { background: var(--fill-hover); }
+html[data-desktop] .self-group .menu-item[aria-expanded=true] { background: var(--fill-menu-hover); }
+html[data-desktop] .self-group .menu-item[aria-expanded=true]:active { background: var(--fill-press); }
 .self-presence { display: grid; text-align: left; white-space: normal; min-width: 0; }
 .self-presence small { font: 400 var(--fs-meta)/var(--lh-meta) var(--font); color: var(--text-muted); }

@@ -152,10 +152,10 @@ test.skipIf(!ready)('a phone: a sheet slides back down as the backdrop clears, c
     await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
     const open = await page.locator('.sheet-layer .sheet').evaluate((el) => el.getBoundingClientRect().top)
     const { leaving: frames, gone } = await closing(page, start)
-    // Still on screen for its 240 ms, moving down all the way, the backdrop lighter as it goes.
-    // The close is timed by the first frame without the sheet: the last frame with it can come
-    // well before that on a busy machine (a frame or two not drawn).
-    expect(gone, start).toBeGreaterThanOrEqual(235)
+    // Still on screen for its 210 ms (--popsheet-out), moving down all the way, the backdrop
+    // lighter as it goes. The close is timed by the first frame without the sheet: the last frame
+    // with it can come well before that on a busy machine (a frame or two not drawn).
+    expect(gone, start).toBeGreaterThanOrEqual(205)
     expect(frames.length, start).toBeGreaterThan(2)
     const last = frames.at(-1)!
     expect(last.top, start).toBeGreaterThan(open)
@@ -163,8 +163,10 @@ test.skipIf(!ready)('a phone: a sheet slides back down as the backdrop clears, c
     expect(last.dim, start).toBeLessThan(0.72)
     // By 200 ms it is most of the way down.
     if (last.t >= 200) expect(last.top, start).toBeGreaterThan(open + (844 - open) * 0.8)
+    // Down only while it is on the screen: at its end the curve passes the foot and comes back
+    // to it, as Discord's does, below the screen.
     for (let i = 1; i < frames.length; i++) {
-      expect(frames[i]!.top, start).toBeGreaterThanOrEqual(frames[i - 1]!.top)
+      if (frames[i - 1]!.top < 844) expect(Math.min(frames[i]!.top, 844), start).toBeGreaterThanOrEqual(frames[i - 1]!.top)
       expect(frames[i]!.dim, start).toBeLessThanOrEqual(frames[i - 1]!.dim)
     }
   }
@@ -477,7 +479,8 @@ test.skipIf(!ready)('a phone: a sheet rises opaque while only the dim behind it 
   // Nothing on the layer or in the sheet animates a property that is painted or laid out on each
   // frame: the rise and the fade are transform and opacity, which the compositor runs.
   expect(await page.evaluate(() => [...new Set(document.querySelector('.sheet-layer')!.getAnimations({ subtree: true }).flatMap((a) => (a.effect as KeyframeEffect).getKeyframes().flatMap((k) => Object.keys(k))))].filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)).sort())).toEqual(['opacity', 'transform'])
-  const early = await at(40), late = await at(200), end = await at(440)
+  // Over its 360 ms (--popsheet-in), most of the way by 80.
+  const early = await at(20), late = await at(80), end = await at(360)
   expect(early.opacity).toBe(1)
   expect(early.dim).toBeGreaterThan(0)
   expect(early.dim).toBeLessThan(late.dim)

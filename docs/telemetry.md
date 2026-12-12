@@ -1,10 +1,10 @@
 # Interaction telemetry
 
 The hub's owner can record how he himself uses the app, on his own devices, to see which screens and
-controls are used most and where a gesture goes wrong. It is **off by default**, stays on the hub,
+controls are used most and where a gesture goes wrong. It is **on by default** for him (his switch turns it off), stays on the hub,
 and is never sent anywhere else.
 
-- **Who:** only devices signed in as the hub's owner record, and only while he has turned it on.
+- **Who:** only devices signed in as the hub's owner record, and only until he turns it off.
   Nobody else's device records, sends or is even told the setting exists.
 - **What is recorded:** the kind of view (a channel, a thread, a direct message, Overview, a page:
   never which one), taps, long presses, swipes (direction, distance), scrolls (which list, how far,
@@ -35,10 +35,16 @@ and is never sent anywhere else.
   `sheet-open`, `sheet-drag`, `list-scroll`), one event each: its kind, `ms` from the touch to the first
   frame that showed a change, and `c` the frames lost while it moved, at the screen's real rate. The hub
   keeps nothing else of them (no name, place or state word).
+- **The app's own moves:** the iPhone and iPad app (feature `native-moves`) tells the page of each
+  finished keyboard move and touch it timed on its main thread against the screen (window event
+  `vocorum:native-move`). The page keeps each beside its gestures as `native-keyboard` or `native-touch`
+  with `ms`, `frames`, `late` (gaps over a frame and a half), `longestMs` and `hz`, numbers only, and
+  sends them the same way, felt-wrong marks included. The hub keeps those fields, bounded, and nothing
+  else of them. The page's own timings of the same touch stay: this is a second source.
 - **Felt wrong:** the app calls `feltWrong()` (`web/src/telemetry.ts`; window event `vocorum:felt-wrong`,
   sent when he shakes his phone) and the gestures of the last 10 s go at once as one batch flagged
-  `felt: "wrong"`. Settings, How you use the app, lists the latest marks.
-- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (off).
+  `felt: "wrong"`. Settings, Privacy, Felt wrong lists the latest marks.
+- **On before he chooses:** `RECORDING_DEFAULT` in `src/telemetry.ts` (on, since 12 Dec; a stored choice wins).
 
 ## Routes (the owner only; anyone else gets 403)
 
@@ -60,8 +66,8 @@ that hears the new number throws away what it had waiting. Recording that is on 
 erase and starts from nothing.
 
 An event: `{k, t, m, v?, n?, s?, x?, y?, dx?, dy?, ms?, c?}`. `k` is the kind (`view`, `tap`,
-`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, or a
-gesture's kind above), `t`
+`hold`, `swipe`, `scroll`, `focus`, `keys`, `layer`, `app`, `keyboard`, `network`, `resize`, a
+gesture's kind above, or an app's move), `t`
 the device's clock in ms, `m` ms since the page loaded, `v` the kind of view, `n` the control or
 list, `s` a state word (a direction, `front`, `up` ...), `x`, `y` a share of the window, `dx`, `dy`
-px, `ms` a duration, `c` a count.
+px, `ms` a duration, `c` a count; an app's move alone carries `frames`, `late`, `longestMs`, `hz`.

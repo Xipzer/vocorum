@@ -1,6 +1,6 @@
 // While the hub restarts (an update takes about three seconds) it is away: requests fail and the
 // event socket closes until it is back. Two rules hold for that gap. What failed to load in it is
-// asked for again once the hub is back (`onReconnect`, `useFailed`). An action he took in it waits
+// asked for again once the hub is back (`onReconnect`, `useFailed`), or he is back (`onBack`). An action he took in it waits
 // for the hub and then happens, or says plainly that it did not (`whenHubAnswers`). "Back" is the
 // sign the app already has: a new connection's hello, which the store passes on as 'RESYNC'.
 
@@ -12,6 +12,23 @@ import { store } from './store.ts'
 export const onReconnect = (run: () => void) => {
   const off = store.onEvent((type) => void (type === 'RESYNC' && run()))
   return () => void off()
+}
+
+/**
+ * Runs `run` each time the hub is back after a gap, and each time he comes back to the app: the page
+ * is shown again, or the app says it is at the front again (`vocorum:resumed`). What failed while he
+ * was away or offline is asked for again then, once each time, never in a loop while it still fails.
+ */
+export const onBack = (run: () => void) => {
+  const shown = () => void (document.visibilityState === 'visible' && run())
+  const off = onReconnect(run)
+  document.addEventListener('visibilitychange', shown)
+  window.addEventListener('vocorum:resumed', run)
+  return () => {
+    off()
+    document.removeEventListener('visibilitychange', shown)
+    window.removeEventListener('vocorum:resumed', run)
+  }
 }
 
 /** A failed flag that clears when the hub is back, so what failed is shown, and asked for, again. */

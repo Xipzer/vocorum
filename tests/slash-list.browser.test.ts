@@ -1,4 +1,4 @@
-// The slash command list as Discord's desktop one: a "Commands matching /query" heading, rows
+// The slash command list as Discord's desktop one: the app's name as its section's heading, rows
 // with the app's picture, the name over its description and the app's name at the end, loose
 // matching best first, arrows that wrap and keep the marked row in view, and a list that scrolls
 // past eight rows. On a phone the same rows fit the width and stay a finger's height.
@@ -77,13 +77,14 @@ test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matchin
   const names = () => list.locator('.slash-name').allTextContents()
   const marked = () => list.getByRole('option', { selected: true }).locator('.slash-name').textContent()
 
-  expect(await list.locator('.commands-head').textContent()).toBe('Commands matching /log')
+  const heads = await p.locator('.palette.commands .commands-head').allInnerTexts()
+  expect(heads.length).toBe(1)
   expect(await names()).toEqual(ORDER.map((n) => `/${n}`))
 
   const geometry = await p.evaluate(() => {
-    const palette = document.querySelector('.palette.commands')!, composer = (palette as HTMLElement).offsetParent!, head = palette.querySelector('.commands-head')!
+    const palette = document.querySelector('.palette.commands')!, composer = (palette as HTMLElement).offsetParent!, head = palette.querySelector('.commands-head')!, scroller = palette.querySelector('.commands-list')!
     const rows = [...palette.querySelectorAll('.slash-item')].map((row) => ({ row: row.getBoundingClientRect().toJSON(), avatar: row.querySelector('.avatar')?.getBoundingClientRect().toJSON(), name: row.querySelector('.slash-name')!.getBoundingClientRect().toJSON(), description: row.querySelector('.command-description')!.getBoundingClientRect().toJSON(), app: row.querySelector('.command-app')?.getBoundingClientRect().toJSON(), appText: row.querySelector('.command-app')?.textContent, nameSize: getComputedStyle(row.querySelector('.slash-name')!).fontSize, descriptionSize: getComputedStyle(row.querySelector('.command-description')!).fontSize }))
-    return { palette: palette.getBoundingClientRect().toJSON(), composer: { width: composer.clientWidth }, head: head.getBoundingClientRect().toJSON(), scroll: palette.scrollHeight > palette.clientHeight, rows }
+    return { palette: palette.getBoundingClientRect().toJSON(), composer: { width: composer.clientWidth }, head: head.getBoundingClientRect().toJSON(), scroll: scroller.scrollHeight > scroller.clientHeight, rows }
   }) as { palette: DOMRect; composer: { width: number }; head: DOMRect; scroll: boolean; rows: Array<{ row: DOMRect; avatar?: DOMRect; name: DOMRect; description: DOMRect; app?: DOMRect; appText?: string; nameSize: string; descriptionSize: string }> }
   expect(Math.round(geometry.head.height)).toBe(43)
   expect(Math.round(geometry.palette.width)).toBe(Math.round(geometry.composer.width) - 16)
@@ -99,11 +100,11 @@ test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matchin
     expect(r.appText).toBeTruthy()
     expect([r.nameSize, r.descriptionSize]).toEqual(['16px', '12px'])
   }
-  expect(new Set(geometry.rows.map((r) => r.appText)).size).toBe(1)
+  expect([...new Set(geometry.rows.map((r) => r.appText))]).toEqual(heads)
 
   // Up from the first wraps to the last and brings it into view; Down wraps back.
   const inView = () => p.evaluate(() => {
-    const palette = document.querySelector('.palette.commands')!.getBoundingClientRect(), row = document.querySelector('.palette.commands [aria-selected=true]')!.getBoundingClientRect()
+    const palette = document.querySelector('.palette.commands .commands-list')!.getBoundingClientRect(), row = document.querySelector('.palette.commands [aria-selected=true]')!.getBoundingClientRect()
     return row.top >= palette.top - 1 && row.bottom <= palette.bottom + 1
   })
   expect(await marked()).toBe('/log-export')
@@ -125,20 +126,24 @@ test.skipIf(!ready)('desktop: heading, two-line rows with the app, loose matchin
   await expect.poll(() => list.count()).toBe(0)
   await input.press('n')
   await expect.poll(marked).toBe('/login')
-  // Tab takes the marked command, and its options follow.
+  // Tab takes the marked command: it stays in the box, its options over it.
   await input.press('Tab')
-  await expect.poll(() => p.locator('.slash-chip').textContent()).toBe('/login')
-  await p.locator('.slash-arg input[data-option="provider"]').waitFor()
+  await expect.poll(() => p.locator('.slash-head-name').textContent()).toBe('/login')
+  expect(await input.inputValue()).toBe('/login ')
+  await p.locator('.slash-pill', { hasText: 'provider' }).waitFor()
   await p.context().close()
 }, 60_000)
 
-test.skipIf(!ready)('desktop: Enter takes the best match', async () => {
+test.skipIf(!ready)('desktop: Enter takes the best match, and one with no options runs', async () => {
   const p = await open(false)
   const input = p.getByPlaceholder('Message #general')
   await input.fill('/backl')
   await p.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /\/tidy/, selected: true }).waitFor()
+  // It has no options: it runs as it is taken, as on Discord, and the box is empty.
+  const ran = p.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands')
   await input.press('Enter')
-  await expect.poll(() => p.locator('.slash-chip').textContent()).toBe('/tidy')
+  expect((await ran).postDataJSON().name).toBe('tidy')
+  expect(await input.inputValue()).toBe('')
   await p.context().close()
 }, 60_000)
 

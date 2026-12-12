@@ -146,7 +146,6 @@ const ONE_LINE: Array<[why: string, rules: string[]]> = [
   ]],
   ['a placeholder: its field clips it, and a pseudo-element takes no min-width', [
     'styles/08-composer.css: .composer textarea::placeholder',
-    'styles/33-slash-commands.css: .slash-arg input::placeholder',
   ]],
   ['gives way down to a floor of its own (48px), not to nothing', [
     'styles/19-header-crumbs-search.css: .crumb-parent',

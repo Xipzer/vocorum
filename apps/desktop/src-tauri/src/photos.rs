@@ -9,6 +9,7 @@
 //   photos_upload_cancel({ token })
 //   GET /app/photos/thumb/<id>?w=N                  -> JPEG, or 404 when the photo is gone
 //   GET /app/photos/thumb/<id>?edit=1&w=N           -> the picture for the editor (longer side N, up to 4096)
+//   GET|HEAD /app/photos/video/<id>                 -> a muted preview of a video, by byte ranges (see `video`)
 //
 // On every other system the commands exist and say so; the page asks /app/info (features) first.
 
@@ -38,7 +39,7 @@ mod ios {
   use serde_json::{json, Value};
   use tauri::ipc::Channel;
   use tauri::{AppHandle, Manager, Wry};
-  use tokio::sync::{mpsc, Notify};
+  use tokio::sync::{mpsc, watch, Notify};
   use vocorum_photos::Photos;
 
   const CANCELLED: &str = "cancelled";
@@ -257,6 +258,90 @@ mod ios {
     });
   }
 
+  // MARK: video previews (GET /app/photos/video/<id>; the Swift side is VideoPreview.swift)
+
+  #[derive(Deserialize)]
+  struct VideoFile {
+    path: String,
+    ready: bool,
+  }
+
+  // The one preparation there is, if any. A request for another id stops it (the newest wins).
+  struct Job {
+    id: String,
+    number: u64,
+    stop: Arc<Notify>,
+    done: watch::Receiver<Option<Result<(), String>>>,
+  }
+
+  fn current() -> &'static Mutex<Option<Job>> {
+    static JOB: OnceLock<Mutex<Option<Job>>> = OnceLock::new();
+    JOB.get_or_init(Default::default)
+  }
+
+  // Held while Swift prepares, so a stopped preparation has ended before the next one begins.
+  fn video_turn() -> &'static tokio::sync::Semaphore {
+    static TURN: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+    TURN.get_or_init(|| tokio::sync::Semaphore::new(1))
+  }
+
+  /// Where the preview of `id` is kept and whether it is made. Err: "bad", "denied" or "gone".
+  pub async fn video_file(app: &AppHandle, id: &str) -> Result<(std::path::PathBuf, bool), String> {
+    let file = call::<VideoFile>(app, "videoCheck", json!({ "id": id })).await?;
+    Ok((file.path.into(), file.ready))
+  }
+
+  /// Joins the preparation of `id`, or starts it (stopping another one). The receiver gets
+  /// Some(Ok) when the file is made, Some(Err(reason)) when it is not.
+  pub fn prepare(app: &AppHandle, id: &str) -> watch::Receiver<Option<Result<(), String>>> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let mut job = current().lock().unwrap();
+    if let Some(same) = job.as_ref().filter(|j| j.id == id) {
+      return same.done.clone();
+    }
+    if let Some(older) = job.take() {
+      older.stop.notify_one();
+    }
+    let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (tx, rx) = watch::channel(None);
+    let stop = Arc::new(Notify::new());
+    *job = Some(Job { id: id.to_string(), number, stop: stop.clone(), done: rx.clone() });
+    drop(job);
+    let (app, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+      let result = async {
+        let _turn = tokio::select! {
+          turn = video_turn().acquire() => turn.map_err(|_| CANCELLED.to_string())?,
+          _ = stop.notified() => return Err(CANCELLED.to_string()),
+        };
+        let made = call::<VideoFile>(&app, "videoPrepare", json!({ "id": id, "job": number }));
+        tokio::pin!(made);
+        tokio::select! {
+          made = &mut made => made,
+          _ = stop.notified() => {
+            let _ = call::<Value>(&app, "videoCancel", json!({ "job": number })).await;
+            made.await
+          }
+        }
+      }
+      .await;
+      if let Ok(made) = &result {
+        let path = std::path::PathBuf::from(&made.path);
+        if let Some(folder) = path.parent() {
+          super::evict(folder, &path, super::PREVIEWS_CAP);
+        }
+      }
+      {
+        let mut job = current().lock().unwrap();
+        if job.as_ref().is_some_and(|j| j.number == number) {
+          *job = None;
+        }
+      }
+      let _ = tx.send(Some(result.map(|_| ())));
+    });
+    rx
+  }
+
   // encodeURIComponent, as the page does for x-filename.
   fn urlencoding(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -418,4 +503,248 @@ pub async fn thumbnail(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
   }
   let _ = (app, size, edit);
   plain(StatusCode::NOT_FOUND)
+}
+
+// The previews kept on the device, all together; the oldest used is dropped first. One preview is
+// also cut off at this length (VideoPreview.swift), so a very long video's covers its start.
+#[cfg(target_os = "ios")]
+const PREVIEWS_CAP: u64 = 300 * 1024 * 1024;
+// The most one request reads: a player asks for the next piece itself, so the web view (which
+// takes a response whole) never holds a long video, and a request it drops cost no more than this.
+#[cfg(any(target_os = "ios", test))]
+const VIDEO_PIECE: u64 = 4 * 1024 * 1024;
+
+/// GET or HEAD /app/photos/video/<id> ("photos-video", iOS): a preview of a library video for the
+/// page, made on the device from what is on it (never downloaded from iCloud): H.264 in MP4, the
+/// longer side at most 960 px, no sound track at all. Made once into the app's caches, then served
+/// by byte ranges (206 with Content-Range; without a Range, 200 with the whole file when it is at
+/// most 4 MB, else 206 with its first 4 MB). A GET waits while it is made; a HEAD answers 202 at
+/// once while it is made (and starts it), 200 with its length when it is ready. One is made at a
+/// time and a request for another id stops it; whoever waited for that one gets 503 (ask again).
+/// 400 a bad id, 403 no access (or, with limited access, not one he shared), 404 gone, not a video
+/// or only in iCloud, 405 another method.
+pub async fn video(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
+  #[cfg(target_os = "ios")]
+  return video_here(app, request).await;
+  #[cfg(not(target_os = "ios"))]
+  return (plain(StatusCode::NOT_FOUND), app, request).0;
+}
+
+#[cfg(target_os = "ios")]
+async fn video_here(app: &AppHandle, request: Request<Vec<u8>>) -> Reply {
+  let head = match request.method().as_str() {
+    "GET" => false,
+    "HEAD" => true,
+    _ => return Response::builder().status(StatusCode::METHOD_NOT_ALLOWED).header(header::ALLOW, "GET, HEAD").header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap(),
+  };
+  let Some(id) = video_id(request.uri().path()) else { return plain(StatusCode::BAD_REQUEST) };
+  let range = request.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).map(str::to_string);
+  let path = match ios::video_file(app, &id).await {
+    Ok((path, true)) => path,
+    Ok((path, false)) => {
+      let mut done = ios::prepare(app, &id);
+      if head {
+        return plain(StatusCode::ACCEPTED);
+      }
+      let result = done.wait_for(Option::is_some).await.map(|r| r.clone().unwrap_or_else(|| Err(String::new())));
+      match result {
+        Ok(Ok(())) => path,
+        Ok(Err(reason)) => return refusal(&reason),
+        Err(_) => return refusal("cancelled"),
+      }
+    }
+    Err(reason) => return refusal(&reason),
+  };
+  let served = tauri::async_runtime::spawn_blocking(move || serve(&path, head, range.as_deref())).await;
+  served.ok().and_then(Result::ok).unwrap_or_else(|| plain(StatusCode::NOT_FOUND))
+}
+
+#[cfg(target_os = "ios")]
+fn refusal(reason: &str) -> Reply {
+  let status = match reason {
+    "bad" => StatusCode::BAD_REQUEST,
+    "denied" => StatusCode::FORBIDDEN,
+    "gone" => StatusCode::NOT_FOUND,
+    "cancelled" => {
+      return Response::builder().status(StatusCode::SERVICE_UNAVAILABLE).header(header::RETRY_AFTER, "1").header(header::CACHE_CONTROL, "no-store").body(Cow::Borrowed(&b""[..])).unwrap();
+    }
+    _ => StatusCode::INTERNAL_SERVER_ERROR,
+  };
+  plain(status)
+}
+
+/// The id in /app/photos/video/<id>: one that photos_recent gives (URL-safe base64), percent-decoded
+/// as encodeURIComponent wrote it. A picker's "pick-" id is not one.
+#[cfg(any(target_os = "ios", test))]
+fn video_id(path: &str) -> Option<String> {
+  let raw = path.strip_prefix("/app/photos/video/")?.as_bytes();
+  let mut id = Vec::with_capacity(raw.len());
+  let mut at = 0;
+  while at < raw.len() {
+    if raw[at] == b'%' {
+      let hex = std::str::from_utf8(raw.get(at + 1..at + 3)?).ok()?;
+      id.push(u8::from_str_radix(hex, 16).ok()?);
+      at += 3;
+    } else {
+      id.push(raw[at]);
+      at += 1;
+    }
+  }
+  let id = String::from_utf8(id).ok()?;
+  let fits = (1..=512).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+  (fits && !id.starts_with("pick-")).then_some(id)
+}
+
+/// The bytes a request gets of a file of `total` bytes: (first, last, partial), or None for 416.
+#[cfg(any(target_os = "ios", test))]
+fn span(range: Option<&str>, total: u64) -> Option<(u64, u64, bool)> {
+  let whole = || Some((0, total.min(VIDEO_PIECE).saturating_sub(1), total > VIDEO_PIECE));
+  // A Range this does not understand (another unit, several ranges) is ignored, as HTTP allows.
+  let Some((first, last)) = range.and_then(|r| r.trim().strip_prefix("bytes=")).filter(|s| !s.contains(',')).and_then(|s| s.split_once('-')) else {
+    return whole();
+  };
+  let (first, last) = (first.trim(), last.trim());
+  let (start, end) = if first.is_empty() {
+    let Ok(suffix) = last.parse::<u64>() else { return whole() };
+    if suffix == 0 || total == 0 {
+      return None;
+    }
+    (total - suffix.min(total), total - 1)
+  } else {
+    let Ok(start) = first.parse::<u64>() else { return whole() };
+    let end = if last.is_empty() {
+      u64::MAX
+    } else {
+      match last.parse::<u64>() {
+        Ok(end) if end >= start => end,
+        _ => return whole(),
+      }
+    };
+    if start >= total {
+      return None;
+    }
+    (start, end.min(total - 1))
+  };
+  Some((start, end.min(start + VIDEO_PIECE - 1), true))
+}
+
+/// Answers from the preview file, reading only the bytes asked for.
+#[cfg(any(target_os = "ios", test))]
+fn serve(path: &std::path::Path, head: bool, range: Option<&str>) -> std::io::Result<Reply> {
+  use std::io::{Read, Seek, SeekFrom};
+  let mut file = std::fs::File::open(path)?;
+  let total = file.metadata()?.len();
+  // Last used now: the cache drops the previews used longest ago first.
+  let _ = file.set_modified(std::time::SystemTime::now());
+  let reply = Response::builder()
+    .header(header::CONTENT_TYPE, "video/mp4")
+    .header(header::ACCEPT_RANGES, "bytes")
+    .header(header::CACHE_CONTROL, "private, max-age=3600")
+    .header("x-content-type-options", "nosniff");
+  if head {
+    return Ok(reply.status(StatusCode::OK).header(header::CONTENT_LENGTH, total).body(Cow::Borrowed(&b""[..])).unwrap());
+  }
+  let Some((first, last, partial)) = span(range, total) else {
+    return Ok(reply.status(StatusCode::RANGE_NOT_SATISFIABLE).header(header::CONTENT_RANGE, format!("bytes */{total}")).body(Cow::Borrowed(&b""[..])).unwrap());
+  };
+  let mut body = vec![0u8; if total == 0 { 0 } else { (last - first + 1) as usize }];
+  file.seek(SeekFrom::Start(first))?;
+  file.read_exact(&mut body)?;
+  let reply = if partial { reply.status(StatusCode::PARTIAL_CONTENT).header(header::CONTENT_RANGE, format!("bytes {first}-{last}/{total}")) } else { reply.status(StatusCode::OK) };
+  Ok(reply.body(Cow::Owned(body)).unwrap())
+}
+
+/// Drops the previews used longest ago until those in `folder` fit in `cap` bytes; never `keep`.
+#[cfg(any(target_os = "ios", test))]
+fn evict(folder: &std::path::Path, keep: &std::path::Path, cap: u64) {
+  let Ok(entries) = std::fs::read_dir(folder) else { return };
+  let mut files: Vec<(std::time::SystemTime, u64, std::path::PathBuf)> = entries
+    .flatten()
+    .filter(|e| e.path().extension().is_some_and(|x| x == "mp4"))
+    .filter_map(|e| {
+      let meta = e.metadata().ok()?;
+      Some((meta.modified().ok()?, meta.len(), e.path()))
+    })
+    .collect();
+  let mut total: u64 = files.iter().map(|f| f.1).sum();
+  files.sort();
+  for (_, size, path) in files {
+    if total <= cap {
+      break;
+    }
+    if path != keep && std::fs::remove_file(&path).is_ok() {
+      total -= size;
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn a_video_id_is_a_library_id_and_nothing_else() {
+    assert_eq!(video_id("/app/photos/video/QUJDLTEyMy9MMC8wMDE").as_deref(), Some("QUJDLTEyMy9MMC8wMDE"));
+    assert_eq!(video_id("/app/photos/video/QUJD%2D_x").as_deref(), Some("QUJD-_x"));
+    for bad in ["/app/photos/video/", "/app/photos/video/..%2Fx", "/app/photos/video/a%20b", "/app/photos/video/a/b", "/app/photos/video/%zz", "/app/photos/video/pick-1234", "/app/photos/thumb/abc"] {
+      assert_eq!(video_id(bad), None, "{bad}");
+    }
+    assert_eq!(video_id(&format!("/app/photos/video/{}", "a".repeat(513))), None);
+  }
+
+  #[test]
+  fn ranges_are_read_as_asked_and_capped() {
+    const MB: u64 = 1024 * 1024;
+    assert_eq!(span(None, 1000), Some((0, 999, false)));
+    assert_eq!(span(None, 10 * MB), Some((0, 4 * MB - 1, true)));
+    assert_eq!(span(Some("bytes=0-1"), 1000), Some((0, 1, true)));
+    assert_eq!(span(Some("bytes=100-"), 1000), Some((100, 999, true)));
+    assert_eq!(span(Some("bytes=100-5000"), 1000), Some((100, 999, true)));
+    assert_eq!(span(Some("bytes=-100"), 1000), Some((900, 999, true)));
+    assert_eq!(span(Some("bytes=-5000"), 1000), Some((0, 999, true)));
+    assert_eq!(span(Some("bytes=0-"), 10 * MB), Some((0, 4 * MB - 1, true)));
+    assert_eq!(span(Some("bytes=1000-"), 1000), None);
+    assert_eq!(span(Some("bytes=-0"), 1000), None);
+    assert_eq!(span(Some("bytes=5-2"), 1000), Some((0, 999, false)));
+    assert_eq!(span(Some("bytes=0-1,5-6"), 1000), Some((0, 999, false)));
+    assert_eq!(span(Some("items=0-1"), 1000), Some((0, 999, false)));
+  }
+
+  #[test]
+  fn a_range_is_served_from_the_file() {
+    let dir = std::env::temp_dir().join(format!("vocorum-video-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.mp4");
+    let bytes: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&path, &bytes).unwrap();
+    let r = serve(&path, false, Some("bytes=100-199")).unwrap();
+    assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r.headers()[header::CONTENT_RANGE], "bytes 100-199/5000");
+    assert_eq!(r.headers()[header::CACHE_CONTROL], "private, max-age=3600");
+    assert_eq!(&r.body()[..], &bytes[100..200]);
+    let r = serve(&path, false, None).unwrap();
+    assert_eq!((r.status(), r.body().len()), (StatusCode::OK, 5000));
+    let r = serve(&path, true, None).unwrap();
+    assert_eq!((r.status(), r.body().len(), r.headers()[header::CONTENT_LENGTH].to_str().unwrap()), (StatusCode::OK, 0, "5000"));
+    let r = serve(&path, false, Some("bytes=5000-")).unwrap();
+    assert_eq!((r.status(), r.headers()[header::CONTENT_RANGE].to_str().unwrap()), (StatusCode::RANGE_NOT_SATISFIABLE, "bytes */5000"));
+    std::fs::remove_dir_all(&dir).unwrap();
+  }
+
+  #[test]
+  fn the_cache_drops_the_oldest_used_first_and_never_the_new_one() {
+    let dir = std::env::temp_dir().join(format!("vocorum-evict-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |secs| std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    for (name, secs) in [("old.mp4", 1), ("mid.mp4", 2), ("new.mp4", 3), ("big.mp4", 0)] {
+      std::fs::write(dir.join(name), vec![0u8; if name == "big.mp4" { 500 } else { 100 }]).unwrap();
+      std::fs::File::options().write(true).open(dir.join(name)).unwrap().set_modified(at(secs)).unwrap();
+    }
+    std::fs::write(dir.join("x.part"), vec![0u8; 1000]).unwrap();
+    evict(&dir, &dir.join("big.mp4"), 700);
+    let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["big.mp4", "mid.mp4", "new.mp4", "x.part"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+  }
 }

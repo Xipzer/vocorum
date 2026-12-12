@@ -21,7 +21,7 @@ import { ChannelType, Client, GatewayIntentBits, type TextChannel, type ThreadCh
 import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core'
 import sharp from 'sharp'
-import { LOGIN, pairedDevice, startTestHub, visit, type TestDevice } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit, type TestDevice } from './helpers.ts'
 import { Hub } from '../src/hub.ts'
 import { BLOCK_BYTES, CAPS, parseBlock } from '../src/board-blocks.ts'
 import type { Route, WebSocketRoute } from 'playwright-core'
@@ -112,7 +112,7 @@ class HubFields {
       const response = await route.fetch()
       await route.fulfill({ response, json: edit(await response.json()) })
     }
-    await context.route('**/client/state', (route) => json(route, (body) => (flag ? { ...body, features: ['delivery'] } : body)))
+    if (flag) await rewriteState(context, state => ({ ...state, features: ['delivery'] }))
     if (!flag) {
       // A hub without the feature keeps nothing of it on its messages.
       const bare = (m: Record<string, unknown>) => { const { delivery: _, delivery_outcome: __, fork_thread: ___, ...rest } = m; return rest }

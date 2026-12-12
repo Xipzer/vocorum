@@ -100,12 +100,14 @@ export class AttachmentStore {
   private previewQueue: Array<() => void> = []
 
   // The preview file for this width, made if needed; null: serve the original.
-  async preview(row: AttachmentRow, width: number): Promise<string | null> {
-    if (!PREVIEW_TYPES.has(row.contentType.split(';')[0]!.trim().toLowerCase())) return null
-    if (row.width !== null && row.width <= width) return null
+  async preview(row: AttachmentRow, width: number | 'poster'): Promise<string | null> {
+    const type = row.contentType.split(';')[0]!.trim().toLowerCase()
+    if (width === 'poster') {
+      if (!Object.hasOwn(VIDEO_FORMATS, type)) return null
+    } else if (!PREVIEW_TYPES.has(type) || (row.width !== null && row.width <= width)) return null
     const key = `${row.id}/${width}`
     if (this.failedPreviews.has(key)) return null
-    const file = path.join(this.dir, row.id, '.previews', `${width}.webp`)
+    const file = path.join(this.dir, row.id, '.previews', width === 'poster' ? 'poster.jpg' : `${width}.webp`)
     if (fs.existsSync(file)) return file
     let job = this.previews.get(key)
     if (!job) {
@@ -115,15 +117,29 @@ export class AttachmentStore {
     return job
   }
 
-  private async makePreview(row: AttachmentRow, width: number, file: string): Promise<string | null> {
-    const sharp = findSharp()
-    if (!sharp) return null
+  private async makePreview(row: AttachmentRow, width: number | 'poster', file: string): Promise<string | null> {
+    const tool = width === 'poster' ? await findFfmpeg() : findSharp()
+    if (!tool) return null
     if (this.previewSlots === 0) await new Promise<void>((resolve) => this.previewQueue.push(resolve))
     else this.previewSlots--
-    const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp.webp`
+    const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp${path.extname(file)}`
     try {
       await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-      await promisify(execFile)(process.execPath, ['--input-type=module', '-e', RESIZE, sharp, path.join(this.dir, row.id, row.filename), temp, String(width)], { timeout: 30_000 })
+      const input = path.join(this.dir, row.id, row.filename)
+      if (width === 'poster') {
+        // One cached still per recording. As for probing, restrict the input to its own
+        // container and a local file. Bound both the decoded frame and the output.
+        const format = VIDEO_FORMATS[row.contentType.split(';')[0]!.trim().toLowerCase()]!
+        await promisify(execFile)(tool, [
+          '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file', '-f', format,
+          '-threads', '1', '-max_pixels', '33554432', '-i', input, '-map', '0:v:0', '-frames:v', '1',
+          '-filter_threads', '1', '-vf', "scale='min(iw,640)':'min(ih,640)':force_original_aspect_ratio=decrease",
+          '-threads', '1', '-q:v', '3', '-update', '1', temp,
+        ], { timeout: 15_000, killSignal: 'SIGKILL' })
+        if (!(await fs.promises.stat(temp)).size) throw new Error('No poster frame')
+      } else {
+        await promisify(execFile)(process.execPath, ['--input-type=module', '-e', RESIZE, tool, input, temp, String(width)], { timeout: 30_000 })
+      }
       await fs.promises.chmod(temp, 0o600)
       await fs.promises.rename(temp, file)
       return file
@@ -264,8 +280,13 @@ export class AttachmentStore {
       res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found')
       return
     }
-    const width = previewWidth(url.searchParams.get('width'))
+    const width = url.searchParams.get('poster') === '1' ? 'poster' : previewWidth(url.searchParams.get('width'))
     const preview = width ? await this.preview(row, width) : null
+    // A missing encoder or invalid clip must never turn a poster request into a video download.
+    if (width === 'poster' && !preview) {
+      res.writeHead(404, { 'cache-control': 'no-store' }).end()
+      return
+    }
     const file = preview ?? path.join(this.dir, id, row.filename)
     const stat = await fs.promises.stat(file).catch(() => null)
     // Not there, or not whole (fewer bytes than its row says): never served as if it were the file.
@@ -293,7 +314,7 @@ export class AttachmentStore {
     }
     res.writeHead(range ? 206 : 200, {
       // Never the uploader's type for anything else: a file must not become a script or page on this origin.
-      'content-type': preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
+      'content-type': width === 'poster' ? 'image/jpeg' : preview ? 'image/webp' : pdf ? 'application/pdf' : inline ? row.contentType : 'application/octet-stream',
       'content-length': range ? range[1] - range[0] + 1 : stat.size,
       'accept-ranges': 'bytes',
       ...(range && { 'content-range': `bytes ${range[0]}-${range[1]}/${stat.size}` }),
@@ -321,7 +342,7 @@ function findFfmpeg(): Promise<string | null> {
 // What browsers record, and the one ffmpeg demuxer each may be read with.
 const RECORDED_FORMATS: Record<string, string> = { 'audio/webm': 'matroska', 'video/webm': 'matroska', 'audio/mp4': 'mov', 'audio/x-m4a': 'mov', 'video/mp4': 'mov' }
 
-const VIDEO_FORMATS: Record<string, string> = { 'video/mp4': 'mov', 'video/quicktime': 'mov', 'video/webm': 'matroska' }
+const VIDEO_FORMATS: Record<string, string> = { 'video/mp4': 'mov', 'video/quicktime': 'mov', 'video/webm': 'matroska', 'video/x-matroska': 'matroska' }
 
 // Images from their header; videos (mp4, mov, webm) through ffprobe when it is
 // installed, limited to that one demuxer. Otherwise no size.

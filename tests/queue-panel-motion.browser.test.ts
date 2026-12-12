@@ -2,7 +2,8 @@
 // as the iPhone app, filmed frame by frame (every animation frame, read in the page). It grows
 // out of the count in one motion with its rows drawn from the first frame (never an empty
 // see-through box with the rows fading in after it), its top moving one way in even steps; it
-// goes back the same way, starting from where it stands; and "Merge by themselves" changes the
+// answers the tap at once, moving in its first frame and slowing into place (not on the sheets'
+// 440 ms clock: Xipz, 12 Dec, "stupidly slow"); it goes back the same way, starting from where it stands; and "Merge by themselves" changes the
 // rows in place while the panel's height eases to its new one, never in one frame. There is never
 // a second panel on the screen. Pressing Merge says it waits for the agent without moving a row
 // or the panel's top in one frame, and what the list becomes while the panel goes back into the
@@ -103,7 +104,24 @@ const steps = (frames: Frame[]) => {
   }
   return out
 }
-const jumps = (frames: Frame[]) => steps(frames).filter((s) => Math.abs(s.per60) > STEP)
+// A jump: one frame carrying most of the move at once (a step over 45% of the whole way, or over
+// STEP for a short move). A fast start is not one: what answers a tap moves in its first frame and
+// slows into place (--panel-in, --ease-out), as Xipz wants; it was 440 ms slow out of its start.
+const jumps = (frames: Frame[]) => {
+  const tops = frames.filter((f) => f.top !== null).map((f) => f.top!)
+  const way = tops.length ? Math.abs(tops.at(-1)! - tops[0]!) : 0
+  return steps(frames).filter((s) => Math.abs(s.by) > Math.max(STEP, way * 0.45))
+}
+// It answers the tap: its top has moved within two frames of the first one it is drawn in, and
+// it has stood still at its end within PANEL_MS of being first drawn.
+const PANEL_MS = 330
+const answers = (frames: Frame[]) => {
+  const drawn = frames.filter((f) => f.top !== null)
+  const way = Math.abs(drawn.at(-1)!.top! - drawn[0]!.top!)
+  const early = Math.abs(drawn[Math.min(2, drawn.length - 1)]!.top! - drawn[0]!.top!)
+  const end = drawn.findIndex((f, i) => i > 0 && drawn.slice(i).every((g) => Math.abs(g.top! - drawn.at(-1)!.top!) < 0.5))
+  return { early: early >= way * 0.2, settled: end >= 0 && drawn[end]!.t - drawn[0]!.t <= PANEL_MS }
+}
 // Each row's top, frame to frame, as the panel's above: a row drawn in both frames that moved
 // further than STEP in one.
 const rowJumps = (frames: Frame[]) => {
@@ -155,7 +173,8 @@ test.skipIf(!behaviour)('phone, as the app: the waiting panel grows from the cou
     // The first step is from the count, where it grows from.
     const opening = [{ ...open[first - 1]!, top: open[first - 1]!.chip - 4 }, ...shown]
     expect.soft(shown.filter((r) => r.opacity < 0.999 || r.moved).map((r) => ({ at: Math.round(r.t - shown[0]!.t), opacity: +r.opacity.toFixed(2), moved: r.moved })), 'rows faded or apart from the panel').toEqual([])
-    expect.soft(jumps(opening), `opening: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(jumps(opening), 'opening: a jump').toEqual([])
+    expect.soft(answers(opening), 'opening: answers the tap at once and is in place soon').toEqual({ early: true, settled: true })
     expect.soft(backwards(opening, false), 'opening: the top went back down').toEqual([])
     expect.soft(twice(open), 'opening: two panels').toEqual([])
     expect(await p.locator('.wait-panel[data-open] .queue-row').count()).toBe(3)
@@ -168,23 +187,23 @@ test.skipIf(!behaviour)('phone, as the app: the waiting panel grows from the cou
     expect(await p.locator('.wait-panel .queue-row .queue-text').first().innerText()).toBe('3 messages as one')
     const rested = on.at(-1)!.top!, before = on[0]!.top!
     expect(rested - before).toBeGreaterThan(40)
-    expect.soft(jumps(on), `switch on: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(jumps(on), 'switch on: a jump').toEqual([])
     expect.soft(backwards(on, true), 'switch on: the top went back up').toEqual([])
     expect.soft(twice(on), 'switch on: two panels').toEqual([])
 
     // Off: the agent stops merging; the panel's top moves no more than in even steps, one way.
     const off = await film(p, () => toggle.tap(), 1000)
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
-    expect.soft(jumps(off), `switch off: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(jumps(off), 'switch off: a jump').toEqual([])
     expect.soft(Math.min(backwards(off, true).length, backwards(off, false).length), 'switch off: the top went both ways').toBe(0)
     expect.soft(twice(off), 'switch off: two panels').toEqual([])
 
-    // Closing: the same motion back into the count, from where it stands: its first frame barely
-    // moves, and its top only goes down until it is gone.
+    // Closing: back into the count from where it stands, at once and a little faster than it came,
+    // its top only going down until it is gone.
     const close = await film(p, () => chip.tap(), 900)
     expect(close.at(-1)!.panels).toBe(0)
     const closing = close.filter((r) => r.top !== null)
-    expect.soft(jumps(closing), `closing: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(jumps(closing), 'closing: a jump').toEqual([])
     expect.soft(backwards(closing, true), 'closing: the top went back up').toEqual([])
     expect.soft(closing.filter((r) => r.opacity < 0.999 || r.moved).length, 'closing: rows faded or apart from the panel').toBe(0)
     expect.soft(twice(close), 'closing: two panels').toEqual([])
@@ -228,7 +247,7 @@ test.skipIf(!behaviour)('phone, as the app: pressing Merge says it waits for the
     expect(close.at(-1)!.panels).toBe(0)
     expect(close.some((r) => r.rows['3 messages as one'] !== undefined), 'the change was filmed while it closed').toBe(true)
     const closing = close.filter((r) => r.top !== null)
-    expect.soft(jumps(closing), `closing while it changes: steps over ${STEP}pt a frame`).toEqual([])
+    expect.soft(jumps(closing), 'closing while it changes: a jump').toEqual([])
     expect.soft(backwards(closing, true), 'closing while it changes: the top went back up').toEqual([])
   } finally {
     await p.context().close()

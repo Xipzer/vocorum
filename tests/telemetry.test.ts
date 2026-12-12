@@ -1,11 +1,11 @@
 // Interaction telemetry, the hub's side (src/telemetry.ts): nothing a person wrote and nothing that
 // says which channel, thread or person is kept, whatever a page sends; only the hub's owner turns
-// it on, sends and reads; it is off until he does. The page's side: tests/telemetry-page.test.ts.
+// it off or on, sends and reads; it is on for him until he turns it off. The page's side: tests/telemetry-page.test.ts.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
-import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, RECORDING_DEFAULT, Telemetry } from '../src/telemetry.ts'
+import { classVocabulary, cleanApp, cleanEvent, cleanName, cleanSession, cleanView, GESTURES, KEEP_DAYS, KINDS, NATIVE, RECORDING_DEFAULT, Telemetry } from '../src/telemetry.ts'
 import { LOGIN, TestDevice, pairedDevice, startTestHub } from './helpers.ts'
 
 test("a name is a path of known words: tags, the app's own class names, roles; a label or a sentence never passes", () => {
@@ -77,6 +77,22 @@ test("a gesture's feel keeps its kind, its time to the first change and its fram
   expect(cleanEvent({ k: 'sheet-wobble', t, m: 5, ms: 3 })).toBeNull()
 })
 
+test("an app's own move keeps its kind and its numbers (ms, frames, late, longest, rate) within bounds, and nothing else", () => {
+  const t = Date.now()
+  const classes = new Set(['composer', 'mic'])
+  expect([...NATIVE]).toEqual(['native-keyboard', 'native-touch'])
+  for (const k of NATIVE) {
+    expect(KINDS).toContain(k)
+    expect(cleanEvent({ k, t, m: 5, v: 'thread', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60, c: 3, n: 'div.composer > button.mic', x: 0.5, dx: 4, s: 'open', text: 'hello', id: '1400000000000000123' }, classes), k).toEqual({ k, t, m: 5, v: 'thread', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60 })
+  }
+  // Out of bounds or not numbers: left out, one by one.
+  expect(cleanEvent({ k: 'native-touch', t, m: 5, ms: -1, frames: 'many', late: Infinity, longestMs: 4e6, hz: 0 })).toEqual({ k: 'native-touch', t, m: 5 })
+  // The app's numbers belong to its moves only.
+  expect(cleanEvent({ k: 'list-scroll', t, m: 5, ms: 30, c: 0, frames: 26, hz: 60 })).toEqual({ k: 'list-scroll', t, m: 5, ms: 30, c: 0 })
+  expect(cleanEvent({ k: 'tap', t, m: 5, ms: 30, late: 1, longestMs: 9 })).toEqual({ k: 'tap', t, m: 5, ms: 30 })
+  expect(cleanEvent({ k: 'native-scroll', t, m: 5, ms: 3 })).toBeNull()
+})
+
 describe('on a hub', () => {
   let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, member: TestDevice
   const event = (extra: Record<string, unknown> = {}) => ({ k: 'tap', t: Date.now(), m: 100, v: 'thread', n: 'div.composer > button.mic', x: 0.9, y: 0.9, ms: 80, ...extra })
@@ -103,8 +119,9 @@ describe('on a hub', () => {
     }
   })
 
-  test('it is off until the owner turns it on, and nothing is kept while off', async () => {
-    expect((await owner.json('/client/state')).telemetry).toBe(false)
+  test('it is on for the owner from the start, and nothing is kept once he turns it off', async () => {
+    expect((await owner.json('/client/state')).telemetry).toBe(true)
+    expect(await owner.json('/client/telemetry/setting', { method: 'PUT', json: { on: false } })).toMatchObject({ on: false })
     expect(await owner.json('/client/telemetry', { method: 'POST', json: batch([event()]) })).toMatchObject({ on: false })
     expect(fs.existsSync(dir())).toBe(false)
   })
@@ -210,15 +227,22 @@ describe('on a hub', () => {
     fs.rmSync(path.join(dir(), id), { recursive: true, force: true })
   })
 
-  test('recording is off for a hub whose owner never chose, unless the default says on', async () => {
-    expect(RECORDING_DEFAULT).toBe(false)
+  test('recording is on for a hub whose owner never chose, and his stored off wins over it', async () => {
+    expect(RECORDING_DEFAULT).toBe(true)
     await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
     const fresh = new Telemetry(t.hub)
     await fresh.start()
-    expect(fresh.enabled).toBe(false)
-    fresh.byDefault = true
-    await fresh.start()
     expect(fresh.enabled).toBe(true)
+    await t.hub.store.db.execute({ sql: 'INSERT INTO hub_flags (name, value) VALUES (?, 0)', args: ['telemetry'] })
+    const again = new Telemetry(t.hub)
+    await again.start()
+    expect(again.enabled).toBe(false)
+    fresh.byDefault = false
+    await t.hub.store.db.execute({ sql: 'DELETE FROM hub_flags WHERE name = ?', args: ['telemetry'] })
+    await fresh.start()
+    expect(fresh.enabled).toBe(false)
+    // Put back what the hub's own instance holds, for the tests after this one.
+    await t.hub.telemetry.set(t.hub.telemetry.enabled)
   })
 
   test('days past the keeping time go, and the owner can erase everything', async () => {

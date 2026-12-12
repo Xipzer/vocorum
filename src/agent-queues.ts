@@ -16,6 +16,7 @@ import type http from 'node:http'
 import { messageToAPI } from 'discord-digital-twin/src/serializers'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { discordAliases } from './config.ts'
 import { JSON_LIMIT, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
 import { botTokenKey } from './store.ts'
@@ -31,6 +32,8 @@ export const FEATURE = 'delivery'
 // A bot's own send with a nonce and enforce_nonce happens once (the twin's send-once.ts). A bot
 // that sends again from an outbox asks for this word at each hello: a hub without it posts twice.
 export const SEND_ONCE_FEATURE = 'send-once'
+// A bot that asks is told which Discord ids are the hub owner (docs/mention-links.md).
+export const MENTION_LINKS_FEATURE = 'mention-links-v1'
 export const DELIVERIES = ['queue', 'fork'] as const
 export type Delivery = (typeof DELIVERIES)[number]
 export const isDelivery = (v: unknown): v is Delivery => typeof v === 'string' && (DELIVERIES as readonly string[]).includes(v)
@@ -257,7 +260,17 @@ export class AgentQueues {
     // reply goes whole instead of in Discord-sized pieces.
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch }
+    const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, ...(mentionLinks && { mentionLinks }) }
+  }
+
+  // The owner's Discord ids, each with the hub user it stands for and that user's name now.
+  private async mentionLinks() {
+    const aliases = discordAliases(this.hub.options.config)
+    const ids = [...new Set(aliases.map((a) => a.hubId))]
+    const users = ids.length ? await this.hub.twin.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true } }) : []
+    const names = new Map(users.map((u) => [u.id, u.username]))
+    return aliases.flatMap((a) => (names.has(a.hubId) ? [{ hubId: a.hubId, discordId: a.discordId, name: names.get(a.hubId)! }] : []))
   }
 
   // A thread of the hub in one of the machine's servers.

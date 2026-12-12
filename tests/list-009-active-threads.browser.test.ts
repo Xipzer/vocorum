@@ -1,10 +1,12 @@
 // LIST-009: under a channel the list shows only the threads that are active (the agent works or
 // waits for him) or unread, and the open one, as Discord does; the rest are counted in "N older".
 // A thread going idle and read leaves (while the pointer rests on the list it stays until the
-// pointer leaves); one becoming unread joins. On a computer and on a phone as the app.
+// pointer leaves); one becoming unread joins. Their messages are from a day and more ago, past the
+// day a thread stays listed after its last message (recent-threads.browser.test.ts proves that one).
+// On a computer and on a phone as the app.
 // FOLD_SHOTS takes the stills (fold-kit.ts).
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
@@ -12,7 +14,10 @@ import { waitFor } from './helpers.ts'
 
 let f: Fold
 const t: Record<string, ThreadChannel> = {}
-const NAMES = ['Open one', 'Read idle A', 'Read idle B', 'Joins when unread', 'Going quiet', 'Unread one', 'Waiting one', 'Busy one'] as const
+// Each mode has its own thread that joins when a message makes it unread: read since, that message
+// keeps it listed for a day.
+const JOINS = { desktop: 'Joins when unread', phone: 'Joins on the phone' } as const
+const NAMES = ['Open one', 'Read idle A', 'Read idle B', JOINS.desktop, JOINS.phone, 'Going quiet', 'Unread one', 'Waiting one', 'Busy one'] as const
 let epoch = ''
 let seq = 0
 const report = (running: string[], waiting: string[] = []) =>
@@ -34,10 +39,13 @@ async function reset() {
 beforeAll(async () => {
   if (!ready) return
   f = await startFold()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() - 30 * 3_600_000)
   for (const name of NAMES) {
     t[name] = await f.demo.website.threads.create({ name })
     await t[name]!.send('Ready')
   }
+  vi.useRealTimers()
   await waitFor(() => NAMES.every((n) => f.hub.sessions.summaryOf(t[n]!.id)))
   epoch = f.hub.sessions.activity.hello('workstation')
 }, 120_000)
@@ -59,19 +67,21 @@ async function open(size: 'desktop' | 'phone') {
 }
 
 for (const size of ['desktop', 'phone'] as const) {
-  test.skipIf(!behaviour)(`${size}: only active, unread and open threads are listed; the rest are "N older"`, async () => {
+  test.skipIf(!behaviour)(`${size}: only active, unread, recent and open threads are listed; the rest are "N older"`, async () => {
     await reset()
     const p = await open(size)
-    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Going quiet', 'Open one'))
-    expect(await older(p)).toBe('3 older')
+    // The phone's turn comes after the computer's thread joined: read now, but its message is recent.
+    const recent = size === 'phone' ? [JOINS.desktop] : []
+    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Going quiet', 'Open one', ...recent))
+    expect(await older(p)).toBe(`${4 - recent.length} older`)
     // Idle and read: it leaves, and "N older" counts it.
     report(['Busy one'], ['Waiting one'])
-    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Open one'))
-    expect(await older(p)).toBe('4 older')
+    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Open one', ...recent))
+    expect(await older(p)).toBe(`${5 - recent.length} older`)
     // A new message: unread, it joins.
-    await t['Joins when unread']!.send('Something new.')
-    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Joins when unread', 'Open one'))
-    expect(await older(p)).toBe('3 older')
+    await t[JOINS[size]]!.send('Something new.')
+    await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', JOINS[size], 'Open one', ...recent))
+    expect(await older(p)).toBe(`${4 - recent.length} older`)
     await p.context().close()
   }, 90_000)
 }
@@ -87,7 +97,7 @@ test.skipIf(!behaviour)('desktop: a thread going quiet under the pointer stays u
   expect(await listed(p)).toContain('Going quiet')
   await p.mouse.move(box.x + box.width + 300, box.y + box.height / 2)
   await expect.poll(() => listed(p)).not.toContain('Going quiet')
-  expect(await older(p)).toBe('4 older')
+  expect(await older(p)).toBe('3 older')
   await p.context().close()
 }, 90_000)
 
@@ -103,13 +113,14 @@ test.skipIf(!behaviour)('desktop: with the pointer resting on the list before th
     await route.continue()
   })
   await f.go(p, `#/c/${t['Open one']!.id}`)
-  await expect.poll(() => listed(p)).toEqual(sorted('Unread one', 'Open one'))
+  // Both modes' joining threads had a message within the day: listed with or without the sessions.
+  await expect.poll(() => listed(p)).toEqual(sorted('Unread one', 'Open one', JOINS.desktop, JOINS.phone))
   const box = (await p.locator('.sidebar .channel-list').boundingBox())!
   await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await p.waitForTimeout(300)
   release()
-  await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Going quiet', 'Open one'))
-  expect(await older(p)).toBe('3 older')
+  await expect.poll(() => listed(p)).toEqual(sorted('Busy one', 'Waiting one', 'Unread one', 'Going quiet', 'Open one', JOINS.desktop, JOINS.phone))
+  expect(await older(p)).toBe('2 older')
   await p.context().close()
 }, 90_000)
 

@@ -12,7 +12,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { chromium, type Browser, type Page } from 'playwright-core'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { LOGIN, pairedDevice, startTestHub, visit } from './helpers.ts'
+import { LOGIN, pairedDevice, rewriteState, startTestHub, visit } from './helpers.ts'
 import { startDemoBot } from './demo-bot.ts'
 import { Hub } from '../src/hub.ts'
 
@@ -63,7 +63,7 @@ async function open(viewport: Viewport, { strip }: { strip?: 'idle' | 'asleep' }
   await ctx.addCookies([{ name: cookie.slice(0, split), value: cookie.slice(split + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   if (strip) {
     const edit = (body: Record<string, unknown>) => ({ ...body, sendChoice: true, ...(strip === 'asleep' && { sleep: { until: Date.now() + 5 * 3600_000, reason: 'Waiting for the nightly build' } }) })
-    await ctx.route('**/client/state', async route => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), features: ['delivery'] } }) })
+    await rewriteState(ctx, state => ({ ...state, features: ['delivery'] }))
     await ctx.route('**/client/overview', async route => {
       const response = await route.fetch(), body = await response.json()
       await route.fulfill({ response, json: { ...body, sessions: body.sessions.map((s: Record<string, unknown>) => (s['id'] === long.id ? edit(s) : s)) } })

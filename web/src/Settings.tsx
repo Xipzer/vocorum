@@ -1019,8 +1019,8 @@ function PrivacyPage({ state, server }: { state: HubState; server?: string }) {
 // Who is shown the recording switch: the hub's owner, on a hub that can record.
 const recordsUse = (state: HubState) => state.hub_owner === true && state.features?.includes('telemetry') === true
 
-// Recording how the hub's owner uses the app (docs/telemetry.md): his switch, off until he turns it
-// on, and erasing what his hub kept. The switch shows the store's value, which follows the hub's
+// Recording how the hub's owner uses the app (docs/telemetry.md): his switch, on until he turns it
+// off (the hub's default, a choice he made wins), and erasing what his hub kept. The switch shows the store's value, which follows the hub's
 // TELEMETRY event, so a change made on another of his devices shows here at once; the hub's answer
 // to his own change goes the same way, in case the event is late.
 function UseRecording({ state }: { state: HubState }) {
@@ -1029,7 +1029,7 @@ function UseRecording({ state }: { state: HubState }) {
   if (!recordsUse(state)) return null
   return (
     <Group title="How you use the app">
-      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
+      <Item label="Record how I use the app" note="Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.">
         <Switch label="Record how I use the app" checked={state.telemetry === true} onChange={(on) => void feedback.run(() => api.setTelemetry(on).then((answer) => store.apply('TELEMETRY', answer)))} />
       </Item>
       {erasing ? (
@@ -1049,9 +1049,15 @@ function UseRecording({ state }: { state: HubState }) {
   )
 }
 
+// A gesture as the page timed it, or a move the app timed itself (its kind starts with "native-").
+const feltLine = (e: FeltMark['events'][number]) =>
+  e.k.startsWith('native-')
+    ? `${e.k.replace('-', ' ')}: ${e.ms ?? 0} ms, ${e.frames ?? 0} ${e.frames === 1 ? 'frame' : 'frames'}, ${e.late ?? 0} late, longest ${e.longestMs ?? 0} ms at ${e.hz ?? 0} Hz`
+    : `${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`
+
 // His "felt wrong" marks (a shake of his phone, telemetry.ts), the latest first, each with how the
-// gestures of the seconds before it felt: from the touch to the first change, and the frames lost.
-// Read once as the page opens; kinds and numbers only, as the hub keeps them.
+// gestures of the seconds before it felt: from the touch to the first change, and the frames lost;
+// and the app's own moves in them, as it timed them. Read once as the page opens; kinds and numbers only, as the hub keeps them.
 function FeltWrong() {
   const [marks, setMarks] = useState<FeltMark[] | null>(null)
   useEffect(() => {
@@ -1063,7 +1069,7 @@ function FeltWrong() {
   return (
     <Group title="Felt wrong" note="Each time you shake your phone to say something felt wrong: the gestures of the ten seconds before.">
       {marks.map((mark) => (
-        <Item key={`${mark.device}-${mark.at}`} stack label={`${clock(new Date(mark.at).toISOString())} · ${mark.name ?? 'a device'} · ${mark.app}${mark.ui ? ` · screens ${mark.ui.slice(0, 7)}` : ''}`} note={mark.events.length ? mark.events.map((e, i) => <div key={i}>{`${e.k}: ${e.ms === undefined ? 'no change' : `${e.ms} ms to the first change`}, ${e.c ?? 0} ${e.c === 1 ? 'frame' : 'frames'} lost`}</div>) : 'No gesture in the ten seconds before.'} />
+        <Item key={`${mark.device}-${mark.at}`} stack label={`${clock(new Date(mark.at).toISOString())} · ${mark.name ?? 'a device'} · ${mark.app}${mark.ui ? ` · screens ${mark.ui.slice(0, 7)}` : ''}`} note={mark.events.length ? mark.events.map((e, i) => <div key={i}>{feltLine(e)}</div>) : 'No gesture in the ten seconds before.'} />
       ))}
     </Group>
   )

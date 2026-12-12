@@ -847,7 +847,9 @@ function useUnreadChats() {
     .sort((a, b) => (snowflakeGt(lasts[a.id], lasts[b.id]) ? -1 : 1))
 }
 
-function UnreadChat({ channel, onJump, mentions }: { channel: Channel; onJump: Jump; mentions?: Message[] }) {
+type CardMentions = { mentions?: Mention[]; unread?: (m: Mention) => boolean; onDismiss?: (gone: Mention[]) => void }
+function UnreadChat({ channel, onJump, mentions, unread, onDismiss }: { channel: Channel; onJump: Jump } & CardMentions) {
+  const desktop = useDesktop()
   const [collapsed, setCollapsed] = useState(false)
   const [menu, setMenu] = useState<SheetSpec | null>(null)
   const where = useWhere()
@@ -876,18 +878,19 @@ function UnreadChat({ channel, onJump, mentions }: { channel: Channel; onJump: J
   }, [channel.id, seen, last, mentions])
   const guild = store.guilds().find((g) => g.id === store.guildOf(channel.id))
   const server = isDm(channel) ? 'Direct messages' : guild?.name
-  const first = mentions?.at(-1)?.id ?? lines?.first ?? last ?? channel.id
+  const first = mentions?.at(-1)?.message.id ?? lines?.first ?? last ?? channel.id
   const more = mentions ? mentions.length - UNREAD_LINES : lines?.more ?? 0
-  const messages = (mentions ?? lines?.messages ?? []).slice(0, UNREAD_LINES)
+  const messages = mentions ? mentions.slice(0, UNREAD_LINES).map(m => m.message) : lines?.messages ?? []
   const parent = state?.channels.find(c => c.id === channel.parent_id)
   const path = [server, parent && (parent.type === 4 ? parent.name : `#${parent.name}`)].filter(Boolean).join(' › ')
-  const count = mentions ? mentions.filter(m => !seen || snowflakeGt(m.id, seen)).length : messages.length + more
+  const count = mentions ? mentions.filter(m => unread?.(m)).length : messages.length + more
   const found = { id: channel.id, name: channel.name ?? null, type: channel.type, parent_id: channel.parent_id ?? null }
   return (
     <section className="cm-group unread-chat inbox-card" aria-label={where(found)}>
       <header className="cm-group-head">
         <button className="inbox-place" onClick={() => onJump(channel.id, first)}>
         <span className="inbox-server">{guild?.icon ? <img src={`/client/guild-icons/${guild.id}?v=${guild.icon}`} alt="" /> : server?.slice(0, 1)}</span>
+        {desktop && <Icon name="chevron" size={12} />}
         <span className="cm-where">
           <span className="inbox-title">{isDm(channel) ? `@${dmName(channel, state?.me.id ?? '')}` : channel.type === 0 ? `#${channel.name}` : channel.name || where(found)}
             {count > 0 && <span className="count-badge num">{count}</span>}
@@ -896,19 +899,28 @@ function UnreadChat({ channel, onJump, mentions }: { channel: Channel; onJump: J
         </span>
         </button>
         {state && <button className="icon-button" title="Notifications" aria-label="Notifications" onClick={(e) => setMenu(bellSheet(state, channel, below(e.currentTarget), store.notice, setMenu))}><Icon name="bell" size={18} /></button>}
-        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, mentions?.[0]?.id)} aria-label="Mark read" title="Mark read">
+        <button className="icon-button cm-read" onClick={() => store.markSeen(channel.id, mentions?.[0]?.message.id)} aria-label="Mark read" title="Mark read">
           <Icon name="check" size={18} />
         </button>
         <button className="icon-button" aria-label={collapsed ? 'Expand card' : 'Collapse card'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}><Icon name={collapsed ? 'chevron' : 'down'} size={18} /></button>
       </header>
       {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
       {!collapsed && messages.map((m, i) => (
-        <div key={m.id} className="cm-row unread aged">
+        <div key={m.id} className={`cm-row aged${mentions ? ' mention-row' : ''}${!mentions || unread?.(mentions[i]!) ? ' unread' : ''}`}
+          onContextMenu={mentions ? e => {
+            e.preventDefault()
+            const item = mentions[i]!
+            setMenu(mentionMenu(item, !!unread?.(item), { x: e.clientX, y: e.clientY }, () => onJump(channel.id, m.id), onDismiss && (() => onDismiss([item]))))
+          } : undefined}>
           {(!i || new Date(messages[i - 1]!.timestamp).toDateString() !== new Date(m.timestamp).toDateString()) && <div className="day-divider"><span>{new Date(m.timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span></div>}
-          <div className="cm-main" role="button" tabIndex={0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
+          <div className="cm-main" role={desktop ? undefined : 'button'} tabIndex={desktop ? undefined : 0} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === 'Enter') onJump(channel.id, m.id) }} onClick={(e) => { if (!(e.target as Element).closest('button,a')) onJump(channel.id, m.id) }}>
             <Avatar id={m.author.id} name={shownAuthor(state, channel.id, m.author)} size="inline" version={m.author.avatar} />
             <span className="inbox-by"><b className="cm-author" style={{ color: messageAuthorColor(state, channel, m.author) }}>{shownAuthor(state, channel.id, m.author)}</b>
-            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time></span>
+            {desktop && m.author.bot && <span className="bot-tag">APP</span>}
+            <time className="ov-age title-age num" dateTime={m.timestamp}>{when(m.timestamp)}</time>
+            {desktop && <button className="button cm-jump" onClick={() => onJump(channel.id, m.id)}>Jump</button>}
+            {desktop && mentions && onDismiss && <button className="icon-button" aria-label="Dismiss" title="Dismiss" onClick={() => onDismiss([mentions[i]!])}><Icon name="close" size={16} /></button>}
+            </span>
             <InboxBody message={m} ctx={{ userName: name, channelName: (id) => state?.channels.find((c) => c.id === id)?.name ?? null, openMessage: onJump }} />
           </div>
         </div>
@@ -923,40 +935,42 @@ function UnreadChat({ channel, onJump, mentions }: { channel: Channel; onJump: J
 }
 
 function InboxBody({ message, ctx }: { message: Message; ctx: MarkdownContext }) {
+  const desktop = useDesktop()
   usePreviewedMessage(message.id)
   const body = useRef<HTMLDivElement>(null)
   const [long, setLong] = useState(false)
   const [expanded, setExpanded] = useState(false)
   useLayoutEffect(() => {
+    if (desktop) return
     const el = body.current!
     const measure = () => setLong(el.scrollHeight > 640)
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [message])
+  }, [message, desktop])
   return <div className="inbox-words">
-    <div className="cm-text" ref={body} data-expanded={expanded}>
+    <div className="cm-text" ref={body} data-expanded={desktop || expanded}>
       <Markdown text={message.content} ctx={ctx} />
       {message.attachments?.map(a => <div className="inbox-file" key={a.id}>{a.filename}</div>)}
       {!message.content && !message.attachments?.length && summary(message, ctx.userName)}
     </div>
-    {long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
+    {!desktop && long && <button className="link-button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'Show more'}</button>}
   </div>
 }
 
-function MentionCards({ list, onJump }: { list: Mention[]; onJump: Jump }) {
+function MentionCards({ list, onJump, unread, onDismiss }: { list: Mention[]; onJump: Jump } & CardMentions) {
   const state = useStore((d) => d.state)
-  const groups = new Map<string, Message[]>()
+  const groups = new Map<string, Mention[]>()
   for (const item of list) {
     const messages = groups.get(item.channel.id) ?? []
-    messages.push(item.message)
+    messages.push(item)
     groups.set(item.channel.id, messages)
   }
   if (!groups.size) return <Empty icon="bell" title="No mentions" />
   return <>{Array.from(groups, ([id, messages]) => {
     const channel = state?.channels.find(c => c.id === id) ?? state?.threads.find(c => c.id === id)
-    return channel && <UnreadChat key={id} channel={channel} mentions={messages} onJump={onJump} />
+    return channel ? <UnreadChat key={id} channel={channel} mentions={messages} onJump={onJump} unread={unread} onDismiss={onDismiss} /> : messages.map(m => <MentionRow key={m.message.id} m={m} unread={!!unread?.(m)} onJump={onJump} showServer onDismiss={onDismiss} />)
   })}</>
 }
 
@@ -994,13 +1008,17 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
   const more = extensions.reduce((sum, e) => sum + (e.useInboxCount?.() ?? 0), 0)
   const bookmarks = useStore((d) => d.bookmarks) ?? []
   // For you (what wants him) or Unreads (every chat he has not read), as Discord's inbox.
-  const [tab, setTab] = useState<'you' | 'unreads' | 'mentions'>('you')
+  const desktop = useDesktop()
+  const [tab, setTab] = useState<'you' | 'unreads' | 'mentions' | 'bookmarks' | 'reminders' | 'scheduled'>('you')
+  useEffect(() => { if (!desktop && !['you', 'unreads', 'mentions'].includes(tab)) setTab('you') }, [desktop, tab])
+  const messageTab = tab === 'you' || tab === 'unreads' || tab === 'mentions'
   const chats = useUnreadChats()
   const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((list ?? []).filter(unread).map((m) => m.channel.id))]
   // Ctrl+Shift+E (Cmd on a Mac) while it is open: its top entry read, as Discord's. The top unread
   // chat on Unreads; the newest unread mention (its chat read up to it) on For you.
   const top = useRef<() => void>(() => {})
   top.current = () => {
+    if (!messageTab) return
     if (tab === 'unreads') return chats[0] && store.markSeen(chats[0].id)
     const m = list?.find(unread)
     if (m) store.markSeen(m.channel.id, m.message.id)
@@ -1023,9 +1041,9 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
       onClose={onClose}
       anchor=".inbox-button"
       extra={
-        readAll.length > 0 ? (
-          <button className="button" onClick={() => store.markAllSeen(readAll)}>
-            Mark all read
+        messageTab && (desktop || readAll.length > 0) ? (
+          <button className="button inbox-read-all" aria-label="Mark all read" title="Mark all read" disabled={!readAll.length} onClick={() => store.markAllSeen(readAll)}>
+            {desktop ? <Icon name="check" size={20} /> : 'Mark all read'}
           </button>
         ) : undefined
       }
@@ -1035,9 +1053,13 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
           { id: 'you', label: 'For you' },
           { id: 'unreads', label: <>Unreads{chats.length > 0 && <span className="num"> {chats.length}</span>}</> },
           { id: 'mentions', label: 'Mentions' },
+          ...(desktop ? [{ id: 'bookmarks' as const, label: 'Bookmarks' }, { id: 'reminders' as const, label: 'Reminders' }, { id: 'scheduled' as const, label: 'Scheduled' }] : []),
         ]} />
       </div>
-      {tab === 'mentions' ? <div className="panel-body"><MentionCards list={list ?? []} onJump={onJump} /></div> : tab === 'unreads' ? (
+      {tab === 'scheduled' ? <EmbeddedPanels value><ScheduledPanel onClose={onClose} onOpen={onOpen} onJump={onJump} /></EmbeddedPanels>
+      : tab === 'bookmarks' ? <div className="panel-body">{bookmarks.length ? bookmarks.map(b => <BookmarkRow key={b.message.id} bookmark={b} onJump={onJump} />) : <Empty icon="bookmark" title="No bookmarks" />}</div>
+      : tab === 'reminders' ? <div className="panel-body">{reminders.length ? [...due, ...upcoming].map(r => <ReminderRow key={r.id} reminder={r} due={isDue(r)} fullText onJump={onJump} onOpen={onOpen} />) : <Empty icon="bell" title="No reminders" />}</div>
+      : tab === 'mentions' ? <div className="panel-body"><MentionCards list={list ?? []} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /></div> : tab === 'unreads' ? (
         <div className="panel-body">
           <Unreads chats={chats} onJump={onJump} />
         </div>
@@ -1083,7 +1105,7 @@ export function InboxPanel({ onClose, onJump, onOpen }: { onClose: () => void; o
             Mentions <span className="num">{list!.length}</span>
           </div>
         )}
-        {list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
+        {desktop && list?.length ? <MentionCards list={list} onJump={onJump} unread={unread} onDismiss={canDismiss ? dismiss : undefined} /> : list?.map((m) => <MentionRow key={m.message.id} m={m} unread={unread(m)} onJump={onJump} showServer {...(canDismiss && { onDismiss: dismiss })} />)}
         {bookmarks.length > 0 && (
           <div className="panel-section">
             Bookmarks <span className="num">{bookmarks.length}</span>

@@ -11,6 +11,7 @@ import os from 'node:os'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { chrome, fixtureWeb, SIZES, startScene, still, type Size } from './fixture-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 const publicWeb = path.resolve(import.meta.dirname, '../web/dist')
 const stage = process.env['T3_SHOTS'] ?? null
@@ -142,10 +143,7 @@ test.skipIf(!behaviour)('the header\'s More and the phone\'s title sheet open th
   await phone.context().close()
 
   const guest = await fixture.page(SIZES.laptop)
-  await guest.route('**/client/state', async (r) => {
-    const response = await r.fetch()
-    await r.fulfill({ response, json: { ...(await response.json()), hub_owner: false } })
-  })
+  await rewriteState(guest, state => ({ ...state, hub_owner: false }))
   await fixture.go(guest, `#/c/${fixture.demo.thread.id}`)
   await guest.locator('.chat-header').getByRole('button', { name: 'More' }).first().click()
   await guest.getByRole('menuitem', { name: 'Rename' }).click()

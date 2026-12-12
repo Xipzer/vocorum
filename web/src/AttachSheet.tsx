@@ -201,6 +201,8 @@ export function AttachSheet({
   // Where the keyboard lies over the page (the iPhone app's overlay) the sheet never takes room:
   // it hangs under the box, and the box is lifted over it as it is over the keyboard (keyboard.ts).
   const over = keyboardOverlay()
+  // On its way out (to the keyboard, or down), or here.
+  const open = phase !== 'leaving' && phase !== 'yielding'
   const [pos, setPos] = useState(0)
   const [held, setHeld] = useState(false)
   const at = useRef(0)
@@ -240,8 +242,14 @@ export function AttachSheet({
     return () => window.removeEventListener('resize', measure)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tall, height])
+  // It stands in for as long as it is open, and again each time it opens: + tapped again while it
+  // was on its way out to the keyboard opens this same drawer, and the keyboard that came up for
+  // the tap before took the stand-in with it (keyboard.ts). Stood in for only once, as it was
+  // first drawn, the box then went down with that keyboard to the foot of the screen, the open
+  // drawer under it off the screen, and the next tap aimed at + landed on the chat (his film of
+  // 12 Dec, 17:16:47, item 110).
   useLayoutEffect(() => {
-    if (!over || !panel.current) return
+    if (!over || !open || !panel.current) return
     // Its half height: what the box stands over, whatever height the drawer is drawn up to. Less
     // the room above its half as just measured (above), not the render's `limit`: on the first
     // render that is still 0, and the box was lifted to the full height, put down and lifted again.
@@ -249,7 +257,7 @@ export function AttachSheet({
     keyboardStandIn(drawer.offsetHeight - (tall ? top.current : 0), drawer)
     return () => keyboardStandIn(0, drawer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [over, tall, height])
+  }, [over, tall, height, open])
   // How far down from its full height the drawer stands (`limit` at half, more on its way out),
   // written on the drawer itself: the bar and the shade at its foot take it from there and stay
   // at the foot of what shows.

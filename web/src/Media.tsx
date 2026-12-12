@@ -340,6 +340,13 @@ function watch(el: Element, change: (visible: boolean) => void) {
 }
 
 export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttributes<HTMLVideoElement>) {
+  // Even metadata can allocate an entire hardware decoder. A visible, unplayed recording
+  // needs only the hub's cached still; the native controls load the stream on play.
+  if (!autoPlay && src?.startsWith('/attachments/')) {
+    const file = src.split('#')[0]!
+    poster ??= `${file}${file.includes('?') ? '&' : '?'}poster=1`
+    props.preload = 'none'
+  }
   const ref = useRef<HTMLVideoElement>(null)
   useLayoutEffect(() => {
     const video = ref.current!
@@ -368,7 +375,16 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
       started = true
     })
     // A video that would not load while the hub was away loads again once it is back.
-    const again = onReconnect(() => void (video.error && video.hasAttribute('src') && video.load()))
+    const again = onReconnect(() => {
+      if (!video.hasAttribute('src')) return
+      if (video.error) {
+        video.preload = 'metadata'
+        video.load()
+      } else if (poster && !video.readyState) {
+        video.removeAttribute('poster')
+        video.poster = poster
+      }
+    })
     return () => { again(); unwatch(); release() }
   }, [src, poster, autoPlay])
   return <video ref={ref} {...props} />

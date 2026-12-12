@@ -26,6 +26,8 @@
   --fill-control-hover: rgb(255 255 255 / 0.1);
   --fill-control-press: rgb(255 255 255 / 0.181);
   --fill-menu-hover: rgb(255 255 255 / 0.063);
+  --menu-group-bg: #2c2d32;
+  --menu-group-hover: #393a3f;
   --fill-row-hover: rgb(255 255 255 / 0.066);
   /* Rules: the frame #222225, chat-side rules #29292d, cards #323237, menus #35353b. */
   --line: #222225;

@@ -123,6 +123,17 @@ function ensureSecretFile(file: string): string {
   return fs.readFileSync(file, 'utf8').trim()
 }
 
+// The owner's Discord accounts, in config order (the first is the canonical one), each standing
+// for the hub owner. The one place that says which Discord id is which hub user.
+export function discordAliases(config: Pick<HubConfig, 'ownerUserId' | 'ownerDiscordIds'>): Array<{ discordId: string; hubId: string }> {
+  return (config.ownerDiscordIds ?? []).map((discordId) => ({ discordId, hubId: config.ownerUserId }))
+}
+
+// The hub user a Discord user id stands for: the owner for the owner's accounts, else itself.
+export function hubUserOfDiscord(config: Pick<HubConfig, 'ownerUserId' | 'ownerDiscordIds'>, discordId: string) {
+  return discordAliases(config).find((a) => a.discordId === discordId)?.hubId ?? discordId
+}
+
 export function loadConfig(paths: HubPaths): HubConfig | null {
   if (!fs.existsSync(paths.config)) return null
   return JSON.parse(fs.readFileSync(paths.config, 'utf8')) as HubConfig

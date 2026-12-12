@@ -5,7 +5,19 @@
 .history-buttons button:enabled:hover { background: var(--fill-hover); color: var(--text-strong); }
 .history-buttons button:last-child svg { transform: rotate(180deg); }
 .window-tools { position: absolute; right: 12px; top: 0; }
-html[data-chrome=windows] .window-tools { right: 146px; }
+/* Windows: three 36px control targets, 4px clear, the hairline and 14px
+   before the 28px Inbox target. Mac traffic lights sit on the other side. */
+html[data-chrome=windows] .window-tools { right: 127px; }
+.titlebar-controls::before {
+  content: '';
+  position: absolute;
+  right: calc(100% + 4px);
+  top: 6px;
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  pointer-events: none;
+}
 .window-tools, #desktop-alerts { display: flex; align-items: center; height: 32px; gap: 6px; }
 .window-tools .titlebar-update, #desktop-alerts .icon-button { position: relative; inset: auto; width: 28px; height: 28px; }
 #desktop-alerts .hub-update-badge { color: var(--ok); }

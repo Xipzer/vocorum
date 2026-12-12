@@ -3,6 +3,7 @@
 
 import { appCan, connectNativeEvents, native, nativeAlertsOn, sendNativeFocus } from './native.ts'
 import type { InboxReceipt } from './receipts.ts'
+import { StateReader } from './state-reader.ts'
 
 // pending: on the hub (imported from Discord) but no device paired yet.
 export type User = { id: string; username: string; global_name?: string | null; bot?: boolean; avatar?: string | null; color?: number | null; pending?: boolean }
@@ -213,7 +214,7 @@ export type Guild = { id: string; name: string; icon: string | null; owner_id?: 
 export type SecretInfo = { name: string; machines: string[]; created_at: number; updated_at: number; last_used: { at: number; machine: string; thread: string } | null }
 export type DeviceUi = { commit: string; source: 'built-in' | 'bundle'; seq: number | null }
 /** A "felt wrong" mark as the hub kept it: when, which device, the app and screens it ran, and each gesture's kind, ms to its first change and frames lost (c). */
-export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number }> }
+export type FeltMark = { at: number; device: string; name: string | null; app: string; ui?: string; events: Array<{ k: string; t: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }> }
 export type DeviceInfo = { id: string; name: string; created_at: number | string; last_seen_at: number | string | null; current: boolean; online: boolean; push: boolean; open?: boolean; kind?: 'web' | 'app'; app?: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; at: number } }
 export type Me = { user: User; device: { id: string; name: string }; privacy?: Privacy; user_status?: UserStatus }
 export type SessionState = 'waiting' | 'failed' | 'busy' | 'done' | 'idle'
@@ -328,6 +329,10 @@ function post<T>(path: string, headers: Record<string, string>, body: Blob, prog
 // Signed in by an open hub's local access: there is no session to sign out of, it opens again.
 export const signedIn = { local: false }
 
+const states = new StateReader()
+const readState = (resume?: boolean) => resume === undefined ? call<HubStateIn>('/client/state')
+  : states.read(resume, since => call('/client/state', { headers: { 'x-vocorum-state': since } }))
+
 export const api = {
   status: () => call<{ signedIn: boolean; device: { id: string; name: string } | null; open?: boolean; local?: boolean }>('/client/auth/status'),
   // The hub's own updates (owner only): what is new, install it, and whether it installs by itself.
@@ -346,7 +351,7 @@ export const api = {
   logout: () => call('/client/auth/logout', { method: 'POST', json: {} }),
   // In the app, whether this device gets alerts is the app's own to say (it shows them from its own
   // connection, so the hub holds no push subscription for it and says "off" whatever he chose).
-  state: () => (native ? Promise.all([call<HubStateIn>('/client/state'), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : call<HubStateIn>('/client/state')),
+  state: (resume?: boolean) => (native ? Promise.all([readState(resume), nativeAlertsOn()]).then(([state, on]) => (on === undefined || !state.notifications ? state : { ...state, notifications: { ...state.notifications, push_subscribed: on } })) : readState(resume)),
   messages: (channelId: string, before?: string, signal?: AbortSignal) =>
     call<{ messages: Message[]; hasMore: boolean; privateReplies?: Message[] }>(`/client/channels/${channelId}/messages?limit=50${before ? `&before=${before}` : ''}`, { signal }),
   messagesAfter: (channelId: string, after: string) =>
@@ -409,6 +414,8 @@ export const api = {
   // back (Undo). The answer has the ids touched and the unread mention counts as they are now.
   dismissMentions: (messageIds: string[], restore = false) => call<{ message_ids: string[]; mentions: Record<string, number> }>(`/client/mentions/${restore ? 'restore' : 'dismiss'}`, { method: 'POST', json: { message_ids: messageIds } }),
   pins: (channelId: string) => call<{ messages: Message[] }>(`/client/channels/${channelId}/pins`),
+  // One channel or thread by id: also one no list shows (a test fixture), opened by its link.
+  channel: (channelId: string) => call<ChannelIn>(`/client/channels/${channelId}`),
   bookmarks: () => call<{ bookmarks: Bookmark[] }>('/client/bookmarks'),
   bookmark: (channelId: string, messageId: string, on: boolean) => call<Bookmark | undefined>(`/client/bookmarks/${channelId}/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),
   pin: (channelId: string, messageId: string, on: boolean) => call(`/client/channels/${channelId}/pins/${messageId}`, { method: on ? 'PUT' : 'DELETE' }),

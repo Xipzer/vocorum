@@ -1,53 +1,51 @@
-/* Slash commands inline, like Discord: the command chip, then "name: value" fields. */
-.slash-line-wrap {
-  position: relative;
-}
-.slash-line-wrap > .palette {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 8px);
-}
-/* A command's choices read to their end: what tells two of them apart is often the last word (a
-   model's version), so a choice longer than its row wraps onto a second line, never cut. */
-.slash-line-wrap > .palette .slash-name {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-/* Discord's 32 row is 8 round its 16 line: said as padding here, so a wrapped choice keeps it. */
-@media (min-width: 768px) {
-  .slash-line-wrap > .palette .slash-item {
-    padding-block: calc((var(--suggest-row-h) - 16px) / 2);
-  }
-}
-.palette-head {
-  padding: 6px 8px;
-  font: 600 12px/16px var(--font);
-  color: var(--text-muted);
-}
-/* The command list as Discord's desktop one (measured at 1x): a step lighter than the chat with a
-   faint 1pt edge and 8pt corners, inset 8pt all round, a 43pt heading, 56pt rows with 15pt sides,
-   a 32pt picture, the name (16pt) over its description (12pt) 16pt after it, and the app's name
-   (12pt) at the row's end; eight rows and the heading before it scrolls. */
+/* Slash commands, as Discord's (SlashCommand.tsx): the picker over the box, a picked command's
+   header over the box with its options as pills, and its options as chips in the box's own text.
+   A phone's numbers are Discord's iPhone app's (measured on his 440pt captures of 12 Dec, 3x:
+   slash-work/measure.md); a computer keeps Discord's desktop list (measured at 1x). */
+
+/* The picker: a card of a scrolling list over a row of app tabs. On a computer a step lighter than
+   the chat with a faint 1pt edge and 8pt corners, inset 8pt all round, a 43pt heading, 56pt rows
+   with 15pt sides, a 32pt picture, the name (16pt) over its description (12pt) 16pt after it, and
+   the app's name (12pt) at the row's end; eight rows and the heading before it scrolls. */
 .palette.commands {
-  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
   max-height: 507px;
+  overflow: hidden;
   background: var(--bg-4);
   border-radius: var(--r-control);
   box-shadow: inset 0 0 0 1px var(--line-raised), var(--shadow-float);
 }
-/* A picture with no image keeps its circle on the lighter fill. */
-.palette.commands .avatar {
+.commands-list {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 8px 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* A picture with no image keeps its circle on the lighter fill, in the list, its tabs and the header. */
+.palette.commands .avatar,
+.slash-head-row > .avatar {
   background: var(--bg-2);
 }
 .commands-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 12px 0 13px;
   font: 500 14px/18px var(--font);
   color: var(--text-muted);
+}
+.commands-head > svg {
+  flex: none;
+}
+.commands-head > span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
 }
 .slash-item.command {
   align-items: center;
@@ -85,26 +83,181 @@
   white-space: nowrap;
   min-width: 0;
 }
-.slash-line {
+/* Vocorum's mark, our commands' picture: the V on a disc, in the accent. */
+.command-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--bg-2);
+  color: var(--accent);
+}
+/* The apps along the picker's foot (a phone, as Discord's iPhone app): a 32 disc a tab, a 24
+   picture on it, 8 apart; the one whose section is at the top sits on the chat's darker ground. */
+.commands-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: 6px;
-  min-height: 48px;
-  padding: 6px 4px 6px 8px;
+  gap: 8px;
+  height: 49px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line-raised);
+  overflow: hidden;
 }
-/* The command and its fields are the line's own parts here; a phone stacks them (below). */
-.slash-fields {
-  display: contents;
+.commands-tab {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--text-muted);
 }
-/* What the line ends with, as one piece: the hint and the two buttons go to the next line
-   together, never the hint at one line's end and the buttons alone under it. */
-.slash-foot {
+.commands-tab.on {
+  background: var(--backdrop, var(--bg-1));
+  color: var(--text-strong);
+}
+.commands-tab .avatar.inline {
+  width: 24px;
+  height: 24px;
+}
+/* A computer and an iPad: the apps in a column on the picker's left, as Discord's desktop picker has
+   them (not measured: no capture of it yet; its known layout): 48 wide, the 32 discs 8 apart from the
+   top, the clock for Frequently Used first, the list to its right. */
+@media (min-width: 768px) {
+  .palette.commands {
+    flex-direction: row;
+  }
+  .commands-tabs {
+    order: -1;
+    flex-direction: column;
+    width: 48px;
+    height: auto;
+    padding: 8px 0;
+    border-top: 0;
+    border-right: 1px solid var(--line-raised);
+    overflow: hidden auto;
+    scrollbar-width: none;
+  }
+}
+
+/* A command's choices over its header: each reads to its end. What tells two apart is often the
+   last word (a model's version), so a choice longer than its row wraps onto a second line, never
+   cut, and the list never scrolls sideways. */
+.slash-choices .slash-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Discord's 32 row is 8 round its 16 line: said as padding here, so a wrapped choice keeps it. */
+@media (min-width: 768px) {
+  .slash-choices .slash-item {
+    padding-block: calc((var(--suggest-row-h) - 16px) / 2);
+  }
+}
+
+/* The header over the box: the app's picture, "/name", a rule, the options as pills ("optional"
+   before the optional ones; the one the caret is in filled with the accent), and under them the
+   focused option's description (or the command's) or what is missing. No x: as Discord's, Backspace
+   at the command's name takes it away. */
+.slash-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  row-gap: 12px;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--line-raised);
+}
+.slash-head-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-left: auto;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
 }
+.slash-head-row > .avatar.inline,
+.slash-head-row > .command-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.slash-head-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  margin-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 16px/20px var(--font);
+  color: var(--text-strong);
+}
+.slash-head-row > .avatar.inline + .slash-head-name,
+.slash-head-row > .command-mark + .slash-head-name {
+  margin-left: 8px;
+}
+/* "/ name": Discord's iPhone app sets the slash apart, in the header and in the picker's rows. */
+.slash-head-name > .slash-mark {
+  margin-right: 4px;
+}
+.slash-head-rule {
+  flex: none;
+  align-self: stretch;
+  width: 1px;
+  margin-right: 8px;
+  background: var(--composer-rule, var(--line-raised));
+}
+/* The pills: one row, as Discord's, that scrolls sideways inside the header when they are more than
+   its width (no bar, the page never moves); 4 of room over and under it for a finger's 44. */
+.slash-pills {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-block: -4px;
+  padding-block: 4px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.slash-pills::-webkit-scrollbar {
+  display: none;
+}
+.slash-optional {
+  flex: none;
+  font: 400 14px/18px var(--font);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.slash-pill {
+  position: relative;
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--r-inline);
+  background: var(--backdrop, var(--bg-1));
+  color: var(--text-strong);
+  font: 400 14px/18px var(--font);
+  white-space: nowrap;
+}
+.slash-pill.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.slash-pill.missing {
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.slash-head-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 400 14px/18px var(--font);
+  color: var(--text-strong);
+}
+.slash-head-line.missing {
+  color: var(--danger-text);
+}
+/* The chip of a Vocorum command's card (vocorum-commands.tsx). */
 .slash-chip {
   display: inline-flex;
   align-items: center;
@@ -115,238 +268,124 @@
   color: var(--accent);
   font: 600 15px/20px var(--font);
 }
-.slash-sub {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--r-inline);
-  color: var(--text-muted);
-  font: 500 14px/18px var(--font);
-}
-.slash-sub.on {
-  background: var(--fill-selected);
-  color: var(--text-strong);
-}
-/* As wide as what it holds (Composer.tsx sizes the field from its text), and never wider than the line. */
-.slash-arg {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-  height: 28px;
-  padding: 0 4px 0 8px;
-  border-radius: var(--r-inline);
-  background: var(--fill-hover);
-  border: 1px solid transparent;
-}
-.slash-arg.focus {
-  border-color: rgb(var(--accent-rgb) / 0.6);
-}
-.slash-arg-name {
-  font: 600 14px/18px var(--font);
-  color: var(--text-muted);
-  margin-right: 6px;
-}
-.slash-arg input {
-  background: none;
-  border: 0;
-  outline: none;
-  color: var(--text-strong);
-  font: 400 15px/20px var(--font);
-  min-width: 0;
-}
-.slash-arg input::placeholder {
-  color: var(--text-faint);
-}
-/* What a field holds, and the hint it shows while empty, are cut with an ellipsis where it ends. */
-.slash-arg input {
-  text-overflow: ellipsis;
-}
-.slash-arg input::placeholder {
+
+/* The chips: a layer under the box's text, the same text at the same place in the same font,
+   transparent; each option ("name: value") on Discord's grey ground, its corners 4 and 2 beyond
+   its letters, drawn by a shadow so the letters do not move. The box's text lies over it. */
+.slash-backdrop {
+  position: absolute;
+  z-index: 0;
+  box-sizing: border-box;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: transparent;
+  pointer-events: none;
 }
-.slash-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 240px;
-  outline: none;
-  color: var(--text-strong);
-  font: 400 15px/20px var(--font);
+.slash-backdrop ~ textarea {
+  position: relative;
+  z-index: 1;
 }
-.slash-file > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.slash-ink {
+  color: transparent;
+  background: var(--fill-control-hover);
+  border-radius: var(--r-inline);
+  box-shadow: 0 0 0 2px var(--fill-control-hover);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
-.slash-file > .muted {
-  color: var(--text-faint);
+.slash-ink.missing {
+  box-shadow: 0 0 0 2px var(--fill-control-hover), 0 0 0 3px var(--danger);
 }
-.slash-hint {
-  font: 400 12px/16px var(--font);
-}
-/* Send and Cancel are icons on Discord's line; their words show where they are buttons (below). */
-.slash-word {
+/* With a command in the box its own Send runs it: the box's Send, voice note and ways stand aside. */
+.composer:has(> .slash-backdrop) > :is(.send:not(.slash-send), .mic, .inline-ways) {
   display: none;
 }
-.slash-error {
-  padding: 0 12px 8px;
-}
 
-/* A touch screen, or a window as narrow as a phone: Send and Cancel are buttons with their words,
-   Cancel plain and then Send in the theme's accent, as the message box's. */
-@media (max-width: 767px), (pointer: coarse) {
-  .slash-line .icon-button {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: auto;
-    height: var(--button-h);
-    padding: 0 var(--button-pad);
-    background: var(--button-fill, var(--fill-control-hover));
-    color: var(--text-strong);
-    font: var(--button-font);
-  }
-  .slash-line .icon-button > svg {
-    display: none;
-  }
-  .slash-word {
-    display: inline;
-  }
-  .slash-line .icon-button:active:not(:disabled) {
-    background: var(--button-fill-press);
-  }
-  .slash-line .send {
-    order: 1;
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-  .slash-line .send:active:not(:disabled) {
-    background: color-mix(in srgb, var(--accent), #000 20%);
-    color: var(--accent-ink);
-  }
-}
-@media (hover: hover) and (max-width: 767px), (hover: hover) and (pointer: coarse) {
-  .slash-line .icon-button:hover:not(:disabled):not(:active) {
-    background: var(--button-fill-hover);
-  }
-  .slash-line .send:hover:not(:disabled):not(:active) {
-    background: color-mix(in srgb, var(--accent), #000 12%);
-    color: var(--accent-ink);
-  }
-}
-/* A touch screen has no Enter to tell of: the line says what is missing, uploading or on its way,
-   and nothing while it waits. Each button and each subcommand takes a 44pt touch around its box. */
-@media (pointer: coarse) {
-  .slash-hint.keys {
-    display: none;
-  }
-  .slash-line .icon-button::after {
-    content: '';
-    position: absolute;
-    inset: min(0px, calc((var(--button-h) - 44px) / 2)) 0;
-  }
-  .slash-sub {
-    position: relative;
-  }
-  .slash-sub::after {
-    content: '';
-    position: absolute;
-    inset: calc((28px - 44px) / 2) 0;
-  }
-}
-
-/* A phone: the form is sized by the screen, not by its longest line. The command and its
-   subcommands, then a field a row at the form's width, the option's name inside it as its label;
-   Cancel and Send at the foot. The box, the form in it and the choices above it share the room
-   between the header and the keyboard (--box-room, box-room.ts): the choices keep 120pt of it and
-   8pt each side of them, the form scrolls inside itself past the rest and its foot stays in view. */
-@media (max-width: 767px) {
-  .composer-box:has(> .slash-line-wrap) {
-    display: flex;
-    flex-direction: column;
-    /* Never less than the command, a field and the foot. */
-    max-height: max(calc(3 * var(--hit) + 28px), calc(var(--box-room, 100dvh) - 136px));
-  }
-  /* The choices dock over the box, as every list over it does: its width, 8pt above it, and as
-     tall as the room the box leaves under the header, 8pt short of it (100% is the box's height). */
-  .slash-line-wrap {
-    position: static;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .composer-box > .slash-line-wrap > .palette {
-    max-height: min(340px, max(calc(2 * var(--hit)), calc(var(--box-room, 100dvh) - 100% - 16px)));
-    overscroll-behavior: contain;
-  }
-  .slash-line {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 0;
-    min-height: 0;
-    padding: 0;
-  }
-  /* 8pt in from the box, whose corners are twice the fields' own. */
-  .slash-fields {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    align-content: flex-start;
-    gap: var(--r-control);
-    min-height: 0;
-    padding: 1px var(--r-control) 0;
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-  }
-  .slash-arg {
-    display: flex;
-    flex: none;
-    width: 100%;
-    height: var(--hit);
-    padding: 0 var(--r-control);
-    border-radius: var(--r-control);
-  }
-  /* 16pt text: iOS zooms the page into a field with less. */
-  .slash-arg input {
-    flex: 1 1 0;
-    align-self: stretch;
-    font-size: var(--fs-body);
-  }
-  .slash-file {
-    flex: 1 1 0;
-    align-self: stretch;
-    min-width: 0;
-    max-width: none;
-  }
-  .slash-foot {
-    flex: none;
-    justify-content: flex-end;
-    gap: var(--r-control);
-    margin-left: 0;
-    padding: var(--r-control) var(--r-control) 1px;
-  }
-  .slash-hint {
-    flex: 1 1 0;
-    min-width: 0;
-    padding-left: var(--r-control);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .slash-error {
-    flex: none;
-  }
-}
-
-/* Touch: a suggested command, person or channel is a full-height target. */
+/* Touch: a command, a choice, a person or a channel is a full-height target, and each pill takes a
+   44 touch around its box. */
 @media (pointer: coarse) {
   .slash-item {
     min-height: 44px;
     align-items: center;
+  }
+  .slash-pill::after {
+    content: '';
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2)) -4px;
+  }
+}
+
+/* A phone: Discord's iPhone app. The picker, the header and the box are three cards of the box's
+   own (its fill, its 1pt rule, 16 corners), 8 apart. */
+@media (max-width: 767px) {
+  .palette.commands,
+  .composer-box .palette.slash-choices {
+    background: var(--composer-fill);
+    border-radius: var(--float-r);
+    box-shadow: inset 0 0 0 1px var(--composer-rule), var(--shadow-float);
+  }
+  /* The picker: a 32 heading (12 clock, 14 muted words), 48 rows (a 32 picture 16 in, the bold 16
+     name over its 12 description, the app's 14 name 16 from the right) and the 49 tab bar. */
+  .commands-list {
+    padding: 0;
+  }
+  .commands-head {
+    gap: 10px;
+    height: 32px;
+    padding: 4px 16px 0 18px;
+    font: 400 14px/18px var(--font);
+  }
+  .slash-item.command {
+    gap: 16px;
+    min-height: 48px;
+    padding: 0 16px;
+    border-radius: 0;
+  }
+  .command-text > .slash-name {
+    font-weight: var(--fw-bold);
+  }
+  .command-text .slash-mark {
+    margin-right: 4px;
+  }
+  .command-app {
+    font: 400 14px/18px var(--font);
+  }
+  .commands-tabs {
+    border-top-color: var(--composer-rule);
+  }
+  /* The choices: as wide as the box, 8 over the header, and as tall as the room the box leaves
+     under the chat's header, 8 short of it (box-room.ts; 100% is the box's height). */
+  .composer-box .palette.slash-choices {
+    max-height: min(340px, max(calc(2 * var(--hit)), calc(var(--box-room, 100dvh) - 100% - 16px)));
+    overscroll-behavior: contain;
+  }
+  /* The header is a card of its own over the box, as is the box under it. */
+  .composer-box:has(> .slash-command) {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .composer-box:has(> .slash-command) > .composer {
+    padding: 7px;
+    border-radius: var(--float-r);
+    background: var(--composer-fill);
+    box-shadow: inset 0 0 0 1px var(--composer-rule);
+  }
+  /* 9 over 36 pills, the 16/22 line 12 under them, 8 under it: 87 with one line. */
+  .slash-head {
+    margin-bottom: 8px;
+    padding: 9px 8px 8px 16px;
+    border-bottom: 0;
+    border-radius: var(--float-r);
+    background: var(--composer-fill);
+    box-shadow: inset 0 0 0 1px var(--composer-rule);
+  }
+  .slash-head-row {
+    min-height: 36px;
+  }
+  .slash-pill {
+    height: 36px;
+  }
+  .slash-head-line {
+    font: 400 var(--fs-body) / 22px var(--font);
   }
 }

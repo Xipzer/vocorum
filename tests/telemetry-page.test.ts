@@ -2,8 +2,8 @@
 // source calls it, a view by its kind, and raw touches sort into taps, holds and swipes. What the
 // hub keeps of it: tests/telemetry.test.ts.
 import { expect, test } from 'vitest'
-import { cleanName, GESTURES } from '../src/telemetry.ts'
-import { GESTURE_KINDS } from '../web/src/perf.ts'
+import { cleanName, GESTURES, NATIVE } from '../src/telemetry.ts'
+import { GESTURE_KINDS, NATIVE_KINDS } from '../web/src/perf.ts'
 import { Gestures, nameOf, viewOf, type Named } from '../web/src/telemetry.ts'
 
 const el = (tagName: string, attrs: Record<string, string> = {}, parentElement: Named | null = null): Named => ({ tagName, className: attrs['class'] ?? '', getAttribute: (name) => attrs[name] ?? null, parentElement })
@@ -62,4 +62,5 @@ test('raw touches sort into taps, holds and swipes', () => {
 
 test("the gestures the page times are the hub's kinds, one list", () => {
   expect([...GESTURE_KINDS]).toEqual([...GESTURES])
+  expect([...NATIVE_KINDS]).toEqual([...NATIVE])
 })

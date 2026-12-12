@@ -9,6 +9,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -19,11 +20,7 @@ type State = { hub_owner?: boolean; features?: string[] }
 /** The Privacy page of user settings. `as`: the hub's state as this page is to be told it. */
 async function privacy({ size = 'desktop', theme = 'vocorum', as }: { size?: 'desktop' | 'phone'; theme?: 'vocorum' | 'dark'; as?: (state: State) => State } = {}) {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
-  if (as)
-    await p.route('**/client/state', async (r) => {
-      const answer = await r.fetch()
-      await r.fulfill({ response: answer, json: as((await answer.json()) as State) })
-    })
+  if (as) await rewriteState(p, as)
   await f.go(p, `#/c/${f.demo.website.id}`)
   if (size === 'phone') {
     await p.getByRole('button', { name: 'Channels' }).first().tap()
@@ -51,7 +48,7 @@ function asked(p: Page) {
 }
 const kept = () => path.join(f.hub.telemetry.dir, 'a-device', '2026-01-01.jsonl')
 
-test.skipIf(!behaviour)('Privacy: the switch is off until he turns it on, sets it on his hub, and follows a change made elsewhere', async () => {
+test.skipIf(!behaviour)('Privacy: the switch shows the hub setting, sets it on his hub, and follows a change made elsewhere', async () => {
   await f.hub.telemetry.set(false)
   const { p, layer } = await privacy()
   const calls = asked(p)
@@ -60,7 +57,7 @@ test.skipIf(!behaviour)('Privacy: the switch is off until he turns it on, sets i
   // What it records, where it stays, and what it never records.
   const row = layer.locator('.settings-item', { has: p.getByRole('switch', { name: LABEL }) })
   expect(await row.locator('.settings-label').innerText()).toBe(LABEL)
-  expect(await row.locator('.settings-item-note').innerText()).toBe('Records your taps, clicks, scrolls and which screens you open, on your own devices only. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.')
+  expect(await row.locator('.settings-item-note').innerText()).toBe('Records your taps, clicks, scrolls and which screens you open, on your own devices only, until you turn it off. It is kept on your hub only and sent nowhere else. It never records typed text, message content or which thread.')
   await sw.click()
   await expect.poll(() => f.hub.telemetry.enabled).toBe(true)
   await expect.poll(() => sw.getAttribute('aria-checked')).toBe('true')

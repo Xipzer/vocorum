@@ -69,7 +69,7 @@ export class Routines {
     for (const r of routines) {
       // Its thread when the hub has it, else the channel it posts in (an older thread not mirrored).
       const where = r.thread_id && threads.has(r.thread_id) ? r.thread_id : r.channel_id
-      if (where && (await this.hub.access.can(userId, where, 0n))) out.push(r)
+      if (where && (await this.hub.access.listed(userId, where))) out.push(r)
     }
     return out
   }

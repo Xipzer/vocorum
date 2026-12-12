@@ -3,7 +3,7 @@
 // under the pointer is still the one he was about to click. A thread already there that turns
 // unread meanwhile joins the same way. FOLD_SHOTS takes the pair's stills.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import type { ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
 import { behaviour, places, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
@@ -11,8 +11,8 @@ import { waitFor } from './helpers.ts'
 
 let f: Fold
 const TITLES = ['Speed up the search index', 'Retry uploads on a flaky link', 'Dark mode for the docs', 'Trim the bundle size', 'Fix the tooltip flicker']
-// The threads whose agents are at work: only those (and unread ones) are listed under the channel
-// (LIST-009). A thread that is read and idle stays behind "N older".
+// The threads whose agents are at work: listed under the channel (LIST-009), as are unread ones
+// and those with a message in the last day. A thread read, idle and older stays behind "N older".
 const working: string[] = []
 let epoch = ''
 let seq = 0
@@ -27,8 +27,12 @@ beforeAll(async () => {
     await t.send(`Working on: ${title.toLowerCase()}.`)
     working.push(t.id)
   }
+  // Read a day and more ago: past the day a thread stays listed after its last message.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(Date.now() - 30 * 3_600_000)
   quiet = await f.demo.kimaki.threads.create({ name: 'Read the crash reports' })
   await quiet.send('Read them all.')
+  vi.useRealTimers()
   await waitFor(() => [...working, quiet.id].every((id) => f.hub.sessions.summaryOf(id)))
   epoch = f.hub.sessions.activity.hello('workstation')
   report()

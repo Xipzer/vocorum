@@ -27,10 +27,8 @@
   .history-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; animation-play-state: var(--ambient, running); }
   @keyframes skeleton-breathe { 50% { opacity: 0.55; } }
 }
-/* Discord's gap after a wake: the messages between two loaded stretches, loaded on request. */
-.gap-bar { display: flex; justify-content: center; margin: 8px 16px; }
-.gap-bar button { flex: 1; min-height: var(--control); border-radius: 8px; background: var(--bg-3); color: var(--text-muted); font: 600 14px/18px var(--font); }
-.gap-bar button:hover:not(:disabled) { color: var(--text); }
+/* A gap between two loaded stretches shows the skeleton while it loads by itself; a page that
+   failed shows the history edge's quiet line to try again (Chat.tsx). */
 @media (prefers-reduced-motion: no-preference) {
   .history-edge button:disabled svg { animation: history-edge-pull 360ms ease-out; }
   @keyframes history-edge-pull { 0% { transform: translateY(4px) rotate(90deg); } 55% { transform: translateY(-1px) rotate(90deg); } }

@@ -107,13 +107,12 @@ test.skipIf(!ready)('pair, chat, modal, slash command, phone layout, passkey sig
   await page.locator('.slash-item').first().waitFor()
   await page.screenshot({ path: path.join(shots, '4-slash-menu.png') })
   await box.press('Enter')
-  // Discord's inline command line: the option is a field after the command chip.
-  const option = page.locator('.slash-arg input').first()
-  await option.click()
-  await option.fill('son')
+  // Discord's inline command line: the option is typed in the box after the command.
+  await page.locator('.slash-head').waitFor()
+  await page.keyboard.type('son')
   await page.locator('.palette .slash-item', { hasText: 'claude-sonnet-5' }).click()
   await page.screenshot({ path: path.join(shots, '4b-slash-inline.png') })
-  await page.getByRole('button', { name: 'Run command' }).click()
+  await box.press('Enter')
   await page.getByText('Model set to').waitFor()
   await page.screenshot({ path: path.join(shots, '5-after-commands.png') })
 

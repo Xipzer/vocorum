@@ -68,7 +68,10 @@ const DM_PERMS = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTORY | P.A
 type View = {
   version: number
   guilds: Map<string, { perms: bigint; roles: string[]; topRole: number; owner: boolean }>
+  // Every channel and thread this person may open, by id: permission checks ask this.
   channels: Map<string, bigint>
+  // The same without test fixtures (fixtures.ts): everything that lists channels asks this.
+  listed: Map<string, bigint>
 }
 
 export class Access {
@@ -121,7 +124,8 @@ export class Access {
     const members = await prisma.guildMember.findMany({ where: { userId, guildId: { in: guildIds } } })
     const guildRows = await prisma.guild.findMany({ where: { id: { in: members.map((m) => m.guildId) } }, include: { roles: true } })
     const overwrites = await this.overwrites()
-    const view: View = { version, guilds: new Map(), channels: new Map() }
+    const view: View = { version, guilds: new Map(), channels: new Map(), listed: new Map() }
+    const fixtures = new Set<string>()
     let privateThreads: Set<string> | undefined
     for (const guild of guildRows) {
       const member = members.find((m) => m.guildId === guild.id)!
@@ -143,6 +147,8 @@ export class Access {
         if (THREAD_TYPES.has(channel.type)) continue
         const own = admin ? ALL : applyOverwrites(perms, overwrites.get(channel.id) ?? [], { guildId: guild.id, roles, userId })
         if (own & P.VIEW_CHANNEL) view.channels.set(channel.id, own)
+        // A fixture: marked itself, or in a marked category.
+        if (this.hub.fixtures.has(channel.id) || (channel.parentId && this.hub.fixtures.has(channel.parentId))) fixtures.add(channel.id)
       }
       for (const channel of channels) {
         if (!THREAD_TYPES.has(channel.type)) continue
@@ -151,6 +157,7 @@ export class Access {
         // A private thread: only its members, its starter, and people who manage threads (as on Discord).
         if (channel.type === 12 && !admin && !(parent & P.MANAGE_THREADS) && channel.ownerId !== userId && !(privateThreads ??= new Set((await prisma.threadMember.findMany({ where: { userId, channel: { type: 12 } }, select: { channelId: true } })).map((t) => t.channelId))).has(channel.id)) continue
         view.channels.set(channel.id, parent)
+        if (fixtures.has(channel.parentId!)) fixtures.add(channel.id)
       }
     }
     // Direct messages: only their two sides, with what Discord allows in a DM.
@@ -161,6 +168,7 @@ export class Access {
       const other = dm.users.find((id) => id !== userId) ?? userId
       view.channels.set(dm.id, dm.machine || peers.has(other) ? DM_PERMS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
     }
+    for (const [id, bits] of view.channels) if (!fixtures.has(id)) view.listed.set(id, bits)
     this.views.set(userId, view)
     return view
   }
@@ -195,8 +203,24 @@ export class Access {
     return Boolean(guild && (guild.perms & perm) === perm)
   }
 
+  // Every channel this person may open, test fixtures included: for checks by id.
   async visibleChannels(userId: string): Promise<Set<string>> {
     return new Set((await this.view(userId)).channels.keys())
+  }
+
+  // What lists show this person: what they may open, without test fixtures (fixtures.ts).
+  async listedChannels(userId: string): Promise<Set<string>> {
+    return new Set((await this.view(userId)).listed.keys())
+  }
+
+  async listed(userId: string, channelId: string) {
+    return (await this.view(userId)).listed.has(channelId)
+  }
+
+  // A test fixture this person may open: in no list, reached by id alone.
+  async fixture(userId: string, channelId: string) {
+    const view = await this.view(userId)
+    return view.channels.has(channelId) && !view.listed.has(channelId)
   }
 
   // Answers from the view built before the latest change (for deletes).

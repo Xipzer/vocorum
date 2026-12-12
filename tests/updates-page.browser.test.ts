@@ -222,7 +222,8 @@ test.skipIf(!ready)('in the app on a very wide window Your hub and This app stay
   await group(page, 'This app').waitFor()
   for (const size of [{ width: 2560, height: 1300 }, { width: 3840, height: 2160 }]) {
     await page.setViewportSize(size)
-    const at = await page.evaluate(() => {
+    // After a resize the dialog takes its new size over a frame or two (and its width may ease): read once it has.
+    const measure = () => page.evaluate(() => {
       const box = (el: Element) => el.getBoundingClientRect()
       const [hub, app] = [...document.querySelectorAll('.settings-group')].map(box)
       const content = document.querySelector('.settings-content')!
@@ -230,6 +231,8 @@ test.skipIf(!ready)('in the app on a very wide window Your hub and This app stay
       const c = box(content)
       return { cols: getComputedStyle(content).columnCount, width: Math.round(c.width), off: Math.round(c.left - body.left - (body.right - c.right)), sameLeft: Math.round(hub!.left) === Math.round(app!.left), below: app!.top >= hub!.bottom }
     })
+    await expect.poll(async () => (await measure()).width, { message: `${size.width}`, timeout: 5_000 }).toBe(776)
+    const at = await measure()
     expect(at, `${size.width}`).toEqual({ cols: 'auto', width: 776, off: expect.toSatisfy((n: number) => Math.abs(n) <= 16), sameLeft: true, below: true })
   }
   await page.context().close()

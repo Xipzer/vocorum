@@ -56,6 +56,9 @@ beforeAll(async () => {
   t.config = initHub(t.paths, { localAccess: 'open' })
   hub = new Hub({ paths: t.paths, config: t.config, port: 0, webDir })
   await hub.start()
+  // Recording how he uses the app is on by default (src/telemetry.ts); after a touch it looks at the open layers
+  // 350 ms later (web/src/telemetry.ts layersSoon), a timer the spy below would count as a long-press wait.
+  await hub.telemetry.set(false)
   demo = await startDemoBot(hub)
   thread = await demo.kimaki.threads.create({ name: 'One hold' })
   for (let i = 0; i < 12; i++) await thread.send(`Paragraph ${i} of what the agent wrote, long enough to wrap onto a second line on a phone.`)

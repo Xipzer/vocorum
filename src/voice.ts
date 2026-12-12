@@ -93,7 +93,7 @@ export class VoiceRooms {
   async statesFor(userId: string): Promise<VoiceState[]> {
     const out: VoiceState[] = []
     for (const s of this.hub.twin.voiceStates()) {
-      if (!s.guild_id || !s.channel_id || !(await this.hub.access.can(userId, s.channel_id, 0n))) continue
+      if (!s.guild_id || !s.channel_id || !(await this.hub.access.listed(userId, s.channel_id))) continue
       out.push({ guild_id: s.guild_id, channel_id: s.channel_id, user_id: s.user_id, self_mute: s.self_mute, self_deaf: s.self_deaf })
     }
     return out

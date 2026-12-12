@@ -293,7 +293,10 @@ export class Settings {
     const overwrites = await this.overwritesFor(v, guildId, body['permission_overwrites'])
     for (const overwrite of overwrites) await this.hub.store.setOverwrite(id, overwrite)
     if (overwrites.length) this.hub.access.invalidate()
-    return { ...(await this.hub.twin.simulateChannelCreate({ id, guildId, name: channelName(text(body['name'], 'name', 100), type), type, topic, parentId, position })), permission_overwrites: overwrites }
+    const created = await this.hub.twin.simulateChannelCreate({ id, guildId, name: channelName(text(body['name'], 'name', 100), type), type, topic, parentId, position })
+    // The hub's proof that it made this one (fixtures.ts marks nothing else).
+    await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO hub_made (channel_id, at) VALUES (?, ?)', args: [id, Date.now()] })
+    return { ...created, permission_overwrites: overwrites }
   }
 
   private async overwritesFor(v: Viewer, guildId: string, value: unknown): Promise<Overwrite[]> {

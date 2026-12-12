@@ -242,9 +242,9 @@ const SKELETON = [
 // view, and how far below the top it was. A reader at the newest message comes back there.
 const places = new Map<string, { id: string; y: number }>()
 
-function HistorySkeleton() {
+function HistorySkeleton({ label = 'Loading earlier messages' }: { label?: string }) {
   return (
-    <div className="history-skeleton" role="status" aria-label="Loading earlier messages">
+    <div className="history-skeleton" role="status" aria-label={label}>
       {SKELETON.map((g, i) => (
         <div key={i} className="skeleton-message" aria-hidden="true">
           <i className="skeleton-avatar" />
@@ -1825,7 +1825,6 @@ export function Chat({
     if (gapKey.split(',').some((after) => after && !seenGaps.current.split(',').includes(after))) follow.release()
     seenGaps.current = gapKey
   }
-  const fillGap = (after: string) => history.fill(after).catch((e: Error) => setToast(e.message))
 
   useLayoutEffect(() => {
     renderedTail.current = entry?.list.findLast((m) => !m.local && !m.board_carrier)
@@ -2106,7 +2105,7 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [output, list, panel?.id, entry?.gaps, today],
   )
-  // A gap's bar goes under the last row at or before the gap. The message the gap was recorded
+  // A gap's place is under the last row at or before the gap. The message the gap was recorded
   // after may have no row of its own: a board's carrier, a line folded into the row above, a
   // message since deleted.
   const gapBars = new Map<number, Gap[]>()
@@ -2114,9 +2113,13 @@ export function Chat({
     const at = rows.findLastIndex((item) => item.kind !== 'day' && !snowflakeGt(item.kind === 'message' ? item.message.id : item.messages[0]?.id, g.after))
     gapBars.set(at, [...(gapBars.get(at) ?? []), g])
   }
+  // What a gap shows until its messages are in: their outlines, as older history shows while it
+  // loads (it loads by itself: useMessageHistory). A page that failed: one quiet line to try again.
   const gapBar = (gap: Gap) => (
-    <div key={`gap-${gap.after}`} className="gap-bar" data-gap={gap.after}>
-      <button disabled={entry?.loading} onClick={() => void fillGap(gap.after)}>{entry?.filling === gap.after ? 'Loading messages…' : 'Load more messages'}</button>
+    <div key={`gap-${gap.after}`} className="history-gap" data-gap={gap.after}>
+      {history.failed === gap.after
+        ? <div className="history-edge"><button onClick={history.retry}><span>Could not load messages. Try again</span></button></div>
+        : <HistorySkeleton label="Loading messages" />}
     </div>
   )
   // Only the current turn can still be waiting: an answer from the owner settles everything above it.

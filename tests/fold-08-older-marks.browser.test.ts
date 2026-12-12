@@ -29,7 +29,7 @@ beforeAll(async () => {
   await broke.send('**Error:** `pnpm build` exited with code 1.')
   vi.useRealTimers()
   for (const t of [asked, quiet, broke]) await f.hub.sessions.recompute(t.id)
-  // A recent thread, read and idle: behind "N older" with the failed one.
+  // A recent thread, read and idle: listed, as Discord lists a thread until it archives (a day).
   const recent = await f.demo.website.threads.create({ name: 'Deploy the preview' })
   await recent.send('Preview deployed.')
   // Everything is read but the asked and the quiet threads (an owner who has read nothing starts with nothing unread).
@@ -43,7 +43,7 @@ const older = (p: Page) => p.locator('.sidebar .channel.older')
 test.skipIf(!behaviour)('"N older" says when it hides a thread that failed; one waiting on him or unread is listed instead', async () => {
   const p = await f.page()
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
-  await expect.poll(() => older(p).last().getAttribute('aria-label')).toBe('2 older threads in #website: 1 failed')
+  await expect.poll(() => older(p).last().getAttribute('aria-label')).toBe('1 older thread in #website: 1 failed')
   expect(await older(p).last().getAttribute('data-thread-activity')).toBe('failed')
   expect(await older(p).last().getAttribute('class')).not.toContain('unread')
   expect(await older(p).last().locator('.badge').count()).toBe(0)

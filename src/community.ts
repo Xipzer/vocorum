@@ -14,6 +14,7 @@ import { parseTags, readAppliedTags, readAvailableTags, type ForumTag } from 'di
 import { P } from './access.ts'
 import { HttpError } from './auth.ts'
 import type { Viewer } from './client-api.ts'
+import { hubUserOfDiscord } from './config.ts'
 import type { Hub } from './hub.ts'
 import { imageType, writeImage } from './settings.ts'
 
@@ -61,8 +62,7 @@ export class Community {
 
   // The owner's Discord accounts are the hub owner.
   private userId(discordId: string) {
-    const config = this.hub.options.config
-    return (config.ownerDiscordIds ?? []).includes(discordId) ? config.ownerUserId : discordId
+    return hubUserOfDiscord(this.hub.options.config, discordId)
   }
 
   async structure(guildId: string, input: StructureInput) {

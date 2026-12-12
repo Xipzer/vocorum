@@ -12,7 +12,7 @@ import { haptic, prepareHaptic } from './haptics.ts'
 import { passDown } from './pass-down.ts'
 import { handling, listen, mark } from './perf.ts'
 import { longPress, SLOP } from './gesture.ts'
-import { settleAtOnce, sheetMotion } from './motion.ts'
+import { popSheetMotion, settleAtOnce } from './motion.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
@@ -152,7 +152,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     const el = layer.current
     if (el?.classList.contains('phone') && el.dataset['leaving'] === undefined) {
       onLeaving()
-      leave(el, end, sheetMotion().out, true)
+      leave(el, end, popSheetMotion().out, true)
     } else end()
   })
   // The top layer owns Esc, Tab and the arrows (the stack hears them first, on capture). A
@@ -314,7 +314,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       // A bottom sheet slides back down, from wherever a drag left it, as the backdrop clears.
       modal.release()
       onLeaving()
-      leave(layer.current, go, sheetMotion().out, true)
+      leave(layer.current, go, popSheetMotion().out, true)
     } else go()
   }
   const finish = (run: () => void) => {

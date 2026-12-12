@@ -10,7 +10,10 @@
 .tk-prop { color: var(--code-prop); }
 .tk-tag { color: var(--code-tag); }
 .tk-attr { color: var(--code-attr); }
-.diff-line { display: block; margin: 0 -12px; padding: 0 12px; }
+/* A diff line's colour runs to the card's edges: out by exactly the card's own gap, and no further, so
+   the line never makes the block wider than itself (it went 12px out of a 7px gap: a scrollbar on every
+   diff, at every width). */
+.diff-line { display: block; margin: 0 calc(-1 * var(--code-pad, 0px)); padding: 0 var(--code-pad, 0px); }
 .diff-add { color: var(--code-add); background: var(--code-add-bg); }
 .diff-del { color: var(--code-del); background: var(--code-del-bg); }
 .diff-hunk { color: var(--code-com); }

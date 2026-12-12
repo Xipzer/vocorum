@@ -111,6 +111,31 @@
 }
 
 
+/* The top pill has a band of its own above the list, as wide as the list's rows: while it shows the
+   list starts under it, so it never lies over a row (App.tsx ListPills scrolls the list by the band,
+   so no row moves when it comes or goes). The pill and a 4px gap above and below it. */
+.side-main > .list-pill-dock.top {
+  position: relative;
+  flex: none;
+  margin: 0 8px 0 12px;
+}
+.side-main > .list-pill-dock.top.shown {
+  height: calc(4px + 26px + 4px);
+}
+/* Where the columns fold (18-columns.css) every child of the list's panel is as wide as the open
+   panel, so it clips rather than reflows while folding: the band is too, like the list beside it. A
+   side margin would push it past the panel's line, so the pill takes the rows' own inset inside it
+   (the list's 8px each side, 23-metrics-desktop.css). */
+@media (min-width: 768px) {
+  .side-main > .list-pill-dock.top {
+    margin: 0;
+  }
+  .side-main > .list-pill-dock.top .list-pill {
+    left: 8px;
+    right: 8px;
+  }
+}
+
 /* The pill's words: in full on a computer and a tablet; on a phone Discord's short "NEW" and an
    arrow the way the unread lies (NAV0252). Read out in full everywhere. */
 .list-pill .pill-short {

@@ -59,15 +59,11 @@
    are drawn with it from its first frame, cut by the same edge: nothing in it fades or moves on a
    clock of its own (it did: the box came first, empty and see-through, and the rows faded in after
    it, which read on his phone as a second, faded copy of the panel). Clip only (no layout moves),
-   so a press while it moves turns it back from wherever it is. It goes back into the count on the
-   same motion reversed (--wait-out-ease), slow out of where it stands, so its first frame is no
-   jump. A change of what it holds eases its height (SendWay.tsx). */
-.send-strip { --wait-t: 280ms; --wait-ease: cubic-bezier(0.22, 1, 0.36, 1); --wait-out-ease: cubic-bezier(0.64, 0, 0.78, 0); position: relative; }
-/* A phone: on the sheets' clock, on a curve as slow out of its start as into its end and even
-   between, its own reverse; a panel up to 440pt tall moves under 20pt a frame. */
-@media (max-width: 767px) {
-  .send-strip { --wait-t: var(--sheet-move); --wait-ease: var(--grow-ease); --wait-out-ease: var(--grow-ease); }
-}
+   so a press while it moves turns it back from wherever it is. It answers the tap at once, on a
+   phone and a computer alike: it moves in its first frame and slows into place (--panel-in), and
+   goes back into the count a little faster on the same kind of curve (--panel-out), from where it
+   stands. A change of what it holds eases its height (SendWay.tsx). */
+.send-strip { --wait-t: var(--panel-in); --wait-out-t: var(--panel-out); --wait-ease: var(--ease-out); --wait-out-ease: var(--ease-out); position: relative; }
 .wait-lift {
   position: absolute;
   inset: 0;
@@ -88,10 +84,11 @@
      phone half of what is above the message box); past that its rows scroll inside it. */
   max-height: var(--wait-room, none);
   clip-path: var(--from, inset(100% 0 0 100%));
-  transition: clip-path var(--wait-t) var(--wait-out-ease);
+  transition: clip-path var(--wait-out-t) var(--wait-out-ease);
 }
 .wait-panel[data-open] {
   clip-path: inset(0 round 10px);
+  transition-duration: var(--wait-t);
   transition-timing-function: var(--wait-ease);
 }
 /* While its height eases (SendWay.tsx), the head stays at its top and the switch row at its
@@ -105,10 +102,10 @@
   background: var(--sheet);
   border-radius: 9px;
   clip-path: var(--from-in, inset(100% 0 0 100%));
-  transition: clip-path var(--wait-t) var(--wait-out-ease);
+  transition: clip-path var(--wait-out-t) var(--wait-out-ease);
 }
 .wait-panel[data-phone] > .wait-body { padding-top: 12px; }
-.wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); transition-timing-function: var(--wait-ease); }
+.wait-panel[data-open] > .wait-body { clip-path: inset(0 round 9px); transition-duration: var(--wait-t); transition-timing-function: var(--wait-ease); }
 .wait-body > .queue-list { flex: 1 1 auto; width: 100%; max-width: none; }
 .wait-body .queue-rows { flex-grow: 1; }
 .strip-count:focus-visible, .queue-main:focus-visible, .queue-parts-more:focus-visible, .queue-tag.link:focus-visible, .queue-again:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -131,12 +131,22 @@
 :is(.side-panel, .threads-modal) .thread-row:active {
   background: color-mix(in srgb, var(--bg-3), rgb(var(--tint-rgb)) 10%);
 }
+/* Grouped desktop menus share one gutter. The row follows the inside curve of
+   the surface in every state, including keyboard focus and a held press. */
+html[data-desktop] :is(.self-group, .sheet-layer:not(.phone) .sheet:has(> .sheet-group)) {
+  --menu-inset: 8px;
+  --menu-row-radius: var(--r-control);
+  --fill-menu-hover: var(--menu-group-hover);
+  background: var(--menu-group-bg, var(--menu-surface, var(--sheet)));
+  padding: var(--menu-inset);
+  border-radius: calc(var(--menu-row-radius) + var(--menu-inset));
+}
 /* Menu items: hover and keyboard focus look the same; icons follow the label. */
 .sheet-item,
 .menu-item {
   height: auto;
   min-height: var(--menu-item-h);
-  border-radius: var(--r-inline);
+  border-radius: var(--menu-row-radius, var(--r-inline));
 }
 @media (hover: hover) {
   .sheet-item:hover,

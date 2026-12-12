@@ -131,7 +131,7 @@ export class Presence {
     const profile = profiles[presence.user_id]
     if (presence.status === 'invisible' || (profile && !profile.showPresence)) return { user_id: presence.user_id, status: 'offline' }
     if (profile && !profile.showActivity) return { user_id: presence.user_id, status: presence.status, ...(presence.custom_status && { custom_status: presence.custom_status }) }
-    const visible = await this.hub.access.visibleChannels(viewer)
+    const visible = await this.hub.access.listedChannels(viewer)
     return { ...presence, devices: presence.devices?.map((d) => ({ ...d, channel_id: d.channel_id && visible.has(d.channel_id) ? d.channel_id : null })) }
   }
 

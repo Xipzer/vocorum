@@ -18,7 +18,9 @@ import { forkThreadOf, QUEUE_EVENT, withDelivery, type Delivery } from './busy-c
 import { sessionActions } from './Sheet.tsx'
 import { api, reportTyping, type Bookmark, type HubRequest, type MachineRoutines, type Reminder, type Schedule, toReminder, type Channel, type ChannelIn, type HubState, type Presence, type MachineSummary, type Message, type Command, type Guild, type Service, type SessionLink, type SessionSummary, type User, type Role, type GuildMember, type Overwrite, type ChosenStatus, type CustomStatus, type NotifySetting } from './api.ts'
 
-// Messages not loaded between two loaded ones: more than a page arrived while this view slept.
+// Messages not loaded between two loaded ones: more than a page arrived while this view slept,
+// or while the chat was closed and it opened from the page the device kept. Never left for the
+// reader to load: an open chat loads it by itself, page by page (useMessageHistory.ts).
 export type Gap = { after: string; before: string }
 // `staleFrom`: the newest message that was loaded when the event socket closed. Until the
 // newest page is fetched again (the catch-up), what lies between it and messages arriving live
@@ -85,6 +87,9 @@ type Data = {
   // What the notice offers to do ("Open"), when it offers something.
   noticeAction: { label: string; run: () => void } | null
   linked: Record<string, SessionLink[]>
+  // Chats opened by their link that no list shows (a test fixture: the hub's src/fixtures.ts);
+  // null: asked for, and the hub has none by that id for this person.
+  opened: Record<string, Channel | null>
 }
 
 export const THREAD_TYPES = new Set([10, 11, 12])
@@ -211,7 +216,7 @@ class Changes<T> {
 type Seen = Record<string, string>
 
 class Store {
-  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null }
+  data: Data = { state: null, messages: {}, privateReplies: {}, typing: {}, online: false, seen: typeof localStorage === 'undefined' ? {} : JSON.parse(localStorage.getItem('seen') ?? '{}'), sessions: {}, sessionsRead: false, machines: [], favourites: [], closedDms: {}, mentions: {}, links: {}, output: {}, services: null, linked: {}, requests: [], held: {}, reminders: null, scheduled: [], bookmarks: null, routines: [], notice: null, noticeAction: null, opened: {} }
   // Reads and bookmarks changed here or heard live: a state or bookmark list asked for before
   // the hub had one does not undo it.
   private reads = new Changes<Seen>()
@@ -315,29 +320,33 @@ class Store {
   onPresence = (userId: string, listener: () => void) => this.present.on(userId, listener)
   onPresences = this.present.onAll
 
-  // Changes that land while a state load is on its way: its snapshot may predate them
-  // (a DM opened, a role switched during a resync), so they are applied again on top.
-  private loading = 0
-  private late: Array<[string, any]> = []
-  private replaying = false
-  // New messages during a state load: a snapshot taken before one would lose its unread mark
-  // and mention count, so those are put back when the snapshot is older.
-  private lateMessages: Array<{ channelId: string; id: string; mention: boolean }> = []
+  // Each response can predate only events heard since its own request. Sharing
+  // the oldest request's events could add a channel back after access was lost.
+  private stateLoads = new Map<number, Array<[string, any]>>()
 
-  async loadState() {
-    if (this.loading++ === 0) {
-      this.late = []
-      this.lateMessages = []
-    }
+  private duringStateLoad(type: string, data: any) {
+    for (const changes of this.stateLoads.values()) changes.push([type, data])
+  }
+
+  async loadState(resume = false) {
     let state: Awaited<ReturnType<typeof api.state>>
     const asked = this.reads.ask()
+    this.stateLoads.set(asked, [])
     try {
-      state = await api.state()
+      state = await api.state(resume)
     } catch (error) {
+      this.stateLoads.delete(asked)
       this.reads.fail(asked)
       throw error
-    } finally {
-      this.loading--
+    }
+    // Supersede older responses only on success. A failed second request
+    // must not prevent the first one from repairing a disconnected chat.
+    const changes = this.stateLoads.get(asked)
+    if (!changes) return
+    this.stateLoads.delete(asked)
+    for (const pending of this.stateLoads.keys()) if (pending < asked) {
+      this.stateLoads.delete(pending)
+      this.reads.fail(pending)
     }
     // Direct messages live with the channels, under the "@me" server, as Discord routes them.
     if (state.private_channels) state.channels = [...state.channels, ...state.private_channels.map((c) => ({ ...c, guild_id: DM_GUILD }))]
@@ -367,25 +376,16 @@ class Store {
       this.set({ state, seen, favourites: state.favourites ?? [], closedDms: state.closed_dms ?? {}, mentions: state.mentions ?? {}, links: state.links ?? {}, output: state.output ?? {} })
       // The chats this device kept for this person on this hub (message-cache.ts): its bot is the hub's own.
       void openMessages(`${state.bot.id}:${state.me.id}`)
-    })
-    // Every snapshot gets the changes heard since the first load still out was asked, not only
-    // the last one: a snapshot landing while another load is out would otherwise take away what
-    // was made meanwhile (a channel just created) until that load lands. They are kept until no
-    // load is out, as a later snapshot can be older than them too.
-    const late = this.loading === 0 ? this.late.splice(0) : [...this.late]
-    this.replaying = true
-    try {
-      for (const [t, d] of late) this.apply(t, d)
-    } finally {
-      this.replaying = false
-    }
-    if (this.loading === 0) {
-      for (const m of this.lateMessages.splice(0)) {
-        if (!snowflakeGt(m.id, this.lasts[m.channelId])) continue
-        if (m.mention && snowflakeGt(m.id, this.data.seen[m.channelId])) this.set({ mentions: { ...this.data.mentions, [m.channelId]: (this.data.mentions[m.channelId] ?? 0) + 1 } })
-        this.bumpLastMessage(m.channelId, m.id)
+      // Repair the snapshot before telling any readers. Compare each arrival
+      // to the snapshot's tail, not to another (possibly newer) arrival.
+      for (const [type, data] of changes) {
+        if (type !== 'MESSAGE_CREATE') this.applyEvent(type, data, true)
+        else if (this.channel(data.channelId) && snowflakeGt(data.id, lasts[data.channelId])) {
+          if (data.mention && snowflakeGt(data.id, this.data.seen[data.channelId])) this.shiftMentions(data.channelId, 1)
+          this.bumpLastMessage(data.channelId, data.id)
+        }
       }
-    }
+    })
     // The offline copy, with what landed during the load applied on top.
     clearTimeout(this.seenTimer ?? undefined)
     this.seenTimer = null
@@ -590,8 +590,8 @@ class Store {
   }
 
   // `inPlace`: a view showing this channel catches up (a reconnect or wake) and keeps what it
-  // shows. Discord's way: only the newest page is fetched, and if it does not reach the loaded
-  // messages the space between them is a gap the reader loads on request.
+  // shows. Only the newest page is fetched, and if it does not reach the loaded messages the
+  // space between them is a gap, which the open chat then loads by itself (fillGap).
   async loadMessages(channelId: string, { older = false, refresh = false, inPlace = false } = {}): Promise<void> {
     // A chat not in memory that this device kept (message-cache.ts): its kept page shows at once,
     // as a list caught up in place, stale from its newest message, so live ones wait for the
@@ -696,17 +696,24 @@ class Store {
     if (this.refreshAfter.delete(channelId) && !this.catchUps.get(channelId)?.retry) void this.loadMessages(channelId, { refresh: true, inPlace: this.shown.has(channelId) }).catch(() => {})
   }
 
-  // Loads the next page into a gap; the gap closes when that page reaches the messages after it.
-  async fillGap(channelId: string, after: string) {
+  // Loads the next page into a gap; the gap closes when that page reaches the messages on its far
+  // side. A reader below the gap has it loaded from its newer side (`older`), the page nearest to
+  // him first, as older history loads above him; anyone else from its older side. The gap of an
+  // overdue catch-up is only loaded from its older side: what is known to be whole grows from there.
+  async fillGap(channelId: string, after: string, older = false) {
     const current = this.data.messages[channelId]
-    if (!current || current.loading || !current.gaps?.some((g) => g.after === after)) return
+    const gap = current?.gaps?.find((g) => g.after === after)
+    if (!current || current.loading || !gap) return
+    if (current.staleFrom === after) older = false
     this.setMessages(channelId, { ...current, loading: true, filling: after })
     try {
-      const page = await api.messagesAfter(channelId, after)
+      const page = older ? await api.messages(channelId, gap.before) : await api.messagesAfter(channelId, after)
       const now = this.data.messages[channelId]!
       page.messages = this.historyReceipts(page.messages, now)
-      const end = page.messages.at(-1)?.id
-      const gaps = (now.gaps ?? []).flatMap((g) => (g.after !== after ? [g] : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : []))
+      const start = page.messages[0]?.id, end = page.messages.at(-1)?.id
+      const gaps = (now.gaps ?? []).flatMap((g) => g.after !== after ? [g]
+        : older ? (page.hasMore && start && snowflakeGt(start, g.after) && snowflakeGt(g.before, start) ? [{ after: g.after, before: start }] : [])
+        : page.hasMore && end && snowflakeGt(g.before, end) ? [{ after: end, before: g.before }] : [])
       const list = mergeById(now.list, page.messages)
       // Filling the gap of an overdue catch-up: what is known to be whole now reaches the end of
       // this page, and a page that reaches the newest message is the catch-up itself.
@@ -1043,7 +1050,17 @@ class Store {
 
   channel(id: string): Channel | undefined {
     const state = this.data.state
-    return state ? (byId(state.channels, id) ?? byId(state.threads, id)) : undefined
+    return state ? (byId(state.channels, id) ?? byId(state.threads, id) ?? this.data.opened[id] ?? undefined) : undefined
+  }
+
+  // A chat the lists do not have, asked for by id (#/c/<id>): kept apart from them, so it shows
+  // where it is opened and nowhere else. Unknown to the hub (or not this person's): nothing.
+  async openById(id: string) {
+    if (!/^\d{1,20}$/.test(id) || this.channel(id) || this.data.opened[id] === null) return
+    // Its newest message is not kept in `lasts`: nothing counts it unread.
+    const { last_message_id: _newest, ...channel } = await api.channel(id).catch(() => ({ id: '', type: -1 }) as ChannelIn)
+    if (this.channel(id)) return
+    this.set({ opened: { ...this.data.opened, [id]: channel.id === id ? channel : null } })
   }
 
   // A direct message: the hub's one if it exists, else a new one; it joins the list at once.
@@ -1164,15 +1181,17 @@ class Store {
     return release
   }
 
-  private applyEvent(t: string, d: any) {
+  private applyEvent(t: string, d: any, replay = false) {
     // A replay can carry a newer receipt, but must not undo an edit or
     // deletion, announce the message again or start another turn.
     if (t === 'MESSAGE_CREATE' && this.repeatedCreate(d)) {
       if (d.inbox && d.author.id === this.data.state?.me.id) this.delivery(d)
       return
     }
-    eventApplied(t)
-    if (this.loading && !this.replaying && REPLAYED.has(t)) this.late.push([t, d])
+    if (!replay) {
+      eventApplied(t)
+      if (this.stateLoads.size && REPLAYED.has(t)) this.duringStateLoad(t, d)
+    }
     switch (t) {
       case 'HUB_UPDATE':
         window.dispatchEvent(new CustomEvent('vocorum-hub-update', { detail: d }))
@@ -1244,7 +1263,7 @@ class Store {
         // The person's own message is their next turn: an agent may open the board again.
         if (me && message.author.id === me) nextTurn(message.channel_id)
         const mention = Boolean(me && mentionsUser(message, me, rolesHere(this.data.state, message.channel_id)))
-        if (this.loading && news) this.lateMessages.push({ channelId: message.channel_id, id: message.id, mention })
+        if (this.stateLoads.size && news) this.duringStateLoad(t, { channelId: message.channel_id, id: message.id, mention })
         if (mention && snowflakeGt(message.id, this.data.seen[message.channel_id]))
           this.set({ mentions: { ...this.data.mentions, [message.channel_id]: (this.data.mentions[message.channel_id] ?? 0) + 1 } })
         this.receiveMessage(message)
@@ -1495,6 +1514,7 @@ class Store {
         break
       }
     }
+    if (replay) return
     this.emit(t, d)
     eventSettled()
   }
@@ -1657,7 +1677,7 @@ class Store {
     const previous = this.data.state
     // A state load that fails is tried again, and does not hold back the messages.
     window.clearTimeout(this.stateRetry)
-    await this.loadState().catch(() => this.retryState())
+    await this.loadState(true).catch(() => this.retryState())
     if (this.data.services) void this.loadServices().catch(() => {})
     const next = this.data.state
     const prior = previous?.history, current = next?.history

@@ -81,10 +81,12 @@ try {
   check('the page stores a draft', written?.local === token && written?.indexed === token, JSON.stringify(written).slice(0, 200))
   check('the app says it sends vocorum:resumed', (written?.features ?? []).includes('resumed'), JSON.stringify(written?.features))
 
-  // To the background (Settings in front), then back through the app's own link after 8 s. Settings
+  // To the background (Settings in front), then back to the app after 8 s (launched again, which brings
+  // the running app to the front: a vocorum:// link from outside the app now stops at iOS's "Open in
+  // Vocorum?" question, which nobody answers in a headless Simulator). Settings
   // starts cold in a new Simulator, so the app leaves the front only some seconds into the wait:
   // "away" is real but shorter than 8 s (1.7 s measured on 2 Dec).
-  ssh(`udid=$(cat /tmp/vocorum-ios-storage/udid); xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; sleep 8; xcrun simctl openurl "$udid" "vocorum://open" || xcrun simctl launch "$udid" ${BUNDLE} >/dev/null`)
+  ssh(`udid=$(cat /tmp/vocorum-ios-storage/udid); xcrun simctl launch "$udid" com.apple.Preferences >/dev/null; sleep 8; xcrun simctl launch "$udid" ${BUNDLE} >/dev/null`)
   const back = await read('write', (r) => r.phase === 'write' && r.resumed.length > 0)
   const away = back?.resumed?.[0]?.hiddenMs
   check('coming back from the background fires vocorum:resumed with how long it was away', typeof away === 'number' && away > 0 && away <= 8500, JSON.stringify(back?.resumed))

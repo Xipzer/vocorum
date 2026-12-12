@@ -29,6 +29,7 @@ import type { Hub } from './hub.ts'
 import { BOOKMARKS_MAX, type DeviceRow, type NotificationSetting } from './store.ts'
 import { DEFAULT_LEVEL } from './notifications.ts'
 import { P, THREAD_TYPES } from './access.ts'
+import { StateCheckpoints } from './state-checkpoints.ts'
 import { traceInteraction } from './interaction-trace.ts'
 import { UpdateRefused } from './updates.ts'
 import { ChoiceRefused } from './workspace-board.ts'
@@ -99,6 +100,8 @@ function requireMessageDelete(userId: string, authorId: string, permissions: big
 }
 
 export class ClientApi {
+  private readonly checkpoints = new StateCheckpoints()
+
   constructor(
     private readonly hub: Hub,
     readonly webDir: string,
@@ -118,7 +121,12 @@ export class ClientApi {
     this.hub.checkIdentity(req, v.userId)
     const send = (status: number, value: unknown) => endJson(res, status, value === undefined ? '' : this.hub.relativize(JSON.stringify(value)))
     let params: Record<string, string> | null
-    if (method === 'GET' && pathname === '/client/state') return send(200, await this.state(v))
+    if (method === 'GET' && pathname === '/client/state') {
+      const since = req.headers['x-vocorum-state']
+      const state = await this.state(v)
+      return send(200, typeof since === 'string' && (since === 'v1' || since.startsWith('v1-'))
+        ? this.checkpoints.reply(state, v.userId, v.device.id, since) : state)
+    }
     if (method === 'GET' && (params = match('/client/threads/:id/panels', pathname))) {
       const id = params['id']!
       if (!await this.hub.boards.canRead(v.userId, id)) throw new HttpError(404, 'Unknown thread')
@@ -242,7 +250,7 @@ export class ClientApi {
       if (method === 'PUT') await this.channel(v, params['id']!)
       await this.hub.store.setFavourite(v.userId, params['id']!, method === 'PUT')
       // The person's other devices follow, in the order they were added.
-      const visible = await this.hub.access.visibleChannels(v.userId)
+      const visible = await this.hub.access.listedChannels(v.userId)
       this.hub.events.send('FAVOURITES_UPDATE', { favourites: (await this.hub.store.favourites(v.userId)).filter((id) => visible.has(id)) }, { userId: v.userId })
       return send(204, undefined)
     }
@@ -252,7 +260,7 @@ export class ClientApi {
       if (channel.type !== 1 && channel.type !== 3) throw new HttpError(400, 'Only a direct message closes')
       await this.hub.store.setDmClosed(v.userId, params['id']!, method === 'PUT')
       // As in the state: only what the person can see, as FAVOURITES_UPDATE does.
-      const visible = await this.hub.access.visibleChannels(v.userId)
+      const visible = await this.hub.access.listedChannels(v.userId)
       this.hub.events.send('CLOSED_DMS_UPDATE', { closed_dms: Object.fromEntries(Object.entries(await this.hub.store.closedDms(v.userId)).filter(([id]) => visible.has(id))) }, { userId: v.userId })
       return send(204, undefined)
     }
@@ -320,6 +328,7 @@ export class ClientApi {
       return send(204, undefined)
     }
     if ((params = match('/client/channels/:id', pathname)) && method === 'PATCH') return send(200, await this.patchThread(v, params['id']!, await readJson(req)))
+    if ((params = match('/client/channels/:id', pathname)) && method === 'GET') return send(200, await this.channelById(v, params['id']!))
     if (method === 'GET' && pathname === '/client/search') {
       const query = new URL(req.url ?? '/', 'http://x').searchParams
       return send(200, await this.search(v, query.get('q') ?? '', { offset: Number(query.get('offset')) || 0, order: query.get('order') === 'oldest' ? 'oldest' : 'newest' }))
@@ -343,7 +352,7 @@ export class ClientApi {
     }
     if ((params = match('/client/channels/:id/links', pathname)) && method === 'GET') {
       await this.channel(v, params['id']!)
-      const visible = await this.hub.access.visibleChannels(v.userId)
+      const visible = await this.hub.access.listedChannels(v.userId)
       return send(200, { links: (await this.hub.sessions.links.of(params['id']!)).filter((link) => visible.has(link.id) && visible.has(link.messageChannelId)) })
     }
     const handled = await this.hub.settings.handle(req, res, pathname, v)
@@ -366,6 +375,8 @@ export class ClientApi {
     if (recorded !== undefined) return send(200, recorded)
     const copying = await this.hub.discordCopy.handleClient(req, pathname, v)
     if (copying !== undefined) return send(200, copying)
+    const fixtures = await this.hub.fixtures.handleClient(req, pathname, v)
+    if (fixtures !== undefined) return send(200, fixtures)
     const vaulted = await this.hub.vault.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     const terminal = await this.hub.terminal.handleClient(req, pathname, v, typeof req.headers.origin === 'string' ? req.headers.origin : null)
     if (terminal !== undefined) return send(200, terminal)
@@ -521,10 +532,21 @@ export class ClientApi {
   // --- reads
 
   async state(v: Viewer) {
+    // The reads below cross several stores. A permission change in between
+    // invalidates the whole result, including history and per-chat settings.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const view = await this.hub.access.view(v.userId)
+      const state = await this.readState(v, view)
+      if (this.hub.access.isCurrent(view)) return state
+    }
+    throw new HttpError(503, 'Channel access is changing. Try again.')
+  }
+
+  private async readState(v: Viewer, view: Awaited<ReturnType<Hub['access']['view']>>) {
     const { config } = this.hub.options
-    const view = await this.hub.access.view(v.userId)
     const guilds = this.hub.guilds.filter((g) => view.guilds.has(g.id))
-    const channels = (await this.prisma.channel.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).filter((c) => view.channels.has(c.id))
+    // Test fixtures are left out of every list (fixtures.ts): they open by id alone.
+    const channels = (await this.prisma.channel.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).filter((c) => view.listed.has(c.id))
     const overwrites = await this.hub.store.overwrites()
     const members = await this.prisma.guildMember.findMany({ where: { guildId: { in: guilds.map((g) => g.id) } } })
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set([...members.map((m) => m.userId), v.userId, config.botUserId])] } } })
@@ -537,14 +559,14 @@ export class ClientApi {
     const pending = await this.hub.community.pending()
     const guildCommands = Object.fromEntries(await Promise.all(guilds.map(async (g) => [g.id, await this.hub.twin.getRegisteredCommands({ guildId: g.id })] as const)))
     const primary = guilds.find((g) => g.id === config.guildId) ?? guilds[0]
-    const visible = new Set(view.channels.keys())
+    const visible = new Set(view.listed.keys())
     const read = await this.hub.store.readState(v.userId)
     const withPerms = (c: (typeof channels)[number]) => ({ ...channelToAPI(c), permission_overwrites: overwrites.get(c.id) ?? [], permissions: String(view.channels.get(c.id) ?? 0n) })
     const machines = await this.hub.sessions.machines()
     const categoryMachines = new Set(channels.filter((c) => c.type === ChannelType.GuildCategory).map((c) => this.hub.sessions.machineOf(c.name ?? '')?.toLowerCase()))
     return {
       device: { id: v.device.id, name: v.device.name },
-      history: this.hub.events.history((id) => ((view.channels.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, v.userId),
+      history: this.hub.events.history((id) => ((view.listed.get(id) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n, v.userId),
       me: { id: v.userId },
       // True for the person who runs the hub: services, bots and guild registration.
       hub_owner: this.hub.access.isHubOwner(v.userId),
@@ -586,7 +608,7 @@ export class ClientApi {
       // Who is in which voice channel (people and bots), where the viewer can see it.
       voice_states: await this.hub.voice.statesFor(v.userId),
       notifications: await this.notificationState(v),
-      output: await this.hub.store.outputViews(v.userId),
+      output: Object.fromEntries(Object.entries(await this.hub.store.outputViews(v.userId)).filter(([id]) => visible.has(id))),
       machines: machines.map((m) => m.name).filter((name) => this.hub.access.isHubOwner(v.userId) || categoryMachines.has(name.toLowerCase())),
       privacy: await this.hub.settings.privacy(v.userId),
       // The status this person chose and their custom status (Discord's user settings).
@@ -618,7 +640,7 @@ export class ClientApi {
 
   // Sessions in threads the viewer can see; machines only where they can see a category of it.
   async overview(v: Viewer) {
-    const visible = await this.hub.access.visibleChannels(v.userId)
+    const visible = await this.hub.access.listedChannels(v.userId)
     const sessions = await this.hub.sessions.forView(visible)
     // A machine can serve several audiences. Count the same rows the viewer receives.
     const machines = await this.hub.sessions.machines(sessions)
@@ -629,9 +651,9 @@ export class ClientApi {
   }
 
   async notificationState(v: Viewer) {
-    const { guilds } = await this.hub.access.view(v.userId)
+    const { guilds, channels, listed } = await this.hub.access.view(v.userId)
     return {
-      settings: await this.hub.store.notificationSettings(v.userId),
+      settings: Object.fromEntries(Object.entries(await this.hub.store.notificationSettings(v.userId)).filter(([id]) => !channels.has(id) || listed.has(id))),
       default_level: DEFAULT_LEVEL,
       vapid_public_key: this.hub.notifications.keys.publicKey,
       push_subscribed: (await this.hub.store.pushSubscriptions()).some((s) => s.deviceId === v.device.id),
@@ -681,7 +703,7 @@ export class ClientApi {
 
   // Messages by id, each with the channel (or thread) it is in, in the given order.
   private async withChannels(v: Viewer, ids: string[]) {
-    const visible = await this.hub.access.visibleChannels(v.userId)
+    const visible = await this.hub.access.listedChannels(v.userId)
     const rows = await this.prisma.message.findMany({ where: { id: { in: ids } } })
     const channels = new Map((await this.prisma.channel.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.channelId))] } } })).map((c) => [c.id, c]))
     const messages = new Map((await this.toClient(v, rows.filter((r) => visible.has(r.channelId)), (channelId) => channels.get(channelId)?.guildId ?? undefined)).map((m) => [m.id, m]))
@@ -694,7 +716,7 @@ export class ClientApi {
   }
 
   async search(v: Viewer, q: string, options: { offset: number; order: 'newest' | 'oldest' }) {
-    const searched = await this.hub.search.search(q.slice(0, 500), { ...options, userId: v.userId, channels: await this.hub.access.visibleChannels(v.userId) })
+    const searched = await this.hub.search.search(q.slice(0, 500), { ...options, userId: v.userId, channels: await this.hub.access.listedChannels(v.userId) })
     const { total, results } = searched
     const found = await this.withChannels(v, results.map((r) => r.messageId))
     const snippets = new Map(results.map((r) => [r.messageId, r.snippet]))
@@ -708,7 +730,7 @@ export class ClientApi {
   async dismissMentions(v: Viewer, body: Body, restore: boolean) {
     const snowflake = (value: unknown, name: string) => (typeof value === 'string' && /^\d{1,20}$/.test(value) ? value : (() => { throw new HttpError(400, `${name} must be an id`) })())
     const view = await this.hub.access.view(v.userId)
-    const channels = new Set([...view.channels].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
+    const channels = new Set([...view.listed].filter(([, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n).map(([id]) => id))
     const given = ['message_ids', 'channel_id', 'before'].filter((key) => body[key] !== undefined)
     if (given.length !== 1) throw new HttpError(400, 'Give one of message_ids, channel_id or before')
     let pick: Parameters<typeof this.hub.search.dismissMentions>[2]
@@ -725,7 +747,7 @@ export class ClientApi {
     }
     const ids = await this.hub.search.dismissMentions(v.userId, channels, pick, restore)
     // The unread mention counts as they are now: the rail badge and the bell follow.
-    const mentions = await this.hub.search.mentionCounts(v.userId, await this.hub.store.readState(v.userId), new Set(view.channels.keys()))
+    const mentions = await this.hub.search.mentionCounts(v.userId, await this.hub.store.readState(v.userId), new Set(view.listed.keys()))
     const result = { message_ids: ids, mentions }
     if (ids.length) this.hub.events.send(restore ? 'MENTIONS_RESTORED' : 'MENTIONS_DISMISSED', result, { userId: v.userId })
     return result
@@ -738,7 +760,7 @@ export class ClientApi {
     if (channelId) await this.channel(v, channelId, P.READ_MESSAGE_HISTORY)
     if (guildId && !view.guilds.has(guildId)) throw new HttpError(404, 'Unknown server')
     const guildChannels = guildId ? new Set((await this.prisma.channel.findMany({ where: { guildId }, select: { id: true } })).map(c => c.id)) : null
-    const channels = new Set([...view.channels].filter(([id, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n && (!channelId || id === channelId) && (!guildChannels || guildChannels.has(id))).map(([id]) => id))
+    const channels = new Set([...view.listed].filter(([id, bits]) => (bits & P.READ_MESSAGE_HISTORY) !== 0n && (!channelId || id === channelId) && (!guildChannels || guildChannels.has(id))).map(([id]) => id))
     const read = await this.hub.store.readState(v.userId)
     const mentions = await this.hub.search.mentions(v.userId, channels, read)
     const found = await this.withChannels(v, mentions.map((m) => m.messageId))
@@ -751,7 +773,7 @@ export class ClientApi {
   async bookmarks(v: Viewer, only?: string) {
     const saved = await this.hub.store.bookmarks(v.userId, only)
     const view = await this.hub.access.view(v.userId)
-    const readable = (channelId: string) => ((view.channels.get(channelId) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n
+    const readable = (channelId: string) => ((view.listed.get(channelId) ?? 0n) & P.READ_MESSAGE_HISTORY) !== 0n
     const found = new Map((await this.withChannels(v, saved.filter((b) => readable(b.channelId)).map((b) => b.messageId))).map((e) => [e.message.id, e]))
     const unseen = saved.filter((b) => !found.has(b.messageId)).map((b) => b.messageId)
     const exists = new Set(unseen.length ? (await this.prisma.message.findMany({ where: { id: { in: unseen } }, select: { id: true } })).map((m) => m.id) : [])
@@ -856,6 +878,16 @@ export class ClientApi {
 
   // A channel the viewer can view (404 otherwise, so hidden channels do not
   // even exist for them) and where they hold `perm` (403 otherwise).
+  // One channel or thread by id, as /client/state lists them: also one no list shows (a test
+  // fixture, fixtures.ts), which is how #/c/<id> opens it.
+  async channelById(v: Viewer, channelId: string) {
+    const c = await this.channel(v, channelId)
+    const permissions = String(await this.hub.access.channel(v.userId, c.id))
+    const overwrites = (await this.hub.store.overwrites()).get(c.id) ?? []
+    const thread = THREAD_TYPES.has(c.type)
+    return { ...channelToAPI(c), permission_overwrites: overwrites, permissions, ...(thread && { last_message_id: c.lastMessageId, ...this.hub.threadNames.fields(c.id, Boolean(c.archived)) }) }
+  }
+
   private channel(v: Viewer, channelId: string, perm = 0n) {
     return this.hub.access.viewable(v.userId, channelId, perm)
   }

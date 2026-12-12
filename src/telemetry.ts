@@ -3,7 +3,8 @@
 // hub only, so the most used features, the gestures that go wrong and the gaps to Discord can be
 // seen instead of guessed.
 //
-// Off unless the hub's owner turns it on, and only his devices may send. The hub is the gate for
+// On for the hub's owner until he turns it off (his choice, 12 Dec), and only his devices may send:
+// nobody else's device records, sends or is told. The hub is the gate for
 // what is kept, not the page: every event is rebuilt here from a fixed list of kinds and fields, and
 // every word in it must come from a fixed vocabulary. A view is one of VIEWS (or a page of this
 // hub's own extensions); a state word one of STATES; a control's name is a path of at most four
@@ -43,23 +44,29 @@ const FELT_SHOWN = 20
 export const KEEP_DAYS = 30
 export const KEEP_BYTES = 500 * 1024 * 1024
 // Whether recording is on for a hub whose owner has not yet set it either way: the one place this
-// default is read (start, below). Off, as he asked; true makes it on for his devices from the start.
-export const RECORDING_DEFAULT = false
+// default is read (start, below). On, as he asked on 12 Dec (it was off from 11 Dec); a choice he
+// makes with the switch is stored and always wins over it.
+export const RECORDING_DEFAULT = true
 
 // How each of his gestures felt (web/src/perf.ts GESTURE_KINDS): from the touch to the first changed
 // frame (ms) and the frames lost while it moved (c). Nothing else is kept of them.
 export const GESTURES = ['mic-hold', 'mic-lock', 'mic-cancel', 'drawer-open', 'drawer-close', 'kb-dismiss-scroll', 'press-sheet', 'sheet-open', 'sheet-drag', 'list-scroll'] as const
-export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES] as const
+// The iPhone and iPad app's own moves (web/src/perf.ts NATIVE_KINDS), as it timed them on its main
+// thread against the screen: how long (ms), the frames it drew, those late, the longest gap and the
+// screen's rate. Nothing else is kept of them.
+export const NATIVE = ['native-keyboard', 'native-touch'] as const
+export const KINDS = ['view', 'tap', 'hold', 'swipe', 'scroll', 'focus', 'keys', 'layer', 'app', 'keyboard', 'network', 'resize', ...GESTURES, ...NATIVE] as const
 export type Kind = (typeof KINDS)[number]
 const GESTURE_KINDS = new Set<string>(GESTURES)
+const NATIVE_KINDS = new Set<string>(NATIVE)
 // What a batch may be flagged as: "wrong", the gestures of the seconds before he marked that something felt wrong.
 export const FELT = new Set(['wrong'])
 
 // One event as stored. k: kind. t: the device's clock (ms since 1970). m: ms since its page loaded
 // (steady). v: the kind of view he is on. n: the control or list, as the code names it. s: a state
 // word of the kind (a direction, "front", "up" ...). x, y: where, as a share of the window. dx, dy:
-// how far, in px. ms: how long. c: how many.
-export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number }
+// how far, in px. ms: how long. c: how many. frames, late, longestMs, hz: an app's move (NATIVE).
+export type TelemetryEvent = { k: Kind; t: number; m: number; v?: string; n?: string; s?: string; x?: number; y?: number; dx?: number; dy?: number; ms?: number; c?: number; frames?: number; late?: number; longestMs?: number; hz?: number }
 // ui: the commit of the screens the device ran, as its app told the hub (events.ts), never as the batch says.
 // felt: the batch is a "felt wrong" mark (FELT).
 export type TelemetryBatch = { at: number; sent: number; session: string; size: [number, number]; app: string; ui?: string; dropped: number; felt?: 'wrong'; events: TelemetryEvent[] }
@@ -111,6 +118,12 @@ export function cleanView(value: unknown, pages: Set<string>): string | undefine
   return VIEWS.has(view!) && rest.length === 0 && (board === undefined || board === 'board') ? value : undefined
 }
 const num = (value: unknown, min: number, max: number): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? Math.round(value * 1000) / 1000 : undefined)
+// The numbers an event may carry, each within its bounds, and which kinds carry which.
+const FIELDS = [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6], ['frames', 0, 1e6], ['late', 0, 1e6], ['longestMs', 0, 3.6e6], ['hz', 1, 1000]] as const
+type Field = (typeof FIELDS)[number][0]
+const EVENT_FIELDS = new Set<Field>(['x', 'y', 'dx', 'dy', 'ms', 'c'])
+const GESTURE_FIELDS = new Set<Field>(['ms', 'c'])
+const NATIVE_FIELDS = new Set<Field>(['ms', 'frames', 'late', 'longestMs', 'hz'])
 
 const PLATFORMS = new Set(['ios', 'macos', 'windows', 'linux', 'android'])
 const BROWSERS = new Set(['Firefox', 'Edg', 'Chrome', 'Safari'])
@@ -150,14 +163,15 @@ export function cleanEvent(raw: unknown, classes: Set<string> = new Set(), pages
   const t = num(e['t'], 1.6e12, 1e13), m = num(e['m'], 0, 1e11)
   if (!k || t === undefined || m === undefined) return null
   const out: TelemetryEvent = { k, t, m }
-  const gesture = GESTURE_KINDS.has(k)
-  // A layer event names the layers that are open, one part each, joined by spaces. A gesture names nothing.
-  const v = cleanView(e['v'], pages), n = gesture ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
+  const gesture = GESTURE_KINDS.has(k), native = NATIVE_KINDS.has(k)
+  // A layer event names the layers that are open, one part each, joined by spaces. A gesture or a move names nothing.
+  const v = cleanView(e['v'], pages), n = gesture || native ? undefined : cleanName(e['n'], classes, k === 'layer' ? ' ' : ' > ')
   if (v) out.v = v
   if (n) out.n = n
-  if (!gesture && typeof e['s'] === 'string' && STATES.has(e['s'])) out.s = e['s']
-  for (const [field, min, max] of [['x', 0, 1], ['y', 0, 1], ['dx', -1e6, 1e6], ['dy', -1e6, 1e6], ['ms', 0, 3.6e6], ['c', 0, 1e6]] as const) {
-    if (gesture && field !== 'ms' && field !== 'c') continue
+  if (!gesture && !native && typeof e['s'] === 'string' && STATES.has(e['s'])) out.s = e['s']
+  const fields = native ? NATIVE_FIELDS : gesture ? GESTURE_FIELDS : EVENT_FIELDS
+  for (const [field, min, max] of FIELDS) {
+    if (!fields.has(field)) continue
     const value = num(e[field], min, max)
     if (value !== undefined) out[field] = value
   }

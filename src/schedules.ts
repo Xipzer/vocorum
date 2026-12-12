@@ -247,7 +247,7 @@ export class Schedules {
       }
     }
     // A reminder: only about something the person can still see.
-    if (!(await this.hub.access.can(s.user_id, s.channel_id, 0n))) throw new Error('The channel is no longer visible')
+    if (!(await this.hub.access.listed(s.user_id, s.channel_id))) throw new Error('The channel is no longer visible')
     const target = s.message_id ? await this.hub.twin.prisma.message.findUnique({ where: { id: s.message_id } }) : null
     const excerpt = (target?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)
     const body = s.content || excerpt || 'Reminder'

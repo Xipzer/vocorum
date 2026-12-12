@@ -55,8 +55,8 @@ const fromEnd = (p: Page) => p.locator('.chat-history').evaluate((el) => el.scro
 
 const run = async (p: Page, name: string) => {
   await p.locator('.composer textarea').fill(`/${name}`)
+  // No options: it runs as it is picked.
   await p.locator('.slash-item', { hasText: `/${name}` }).click()
-  await p.locator('.slash-line').press('Enter')
 }
 
 // The row is whole on screen, between the top of the chat and the top of the message box.

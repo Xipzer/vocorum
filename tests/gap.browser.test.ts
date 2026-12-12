@@ -1,6 +1,7 @@
-// Waking a device that was showing a thread which moved on, as Discord does: the reader's view
-// stays, only the newest page is fetched, and if it does not reach what was loaded a
-// "Load more messages" bar marks the gap, loaded only on request. Opening a thread never gaps.
+// Waking a device that was showing a thread which moved on: the reader's view stays, only the
+// newest page is fetched, and if it does not reach what was loaded, what lies between loads by
+// itself, page by page, without moving what he reads (Xipz, 12 Dec: no "Load more messages"
+// button and no hole, ever). Opening a thread never gaps.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -110,6 +111,14 @@ async function device(viewport: { width: number; height: number }, channelId: st
   return { page, sleep, reconnect, wake, delivered, hellos: () => connects, sockets: () => hub.events.connections().filter(d => d.name === name).length, close: () => ctx.close() }
 }
 
+// The place a gap's messages are loading into (store.ts gaps, Chat.tsx), and the old button.
+const hole = (page: Page) => page.locator('.history-gap')
+const button = (page: Page) => page.getByRole('button', { name: /load more messages/i })
+// Every one of `rows` on the page, once each and in this order.
+const inOrder = (page: Page, rows: Array<{ id: string }>) => page.locator('.chat-history [id^="m-"]').evaluateAll((els, want) => {
+  const shown = els.map(e => e.id.slice(2)).filter(id => want.includes(id))
+  return JSON.stringify(shown) === JSON.stringify(want)
+}, rows.map(m => m.id))
 const fromBottom = (page: Page) => page.locator('.messages').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)
 const top = (page: Page, id: string) => page.locator(`#m-${id}`).evaluate(el => Math.round(el.getBoundingClientRect().top))
 const scrollTo = (page: Page, id: string, block: ScrollLogicalPosition) => page.locator(`#m-${id}`).evaluate((el, block) => el.scrollIntoView({ block }), block)
@@ -133,7 +142,7 @@ const shot = async (page: Page, what: string) => {
 }
 
 for (const viewport of [DESKTOP, PHONE]) {
-  test.skipIf(!ready)(`${viewport.width}px: scrolled up, more than a page arrives while asleep: the view holds and a gap bar loads the rest`, async () => {
+  test.skipIf(!ready)(`${viewport.width}px: scrolled up, more than a page arrives while asleep: the view holds and the rest loads by itself under it`, async () => {
     const { th, sent } = await thread(60)
     const d = await device(viewport, th.id)
     const { page } = d
@@ -146,34 +155,17 @@ for (const viewport of [DESKTOP, PHONE]) {
       const away = await post(th, 70, 'Away')
       await d.wake(away.at(-1)!.id)
       await shot(page, 'scrolled')
+      // Everything that was loaded is still there, then everything that came, with no hole and no button.
+      await expect.poll(() => inOrder(page, [...sent.slice(10), ...away])).toBe(true)
+      expect(await hole(page).count()).toBe(0)
+      expect(await button(page).count()).toBe(0)
       expect(Math.abs(await top(page, sent[40]!.id) - held)).toBeLessThanOrEqual(2)
-      // Everything that was loaded is still there, then the gap, then the newest page.
-      expect(await page.locator(`#m-${sent[10]!.id}`).count()).toBe(1)
-      const bar = page.locator('.gap-bar')
-      await expect.poll(() => bar.count()).toBe(1)
-      expect(await bar.innerText()).toBe('Load more messages')
-      expect(await page.locator(`#m-${away[0]!.id}`).count()).toBe(0)
-      expect(await page.locator(`#m-${away[20]!.id}`).count()).toBe(1)
-      // Right under the last message from before the sleep (a row, or a group that holds it).
-      expect(await bar.evaluate((el, id) => { const above = el.previousElementSibling; return above !== null && (above.id === `m-${id}` || above.querySelector(`#m-${id}`) !== null) }, sent.at(-1)!.id)).toBe(true)
-      // Unread across the gap: the count says there are more than are loaded.
-      await scrollTo(page, away[30]!.id, 'start')
-      await expect.poll(() => page.locator('.new-bar-jump').innerText()).toMatch(/^50\+ new messages since/)
-      // Loading the gap keeps the bar's place: the message above it does not move.
-      await bar.evaluate(el => el.scrollIntoView({ block: 'center' }))
-      await page.waitForTimeout(100)
-      await shot(page, 'bar')
-      const above = await top(page, sent.at(-1)!.id)
-      await bar.getByRole('button', { name: 'Load more messages' }).click()
-      await expect.poll(() => bar.count()).toBe(0)
-      expect(Math.abs(await top(page, sent.at(-1)!.id) - above)).toBeLessThanOrEqual(2)
-      for (const m of away) expect(await page.locator(`#m-${m.id}`).count()).toBe(1)
       await scrollTo(page, away[30]!.id, 'start')
       await expect.poll(() => page.locator('.new-bar-jump').innerText()).toMatch(/^70 new messages since/)
     } finally { await d.close() }
   }, 120_000)
 
-  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put and the jump control shows; opening the thread again has no gap`, async () => {
+  test.skipIf(!ready)(`${viewport.width}px: at the bottom when it slept, the reader stays put, what came loads under him and the jump control shows; opening the thread again has no gap`, async () => {
     const { th, sent } = await thread(55)
     const other = await thread(3)
     const d = await device(viewport, th.id)
@@ -185,7 +177,9 @@ for (const viewport of [DESKTOP, PHONE]) {
       await d.wake(away.at(-1)!.id)
       await shot(page, 'bottom')
       expect(Math.abs(await top(page, sent.at(-1)!.id) - held)).toBeLessThanOrEqual(2)
-      await expect.poll(() => page.locator('.gap-bar').count()).toBe(1)
+      await expect.poll(() => inOrder(page, [sent.at(-1)!, ...away])).toBe(true)
+      expect(await button(page).count()).toBe(0)
+      expect(Math.abs(await top(page, sent.at(-1)!.id) - held)).toBeLessThanOrEqual(2)
       expect(await fromBottom(page)).toBeGreaterThan(200)
       const jump = viewport === PHONE ? page.locator('.present-button') : page.locator('.present-bar')
       await expect.poll(() => jump.isVisible()).toBe(true)
@@ -195,7 +189,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.evaluate(id => { location.hash = `#/c/${id}` }, th.id)
       await page.locator(`#m-${away.at(-1)!.id}`).waitFor()
       await page.waitForTimeout(300)
-      expect(await page.locator('.gap-bar').count()).toBe(0)
+      expect(await hole(page).count()).toBe(0)
       // A hidden thread that moved on during a sleep opens fresh too.
       await page.evaluate(id => { location.hash = `#/c/${id}` }, other.th.id)
       await page.locator(`#m-${other.sent.at(-1)!.id}`).waitFor()
@@ -205,7 +199,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.evaluate(id => { location.hash = `#/c/${id}` }, th.id)
       await page.locator(`#m-${later.at(-1)!.id}`).waitFor()
       await page.waitForTimeout(300)
-      expect(await page.locator('.gap-bar').count()).toBe(0)
+      expect(await hole(page).count()).toBe(0)
     } finally { await d.close() }
   }, 120_000)
 }
@@ -218,7 +212,7 @@ test.skipIf(!ready)('a page or less arrives while asleep: it joins the loaded me
     await d.sleep()
     const few = await post(th, 5, 'Few')
     await d.wake(few.at(-1)!.id)
-    expect(await page.locator('.gap-bar').count()).toBe(0)
+    expect(await hole(page).count()).toBe(0)
     await expect.poll(() => fromBottom(page)).toBeLessThan(4)
     await scrollTo(page, sent[30]!.id, 'start')
     await expect.poll(() => fromBottom(page)).toBeGreaterThan(200)
@@ -226,7 +220,7 @@ test.skipIf(!ready)('a page or less arrives while asleep: it joins the loaded me
     await d.sleep()
     const more = await post(th, 20, 'More')
     await d.wake(more.at(-1)!.id)
-    expect(await page.locator('.gap-bar').count()).toBe(0)
+    expect(await hole(page).count()).toBe(0)
     expect(Math.abs(await top(page, sent[30]!.id) - held)).toBeLessThanOrEqual(2)
     // What was loaded before the newest page is kept.
     expect(await page.locator(`#m-${sent[10]!.id}`).count()).toBe(1)
@@ -237,7 +231,7 @@ test.skipIf(!ready)('a page or less arrives while asleep: it joins the loaded me
 // One of them is in the list and in that page, which must not pass for the page reaching
 // what was loaded: everything between the two is still missing.
 for (const where of ['scrolled up', 'at the bottom'] as const) {
-  test.skipIf(!ready)(`${where}: a live message before the catch-up page does not hide the gap, move the reader or mark anything read`, async () => {
+  test.skipIf(!ready)(`${where}: a live message before the catch-up page does not hide what is missing, move the reader or mark anything read`, async () => {
     const { th, sent } = await thread(60)
     const d = await device(DESKTOP, th.id)
     const { page } = d
@@ -259,13 +253,10 @@ for (const where of ['scrolled up', 'at the bottom'] as const) {
       await page.locator(`#m-${live.id}`).waitFor({ state: 'attached' })
       await state.release()
       await page.locator(`#m-${away.at(-1)!.id}`).waitFor({ state: 'attached' })
-      const bar = page.locator('.gap-bar')
-      await expect.poll(() => bar.count()).toBe(1)
-      expect(await shown(page, away[0]!.id)).toBe(0)
-      expect(await shown(page, away[30]!.id)).toBe(1)
-      expect(await shown(page, live.id)).toBe(1)
-      expect(await bar.evaluate((el, id) => el.previousElementSibling?.id === `m-${id}`, sent.at(-1)!.id)).toBe(true)
-      // The reader is where they were, and nothing past the gap counts as read.
+      // What was missed joins between what was loaded and the live one, all of it, in order.
+      await expect.poll(() => inOrder(page, [sent.at(-1)!, ...away, live])).toBe(true)
+      expect(await button(page).count()).toBe(0)
+      // The reader is where they were, and nothing he has not reached counts as read.
       expect(Math.abs(await top(page, mark.id) - held)).toBeLessThanOrEqual(2)
       await pageWait(page, 1000)
       expect(Math.abs(await top(page, mark.id) - held)).toBeLessThanOrEqual(2)
@@ -290,7 +281,7 @@ test.skipIf(!ready)('at the bottom, a page or less missed and a live message bef
     await state.release()
     // Never the live one alone under what was loaded: it shows with the ones before it.
     expect(await Promise.all(few.map(m => shown(page, m.id)))).toEqual([1, 1, 1, 1, 1])
-    expect(await page.locator('.gap-bar').count()).toBe(0)
+    expect(await hole(page).count()).toBe(0)
     await expect.poll(() => fromBottom(page)).toBeLessThan(4)
     await expect.poll(() => readTo(th.id), { timeout: 15_000 }).toBe(live.id)
     const order = await page.locator('.chat-history [id^="m-"]').evaluateAll(rows => rows.slice(-7).map(r => r.id.slice(2)))
@@ -319,7 +310,7 @@ test.skipIf(!ready)('a reconnect while an older page is on its way: what was mis
     await expect.poll(() => page.locator('.chat-history [id^="m-"]').count(), { timeout: 10_000 }).toBeGreaterThan(loaded)
     // With no further message to prompt it.
     await expect.poll(() => Promise.all(missed.map(m => shown(page, m.id))), { timeout: 10_000 }).toEqual([1, 1, 1, 1, 1])
-    expect(await page.locator('.gap-bar').count()).toBe(0)
+    expect(await hole(page).count()).toBe(0)
   } finally { await d.close() }
 }, 120_000)
 
@@ -405,7 +396,7 @@ test.skipIf(!ready)('a state reload that fails at the reconnect does not hold ba
 
 // A thread's board travels on a message the chat does not show. When that is the newest one
 // loaded at the sleep, the gap is recorded after a message with no row of its own.
-test.skipIf(!ready)('the newest loaded message is a hidden board carrier: the gap bar still shows, under the last message on screen', async () => {
+test.skipIf(!ready)('the newest loaded message is a hidden board carrier: what was missed still loads by itself, under the last message on screen', async () => {
   const { th, sent } = await thread(60)
   const carrier = await th.send({ content: 'Board updated', files: [{ name: 'board.panel.md', attachment: Buffer.from('---\npanel: board\ntitle: Plan\nv: 1\n---\n## Now\nWorking.\n') }] })
   const probe = await pairedDevice(hub, `probe-${++n}`)
@@ -418,13 +409,9 @@ test.skipIf(!ready)('the newest loaded message is a hidden board carrier: the ga
     await d.sleep()
     const away = await post(th, 70, 'Away')
     await d.wake(away.at(-1)!.id)
-    const bar = page.locator('.gap-bar')
-    await expect.poll(() => bar.count()).toBe(1)
-    expect(await shown(page, away[0]!.id)).toBe(0)
-    expect(await bar.evaluate((el, id) => el.previousElementSibling?.id === `m-${id}`, sent.at(-1)!.id)).toBe(true)
-    await bar.getByRole('button', { name: 'Load more messages' }).click()
-    await expect.poll(() => bar.count()).toBe(0)
-    for (const m of away) expect(await shown(page, m.id)).toBe(1)
+    await expect.poll(() => inOrder(page, [sent.at(-1)!, ...away])).toBe(true)
+    expect(await hole(page).count()).toBe(0)
+    expect(await button(page).count()).toBe(0)
   } finally { await d.close() }
 }, 120_000)
 
@@ -486,9 +473,9 @@ test.skipIf(!ready)('waking the page with the socket closed opens one socket, an
   } finally { await d.close() }
 }, 60_000)
 
-// One load at a time for a thread. A gap asked for while an older page is on its way must not
-// undo that page's hold: when it lands above, what is on screen stays where it is.
-test.skipIf(!ready)('a gap asked for while an older page is on its way: the older page still lands without moving the view, and the gap loads afterwards', async () => {
+// One load at a time for a thread. Older history asked for while what was missed is loading
+// into a gap: neither is lost, and each lands without moving what is on screen.
+test.skipIf(!ready)('older history asked for while a gap is loading: both land in turn, and the view does not move', async () => {
   const { th, sent } = await thread(60)
   const d = await device(DESKTOP, th.id)
   const { page } = d
@@ -497,39 +484,35 @@ test.skipIf(!ready)('a gap asked for while an older page is on its way: the olde
     await expect.poll(() => fromBottom(page)).toBeGreaterThan(200)
     await d.sleep()
     const away = await post(th, 70, 'Away')
-    await d.wake(away.at(-1)!.id)
-    const bar = page.locator('.gap-bar')
-    await expect.poll(() => bar.count()).toBe(1)
+    // What was missed is held on its way.
     let release = () => {}, asked = 0
     const held = new Promise<void>(r => { release = r })
-    await page.route(/\/messages\?.*before=/, async route => { asked++; await held; await route.continue() })
-    const list = page.locator('.chat-history')
-    // Both asked for without moving the view (a real click scrolls its button into view first).
-    await list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
+    await page.route(/\/messages\?.*after=/, async route => { asked++; await held; await route.continue() })
+    await d.wake(away.at(-1)!.id)
     await waitFor(() => asked > 0)
-    await page.getByRole('status', { name: 'Loading earlier messages' }).waitFor()
-    await bar.locator('button').evaluate(b => (b as HTMLButtonElement).click())
+    expect(await hole(page).count()).toBe(1)
+    const list = page.locator('.chat-history')
+    // Asked for without moving the view (a real click scrolls its button into view first).
+    await list.getByLabel('Load earlier messages').evaluate(b => (b as HTMLButtonElement).click())
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
     const held40 = await top(page, sent[40]!.id)
     const loaded = await list.locator('[id^="m-"]').count()
     release()
-    await expect.poll(() => list.locator('[id^="m-"]').count()).toBeGreaterThan(loaded)
+    await expect.poll(() => inOrder(page, [...sent.slice(10), ...away])).toBe(true)
+    // The older page follows once the gap's is in.
+    await expect.poll(() => shown(page, sent[0]!.id)).toBe(1)
+    expect(await list.locator('[id^="m-"]').count()).toBeGreaterThan(loaded)
     await expect.poll(() => list.evaluate(el => el.dataset.prepending ?? null)).toBeNull()
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
     expect(Math.abs(await top(page, sent[40]!.id) - held40)).toBeLessThanOrEqual(1)
-    // The gap is still there to load.
-    expect(await bar.count()).toBe(1)
-    await bar.getByRole('button', { name: 'Load more messages' }).click()
-    await expect.poll(() => bar.count()).toBe(0)
-    for (const m of away) expect(await shown(page, m.id)).toBe(1)
+    expect(await hole(page).count()).toBe(0)
   } finally { await d.close() }
 }, 120_000)
 
 // The newest page of a thread: what the catch-up after a wake asks for.
 const newestPage = (channelId: string) => (url: URL) => url.pathname === `/client/channels/${channelId}/messages` && !url.searchParams.has('before') && !url.searchParams.has('after')
-const gapUnder = (page: Page, id: string) => page.locator('.gap-bar').evaluate((el, id) => el.previousElementSibling?.id === `m-${id}`, id)
 
-test.skipIf(!ready)('the catch-up fails twice after a wake: live messages show behind a gap bar, nothing is read across it, and it is tried again until it lands', async () => {
+test.skipIf(!ready)('the catch-up fails after a wake: live messages still show, what was missed loads by itself between, and nothing is read across it', async () => {
   const { th, sent } = await thread(60)
   const d = await device(DESKTOP, th.id)
   const { page } = d
@@ -539,12 +522,12 @@ test.skipIf(!ready)('the catch-up fails twice after a wake: live messages show b
     const held = await top(page, last.id)
     await d.sleep()
     const away = await post(th, 70, 'Away')
-    // The hub answers the catch-up with an error twice, then as it should.
-    const tries: number[] = []
+    // The hub answers the catch-up with an error.
+    let tries = 0
     await page.route(newestPage(th.id), route => {
       if (route.request().method() !== 'GET') return route.continue()
-      tries.push(Date.now())
-      return tries.length <= 2 ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) }) : route.continue()
+      tries++
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'The hub is busy' }) })
     })
     const failed = page.waitForResponse(r => newestPage(th.id)(new URL(r.url())) && r.status() === 500)
     await d.reconnect()
@@ -552,35 +535,23 @@ test.skipIf(!ready)('the catch-up fails twice after a wake: live messages show b
     // A message from someone else now: it is not held back for a catch-up that failed.
     const live = await th.send(line('Live after the failure'))
     await page.locator(`#m-${live.id}`).waitFor({ state: 'attached' })
-    const bar = page.locator('.gap-bar')
-    await expect.poll(() => bar.count()).toBe(1)
-    expect(await gapUnder(page, last.id)).toBe(true)
-    expect(await shown(page, away[0]!.id)).toBe(0)
+    // What was missed loads from where the reader was, up to the live one: that is the catch-up.
+    await expect.poll(() => inOrder(page, [last, ...away, live]), { timeout: 15_000 }).toBe(true)
+    expect(await hole(page).count()).toBe(0)
+    expect(await button(page).count()).toBe(0)
     expect(Math.abs(await top(page, last.id) - held)).toBeLessThanOrEqual(2)
-    // Tried again by itself, 2 s and then 4 s later, until the newest page is in.
-    await page.locator(`#m-${away.at(-1)!.id}`).waitFor({ state: 'attached', timeout: 30_000 })
-    expect(tries.length).toBe(3)
-    expect(tries[1]! - tries[0]!).toBeGreaterThanOrEqual(1900)
-    expect(tries[2]! - tries[1]!).toBeGreaterThanOrEqual(3900)
-    // More than a page was missed: the bar now stands where the hole really is.
-    await expect.poll(() => bar.count()).toBe(1)
-    expect(await gapUnder(page, last.id)).toBe(true)
-    expect([await shown(page, away[0]!.id), await shown(page, away[30]!.id), await shown(page, live.id)]).toEqual([0, 1, 1])
-    expect(Math.abs(await top(page, last.id) - held)).toBeLessThanOrEqual(2)
-    // Nothing was read across the hole, and no further try follows the one that landed.
-    await pageWait(page, 1000)
+    // Nothing was read by the app, and the newest page is not asked for again: nothing is missing now.
+    const asked = tries
+    await pageWait(page, 5000)
     expect(await readTo(th.id)).toBe(last.id)
-    expect(tries.length).toBe(3)
-    await bar.getByRole('button', { name: 'Load more messages' }).click()
-    await expect.poll(() => bar.count()).toBe(0)
-    for (const m of away) expect(await shown(page, m.id)).toBe(1)
+    expect(tries).toBe(asked)
     // The reader goes to the newest message themselves: now it is read.
     await page.locator('.chat-history').evaluate(el => { el.scrollTop = el.scrollHeight })
     await expect.poll(() => readTo(th.id), { timeout: 15_000 }).toBe(live.id)
   } finally { await d.close() }
 }, 120_000)
 
-test.skipIf(!ready)('the catch-up never answers: a held message shows within a bounded time behind a gap bar that loads what was missed', async () => {
+test.skipIf(!ready)('the catch-up never answers: a held message shows within a bounded time, and what was missed loads by itself once the try is given up', async () => {
   const { th, sent } = await thread(60)
   const d = await device(DESKTOP, th.id)
   const { page } = d
@@ -611,16 +582,13 @@ test.skipIf(!ready)('the catch-up never answers: a held message shows within a b
       look()
     }), live.id)
     expect(waited).toBeLessThan(8000)
-    const bar = page.locator('.gap-bar')
-    await expect.poll(() => bar.count()).toBe(1)
-    expect(await gapUnder(page, last.id)).toBe(true)
     expect(await shown(page, away[0]!.id)).toBe(0)
     expect(Math.abs(await top(page, last.id) - held)).toBeLessThanOrEqual(2)
-    // The try that hangs is given up, so the bar can load the hole; and it is tried again.
-    await bar.locator('button:enabled').click({ timeout: 45_000 })
-    await expect.poll(() => bar.count(), { timeout: 15_000 }).toBe(0)
-    for (const m of away) expect(await shown(page, m.id)).toBe(1)
-    expect(await shown(page, live.id)).toBe(1)
+    // The try that hangs is given up, and what was missed loads into its place by itself.
+    await expect.poll(() => inOrder(page, [last, ...away, live]), { timeout: 60_000 }).toBe(true)
+    expect(await hole(page).count()).toBe(0)
+    expect(await button(page).count()).toBe(0)
+    expect(Math.abs(await top(page, last.id) - held)).toBeLessThanOrEqual(2)
     expect(asked).toBeGreaterThanOrEqual(1)
     // Nothing was read by the app: the reader is where they were.
     expect(await readTo(th.id)).toBe(last.id)
@@ -670,8 +638,12 @@ test.skipIf(!ready)('Mark unread before a gap counts the mentions inside it too,
     // 70 while asleep: two mentions among the 20 that stay unloaded, one in the newest page.
     const away = []
     for (let i = 0; i < 70; i++) away.push(await th.send([3, 12, 40].includes(i) ? `${me} away ${i}` : line(`Away ${i}`)))
+    // What was missed is held on its way, so the gap is still there when he marks unread.
+    let release = () => {}
+    const held = new Promise<void>(r => { release = r })
+    await page.route(/\/messages\?.*after=/, async route => { await held; await route.continue().catch(() => {}) })
     await d.wake(away.at(-1)!.id)
-    await expect.poll(() => page.locator('.gap-bar').count()).toBe(1)
+    await expect.poll(() => hole(page).count()).toBe(1)
     expect([await shown(page, away[3]!.id), await shown(page, away[12]!.id), await shown(page, away[40]!.id)]).toEqual([0, 0, 1])
     await page.locator(`#m-${sent[45]!.id}`).click({ button: 'right' })
     await page.locator('.sheet-item', { hasText: 'Mark unread' }).click()
@@ -681,5 +653,6 @@ test.skipIf(!ready)('Mark unread before a gap counts the mentions inside it too,
     expect((await probe.json('/client/state')).mentions?.[th.id]).toBe(3)
     // Still unloaded: the count did not come from loading the gap.
     expect(await shown(page, away[3]!.id)).toBe(0)
+    release()
   } finally { await d.close() }
 }, 120_000)

@@ -897,8 +897,46 @@ fn event(app: &AppHandle, name: &str, detail: &str) {
   }
 }
 
+// A snowflake: the decimal id of a channel, thread or message.
+fn snowflake(id: &str) -> bool {
+  (1..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) && !id.starts_with('0') && id.parse::<u64>().is_ok()
+}
+
+/// `vocorum://open/c/<channel>[/<message>]`: the conversation a link opens (and the message in it).
+/// Anything else, an id that is not a snowflake included, opens nothing.
+fn open_link(url: &Url) -> Option<(String, Option<String>)> {
+  if url.scheme() != "vocorum" || url.host_str() != Some("open") || url.query().is_some() || url.fragment().is_some() {
+    return None;
+  }
+  match url.path().split('/').collect::<Vec<_>>().as_slice() {
+    ["", "c", channel] if snowflake(channel) => Some((channel.to_string(), None)),
+    ["", "c", channel, message] if snowflake(channel) && snowflake(message) => Some((channel.to_string(), Some(message.to_string()))),
+    _ => None,
+  }
+}
+
 fn take_link(app: &AppHandle, urls: impl IntoIterator<Item = Url>) {
   for url in urls {
+    if let Some((channel, message)) = open_link(&url) {
+      // The page goes there (#/c/<channel>[/<message>]): at once when it is open, else the window
+      // opens on it as on an alert (build_main).
+      match app.get_webview_window(MAIN) {
+        Some(window) => {
+          let hash = match &message {
+            Some(m) => format!("#/c/{channel}/{m}"),
+            None => format!("#/c/{channel}"),
+          };
+          let _ = window.eval(format!("location.hash = {}", serde_json::to_string(&hash).unwrap_or_default()));
+        }
+        None => {
+          if let Ok(mut last) = app.state::<State>().last_alert.lock() {
+            *last = Some((channel, message, std::time::Instant::now()));
+          }
+        }
+      }
+      show_main(app);
+      continue;
+    }
     if url.scheme() == "vocorum" && url.host_str() == Some("pair") {
       show_main(app);
       // With no hub yet, the link pairs at once (the hand-off from a signed-in browser on this device)
@@ -1142,6 +1180,32 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn open_links_take_snowflakes_only() {
+    let open = |s: &str| open_link(&Url::parse(s).unwrap());
+    assert_eq!(open("vocorum://open/c/123"), Some(("123".into(), None)));
+    assert_eq!(open("vocorum://open/c/123/456"), Some(("123".into(), Some("456".into()))));
+    for bad in [
+      "vocorum://open/c/",
+      "vocorum://open/c/abc",
+      "vocorum://open/c/0123",
+      "vocorum://open/c/123x",
+      "vocorum://open/c/99999999999999999999",
+      "vocorum://open/c/123456789012345678901",
+      "vocorum://open/c/123/",
+      "vocorum://open/c/123/456/789",
+      "vocorum://open/c/123?x=1",
+      "vocorum://open/c/123#/c/9",
+      "vocorum://open/c/%31%32",
+      "vocorum://open/x/123",
+      "vocorum://pair/c/123",
+      "https://open/c/123",
+      "vocorum://open/c/123/');alert(1)//",
+    ] {
+      assert_eq!(open(bad), None, "{bad}");
+    }
+  }
 
   #[test]
   fn only_the_app_origin_is_its_own() {

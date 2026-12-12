@@ -41,6 +41,20 @@ struct TokenArgs: Decodable {
   let token: String
 }
 
+struct VideoArgs: Decodable {
+  let id: String
+  let job: Int?
+}
+
+struct JobArgs: Decodable {
+  let job: Int
+}
+
+struct VideoFile: Encodable {
+  let path: String
+  let ready: Bool
+}
+
 struct HapticArgs: Decodable {
   let kind: String
   let intensity: Double?
@@ -95,6 +109,7 @@ class PhotosPlugin: Plugin {
   private var feltWrong: FeltWrong?
   private var memory: MemoryWarning?
   private lazy var haptics = Haptics()
+  private let previews = VideoPreviews()
 
   @objc public override func load(webview: WKWebView) {
     // The app's own keyboard handling lives with this plugin because it is the app's one Swift part.
@@ -581,6 +596,60 @@ class PhotosPlugin: Plugin {
       self.haptics.prepare(args.kind)
       invoke.resolve()
     }
+  }
+
+  // MARK: video previews (VideoPreview.swift; GET /app/photos/video/<id> in src/photos.rs)
+
+  // A library video the app may show. Rejects with "bad" (not a library id), "denied" (no access,
+  // or limited access without this one) or "gone" (deleted, or not a video).
+  private func previewAsset(_ id: String) -> Result<PHAsset, Refusal> {
+    guard !id.hasPrefix("pick-"), id.range(of: "^[A-Za-z0-9_-]{1,512}$", options: .regularExpression) != nil, let local = decode(id) else {
+      return .failure(Refusal(reason: "bad"))
+    }
+    let access = status()
+    guard access == "granted" || access == "limited" else { return .failure(Refusal(reason: "denied")) }
+    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [local], options: nil).firstObject else {
+      // With limited access PhotoKit cannot tell a video he did not share from one that is gone.
+      if access == "granted" { previews.forget(id) }
+      return .failure(Refusal(reason: access == "limited" ? "denied" : "gone"))
+    }
+    return asset.mediaType == .video ? .success(asset) : .failure(Refusal(reason: "gone"))
+  }
+
+  // Where the preview of this video is kept, and whether it is made.
+  @objc public func videoCheck(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(VideoArgs.self)
+    work.async {
+      switch self.previewAsset(args.id) {
+      case .failure(let refusal): invoke.reject(refusal.reason)
+      case .success(let asset):
+        let file = self.previews.file(for: asset, id: args.id)
+        invoke.resolve(VideoFile(path: file.path, ready: FileManager.default.fileExists(atPath: file.path)))
+      }
+    }
+  }
+
+  // Makes the preview; rejects as previewAsset does, or "cancelled", or "failed".
+  @objc public func videoPrepare(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(VideoArgs.self)
+    work.async {
+      switch self.previewAsset(args.id) {
+      case .failure(let refusal): invoke.reject(refusal.reason)
+      case .success(let asset):
+        self.previews.make(asset, id: args.id, job: args.job ?? 0) { result in
+          switch result {
+          case .success(let file): invoke.resolve(VideoFile(path: file.path, ready: true))
+          case .failure(let refusal): invoke.reject(refusal.reason)
+          }
+        }
+      }
+    }
+  }
+
+  @objc public func videoCancel(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(JobArgs.self)
+    previews.stop(args.job)
+    invoke.resolve()
   }
 
   @objc public func cancel(_ invoke: Invoke) throws {

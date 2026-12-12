@@ -36,8 +36,8 @@ async function view(): Promise<Page> {
 const run = async (p: Page, name: string) => {
   const box = p.locator('.composer textarea')
   await box.fill(`/${name}`)
+  // No options: it runs as it is picked.
   await p.locator('.slash-item', { hasText: `/${name}` }).click()
-  await p.locator('.slash-line').press('Enter')
   return waitFor(async () => pending.find((i) => i.commandName === name))
 }
 

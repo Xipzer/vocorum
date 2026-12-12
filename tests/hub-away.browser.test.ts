@@ -10,10 +10,10 @@ import { execFileSync } from 'node:child_process'
 import zlib from 'node:zlib'
 import { AttachmentBuilder, type ThreadChannel } from 'discord.js'
 import type { Page } from 'playwright-core'
-import WebSocket from 'ws'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
-import { LOGIN, pairedDevice, waitFor } from './helpers.ts'
+import { hubGap } from './hub-gap.ts'
+import { pairedDevice, waitFor } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => {
@@ -51,50 +51,12 @@ function webm(): Buffer | null {
   }
 }
 
-// A window on `hash` whose hub can go away and come back. In a browser the page's own socket is cut
-// and held closed, and the page reconnects by itself. In the app the shell holds the socket: it
-// tells the page CLOSED, and HELLO when it has connected again (events.rs), which is what stands in
-// for it here.
+// A window on `hash` whose hub can go away and come back (hub-gap.ts).
 async function open(hash: string, size: Parameters<Fold['page']>[0] = 'desktop', options: Parameters<Fold['page']>[2] = {}) {
   const p = await f.page(size, {}, options)
-  let gate = Promise.resolve(), resume = () => {}, cut = async () => {}, rejoin = () => {}, hellos = 0
-  const hello = (raw: string | Buffer) => void ((JSON.parse(String(raw)) as { t: string }).t === 'HELLO' && hellos++)
-  if (options.ios) {
-    const cookie = (await p.context().cookies(f.origin.replace('http:', 'https:'))).map((c) => `${c.name}=${c.value}`).join('; ')
-    await p.routeWebSocket('**/client/events', (client) => {
-      let hub: WebSocket | null = null
-      const join = () => {
-        const ws = (hub = new WebSocket(`${f.origin.replace('http:', 'ws:')}/client/events`, { headers: { cookie, origin: f.origin, 'tailscale-user-login': LOGIN } }))
-        ws.on('message', (raw) => { hello(raw as Buffer); client.send(String(raw)) })
-      }
-      client.onMessage((m) => { if (hub?.readyState === WebSocket.OPEN) hub.send(m) })
-      join()
-      cut = async () => { hub?.close(); hub = null; client.send(JSON.stringify({ t: 'CLOSED' })) }
-      rejoin = join
-    })
-  } else {
-    await p.routeWebSocket('**/client/events', async (client) => {
-      await gate
-      const server = client.connectToServer()
-      cut = async () => { await Promise.all([client.close({ code: 1000 }), server.close({ code: 1000 })]) }
-      server.onMessage((raw) => { hello(raw); client.send(raw) })
-    })
-    rejoin = () => resume()
-  }
+  const { away, back, hellos } = await hubGap(f, p, options.ios)
   await f.go(p, hash)
-  await waitFor(() => hellos > 0)
-  const hub = (url: URL) => url.origin === f.origin
-  const away = async () => {
-    gate = new Promise<void>((r) => (resume = r))
-    await p.route(hub, (r) => r.abort())
-    await cut()
-  }
-  const back = async () => {
-    const before = hellos
-    await p.unroute(hub)
-    rejoin()
-    await waitFor(() => hellos > before)
-  }
+  await waitFor(() => hellos() > 0)
   return { p, away, back }
 }
 
@@ -133,6 +95,9 @@ test.skipIf(!behaviour || !clip)('a video that failed to load while the hub was 
   await p.route('**/attachments/**', (r) => r.abort())
   const sent = await f.demo.website.send({ files: [new AttachmentBuilder(clip!, { name: 'gap.webm' })] })
   const video = p.locator(`#m-${sent.id} video`)
+  // Waiting recordings show only a poster. Ask for playback while the hub is away.
+  await expect.poll(() => video.getAttribute('src')).toBeTruthy()
+  await video.evaluate(el => (el as HTMLVideoElement).play().catch(() => {}))
   await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).error !== null).catch(() => false)).toBe(true)
   await away()
   await p.unroute('**/attachments/**')

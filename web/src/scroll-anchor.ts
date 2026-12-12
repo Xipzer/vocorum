@@ -5,9 +5,10 @@
 //   anything in the list changes (a row arrives, leaves or grows above them), the scroll moves by
 //   their shift, so they stay put on screen. With three of them, one that moved on its own (a
 //   thread that rose in its list) is outvoted by the two that moved with the page.
-// - The list never gets shorter while the reader is scrolled down: room is kept at its foot up to
-//   the tallest it was, so a row leaving near the end cannot pull the view up under them. The room
-//   is given back once they are at the top again, where nothing can move.
+// - A row leaving near the end cannot pull the view up under the reader: room is kept at the list's
+//   foot, but only as much as holds what is in view where it is, and only until the reader scrolls
+//   the list himself. Then it goes at once, so the list never ends past its last row again (it moves
+//   the rows the way he is scrolling them anyway).
 // Mutation and resize callbacks both run before the next paint, so a correction never shows.
 
 import { useEffect, useRef, type RefObject } from 'react'
@@ -17,8 +18,9 @@ export function anchorScroll(el: HTMLElement): () => void {
   el.style.overflowAnchor = 'none'
   const pad = parseFloat(getComputedStyle(el).paddingBottom) || 0
   let anchors: Array<{ row: Element; top: number }> = []
-  let tallest = 0
   let room = 0
+  // Where the list stood when the room was last given: a scroll from anywhere else is the reader's.
+  let heldAt = 0
   const keep = (next: number) => {
     if (next === room) return
     room = next
@@ -49,26 +51,27 @@ export function anchorScroll(el: HTMLElement): () => void {
     }
     walk(el)
     if (!anchors.length && spanning) anchors = [spanning]
-    if (el.scrollTop <= 0 && room) {
-      tallest = 0
-      keep(0)
-    }
+    if (room && Math.abs(el.scrollTop - heldAt) >= 1) keep(0)
   }
+  // The room that keeps a view scrolled to `top` where it is: what of it would lie past the list's end.
+  const needed = (top: number) => (top > 0 ? Math.max(0, Math.ceil(top + el.clientHeight - (el.scrollHeight - room))) : 0)
   const sizes = new ResizeObserver(() => changed())
   const watchChildren = () => {
     sizes.disconnect()
     for (const child of el.children) sizes.observe(child)
   }
   const changed = () => {
-    const natural = el.scrollHeight - room
+    // A list that got shorter may already have pulled the view up to its new end: the anchors'
+    // shift includes that, and the room is what lets the view go back.
     if (el.scrollTop > 0) {
-      tallest = Math.max(tallest, natural)
-      keep(Math.max(0, tallest - natural))
       const view = el.getBoundingClientRect().top
       const shifts = anchors.filter((a) => a.row.isConnected).map((a) => a.row.getBoundingClientRect().top - view - a.top).sort((a, b) => a - b)
       const shift = shifts.length ? shifts[Math.floor((shifts.length - 1) / 2)]! : 0
-      if (Math.abs(shift) >= 1) el.scrollTop += shift
-    } else tallest = natural
+      const top = el.scrollTop + (Math.abs(shift) >= 1 ? shift : 0)
+      keep(needed(top))
+      if (top !== el.scrollTop) el.scrollTop = top
+      heldAt = el.scrollTop
+    } else keep(0)
     remember()
   }
   const shape = new MutationObserver((records) => {

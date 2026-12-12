@@ -3,7 +3,7 @@
 // model; buttons are mirrored only when it is safe to answer from a summary.
 
 import { isMac } from './columns.ts'
-import { elapsedRun } from './run-clock.ts'
+import { Running } from './Running.tsx'
 import { Fragment, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { api, type SessionSummary } from './api.ts'
 import { Icon, type IconName } from './icons.tsx'
@@ -45,9 +45,8 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
   const machineName = useMachineName()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : session.state === 'busy' ? (session.lastStep ? `Last step: ${session.lastStep}` : 'Working') : undefined
+  const raw = session.state === 'waiting' ? session.ask?.text : session.state === 'failed' ? failureLine(session, session.error) : undefined
   const line = raw && names(raw)
-  const runAge = elapsedRun(session)
   const choose = async (customId: string, label: string) => {
     if (busy || !session.ask) return
     setBusy(true)
@@ -71,7 +70,7 @@ const Row = memo(function Row({ session, now, onOpen, names, onDismiss, arriving
           {names(session.title)}
           <span className="ov-where">{[session.project, session.machine && machineName(session.machine)].filter(Boolean).join(' · ')}</span>
         </span>
-        <span className="ov-age num">{session.state !== 'busy' ? age(session.since, now) : runAge !== null ? age(0, runAge) : ''}</span>
+        <span className="ov-age num">{age(session.since, now)}</span>
       </button>
       <button className="icon-button ov-dismiss" onClick={() => onDismiss(session)} aria-label="Dismiss" title="Dismiss">
         <Icon name="close" size={16} />
@@ -177,13 +176,17 @@ export function OverviewBody({ onOpen: openLatest }: { onOpen: (id: string) => v
         <Fragment key={group.state}>
           {group.items.length > 0 && (
             <div className={`ov-section ${group.state}`}>
-              <h3>
-                <Icon name={group.icon} size={16} className="ov-section-icon" />
-                {group.title} · <span className="num">{group.items.length}</span>
-              </h3>
-              {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
-                <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
-              ))}
+              {group.state === 'busy' ? (
+                <Running items={group.items} names={names} onOpen={onOpen} onDismiss={onDismiss} age={age} now={now} known={known.current} />
+              ) : <>
+                <h3>
+                  <Icon name={group.icon} size={16} className="ov-section-icon" />
+                  {group.title} · <span className="num">{group.items.length}</span>
+                </h3>
+                {(group.state === 'done' && !allDone ? group.items.slice(0, DONE_SHOWN) : group.items).map((session) => (
+                  <Row key={session.id} session={session} now={now} onOpen={onOpen} names={names} onDismiss={onDismiss} arriving={known.current !== null && !known.current.has(`${group.state}:${session.id}`)} />
+                ))}
+              </>}
               {group.state === 'done' && group.items.length > DONE_SHOWN && (
                 <button className="link-button ov-more" onClick={() => setAllDone(!allDone)}>
                   {allDone ? 'Show fewer' : `Show ${group.items.length - DONE_SHOWN} more`}

@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import type { TextChannel } from 'discord.js'
 import { behaviour, ready, stage, startFold, still, stills, type Fold, type Size } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 const DAY = 86_400_000
@@ -58,12 +59,7 @@ async function open(size: Size = 'desktop', { feature = true }: { feature?: bool
   const p = await f.page(size, { mentionsDensity: 'all' })
   const sent: Array<{ what: string; ids: string[] }> = []
   await p.route('**/client/services', (r) => r.fulfill({ json: { available: false, services: [] } }))
-  if (!feature)
-    await p.route('**/client/state', async (r) => {
-      const answer = await r.fetch()
-      const state = (await answer.json()) as { features?: string[] }
-      await r.fulfill({ response: answer, json: { ...state, features: (state.features ?? []).filter((x) => x !== 'mentions-dismiss') } })
-    })
+  if (!feature) await rewriteState(p, state => ({ ...state, features: state.features.filter(x => x !== 'mentions-dismiss') }))
   p.on('request', (r) => {
     const what = /\/client\/mentions\/(dismiss|restore)$/.exec(new URL(r.url()).pathname)?.[1]
     if (what) sent.push({ what, ids: (r.postDataJSON() as { message_ids: string[] }).message_ids })

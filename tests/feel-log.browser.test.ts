@@ -151,3 +151,50 @@ test.skipIf(!behaviour)('the owner sees the mark in Settings, each gesture with 
     }
   }
 }, 120_000)
+
+// The app's own moves (feature native-moves): the iPhone app times the keyboard and each touch on its
+// main thread and tells the page once each is done. They join the gestures of the seconds before a
+// mark with exactly the numbers the app sent, a detail that is not those numbers is not kept, and
+// Settings shows them beside the page's own.
+test.skipIf(!behaviour)("in the app: its own moves go with a felt-wrong mark with their numbers only, and show in Settings", async () => {
+  const before = batches().filter((b) => b.felt === 'wrong').length
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    await f.go(p, '')
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+    await p.evaluate(() => {
+      const move = (detail: unknown) => window.dispatchEvent(new CustomEvent('vocorum:native-move', { detail }))
+      move({ kind: 'keyboard', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60, text: 'hello' })
+      move({ kind: 'touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 })
+      move({ kind: 'touch', ms: 'long', frames: 3, late: 0, longestMs: 9, hz: 120 })
+      move({ kind: 'wobble', ms: 10, frames: 1, late: 0, longestMs: 9, hz: 60 })
+      window.dispatchEvent(new Event('vocorum:felt-wrong'))
+    })
+    await waitFor(() => batches().filter((b) => b.felt === 'wrong').length > before)
+    // The newest mark: the files are read device by device, not in the order they were written.
+    const mark = batches().filter((b) => b.felt === 'wrong').sort((a, b) => a.at - b.at).at(-1)!
+    const moves = mark.events.filter((e) => e.k.startsWith('native-'))
+    expect(moves.map(({ k, ms, frames, late, longestMs, hz }) => ({ k, ms, frames, late, longestMs, hz }))).toEqual([
+      { k: 'native-keyboard', ms: 480, frames: 26, late: 1, longestMs: 58, hz: 60 },
+      { k: 'native-touch', ms: 210, frames: 25, late: 0, longestMs: 9, hz: 120 },
+    ])
+    for (const e of moves) expect(Object.keys(e).sort(), e.k).toEqual(['frames', 'hz', 'k', 'late', 'longestMs', 'm', 'ms', 't', 'v'])
+    // Sent as they are done too, as the gestures are.
+    await sendNow(p)
+    await waitFor(() => batches().filter((b) => !b.felt).flatMap((b) => b.events).filter((e) => e.k.startsWith('native-')).length === 2)
+    expect(raw()).not.toContain('hello')
+  } finally {
+    await p.context().close()
+  }
+  const d = await f.page({ width: 1600, height: 1000 })
+  try {
+    await f.go(d, '')
+    await d.getByRole('button', { name: 'Settings', exact: true }).click()
+    await d.getByRole('button', { name: 'User settings' }).click()
+    await d.getByRole('dialog', { name: 'Settings' }).getByText('Privacy', { exact: true }).first().click()
+    const group = d.locator('.settings-group', { has: d.getByRole('heading', { name: 'Felt wrong' }) })
+    await expect.poll(() => group.locator('.settings-item-note').first().locator('> div').allInnerTexts()).toEqual(['native keyboard: 480 ms, 26 frames, 1 late, longest 58 ms at 60 Hz', 'native touch: 210 ms, 25 frames, 0 late, longest 9 ms at 120 Hz'])
+  } finally {
+    await d.context().close()
+  }
+}, 120_000)

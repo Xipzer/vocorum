@@ -210,7 +210,9 @@ test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Threa
   const client = await page.context().newCDPSession(page)
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
-  await page.waitForTimeout(700)
+  // Held until the sheet is up, not for a fixed time: under load the press timer can fire late,
+  // and a lift before it is a tap.
+  await page.getByRole('menuitem', { name: 'Forward' }).waitFor({ timeout: 5000 })
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   // The lifted finger's click is swallowed for a moment, as on a real phone.
   await page.waitForTimeout(450)

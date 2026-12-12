@@ -40,6 +40,10 @@ const SCHEMA = [
     thread TEXT NOT NULL,
     at INTEGER NOT NULL
   )`,
+  // Channels and categories made on the hub (settings.ts createChannel): only these can be test fixtures.
+  'CREATE TABLE IF NOT EXISTS hub_made (channel_id TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+  // Channels and threads the hub took from Discord (mirrored or imported): never a test fixture (fixtures.ts).
+  'CREATE TABLE IF NOT EXISTS mirrored_channels (channel_id TEXT PRIMARY KEY)',
   // A picture per machine (its bot's avatar, its Discord server icon); files in media/.
   `CREATE TABLE IF NOT EXISTS machine_icons (
     machine TEXT NOT NULL,

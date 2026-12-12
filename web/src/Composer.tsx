@@ -3,7 +3,7 @@
 // suggestions, a formatting bar over a selection, Ctrl/Cmd+B/I/U, an emoji button,
 // dropped files and a character count near the limit.
 
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { BOARD_CORRECT, correctedDraft, type BoardCorrection } from './board-document.ts'
 import { hold } from './busy.ts'
@@ -13,18 +13,17 @@ import { authorName, machineOf, shownAuthor, store, useStore } from './store.ts'
 import { peopleIn, rolesIn } from './scope.ts'
 import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
-import { Avatar } from './Avatar.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, loadFiles, recordVoice, saveFiles, voiceFile, voiceKey as voiceKeyOf, type VoiceDraft } from './voiceDraft.ts'
 import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, useVoiceNote } from './voice-outbox.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
-import { sheetMotion } from './motion.ts'
+import { popSheetMotion, sheetMotion } from './motion.ts'
 import { ImageEditor, editable } from './ImageEditor.tsx'
 import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
-import { api, type Attachment, type Command, type CommandOption, type InteractionResult, type Message } from './api.ts'
+import { api, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
@@ -36,11 +35,11 @@ import { deliveryFields, threadTakesDelivery, type Delivery } from './busy-contr
 import { PHONE, useDesktop, useMediaQuery } from './viewport.ts'
 import { AttachSheet, type AttachAction } from './AttachSheet.tsx'
 import { photoLibrary, THUMB, type Photo, type PhotoLibrary } from './photos.ts'
-import { useBoxRoom } from './box-room.ts'
 import { KEYBOARD_EVENT, keyboardHeight, keyboardLift, keyboardOverlay, keyboardShell, keyboardStandIn, keyboardStandInYield, keyboardTakes, keyboardUp, settleKeyboard, softKeyboardUp } from './keyboard.ts'
 import { useLayer } from './layers.ts'
 import { levelByte } from './waveform.ts'
 import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from './vocorum-commands.tsx'
+import { CommandPicker, noteUsed, pickerRows, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic } from './haptics.ts'
 import { listen, mark } from './perf.ts'
@@ -298,7 +297,7 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
     const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
     const dx = from.left + from.width / 2 - x, dy = from.top + from.height / 2 - y
     const scale = Math.min(from.width / rect.width, from.height / rect.height)
-    const timing = sheetMotion()
+    const timing = popSheetMotion()
     const animation = panel.animate([
       { transformOrigin: `${x - bounds.left}px ${y - bounds.top}px`, transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0.4 },
       { transformOrigin: `${x - bounds.left}px ${y - bounds.top}px`, transform: 'translate(0, 0) scale(1)', opacity: 1 },
@@ -458,287 +457,6 @@ const FORMATS: Array<{ key: string; label: string; wrap: [string, string]; glyph
   { key: 'p', label: 'Spoiler', wrap: ['||', '||'], glyph: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6A17 17 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg> },
 ]
 
-const VALUE_TYPES = new Set([3, 4, 5, 6, 7, 8, 9, 10, 11])
-// Users, channels, roles and mentionables are picked from the list; typing only filters it.
-const PICKED_TYPES = new Set([6, 7, 8, 9])
-type Choice = { name: string; value: string | number; hint?: string; glyph?: React.ReactNode }
-
-function SlashForm({
-  command,
-  channelId,
-  channels,
-  onCancel,
-  onResult,
-}: {
-  command: Command
-  channelId: string
-  channels: Array<{ id: string; name: string }>
-  onCancel: () => void
-  onResult: (result: InteractionResult, name: string) => void
-}) {
-  const subcommands = command.options.filter((o) => o.type === 1)
-  const [sub, setSub] = useState<string | null>(subcommands[0]?.name ?? null)
-  const options = (sub ? (subcommands.find((s) => s.name === sub)?.options ?? []) : command.options).filter((o) => VALUE_TYPES.has(o.type))
-  const [values, setValues] = useState<Record<string, string>>({})
-  const [labels, setLabels] = useState<Record<string, string>>({})
-  const [focused, setFocused] = useState<string | null>(null)
-  const [choices, setChoices] = useState<Array<{ name: string; value: string | number }>>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [uploading, setUploading] = useState<Record<string, boolean>>({})
-  const [choicePick, setChoicePick] = useState<number | null>(null)
-  const listId = useId()
-  const timer = useRef<number | undefined>(undefined)
-  const submitting = useRef(false)
-  const form = useRef<HTMLFormElement>(null)
-  const hub = useStore((d) => d.state)
-  const guildId = hub?.channels.find((c) => c.id === channelId)?.guild_id ?? hub?.threads.find((c) => c.id === channelId)?.guild_id ?? hub?.guild.id ?? ''
-
-  // An attachment option uploads the file as soon as it is picked; its value is the attachment id.
-  // Only the file picked last counts: an earlier upload that finishes later is ignored.
-  const picked = useRef<Record<string, File>>({})
-  const attach = async (option: CommandOption, file: File) => {
-    picked.current[option.name] = file
-    const latest = () => picked.current[option.name] === file
-    setUploading((u) => ({ ...u, [option.name]: true }))
-    setValues((v) => { const { [option.name]: _, ...rest } = v; return rest })
-    setLabels((l) => ({ ...l, [option.name]: file.name }))
-    setError(null)
-    try {
-      const attachment = await api.upload(file, file.name)
-      if (latest()) setValues((v) => ({ ...v, [option.name]: attachment.id }))
-    } catch (e) {
-      if (!latest()) return
-      setLabels((l) => { const { [option.name]: _, ...rest } = l; return rest })
-      setError(`Could not upload ${file.name}: ${e instanceof Error ? e.message : String(e)}`)
-    } finally {
-      if (latest()) setUploading((u) => ({ ...u, [option.name]: false }))
-    }
-  }
-
-  const typed = (option: CommandOption, raw: string) => (option.type === 4 ? Number.parseInt(raw, 10) : option.type === 10 ? Number(raw) : option.type === 5 ? raw === 'true' : raw)
-  const built = (focus?: string) => {
-    const list = options.filter((o) => values[o.name] !== undefined && (values[o.name] !== '' || o.name === focus)).map((o) => ({ name: o.name, type: o.type, value: typed(o, values[o.name]!), ...(o.name === focus && { focused: true }) }))
-    return sub ? [{ name: sub, type: 1, options: list }] : list
-  }
-
-  const lookup = (option: CommandOption, value: string) => {
-    window.clearTimeout(timer.current)
-    if (!option.autocomplete) return
-    timer.current = window.setTimeout(async () => {
-      const opts = built(option.name).map((o) => o) as Array<Record<string, unknown>>
-      const flat = sub ? ((opts[0]?.['options'] as Array<Record<string, unknown>>) ?? []) : opts
-      const withValue = flat.some((o) => o['name'] === option.name) ? flat : [...flat, { name: option.name, type: option.type, value }]
-      const payload = sub ? [{ name: sub, type: 1, options: withValue }] : withValue
-      const result = await api.autocomplete(channelId, command.name, payload, option.name).catch(() => ({ choices: [] }))
-      setChoices(result.choices)
-    }, 200)
-  }
-
-  useEffect(() => {
-    const first = options.find((o) => o.autocomplete)
-    if (first) lookup(first, '')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sub])
-
-  // Text typed into a picked option that was never chosen from the list counts as missing too.
-  const missing = options.filter((o) => !values[o.name] && (o.required || (PICKED_TYPES.has(o.type) && labels[o.name]?.trim())))
-  // A file still on its way up is not in the command yet: running now would drop it.
-  const sendingFile = Object.values(uploading).some(Boolean)
-  const run = async () => {
-    if (submitting.current || missing.length || sendingFile) return
-    submitting.current = true
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await api.command(channelId, command.name, built())
-      if (!result.acknowledged) {
-        setError(`The bot did not acknowledge /${command.name} within 3 seconds. Check the thread before trying again. Ref ${result.interactionId}.`)
-        return
-      }
-      onResult(result, command.name)
-      onCancel()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      submitting.current = false
-      setBusy(false)
-    }
-  }
-
-  // Choices for the focused option: static choices, true/false, channels, or the bot's autocomplete.
-  const focusedOption = options.find((o) => o.name === focused)
-  const typedText = focusedOption ? (labels[focusedOption.name] ?? values[focusedOption.name] ?? '').toLowerCase() : ''
-  const mentionText = typedText.replace(/^@/, '')
-  const members = hub?.members?.[guildId] ? new Set(hub.members[guildId]!.map((m) => m.user_id)) : null
-  const people = (): Choice[] =>
-    (hub?.users ?? [])
-      .filter((u) => (!members || members.has(u.id)) && ((u.global_name ?? '').toLowerCase().includes(mentionText) || u.username.toLowerCase().includes(mentionText)))
-      .slice(0, 10)
-      .map((u) => ({ name: `@${u.global_name ?? u.username}`, value: u.id, hint: u.username, glyph: '@' }))
-  const roles = (): Choice[] =>
-    (hub?.roles?.[guildId] ?? [])
-      .filter((r) => r.name.replace(/^@/, '').toLowerCase().includes(mentionText))
-      .map((r) => ({ name: r.name.startsWith('@') ? r.name : `@${r.name}`, value: r.id, hint: 'Role', glyph: '@' }))
-  const listed: Choice[] = !focusedOption
-    ? []
-    : focusedOption.choices?.length
-      ? focusedOption.choices.filter((c) => c.name.toLowerCase().includes(typedText))
-      : focusedOption.type === 5
-        ? [{ name: 'True', value: 'true' }, { name: 'False', value: 'false' }]
-        : focusedOption.type === 7
-          ? channels.filter((c) => c.name.toLowerCase().includes(typedText.replace(/^#/, ''))).map((c) => ({ name: `#${c.name}`, value: c.id }))
-          : focusedOption.type === 6
-            ? people()
-            : focusedOption.type === 8
-              ? roles()
-              : focusedOption.type === 9
-                ? [...people(), ...roles()]
-                : focusedOption.autocomplete
-                  ? choices
-                  : []
-  // The highlighted choice, as in the mention suggestions: the one the arrows moved to, else
-  // the one already chosen, else the first of a list that has to be picked from (a required
-  // option, or one being searched). Free text and autocomplete start with none, so Enter
-  // still runs the command with what was typed.
-  const chosen = focusedOption ? values[focusedOption.name] : undefined
-  const marked = choicePick ?? (chosen !== undefined ? listed.findIndex((c) => String(c.value) === chosen) : focusedOption && PICKED_TYPES.has(focusedOption.type) && (focusedOption.required || typedText) ? 0 : -1)
-  useEffect(() => setChoicePick(null), [focused, typedText])
-  const choose = (option: CommandOption, choice: Choice) => {
-    setValues({ ...values, [option.name]: String(choice.value) })
-    setLabels({ ...labels, [option.name]: choice.name })
-    // Move on to the next empty option, as Discord does.
-    const next = options.find((o) => o.name !== option.name && !values[o.name])
-    setFocused(next?.name ?? null)
-    if (next) setTimeout(() => form.current?.querySelector<HTMLInputElement>(`[data-option="${CSS.escape(next.name)}"]`)?.focus(), 0)
-  }
-
-  // The marked choice stays in view as the arrows move it, and when a field opens on the one it
-  // holds. Only the list scrolls for it, never the chat behind.
-  useEffect(() => {
-    const row = marked >= 0 ? document.getElementById(`${listId}-${marked}`) : null, list = row?.parentElement
-    if (!row || !list) return
-    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
-    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
-  }, [listId, marked, focused])
-  // A phone sizes the form and its choices from the room between the header and the keyboard (33-slash-commands.css).
-  const wrap = useRef<HTMLDivElement>(null)
-  useBoxRoom(wrap)
-
-  // Discord's command line: the command as a chip, then each option inline as
-  // "name: value", choices in a list above. Enter runs it; Backspace on an empty
-  // first field drops the command; Escape cancels. A phone stacks it: a field a row,
-  // then Send and Cancel with their words (33-slash-commands.css).
-  return (
-    <div className="slash-line-wrap" ref={wrap}>
-      {focusedOption && listed.length > 0 && (
-        <div key={focusedOption.name} className="palette" role="listbox" id={listId} aria-label={focusedOption.name}>
-          <div className="palette-head" role="presentation">{focusedOption.name}: {focusedOption.description}</div>
-          {listed.map((choice, index) => (
-            <button key={String(choice.value)} type="button" id={`${listId}-${index}`} role="option" aria-selected={index === marked} tabIndex={-1} className={`slash-item${index === marked ? ' on' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => choose(focusedOption, choice)}>
-              {choice.glyph && <span className="suggest-glyph">{choice.glyph}</span>}
-              <span className="slash-name">{choice.glyph ? choice.name.replace(/^@/, '') : choice.name}</span>
-              {choice.hint && <span className="muted">{choice.hint}</span>}
-            </button>
-          ))}
-        </div>
-      )}
-      <form className="slash-line" ref={form} aria-busy={busy} onSubmit={(e) => { e.preventDefault(); void run() }} onKeyDown={(e) => {
-        if (e.key === 'Enter' && (e.repeat || e.nativeEvent.isComposing)) e.preventDefault()
-        if (e.key === 'Escape' && !busy) { e.stopPropagation(); onCancel() }
-      }}>
-        <div className="slash-fields">
-        <span className="slash-chip">/{command.name}</span>
-        {subcommands.length > 0 &&
-          subcommands.map((s) => (
-            <button type="button" key={s.name} className={`slash-sub${s.name === sub ? ' on' : ''}`} onClick={() => setSub(s.name)}>
-              {s.name}
-            </button>
-          ))}
-        {options.map((option, i) => (
-          <label key={option.name} className={`slash-arg${focused === option.name ? ' focus' : ''}${values[option.name] ? ' set' : ''}`}>
-            <span className="slash-arg-name">
-              {option.name}
-              {option.required ? '' : '?'}:
-            </span>
-            {option.type === 11 ? (
-              <>
-                <input type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void attach(option, file) }} />
-                <button
-                  type="button"
-                  className="slash-file"
-                  data-option={option.name}
-                  autoFocus={i === 0}
-                  aria-label={labels[option.name] ? `${option.name}: ${labels[option.name]}` : `Upload a file for ${option.name}`}
-                  onFocus={() => setFocused(option.name)}
-                  onBlur={() => setTimeout(() => setFocused((f) => (f === option.name ? null : f)), 150)}
-                  onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLInputElement>('input[type=file]')?.click()}
-                  onKeyDown={(e) => { if (e.key === 'Backspace' && i === 0 && !values[option.name]) onCancel() }}
-                >
-                  <Icon name="file" size={16} />
-                  <span className={labels[option.name] ? '' : 'muted'}>{uploading[option.name] ? `Uploading ${labels[option.name]}…` : labels[option.name] ?? option.description}</span>
-                </button>
-              </>
-            ) : (
-            <input
-              data-option={option.name}
-              autoFocus={i === 0}
-              value={labels[option.name] ?? values[option.name] ?? ''}
-              placeholder={option.description}
-              inputMode={option.type === 4 || option.type === 10 ? 'decimal' : 'text'}
-              {...(focused === option.name && listed.length > 0 && { role: 'combobox', 'aria-expanded': true, 'aria-controls': listId, 'aria-activedescendant': listed[marked] ? `${listId}-${marked}` : undefined })}
-              size={Math.max(4, Math.min(28, (labels[option.name] ?? values[option.name] ?? option.description ?? '').length + 1))}
-              onFocus={() => {
-                setFocused(option.name)
-                lookup(option, values[option.name] ?? '')
-              }}
-              onBlur={() => setTimeout(() => setFocused((f) => (f === option.name ? null : f)), 150)}
-              onChange={(e) => {
-                setLabels({ ...labels, [option.name]: e.target.value })
-                if (PICKED_TYPES.has(option.type)) { const { [option.name]: _, ...rest } = values; setValues(rest) }
-                else setValues({ ...values, [option.name]: e.target.value })
-                lookup(option, e.target.value)
-              }}
-              onKeyDown={(e) => {
-                const open = focused === option.name && listed.length > 0
-                if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-                  e.preventDefault()
-                  setChoicePick(e.key === 'ArrowDown' ? (marked + 1) % listed.length : marked <= 0 ? listed.length - 1 : marked - 1)
-                  return
-                }
-                // Enter or Tab takes the highlighted choice; Enter also takes the only one left.
-                if (open && !e.shiftKey && !e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Tab')) {
-                  const choice = listed[marked] ?? (e.key === 'Enter' && listed.length === 1 ? listed[0] : undefined)
-                  if (choice && values[option.name] !== String(choice.value)) {
-                    e.preventDefault()
-                    if (!e.repeat) choose(option, choice)
-                    return
-                  }
-                }
-                if (e.key === 'Backspace' && i === 0 && !(labels[option.name] ?? values[option.name] ?? '')) onCancel()
-              }}
-            />
-            )}
-          </label>
-        ))}
-        </div>
-        <div className="slash-foot">
-        <span className={`slash-hint muted${busy || sendingFile || missing.length ? '' : ' keys'}`} role="status">{busy ? `Sending /${command.name}…` : sendingFile ? 'Uploading…' : missing.length ? `${missing.length} required` : 'Enter to run'}</span>
-        <button type="submit" autoFocus={!options.length} className="icon-button send" disabled={busy || sendingFile || missing.length > 0} aria-label="Run command" title="Run (Enter)">
-          <Icon name="send" />
-          <span className="slash-word">Send</span>
-        </button>
-        <button type="button" disabled={busy} className="icon-button" onClick={onCancel} aria-label="Cancel command" title="Cancel (Esc)">
-          <Icon name="close" size={18} />
-          <span className="slash-word">Cancel</span>
-        </button>
-        </div>
-      </form>
-      {error && <div className="error slash-error" role="alert">{error}</div>}
-    </div>
-  )
-}
-
 const clockSecs = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 // The live waveform, as Discord's: a dotted track that fills from the right with one
@@ -880,7 +598,7 @@ export function Composer({
   const [text, setText] = useState(() => readDraft(draftKey))
   const uploads = useDraftFiles(draftFiles, draftKey)
   useEffect(() => void draftFiles.restore(draftKey), [draftKey])
-  const [command, setCommand] = useState<Command | null>(null)
+  const [command, setCommand] = useState<Listed | null>(null)
   // A Vocorum command's card over the box (vocorum-commands.tsx).
   const [card, setCard] = useState<VocorumCommand | null>(null)
   const [cardArgs, setCardArgs] = useState('')
@@ -1092,7 +810,7 @@ export function Composer({
     setEditing(null)
     setCommand(null)
   }, [draftKey])
-  useEffect(() => writeDraft(draftKey, text), [draftKey, text])
+  useEffect(() => writeDraft(draftKey, command ? '' : text), [draftKey, text, command])
   // A send held back as a likely secret (outbox.ts; any other refusal stays in the chat, failed):
   // its words come back into the box, ahead of what is typed since.
   useEffect(() => outbox.onRefused(channelId, (content, error, cause, sent, files) => {
@@ -1229,15 +947,10 @@ export function Composer({
   const schedulesOn = useStore((d) => d.reminders !== null)
   const servicesOn = useStore((d) => Boolean(d.services?.length))
   const own = useMemo(() => [...vocorumCommandsFor(channelId, !target), ...(target?.commands ?? [])], [channelId, hub?.me.id, schedulesOn, servicesOn, target])
-  const matches = typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(commands, slashQuery)] : []
+  const matches = pickerRows(typeof slashQuery === 'string' && slashClosed !== text ? [...matchCommands(own, slashQuery), ...matchCommands(withSubcommands(commands), slashQuery)] : [], slashQuery)
   // The app a command is listed under: Vocorum, an edition's own, or the bot.
   const appOf = (c: Command) => (isVocorum(c) ? (c.app ?? 'Vocorum') : (app?.name ?? 'Bot'))
-  const grouped = new Set(matches.map((m) => (isVocorum(m) ? (m.app ?? 'Vocorum') : ''))).size > 1
   useEffect(() => setPick(0), [slashQuery])
-  const commandList = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    commandList.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
-  }, [pick, matches.length])
   // Who answers the commands: the agents' bot, named and pictured as its messages here are.
   const app = (() => {
     if (!hub) return null
@@ -1256,7 +969,7 @@ export function Composer({
     if (token?.trigger === ':') void serverEmoji(guildId).then(setServerList)
   }, [token?.trigger, guildId])
   const suggestions: Suggestion[] = (() => {
-    if (!token || caret.start !== caret.end || dismissed === token.start || !hub) return []
+    if (command || !token || caret.start !== caret.end || dismissed === token.start || !hub) return []
     // A target is no channel: nobody and nothing to mention, emoji only.
     if (target && token.trigger !== ':') return []
     const q = token.query
@@ -1316,6 +1029,8 @@ export function Composer({
     if (token.trigger === ':') rememberEmoji(s.key)
     replaceRange(token.start, caret.start, s.insert)
   }
+  // A picked bot command in the box: its header, its chips and its Send (SlashCommand.tsx).
+  const slash = useSlashCommand({ command, setCommand, text, caret: caret.end, replaceRange, textarea, channelId, channels, desktop, app, onResult, onError })
 
   // Wrap (or unwrap) the selection in a Discord marker; quote prefixes each line.
   const format = (f: (typeof FORMATS)[number]) => {
@@ -1365,14 +1080,27 @@ export function Composer({
   const chooseCommand = (c: Command, args = '') => {
     setText('')
     setPick(0)
-    if (!isVocorum(c)) return setCommand(c)
+    if (!isVocorum(c)) return slash.pick(c)
     setCommand(null)
+    noteUsed(c)
     setCardArgs(args)
     if (c.Card) setCard(c)
     else c.run?.({ channelId, close: () => setCard(null), args })
   }
 
-  const addFiles = (files: FileList | File[]) => { glideRow.current = true; draftFiles.add(draftKey, files) }
+  // Drops anywhere in the chat, pastes and the file picker share this intake.
+  // A picked command owns the whole selection, even when it can't use it.
+  const addFiles = (files: FileList | File[]) => {
+    if (!files.length) return
+    if (command) {
+      if (!command.options.some(o => o.type === 11)) store.notice('This command doesn’t take files.')
+      else if (files.length > 1) store.notice('No files added. Add one file at a time.')
+      else if (!slash.takeFile(files[0]!)) store.notice('File not added. Choose a file option in the command.')
+      return
+    }
+    glideRow.current = true
+    draftFiles.add(draftKey, files)
+  }
   const addRef = useRef(addFiles)
   addRef.current = addFiles
   // Files dragged anywhere over this chat, as Discord: the notice, and the drop comes here.
@@ -1454,7 +1182,7 @@ export function Composer({
       groups: [[
         { label: 'Upload a file', icon: 'file', run: () => fileInput.current?.click() },
         // Discord's, offered once there are words: the draft leaves the box and stands in it as message.txt.
-        ...(text.trim() ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+        ...(!command && text.trim() ? [{ label: 'Upload your message as a file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
         ...(canSchedule ? [{ label: 'Schedule message', icon: 'clock' as const, run: () => scheduleTyped(at), more: () => (text.trim() && !uploads.length ? scheduleSheet(at) : null) }] : []),
         ...(!recording && !retained && takesVoice ? [{ label: 'Record voice message', icon: 'mic' as const, run: startRecording }] : []),
       ]],
@@ -1481,7 +1209,8 @@ export function Composer({
   // What takes the keyboard's place under the box: the + sheet, or the emoji picker (Discord's
   // iPhone box has both; one stands in for the other in place, the keyboard key brings it back).
   const [adding, setAdding] = useState<{ height: number; phase: 'swap' | 'lift' | 'leaving' | 'yielding'; kind: 'attach' | 'emoji' } | null>(null)
-  const addingNow = !desktop && !command && !recording ? adding : null
+  const canOpenDrawer = !desktop && !command && !recording
+  const addingNow = canOpenDrawer ? adding : null
   const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const openAdding = (kind: 'attach' | 'emoji' = 'attach') => {
     const keyboard = keyboardUp()
@@ -1529,7 +1258,7 @@ export function Composer({
     const id = window.setTimeout(() => setAdding((a) => (a?.phase === 'yielding' ? { ...a, phase: 'leaving' } : a)), 700)
     return () => { watch.disconnect(); window.clearTimeout(id) }
   }, [adding?.phase])
-  useEffect(() => setAdding(null), [draftKey, phone])
+  useEffect(() => setAdding(null), [draftKey, phone, command])
   // Open, and not on its way out.
   const opened = Boolean(addingNow && addingNow.phase !== 'leaving' && addingNow.phase !== 'yielding')
   // One drawer, two contents: the other's button swaps them in place, as Discord's does.
@@ -1555,10 +1284,28 @@ export function Composer({
   // A photo ticked in the sheet's grid is in the draft by its id (draft.ts): the grid shows the
   // tick for as long as it is there, however it is removed, and it goes up when the message is sent.
   const picked = useMemo(() => new Set(uploads.flatMap((u) => (u.library ? [u.library.id] : []))), [uploads])
+  // The system picker may return after a command was picked and even cancelled.
+  // The same channel then has a new box, not the one that asked for the photos.
+  const photoTarget = useMemo(() => ({ draftKey, command }), [draftKey, command])
+  const currentTarget = useRef<typeof photoTarget | null>(null)
+  useLayoutEffect(() => {
+    currentTarget.current = photoTarget
+    return () => { currentTarget.current = null }
+  }, [photoTarget])
+  const addPhotos = (chosen: Photo[]) => {
+    if (!library || !chosen.length) return false
+    if (command || currentTarget.current !== photoTarget) {
+      store.notice('Photos not added. The message box changed. Choose them again.')
+      return false
+    }
+    glideRow.current = true
+    draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) })))
+    return true
+  }
   const togglePhoto = (photo: Photo) => {
     const have = uploads.find((u) => u.library?.id === photo.id)
     if (have) removeUpload(have)
-    else if (library) { glideRow.current = true; draftFiles.addLibrary(draftKey, photo, library.thumb(photo.id, THUMB)) }
+    else addPhotos([photo])
   }
   // Grid holds and draft taps share the same sheet and actions. Looking never
   // selects a photo. An edit on an unselected photo adds it by library id.
@@ -1570,9 +1317,7 @@ export function Composer({
     const video = kind === 'video' ? (item ? library?.video?.(item.id) : upload?.preview) : undefined
     const withFile = (apply: (u: Upload) => void) => () => {
       if (upload) return apply(upload)
-      if ('key' in source || !library) return
-      glideRow.current = true
-      draftFiles.addLibrary(draftKey, source, library.thumb(source.id, THUMB))
+      if ('key' in source || !addPhotos([source])) return
       const added = draftFiles.list(draftKey).find((u) => u.library?.id === source.id)
       if (added) apply(added)
     }
@@ -1597,7 +1342,7 @@ export function Composer({
   const addActions: AttachAction[] = [
     { key: 'files', label: 'Files', icon: 'file', run: () => fileInput.current?.click() },
     // Words in the box: they go as a file instead (Discord's Upload message as file, a computer's too).
-    ...(text.trim() ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
+    ...(!command && text.trim() ? [{ key: 'as-file', label: 'As file', icon: 'file' as const, run: () => { addFiles([new File([text], 'message.txt', { type: 'text/plain' })]); setText('') } }] : []),
     ...(canSchedule ? [{ key: 'schedule', label: 'Schedule', icon: 'clock' as const, run: () => { closeAdding(); scheduleTyped(below(attach.current!, 'start')) } }] : []),
     ...(!retained && takesVoice ? [{ key: 'voice', label: 'Voice', icon: 'mic' as const, run: () => { closeAdding(); startRecording() } }] : []),
   ]
@@ -1802,35 +1547,9 @@ export function Composer({
           </div>
         )}
         {guard && <SecretGuard key={guard.text} text={guard.text} spans={guard.spans} channelId={channelId} onSend={guard.resend} onCancel={() => setGuard(null)} />}
-        {command && <SlashForm command={command} channelId={channelId} channels={channels} onCancel={() => setCommand(null)} onResult={onResult} />}
+        {slash.header}
         {card && <CommandCard command={card} channelId={channelId} args={cardArgs} onClose={closeCard} />}
-        {matches.length > 0 && (
-          // Discord's list: a heading, then a row a command: the app's picture, the name over its
-          // description, and the app's name at the end.
-          <div className="palette commands" role="listbox" aria-label="Commands" ref={commandList}>
-            {/* One heading level: with both groups listed, each group's name is its heading and its
-                rows drop the app's name; with one, the list's heading and each row's app as before. */}
-            {!grouped && <div className="commands-head" role="presentation">{slashQuery ? `Commands matching /${slashQuery}` : 'Commands'}</div>}
-            {matches.map((c, index) => {
-              const ours = isVocorum(c)
-              // A group's name over its first row, when both groups have rows.
-              const group = grouped && (index === 0 || appOf(c) !== appOf(matches[index - 1]!))
-              return (
-                <Fragment key={c.id}>
-                  {group && <div className="commands-head commands-group" role="presentation">{appOf(c)}</div>}
-                  <button role="option" aria-selected={index === pick} className={`slash-item command${index === pick ? ' on' : ''}${ours ? ' vocorum' : ''}`} onMouseEnter={() => setPick(index)} onMouseDown={(e) => e.preventDefault()} onClick={() => chooseCommand(c)}>
-                    {ours ? <span className="command-glyph" aria-hidden="true"><Icon name={c.icon} size={18} /></span> : app && <Avatar id={app.id} name={app.name} size="panel" version={app.avatar} machine={app.machine} />}
-                    <span className="command-text">
-                      <span className="slash-name">/{c.name}</span>
-                      {c.description && <span className="command-description">{c.description}</span>}
-                    </span>
-                    {!grouped && (ours ? <span className="command-app">{appOf(c)}</span> : app && <span className="command-app">{app.name}</span>)}
-                  </button>
-                </Fragment>
-              )
-            })}
-          </div>
-        )}
+        {matches.length > 0 && <CommandPicker rows={matches} pick={pick} onPick={setPick} onChoose={chooseCommand} appOf={appOf} app={app} />}
         {suggestions.length > 0 && (
           <div className="palette suggest" role="listbox" aria-label={token?.trigger === '@' ? 'Members' : token?.trigger === '#' ? 'Channels' : 'Emoji'}>
             {suggestions.map((s, index) => (
@@ -1915,7 +1634,6 @@ export function Composer({
           )
         })()}
         {dropping && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
-        {!command && (
           <div
             className={`composer${dragging ? ' dropping' : ''}`}
             onDragOver={(e) => {
@@ -1938,7 +1656,7 @@ export function Composer({
             ) : (
               !desktop ? (
                 // The box keeps the keyboard until the sheet takes its place in the same frame.
-                <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
+                canOpenDrawer && <button ref={attach} onPointerDown={(e) => e.preventDefault()} className={`icon-button attach${openedAs === 'attach' ? ' on' : ''}`} onClick={() => toggleDrawer('attach')} aria-label="Add to message" aria-controls={openedAs === 'attach' ? attachId : undefined} aria-expanded={openedAs === 'attach'}>
                   <Icon name="attach" size={20} />
                 </button>
               ) : (
@@ -1951,6 +1669,7 @@ export function Composer({
                 if (e.target.files) addFiles(e.target.files)
                 e.target.value = ''
               }} />
+            {slash.backdrop}
             {recording ? (
               <div className="recording-label" aria-busy={rec.phase === 'starting'}>
                 <span className="rec-dot" style={rec.phase === 'starting' ? { visibility: 'hidden' } : undefined} />
@@ -1984,6 +1703,7 @@ export function Composer({
                   }
                 }}
                 onKeyDown={(e) => {
+                  if (slash.keyDown(e)) return
                   if (suggestions.length) {
                     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                       e.preventDefault()
@@ -2049,7 +1769,7 @@ export function Composer({
               phone && touchPhone ? (
               // A phone: Discord's iPhone box, the picker in the keyboard's place; while it is open
               // the button is the keyboard's, and brings the keyboard back in its place.
-              <button ref={emojiButton} className="icon-button emoji-button" onPointerDown={(e) => e.preventDefault()} onClick={() => toggleDrawer('emoji')} aria-label={openedAs === 'emoji' ? 'Keyboard' : 'Emoji'} aria-controls={openedAs === 'emoji' ? attachId : undefined} aria-expanded={openedAs === 'emoji'}>
+              canOpenDrawer && <button ref={emojiButton} className="icon-button emoji-button" onPointerDown={(e) => e.preventDefault()} onClick={() => toggleDrawer('emoji')} aria-label={openedAs === 'emoji' ? 'Keyboard' : 'Emoji'} aria-controls={openedAs === 'emoji' ? attachId : undefined} aria-expanded={openedAs === 'emoji'}>
                 <Icon name={openedAs === 'emoji' ? 'keyboard' : 'smile'} />
               </button>
               ) :
@@ -2063,6 +1783,7 @@ export function Composer({
                 <Icon name="smile" />
               </button>
             )}
+            {slash.send}
             {desk && choice && <InlineWays busy={busy} ready={ready || (recording && !rec.held)} mode={modeNow} choose={chooseWay} send={sendAs} />}
             {recording && desk && choice ? null : recording ? (
               // The same element as the mic under the finger, so the press carries on.
@@ -2127,11 +1848,10 @@ export function Composer({
             )}
             {sendHold.menu}
           </div>
-        )}
         {/* Always on the page, so a change of text is announced. The hints above are for the eye. */}
         <span className="rec-live" role="status">{heard}</span>
       </div>
-      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={(chosen) => { glideRow.current = true; if (library) draftFiles.addLibraries(draftKey, chosen.map((item) => ({ item, preview: library.thumb(item.id, THUMB) }))) }} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
+      {addingNow && <AttachSheet onPreview={previewFile} id={attachId} library={addingNow.kind === 'emoji' ? null : library} height={addingNow.height} phase={addingNow.phase} keyboard={Math.round(keyboardHeight() || 336)} actions={addActions} picked={picked} onToggle={togglePhoto} onPicked={addPhotos} onFiles={addFiles} onClose={() => closeAdding()} content={addingNow.kind === 'emoji' ? <EmojiDrawer guildId={guildId} onDelete={() => {
         // The key before the caret (a selection: the selection), a whole emoji at a time.
         const { start, end } = caret
         if (start !== end) return replaceRange(start, end, '')

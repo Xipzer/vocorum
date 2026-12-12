@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 const ids: Record<string, string> = {}
@@ -33,11 +34,7 @@ afterAll(async () => { if (f) await f.stop() })
 async function chat(size: 'desktop' | 'phone' = 'desktop', theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(size, theme === 'dark' ? { theme: 'dark' } : {})
   // A hub that makes previews (Build's side): its feature and switch, and the switch's answer.
-  await p.route('**/client/state', async (r) => {
-    const answer = await r.fetch()
-    const state = (await answer.json()) as { features?: string[] }
-    await r.fulfill({ response: answer, json: { ...state, features: [...(state.features ?? []), 'link-previews'], link_previews: true } })
-  })
+  await rewriteState(p, state => ({ ...state, features: [...state.features, 'link-previews'], link_previews: true }))
   await p.route('https://media.discordapp.net/**', (r) => r.fulfill({ contentType: 'image/png', body: PNG }))
   await p.route('**/client/link-previews', (r) => r.fulfill({ json: { on: (r.request().postDataJSON() as { on: boolean }).on } }))
   await f.go(p, `#/c/${f.demo.website.id}`)

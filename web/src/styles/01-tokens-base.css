@@ -47,6 +47,7 @@
   --fill-control-hover: rgb(255 255 255 / 0.1);
   --fill-control-press: rgb(255 255 255 / 0.16);
   --fill-menu-hover: rgb(255 255 255 / 0.065);
+  --menu-group-hover: var(--fill-menu-hover);
   /* A hovered message row: Discord's band is 1.20:1 against its chat; 8% white gives 1.19:1 on ours. */
   --fill-row-hover: rgb(255 255 255 / 0.08);
   --disabled-opacity: 0.5;
@@ -340,21 +341,35 @@
      40% of the way in its first frame: the jump at the tap). */
   --nav: 180ms;
   --nav-ease: cubic-bezier(0.25, 0, 0.3, 1);
-  /* Phones: every bottom sheet and drawer (action sheets, the + and emoji drawers, the box riding
-     over them) comes and goes on one motion. Measured from Discord's iPhone + drawer (three films at
+  /* Phones: every drawer (the + and emoji drawers, the box riding over them) comes and goes on one
+     motion; a pop-up sheet has its own (--popsheet-*, below). Measured from Discord's iPhone + drawer (three films at
      60 and 120 fps, 5-6 Dec): 440 ms on this curve fits every frame within 1.1%, and it never passes
      its height. Script-driven moves read the same values (sheetMotion in motion.ts). */
   --sheet-move: 440ms;
+  /* The rule for motion that answers a tap: it moves in the first frame, decelerating, and its time
+     scales with the distance it moves. The sheet clock (440 ms) is for a sheet or drawer that crosses
+     the screen; a small panel of a few rows (the waiting list above the box) answers at once on
+     --panel-in / --panel-out with --ease-out, never on this clock and never on a curve slow out of
+     its start (it was: Xipz found the waiting panel "stupidly slow", 12 Dec). */
+  --panel-in: 240ms;
+  --panel-out: 200ms;
   /* Going, measured from Discord's + drawer closed by a tap (9 Dec, 120 fps): the same 440 ms on a
      curve that leaves faster (fits within 0.3%). */
   --sheet-out: 440ms;
   --sheet-out-ease: cubic-bezier(0.3, 0.8, 0.28, 1);
   --sheet-ease: cubic-bezier(0.3, 0.5, 0.1, 1);
-  /* A panel that grows out of what opened it and goes back into it (the waiting list above the box),
-     on the sheets' clock: as slow out of its start as into its end and even between, so it is its
-     own reverse, and its steps are under 5% of the way a frame (the sheet curve's are up to 12%: a
-     300pt panel moved 36pt a frame). */
-  --grow-ease: cubic-bezier(0.25, 0.1, 0.75, 0.9);
+  /* A phone's pop-up sheets (everything in .sheet-layer.phone: the long-press message sheet, action
+     sheets, the attach hold preview, an iPad's centred card) and the dim behind them come and go about
+     twice as fast as the drawers, as Discord's iPhone app does. Fitted to its films (12 Dec, item 92;
+     discord-ios/2026-12-06T1344Z-discord-gestures/motion/full-001.mov, clips 021-drawer-peek and
+     022-press-message; vocorum-parity/walk/GEST-sheet-timing/measure.md). Coming: 18/35/65/95% of the
+     way after 1/2/4/8 frames, 90% at 114 ms; it passes its place by 1.2% and settles back (Discord's
+     does, by 2%). Going: 11/26/56/93%, off the screen at 160 ms. Script-driven moves read them
+     through popSheetMotion (motion.ts). */
+  --popsheet-in: 360ms;
+  --popsheet-in-ease: cubic-bezier(0.3, 1.2, 0.35, 1);
+  --popsheet-out: 210ms;
+  --popsheet-out-ease: cubic-bezier(0.25, 0.3, 0.4, 1.1);
   /* Measured from Discord desktop at 60 fps: popups that animate do so briefly and decelerate. */
   --pop-ease: cubic-bezier(0, 0, 0.2, 1);
   --backdrop-in: 100ms;
@@ -615,4 +630,3 @@ a {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-

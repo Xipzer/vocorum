@@ -116,8 +116,12 @@ export const keyboardLeads = () => lead()
 /** The sheet's height while it is open, 0 when it closes (ignored while it waits for the keyboard). */
 export function keyboardStandIn(height: number, drawer?: Element) {
   const chat = drawer?.closest('.chat') ?? null
-  if (!keyboardOverlay() || (!height && (yielding || (chat && chat !== standFor))) || (height === stand && chat === standFor)) return
+  if (!keyboardOverlay()) return
+  // A sheet open again before the keyboard it was yielding to came keeps its place: the yield is
+  // called off even when its height is the one already stood in for. Left waiting, the keyboard's
+  // arrival took the stand-in away, and the box went down with that keyboard as it went.
   if (height > 0) { window.clearTimeout(yielding); yielding = 0 }
+  if ((!height && (yielding || (chat && chat !== standFor))) || (height === stand && chat === standFor)) return
   standFor = height ? chat : null
   stand = height
   follow()

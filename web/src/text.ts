@@ -182,16 +182,19 @@ export const pageStep = (el: HTMLElement) => el.clientHeight * 0.875
 export function leave(el: HTMLElement | null, done: () => void, ms = 100, phones = false) {
   if (!el || motion() === 'auto' || (!phones && !window.matchMedia('(min-width: 768px)').matches)) return done()
   if (el.dataset['leaving'] !== undefined) return
-  const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a) ?? []
+  // The stylesheet's animations and transitions: a dialog's exit is an animation, a phone's sheet
+  // slides down by a transition.
+  const running = (): Animation[] => el.getAnimations?.({ subtree: true }).filter((a) => 'animationName' in a || 'transitionProperty' in a) ?? []
   const before = new Set(running())
   // On its way out it is already gone for clicks, keys and assistive tech.
   el.dataset['leaving'] = ''
   el.inert = true
   el.setAttribute('aria-hidden', 'true')
   // The exit is over when the animations it started are. They run on the page's frames, which
-  // come late on a busy device: `ms` from the click would cut them short. The timer is for a
-  // layer with no exit animation, and for a page that draws no frames (a hidden tab), where
-  // they never end.
+  // come late on a busy device: `ms` from the click would cut them short (a phone's sheet, whose
+  // slide iOS starts once the busy page hands it over, was taken away 85% of the way down). The
+  // timer is for a layer with no exit animation, and for a page that draws no frames (a hidden
+  // tab), where they never end.
   const started = running().filter((a) => !before.has(a))
   let over = false
   const end = () => {

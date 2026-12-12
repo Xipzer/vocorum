@@ -101,6 +101,8 @@ html[data-motion='reduce'] {
   --tick-in: 0ms;
   --sheet-move: 0ms;
   --sheet-out: 0ms;
+  --popsheet-in: 0ms;
+  --popsheet-out: 0ms;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,

@@ -1,7 +1,8 @@
 // Slash command options of type user and attachment, filled in the browser, reach the bot
 // as Discord sends them: snowflake values with the objects in data.resolved. A channel
 // option offers only channels the person can see. A file still uploading holds the command
-// back, and the list of people is worked with the keyboard alone.
+// back, and the list of people is worked with the keyboard alone. The options are typed in the
+// box after the command (SlashCommand.tsx); a computer runs it with Enter.
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -48,17 +49,22 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a user 
     await box.fill('/share')
     await p.locator('.slash-item', { hasText: 'share' }).first().waitFor()
     await box.press('Enter')
-    const run = p.getByRole('button', { name: 'Run command' })
-    await expect.poll(() => run.isDisabled()).toBe(true)
-    await p.locator('.slash-arg input[data-option="who"]').fill((me.global_name ?? me.username).slice(0, 3))
+    // The first required option is in the box with the caret in it.
+    await expect.poll(() => box.inputValue()).toBe('/share who: ')
+    await p.keyboard.type((me.global_name ?? me.username).slice(0, 3))
     if (shots) await p.screenshot({ path: path.join(shots, 'slash-user-picker.png') })
-    await p.locator('.palette .slash-item', { hasText: me.username }).first().click()
-    expect(await run.isDisabled()).toBe(true)
-    await p.locator('.slash-arg input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello from the browser') })
-    await p.getByRole('button', { name: 'file: notes.txt' }).waitFor()
-    await expect.poll(() => run.isDisabled()).toBe(false)
+    await p.locator('.slash-choices .slash-item', { hasText: me.username }).first().click()
+    // The file is still wanting: Enter says so and sends nothing.
+    const posted: string[] = []
+    p.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands') posted.push(r.postDataJSON().name) })
+    await box.press('Enter')
+    await expect.poll(() => p.locator('.slash-head-line').innerText()).toBe('This option is required. Specify a value.')
+    expect(posted).toEqual([])
+    await p.locator('.slash-command input[type=file][data-option="file"]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello from the browser') })
+    await expect.poll(() => box.inputValue()).toMatch(/ file: notes\.txt$/)
+    await expect.poll(() => p.locator('.slash-head-line').innerText()).not.toMatch(/^Uploading|required/)
     if (shots) await p.screenshot({ path: path.join(shots, 'slash-filled.png') })
-    await run.click()
+    await box.press('Enter')
     await p.getByText('shared notes.txt').waitFor()
 
     expect(got).toEqual({ user: t.config.ownerUserId, member: true, name: 'notes.txt', body: 'hello from the browser' })
@@ -99,7 +105,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a chann
       await box.fill('/goto')
       await p.locator('.slash-item', { hasText: 'goto' }).first().waitFor()
       await box.press('Enter')
-      await p.locator('.slash-arg input[data-option="where"]').fill('#')
+      await expect.poll(() => box.inputValue()).toBe('/goto where: ')
+      await p.keyboard.type('#')
       await p.locator('.palette .slash-item', { hasText: '#general' }).first().waitFor()
       if (shots) await p.screenshot({ path: path.join(shots, `slash-channel-picker-${login.split('@')[0]}.png`) })
       const names = await p.locator('.palette .slash-item').allTextContents()
@@ -136,7 +143,7 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const p = await c.newPage(); p.setDefaultTimeout(8000); await visit(p, `${owner.origin}/#/c/${general.id}`)
-    const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' }), hint = p.locator('.slash-hint')
+    const box = p.getByPlaceholder('Message #general'), hint = p.locator('.slash-head-line')
     // Every command the page asks the hub to run.
     const ran: string[] = []
     p.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/client/commands') ran.push(r.postDataJSON().name) })
@@ -152,22 +159,20 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     const held = new Promise<void>((done) => { arrive = done })
     await p.route('**/client/uploads', async (route) => { await held; await route.continue() })
     await open('send')
-    const note = p.locator('.slash-arg input[data-option="note"]')
-    await note.fill('hello')
-    await expect.poll(() => hint.textContent()).toBe('Enter to run')
-    await p.locator('.slash-arg input[type=file]').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x'.repeat(2000)) })
-    await p.getByText('Uploading big.txt…').waitFor()
-    expect(await run.isDisabled()).toBe(true)
-    expect(await hint.textContent()).toBe('Uploading…')
-    // Enter does not run it without the file either.
-    await note.press('Enter')
-    expect(await p.locator('.slash-line').getAttribute('aria-busy')).toBe('false')
-    arrive()
-    await p.getByRole('button', { name: 'file: big.txt' }).waitFor()
-    await expect.poll(() => run.isDisabled()).toBe(false)
-    expect(await hint.textContent()).toBe('Enter to run')
+    await expect.poll(() => box.inputValue()).toBe('/send note: ')
+    await p.keyboard.type('hello')
+    await expect.poll(() => hint.textContent()).toBe('the note')
+    await p.locator('.slash-command input[type=file][data-option="file"]').setInputFiles({ name: 'big.txt', mimeType: 'text/plain', buffer: Buffer.from('x'.repeat(2000)) })
+    await expect.poll(() => hint.textContent()).toBe('Uploading big.txt…')
+    expect(await box.inputValue()).toBe('/send note: hello file: big.txt')
+    // Enter does not run it without the file.
+    await box.press('Enter')
+    await p.waitForTimeout(300)
     expect(ran).toEqual([])
-    await note.press('Enter')
+    arrive()
+    await expect.poll(() => hint.textContent()).toBe('a file')
+    expect(ran).toEqual([])
+    await box.press('Enter')
     await p.getByText('ok send').waitFor()
     expect(ran).toEqual(['send'])
     expect(got).toEqual([{ name: 'send', file: 'big.txt' }])
@@ -175,8 +180,9 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
 
     // The people list: arrows move the highlight, Enter takes it. No mouse.
     await open('poke')
-    const who = p.locator('.slash-arg input[data-option="who"]')
-    await who.fill('sam')
+    const who = box
+    await expect.poll(() => box.inputValue()).toBe('/poke who: ')
+    await p.keyboard.type('sam')
     const list = p.getByRole('listbox', { name: 'who' }), marked = () => list.getByRole('option', { selected: true }).locator('.slash-name').textContent()
     await expect.poll(() => list.getByRole('option').locator('.slash-name').allTextContents()).toEqual(['sam', 'samantha'])
     expect(await marked()).toBe('sam')
@@ -187,10 +193,8 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('a file 
     await expect.poll(marked).toBe('sam')
     await who.press('ArrowUp')
     await expect.poll(marked).toBe('samantha')
-    expect(await run.isDisabled()).toBe(true)
     await who.press('Enter')
-    await expect.poll(() => who.inputValue()).toBe('@samantha')
-    await expect.poll(() => run.isDisabled()).toBe(false)
+    await expect.poll(() => who.inputValue()).toBe('/poke who: @samantha ')
     expect(ran).toEqual(['send'])
     await p.keyboard.press('Enter')
     await p.getByText('ok poke').waitFor()
@@ -222,12 +226,12 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
     const c = await browser.newContext({ viewport: { width: 1584, height: 991 }, extraHTTPHeaders: { 'tailscale-user-login': LOGIN }, serviceWorkers: 'block' })
     const k = owner.cookie!.indexOf('='); await c.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
     const p = await c.newPage(); await visit(p, `${owner.origin}/#/c/${general.id}`)
-    const box = p.getByPlaceholder('Message #general'), run = p.getByRole('button', { name: 'Run command' })
+    const box = p.getByPlaceholder('Message #general'), line = p.locator('.slash-head-line')
     const start = async (name: string) => {
       await box.fill(`/${name}`)
       await p.locator('.slash-item', { hasText: name }).first().waitFor()
       await box.press('Enter')
-      await run.waitFor()
+      await p.locator('.slash-head').waitFor()
     }
 
     // The first upload is held back until the second one has finished.
@@ -235,33 +239,32 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir, 'index.html')))('Run wai
     const first = new Promise<void>((resolve) => { release = resolve })
     await p.route('**/client/uploads', async (route) => { if (held++ === 0) await first; await route.continue() })
     await start('note')
-    const file = p.locator('.slash-arg input[type=file]')
+    const file = p.locator('.slash-command input[type=file][data-option="file"]')
     await file.setInputFiles({ name: 'first.txt', mimeType: 'text/plain', buffer: Buffer.from('one') })
-    await p.locator('.slash-file', { hasText: 'Uploading first.txt' }).waitFor()
-    expect(await run.isDisabled()).toBe(true)
+    await expect.poll(() => line.textContent()).toBe('Uploading first.txt…')
     await file.setInputFiles({ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('two') })
-    await p.locator('.slash-file', { hasText: /^second\.txt$/ }).waitFor()
+    await expect.poll(() => box.inputValue()).toBe('/note file: second.txt')
     const settled = p.waitForResponse((r) => r.url().endsWith('/client/uploads') && (r.request().headers()['x-filename'] === 'first.txt' || r.request().postDataBuffer()?.includes('first.txt') === true))
     release(); await settled
-    await expect.poll(() => run.isDisabled()).toBe(false)
-    await run.click()
+    await expect.poll(() => line.textContent()).not.toMatch(/^Uploading/)
+    await box.press('Enter')
     await p.getByText('note done').waitFor()
     expect(noted).toEqual(['second.txt'])
 
+    // Typed and never picked: Enter says so and sends nothing; emptied, it runs without it.
     await start('poke')
-    expect(await run.isDisabled()).toBe(false)
-    const who = p.locator('.slash-arg input[data-option="who"]')
-    await who.fill('nobody by this name')
-    await expect.poll(() => run.isDisabled()).toBe(true)
-    await who.press('Enter')
-    await who.fill('')
-    await expect.poll(() => run.isDisabled()).toBe(false)
-    await run.click()
+    await p.locator('.slash-pill', { hasText: 'who' }).click()
+    await p.keyboard.type('nobody by this name')
+    await box.press('Enter')
+    await expect.poll(() => line.textContent()).toBe('Pick one from the list.')
+    expect(poked).toEqual([])
+    await box.fill('/poke ')
+    await box.press('Enter')
     await p.getByText('poke done').waitFor()
     expect(poked).toEqual([null])
 
     await start('ping')
-    await p.locator('.slash-arg input[data-option="target"]').focus()
+    await p.locator('.slash-pill', { hasText: 'target' }).click()
     await p.locator('.palette .slash-item').nth(9).waitFor()
     expect(await p.locator('.palette .slash-item', { hasText: 'Role' }).count()).toBeGreaterThan(0)
   } finally { await browser.close(); await bot.destroy(); await t.cleanup() }

@@ -197,8 +197,10 @@
   margin: 6px 0 0;
 }
 .codeblock pre {
+  /* The card's inner gap, also read by a diff line that runs its colour to the card's edges. */
+  --code-pad: 7px;
   border-radius: 4px;
-  padding: 7px;
+  padding: var(--code-pad);
 }
 .codeblock pre code {
   font-size: 14px;

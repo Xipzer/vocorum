@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, still, stills, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 120_000)
@@ -88,10 +89,7 @@ test.skipIf(!behaviour)('channel and thread settings: Same as (with its value no
 
 test.skipIf(!behaviour)('someone who is not the hub’s owner sees none of it', async () => {
   const { p, dialog } = await serverSettings()
-  await p.route('**/client/state', async (r) => {
-    const answer = await r.fetch()
-    await r.fulfill({ response: answer, json: { ...(await answer.json()), hub_owner: false } })
-  })
+  await rewriteState(p, state => ({ ...state, hub_owner: false }))
   await p.reload()
   await f.go(p, `#/c/${f.demo.website.id}`)
   await p.locator('.side-title').click()

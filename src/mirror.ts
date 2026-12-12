@@ -13,6 +13,7 @@ import { generateSnowflake } from 'discord-digital-twin/src'
 import { compareSnowflakes } from 'discord-digital-twin/src/snowflake'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
+import { discordAliases, hubUserOfDiscord } from './config.ts'
 import { match, readBody, readJson } from './http.ts'
 import { isVoice, projectVoice, voiceSourceFile, type MirrorFile, type MirrorVoiceNote } from './mirror-voice.ts'
 import { componentFiles, isDiscordCdn, pointAtCopies, withComponentFiles } from './mirror-files.ts'
@@ -65,7 +66,7 @@ export class Mirror {
 
   // Discord ids of the owner map to the hub owner.
   private userId(discordId: string) {
-    return (this.hub.options.config.ownerDiscordIds ?? []).includes(discordId) ? this.hub.options.config.ownerUserId : discordId
+    return hubUserOfDiscord(this.hub.options.config, discordId)
   }
 
   private rewriteMentions(text: string) {
@@ -97,7 +98,7 @@ export class Mirror {
 
   // Discord user ids that stand for a hub user (the owner's Discord accounts).
   aliases(): Record<string, string> {
-    return Object.fromEntries((this.hub.options.config.ownerDiscordIds ?? []).map((id) => [id, this.hub.options.config.ownerUserId]))
+    return Object.fromEntries(discordAliases(this.hub.options.config).map((a) => [a.discordId, a.hubId]))
   }
 
   // Older imports kept the owner's Discord id in embeds and components: rewrite those once.
@@ -151,7 +152,14 @@ export class Mirror {
   async channel(machine: string | null, channel: DiscordChannel) {
     const copyOf = await this.copyOf(channel.id)
     if (copyOf) return { copy_of: copyOf }
-    return this.hub.twin.mirrorChannel(await this.checkedChannel(machine, channel))
+    const checked = await this.checkedChannel(machine, channel)
+    await this.fromDiscord([checked.id])
+    return this.hub.twin.mirrorChannel(checked)
+  }
+
+  // Kept so the hub knows them for Discord's (a test fixture is never one: fixtures.ts).
+  private async fromDiscord(ids: string[]) {
+    if (ids.length) await this.hub.store.db.execute({ sql: 'INSERT OR IGNORE INTO mirrored_channels (channel_id) SELECT value FROM json_each(?)', args: [JSON.stringify(ids)] })
   }
 
   // The hub thread a Discord thread is the copy of, if it is one.
@@ -567,6 +575,7 @@ export class Mirror {
         if (!channel.guild_id && channel.parent_id && checked.some((c) => c.id === channel.parent_id)) await this.hub.twin.mirrorChannels(checked.splice(0))
         checked.push(await this.checkedChannel(null, channel))
       }
+      await this.fromDiscord(channels.map((c) => c.id))
       await this.hub.twin.mirrorChannels(checked)
       return { channels: channels.length, copies }
     }

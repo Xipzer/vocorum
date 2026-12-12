@@ -258,6 +258,7 @@ export class ClientEvents {
       if (audience.takes && !connection.takes.has(audience.takes)) continue
       if (audience.lacks && connection.takes.has(audience.lacks)) continue
       if (!decisions.has(userId)) decisions.set(userId, (await this.allowed(userId, audience)) ? (audience.shape ? await audience.shape(userId) : data) : null)
+      if (audience.channelId && connection.channelId !== audience.channelId && (await this.hub.access.fixture(userId, audience.channelId))) continue
       const payload = decisions.get(userId)
       if (payload !== null && payload !== undefined) {
         const frame = this.hub.relativize(JSON.stringify({ t: event, d: payload }))
@@ -340,10 +341,18 @@ export class ClientEvents {
     // authorised author and reuse that version across their devices.
     let authorPayload: string | undefined
     const users = new Map<string, boolean>()
+    // A test fixture's events (fixtures.ts) reach only a window that has it open: no unread mark,
+    // count or new row anywhere else, and a rig in it still sees its messages come.
+    const where = REMOVALS.has(event) ? undefined : (event.startsWith('CHANNEL_') && event !== 'CHANNEL_PINS_UPDATE') || event.startsWith('THREAD_') ? data.id : data.channel_id
+    const fixtureFor = new Map<string, boolean>()
     let sent = 0
     for (const [socket, connection] of this.sockets) {
       if (event === 'TYPING_START' && connection.typing && !connection.typing.has(data.channel_id ?? '')) continue
       if (!users.has(connection.userId)) users.set(connection.userId, await this.visible(connection.userId, event, data, guildId))
+      if (where && users.get(connection.userId) && connection.channelId !== where) {
+        if (!fixtureFor.has(connection.userId)) fixtureFor.set(connection.userId, await this.hub.access.fixture(connection.userId, where))
+        if (fixtureFor.get(connection.userId)) continue
+      }
       if (users.get(connection.userId)) {
         let outgoing = payload
         if (event === 'MESSAGE_CREATE' && data.id && connection.userId === data.author?.id) {

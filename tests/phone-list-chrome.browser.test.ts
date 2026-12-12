@@ -211,10 +211,26 @@ test.skipIf(!behaviour)('a computer keeps the "+" on a category and a menu under
   expect([bar.left - side.left, side.right - bar.right, side.bottom - bar.bottom, bar.height]).toEqual([8, 8, 8, 56])
   expect(await style(p, '.user-panel', 'border-top-left-radius')).toEqual(['8px'])
   // While the page records how he uses the app (its root says so), a dot by his name says so; not otherwise.
-  expect(await p.locator('.recording-mark').isVisible()).toBe(false)
+  // Recording is on by default for him (src/telemetry.ts), so the dot is there; his switch turned off, it goes.
+  await expect.poll(() => p.locator('.recording-mark').isVisible()).toBe(true)
+  await f.hub.telemetry.set(false)
+  await expect.poll(() => p.locator('.recording-mark').isVisible()).toBe(false)
   await p.evaluate(() => { document.documentElement.dataset['recording'] = 'on' })
   expect(await p.locator('.recording-mark').isVisible()).toBe(true)
   expect(await p.getByRole('img', { name: 'Recording how you use the app' }).count()).toBe(1)
+  // Quiet, and not a status: a small hollow ring in the muted text colour, never the danger red, and
+  // unlike the status dot (filled) on his picture.
+  const look = await p.locator('.recording-mark').evaluate((el) => {
+    const c = getComputedStyle(el), probe = document.createElement('i')
+    probe.style.color = 'var(--text-muted)'; document.body.append(probe)
+    const muted = getComputedStyle(probe).color; probe.remove()
+    const r = el.getBoundingClientRect()
+    return { size: [r.width, r.height], ring: c.borderTopColor === muted, hollow: c.backgroundColor === 'rgba(0, 0, 0, 0)' }
+  })
+  expect(look).toEqual({ size: [6, 6], ring: true, hollow: true })
+  // Red only when recording has failed.
+  await p.evaluate(() => { document.documentElement.dataset['recording'] = 'failed' })
+  expect(await p.locator('.recording-mark').evaluate((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)')).toBe(true)
   await p.context().close()
 }, 60_000)
 

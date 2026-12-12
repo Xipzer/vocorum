@@ -35,6 +35,6 @@ test.skipIf(!chrome || !fs.existsSync(path.join(webDir,'index.html')))('the thre
     expect(await panel.getByText('Check the website.',{exact:false}).count()).toBe(0)
     await panel.locator('.mention-row').click(); await p.locator(`#m-${a.id}.highlight`).waitFor()
     await p.locator('.inbox-button').click(); const global=p.getByRole('complementary').filter({has:p.locator('.panel-title',{hasText:'Inbox'})})
-    await global.locator('.ov-line').getByText('Review the cover.',{exact:false}).waitFor(); await global.getByText('Check the website.',{exact:false}).waitFor()
+    await global.locator('.inbox-card .cm-text').filter({ hasText: 'Review the cover.' }).waitFor(); await global.getByText('Check the website.',{exact:false}).waitFor()
   } finally { await browser.close(); await demo.stop(); await t.cleanup() }
 },45_000)

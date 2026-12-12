@@ -56,7 +56,20 @@ const events = (): TelemetryEvent[] => raw().split('\n').filter(Boolean).flatMap
 // The page sends when it goes to the back; the test says so instead of waiting ten seconds.
 const sendNow = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event('pagehide')))
 
-test.skipIf(!ready)('nothing is recorded or marked until the owner turns it on', async () => {
+test.skipIf(!ready)('on a hub where he never chose, his page records from the start', async () => {
+  // On by default for him (src/telemetry.ts RECORDING_DEFAULT); his switch turns it off.
+  expect(hub.telemetry.enabled).toBe(true)
+  const p = await open('desktop', scene.plain)
+  try {
+    await waitFor(() => p.evaluate(() => document.documentElement.dataset['recording'] === 'on'))
+  } finally {
+    await p.context().close()
+  }
+  await hub.telemetry.erase()
+})
+
+test.skipIf(!ready)('nothing is recorded or marked while the owner has turned it off', async () => {
+  await hub.telemetry.set(false)
   const p = await open('desktop', scene.plain)
   try {
     await p.locator('.composer textarea').click()
@@ -184,6 +197,40 @@ test.skipIf(!ready)('turned off on the hub, an open page stops at once', async (
     await sendNow(p)
     await p.waitForTimeout(500)
     expect(raw().length).toBe(before)
+  } finally {
+    await p.context().close()
+  }
+}, 60_000)
+
+test.skipIf(!ready)('the mark turns to failed when the hub refuses batches twice in a row, back once one is kept; offline is not a failure', async () => {
+  await hub.telemetry.set(true)
+  const p = await open('desktop', scene.plain)
+  const mark = () => p.evaluate(() => document.documentElement.dataset['recording'] ?? null)
+  try {
+    await waitFor(async () => (await mark()) === 'on')
+    // Unreachable: the batches wait, nothing has failed.
+    await p.route('**/client/telemetry', (r) => (r.request().method() === 'POST' ? r.abort('internetdisconnected') : r.continue()))
+    for (let n = 0; n < 3; n++) {
+      await p.locator('.composer textarea').click()
+      await sendNow(p)
+      await p.waitForTimeout(300)
+    }
+    expect(await mark()).toBe('on')
+    await p.unroute('**/client/telemetry')
+    // Refused once: still on (a hub restarting); twice in a row: failed.
+    await p.route('**/client/telemetry', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"test"}' }) : r.continue()))
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await p.waitForTimeout(300)
+    expect(await mark()).toBe('on')
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await waitFor(async () => (await mark()) === 'failed')
+    // The next batch the hub keeps: on again, and what waited is kept.
+    await p.unroute('**/client/telemetry')
+    await p.locator('.composer textarea').click()
+    await sendNow(p)
+    await waitFor(async () => (await mark()) === 'on')
   } finally {
     await p.context().close()
   }

@@ -44,8 +44,9 @@ export function onReduceMotion(l: () => void) {
   return () => void listeners.delete(l)
 }
 
-// A phone's sheets and drawers (action sheets, the + and emoji drawers, the box riding over them)
-// come and go on one motion: --sheet-move, --sheet-out and --sheet-ease (styles/01-tokens-base.css).
+// A phone's drawers (the + and emoji drawers, the box riding over them) come and go on one motion:
+// --sheet-move, --sheet-out and --sheet-ease (styles/01-tokens-base.css); its pop-up sheets (action
+// sheets, the message sheet, the hold preview) on their own, about twice as fast: --popsheet-*.
 // Code that moves a sheet itself, or waits for one to finish, reads them here, so a sheet drawn by
 // a script and one drawn by the stylesheet keep the same clock.
 const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -59,6 +60,12 @@ export const sheetMotion = () => ({
   out: ms(token('--sheet-out'), 440),
   ease: token('--sheet-ease') || 'cubic-bezier(0.3, 0.5, 0.1, 1)',
   outEase: token('--sheet-out-ease') || 'cubic-bezier(0.3, 0.8, 0.28, 1)',
+})
+export const popSheetMotion = () => ({
+  move: ms(token('--popsheet-in'), 360),
+  out: ms(token('--popsheet-out'), 210),
+  ease: token('--popsheet-in-ease') || 'cubic-bezier(0.3, 1.2, 0.35, 1)',
+  outEase: token('--popsheet-out-ease') || 'cubic-bezier(0.25, 0.3, 0.4, 1.1)',
 })
 
 /** A motion the stylesheet gives `el` in two of its custom properties, a length and a curve, for a

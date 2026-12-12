@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
 import { behaviour, MODES, ready, startFold, still, stills, type AppMode, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 const VIEW = 1n << 10n
 let f: Fold
@@ -131,20 +132,26 @@ test.skipIf(!behaviour)('a channel open to everyone: the # alone, no "private" a
   expect(await start.locator('.start-who').count()).toBe(0)
   expect((await start.locator('.start-actions .button').allInnerTexts()).map((t) => t.trim())).toEqual(['Add members or roles', 'Edit Channel'])
   near((await box(p, '.channel-start .start-icon')).width, 68, 'disc')
-  // Someone who may only read here sees neither.
-  await p.route('**/client/state', async (r) => {
-    const answer = await r.fetch()
-    const body = await answer.json()
-    const only = (c: { id: string; permissions?: string }) => (c.id === f.demo.kimaki.id || c.id === launch ? { ...c, permissions: String(VIEW | (1n << 16n)) } : c)
-    await r.fulfill({ response: answer, json: { ...body, channels: body.channels.map(only) } })
-  })
-  await p.reload()
-  await open(p, launch)
-  expect(await start.locator('.start-actions .button').count()).toBe(0)
-  // A private channel still says so, and who can see it.
-  expect(await start.locator('p b').innerText()).toBe('private')
-  expect(await start.locator('.start-who-member').count()).toBe(2)
-  await p.context().close()
+  // Someone who may only read here sees neither. Verify the actual response
+  // used on reload as well as the controls on the public and private channels.
+  const permissions = String(VIEW | (1n << 16n))
+  await rewriteState(p, state => ({ ...state, channels: state.channels.map(c => c.id === f.demo.kimaki.id || c.id === launch ? { ...c, permissions } : c) }))
+  try {
+    const loaded = p.waitForResponse(r => r.url().endsWith('/client/state') && r.ok())
+    await p.reload()
+    const body = await (await loaded).json()
+    for (const id of [f.demo.kimaki.id, launch]) expect(body.channels).toContainEqual(expect.objectContaining({ id, permissions }))
+    await open(p, f.demo.kimaki.id)
+    expect(await start.locator('.start-actions .button').count()).toBe(0)
+    await open(p, launch)
+    expect(await start.locator('.start-actions .button').count()).toBe(0)
+    // A private channel still says so, and who can see it.
+    expect(await start.locator('p b').innerText()).toBe('private')
+    expect(await start.locator('.start-who-member').count()).toBe(2)
+  } finally {
+    await p.unrouteAll({ behavior: 'wait' })
+    await p.context().close()
+  }
 }, 90_000)
 
 test.skipIf(!behaviour)('who can see it stays on one line: as many as fit, then "+N" for the rest', async () => {
