@@ -132,12 +132,19 @@ export class Jobs {
     }
   }
 
-  private async save(entry: Open) {
-    const j = entry.job
-    await this.db.execute({
+  private async save(entry: Open, previous?: Job) {
+    const write = (j: Job, at: number | null, set: boolean) => ({
       sql: 'INSERT INTO jobs (thread_id, id, machine, json, ended, bot_at, stale_set) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, id) DO UPDATE SET machine = excluded.machine, json = excluded.json, ended = excluded.ended, bot_at = excluded.bot_at, stale_set = excluded.stale_set',
-      args: [j.thread_id, j.id, j.machine, JSON.stringify(j), ended(j.state) ? 1 : 0, entry.botAt, entry.set ? 1 : 0],
+      args: [j.thread_id, j.id, j.machine, JSON.stringify(j), ended(j.state) ? 1 : 0, at, set ? 1 : 0],
     })
+    const current = write(entry.job, entry.botAt, entry.set)
+    if (previous?.message_id && previous.message_id !== entry.job.message_id) {
+      // A compact outcome has no counts in its text. Keep the old message's
+      // result under a key outside the bot id alphabet, in the same transaction.
+      const history = { ...previous, id: `@${previous.message_id}` }
+      await this.db.batch([write(history, null, false), current], 'write')
+      this.tell(history)
+    } else await this.db.execute(current)
   }
 
   // A change of state goes at once; progress within the same state at most once a second, the
@@ -206,7 +213,7 @@ export class Jobs {
     await this.thread(machine, thread)
     if (match[2] === undefined) {
       if (req.method !== 'GET') throw new HttpError(404, 'Not found')
-      return { jobs: (await this.read(thread)).jobs.filter((j) => j.machine === machine) }
+      return { jobs: (await this.read(thread)).jobs.filter((j) => j.machine === machine && ID.test(j.id)) }
     }
     const id = decodeURIComponent(match[2])
     if (!ID.test(id)) bad('The job id is 1 to 64 of A-Z a-z 0-9 _ . : -')
@@ -251,26 +258,34 @@ export class Jobs {
 
     const now = Date.now()
     let entry = this.open.get(k)
+    let previous: Job | undefined
     if (entry && entry.job.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
     // Out of order: the newer state is already there.
     if (entry && at !== null && entry.botAt !== null && at < entry.botAt) return { job: entry.job, stale: true }
     if (!entry) {
-      const stored = (await this.read(thread)).jobs.find((j) => j.id === id)
+      // Finished jobs leave the open map. Their last measured time must still
+      // fence delayed progress and outcomes, even across a hub restart.
+      const row = (await this.db.execute({ sql: 'SELECT json, bot_at FROM jobs WHERE thread_id = ? AND id = ?', args: [thread, id] })).rows[0]
+      const stored = row ? JSON.parse(String(row['json'])) as Job : undefined
+      const measured = row?.['bot_at'] == null ? null : Number(row['bot_at'])
       if (stored && stored.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
+      if (stored && at !== null && measured !== null && at < measured) return { job: stored, stale: true }
       // A finished job told done or failed again: the same job. Told to run again: a new one
       // under the old name.
-      if (stored && ended(state)) {
+      const anotherCard = stored?.message_id && messageId && stored.message_id !== messageId
+      if (stored && ended(state) && !anotherCard) {
         const job: Job = { ...stored, state, label: label ?? stored.label, value: value === undefined ? stored.value : value, max: max === undefined ? stored.max : max, unit: unit === undefined ? stored.unit : unit, detail: detail === undefined ? stored.detail : detail, error: error === undefined ? stored.error : error, message_id: messageId === undefined ? stored.message_id : messageId, updated_at: now }
-        await this.save({ job, botAt: at, heard: now, set: false, gaps: [] })
+        await this.save({ job, botAt: at ?? measured, heard: now, set: false, gaps: [] })
         this.tell(job)
         return { job }
       }
       if (!label && !stored) bad('label is needed for a new job')
+      if (stored && ended(stored.state)) previous = stored
       const openHere = [...this.open.values()].filter((e) => e.job.thread_id === thread).length
       if (openHere >= MAX_OPEN_PER_THREAD) throw new HttpError(409, `This thread has ${MAX_OPEN_PER_THREAD} unfinished jobs: finish or delete one first`)
       entry = {
         job: { id, thread_id: thread, machine, label: (label ?? stored?.label)!, state: 'running', value: null, max: null, unit: null, detail: null, error: null, message_id: null, stale_after_s: DEFAULT_STALE_S, started_at: now, updated_at: now, ended_at: null },
-        botAt: null,
+        botAt: measured,
         heard: now,
         set: false,
         gaps: [],
@@ -298,7 +313,7 @@ export class Jobs {
     entry.botAt = at ?? entry.botAt
     entry.set ||= staleAfter !== undefined
     entry.heard = now
-    await this.save(entry)
+    await this.save(entry, previous)
     this.tell(entry.job)
     if (ended(state)) {
       this.open.delete(k)

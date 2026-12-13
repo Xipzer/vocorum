@@ -222,6 +222,51 @@ test('only the thread\'s machine writes its jobs; bad input is named; a late PUT
   expect(((await (await put(thread.id, 'a', { detail: null, value: null, at: 4000 })).json()) as { job: Job }).job).toMatchObject({ detail: null, value: null })
 })
 
+test('a completed card keeps its progress through late reports and a newer retry replaces it', async () => {
+  const { id } = await session('job retry')
+  const report = async (body: unknown) => (await put(id, 'checks', body)).json()
+  const card = { label: 'Checks', message_id: '123', value: 4, max: 4, unit: 'stages', detail: 'Six files' }
+  await report({ ...card, at: 10 })
+  await report({ state: 'done', at: 20 })
+  await report({ state: 'done' })
+  for (const state of ['running', 'failed']) {
+    expect(await report({ state, at: 15, value: 1, message_id: '456' })).toMatchObject({ stale: true, job: { ...card, state: 'done' } })
+  }
+  expect((await t.hub.jobs.read(id)).jobs).toMatchObject([{ ...card, state: 'done' }])
+  await report({ ...card, value: 2, at: 30 })
+  await report({ state: 'failed', error: 'A check failed', at: 40 })
+  expect(await report({ state: 'done', at: 20 })).toMatchObject({ stale: true })
+  expect((await t.hub.jobs.read(id)).jobs).toMatchObject([{ ...card, state: 'failed', value: 2, error: 'A check failed' }])
+})
+
+test('a reused job id on a different message leaves the previous card readable only in history', async () => {
+  const thread = await session('job history')
+  const first = await thread.send('First card')
+  const second = await thread.send('Second card')
+  const report = (body: unknown) => put(thread.id, 'run', body)
+  await report({ label: 'Checks', message_id: first.id, value: 4, max: 4, detail: 'Six files' })
+  await report({ state: 'done' })
+  await report({ label: 'Checks', message_id: second.id, value: 1, max: 3 })
+  const history = await jobs(thread.id)
+  expect(history).toMatchObject([
+    { id: 'run', message_id: second.id, state: 'running', value: 1, max: 3 },
+    { message_id: first.id, state: 'done', value: 4, max: 4, detail: 'Six files' },
+  ])
+  expect(history[1]!.id).not.toBe('run')
+  await waitFor(() => events(thread.id).some((e) => e.job?.id === history[1]!.id))
+  const bot = await (await hub(`/hub/jobs/${thread.id}`, 'GET')).json() as { jobs: Job[] }
+  expect(bot.jobs.map((j) => j.id)).toEqual(['run'])
+  await first.delete()
+  await waitFor(async () => (await jobs(thread.id)).length === 1)
+  expect((await jobs(thread.id))[0]?.message_id).toBe(second.id)
+  await report({ state: 'done' })
+  // A fast run may finish before the first progress update leaves the bot.
+  const third = await thread.send('Third card')
+  await report({ label: 'Fast', message_id: third.id, state: 'failed', error: 'No input' })
+  expect(await jobs(thread.id)).toHaveLength(2)
+  expect((await jobs(thread.id)).find((j) => j.id === 'run')).toMatchObject({ message_id: third.id, value: null, max: null })
+})
+
 test('a job goes with its delete, with its card\'s message and with its thread; a thread takes 50 unfinished jobs', async () => {
   const thread = await session('removal')
   const card = await thread.send('Copy: 1 of 2')

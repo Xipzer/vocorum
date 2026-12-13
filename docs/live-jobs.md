@@ -96,6 +96,9 @@ jobs after a restart.
 - After a hub restart the wait starts again: the bot could not reach the hub meanwhile.
 - `done` and `failed` end the job (`ended_at`). Saying so again changes nothing but the fields sent. A
   PUT with `running` under the same id starts a new job with that name.
+  A retry on the same message updates its card in place. When a new run uses a different
+  message, the earlier result stays with its original message. The app receives that result
+  under a read-only `@`-prefixed id. It is not a separate job for the bot to manage.
 
 ## Reading
 
