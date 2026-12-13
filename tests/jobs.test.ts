@@ -267,6 +267,136 @@ test('a reused job id on a different message leaves the previous card readable o
   expect((await jobs(thread.id)).find((j) => j.id === 'run')).toMatchObject({ message_id: third.id, value: null, max: null })
 })
 
+const firstRun = '00000000-0000-4000-8000-000000000001'
+const nextRun = '00000000-0000-4000-8000-000000000002'
+const requestStop = (id: string, run_id = firstRun, device = owner) => device.fetch(`/client/threads/${id}/jobs/task/cancel`, { method: 'POST', json: { run_id } })
+const pending = async (credential = token) => (await (await hub('/hub/jobs/cancellations', 'GET', undefined, credential)).json() as { jobs: Job[] }).jobs
+const opted = { label: 'Copy', run_id: firstRun, cancellable: true, value: 3, at: 10 }
+
+test('a committed cancellation wakes only the subscribed machine with the request id, once', async () => {
+  const { id } = await session('hooked copy')
+  const other = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })
+  const wakes: unknown[] = [], leaked: unknown[] = []
+  const receive = (packet: { t?: string; d?: unknown }) => {
+    if (packet.t === 'JOB_CANCEL_REQUESTED') wakes.push(packet.d)
+  }
+  bot.on('raw', receive)
+  other.on('raw', packet => { if (packet.t === 'JOB_CANCEL_REQUESTED') leaked.push(packet.d) })
+  const hello = (credential: string, features = ['jobs', 'job-cancel', 'job-cancel-hook']) => hub('/hub/hello', 'POST', { features }, credential)
+  try {
+    const ready = once(other, 'clientReady')
+    await other.login(peer)
+    await ready
+    await hello(peer)
+    expect(await (await hello(token)).json()).toMatchObject({ features: ['jobs', 'job-cancel', 'job-cancel-hook'] })
+    await put(id, 'task', opted)
+    expect((await requestStop(id, nextRun)).status).toBe(409)
+    const response = await requestStop(id)
+    const { job } = await response.json() as { job: Job }
+    await waitFor(() => wakes.length > 0)
+    const cancel_id = job.cancel!.id
+    const row = await t.hub.store.db.execute({ sql: 'SELECT json FROM jobs WHERE thread_id = ? AND id = ?', args: [id, 'task'] })
+    expect(JSON.parse(String(row.rows[0]!['json'])).cancel.id).toBe(cancel_id)
+    await requestStop(id)
+    expect(await pending(peer)).toEqual([])
+    expect(await pending()).toEqual([job])
+    await put(id, 'task', { run_id: firstRun, at: 20, state: 'done' })
+    await hello(token, ['jobs', 'job-cancel'])
+    await put(id, 'task', { ...opted, run_id: nextRun, at: 30 })
+    await requestStop(id, nextRun)
+    await hello(token)
+    expect(await pending()).toMatchObject([{ run_id: nextRun, cancel: { state: 'requested' } }])
+    expect(wakes).toEqual([{ cancel_id }])
+    expect(leaked).toEqual([])
+    await put(id, 'task', { run_id: nextRun, at: 40, state: 'done' })
+  } finally {
+    bot.off('raw', receive)
+    await other.destroy()
+  }
+})
+
+test('only the owner can ask a cooperating run to stop, and only that machine can confirm', async () => {
+  const { id } = await session('cooperative copy')
+  expect((await owner.json('/client/state')).features).toContain('job-cancel')
+  expect(await (await hub('/hub/hello', 'POST', { features: ['jobs', 'job-cancel'] })).json()).toMatchObject({ features: ['jobs', 'job-cancel'] })
+  expect((await put(id, 'task', { label: 'Copy', cancellable: true })).status).toBe(400)
+  await put(id, 'task', { label: 'Copy' })
+  expect((await requestStop(id)).status).toBe(409)
+  await put(id, 'task', { state: 'done' })
+  await put(id, 'task', opted)
+  const invite = await owner.json(`/client/guilds/${t.config.guildId}/invites`, { method: 'POST', json: { username: 'reader' } })
+  await t.hub.store.setProfile(invite.user.id, { tailscaleLogin: 'reader@example.test' })
+  await t.hub.reload()
+  const reader = new TestDevice(t.hub, { 'tailscale-user-login': 'reader@example.test' })
+  await reader.pair(invite.code)
+  expect((await requestStop(id, firstRun, reader)).status).toBe(403)
+  expect((await requestStop(id, nextRun)).status).toBe(409)
+  const waiting = hub('/hub/jobs/cancellations?wait=1', 'GET')
+  const other = await pairedDevice(t.hub, 'other-owner-device')
+  const both = await Promise.all([requestStop(id), requestStop(id, firstRun, other)])
+  const [one, two] = await Promise.all(both.map(r => r.json() as Promise<{ job: Job }>))
+  expect(one!.job).toMatchObject({ state: 'running', cancel: { state: 'requested', id: expect.any(String) } })
+  expect(two).toEqual(one)
+  expect(await (await waiting).json()).toEqual({ jobs: [one!.job] })
+  expect(await pending(peer)).toEqual([])
+  const recovered = new Jobs(t.hub)
+  try {
+    await recovered.start()
+    expect((await recovered.read(id)).jobs).toEqual([one!.job])
+    expect(await recovered.cancel(id, 'task', firstRun)).toEqual(one)
+  } finally { recovered.stop() }
+  const result = { run_id: firstRun, cancel_id: one!.job.cancel!.id, cancel_result: 'cancelled', state: 'failed', at: 20 }
+  expect((await put(id, 'task', result, peer)).status).toBe(403)
+  expect((await put(id, 'task', { ...result, cancel_id: nextRun })).status).toBe(409)
+  expect(await pending()).toEqual([one!.job])
+  for (let i = 0; i < 2; i++) expect((await put(id, 'task', result)).status).toBe(200)
+  expect(await pending()).toEqual([])
+  expect(await (await requestStop(id)).json()).toMatchObject({ job: { cancel: { state: 'cancelled', id: result.cancel_id } } })
+  await put(id, 'task', { ...opted, at: 25, state: 'done' })
+  expect(await jobs(id)).toMatchObject([{ state: 'failed', value: 3, cancel: { state: 'cancelled' } }])
+  await put(id, 'task', { ...opted, at: 30, run_id: nextRun })
+  expect((await hub(`/hub/jobs/${id}/task`, 'DELETE')).status).toBe(409)
+  expect((await requestStop(id)).status).toBe(409)
+  expect((await put(id, 'task', { ...result, at: 40 })).status).toBe(409)
+  expect(await jobs(id)).toMatchObject([{ run_id: nextRun, state: 'running' }])
+  await put(id, 'task', { run_id: nextRun, state: 'done', at: 50 })
+})
+
+test('a lost request response is recovered by the runner, and neither stale progress nor opt-out can erase it', async () => {
+  const { id } = await session('lost cancellation response')
+  await put(id, 'task', opted)
+  const lost = await requestStop(id)
+  await lost.body?.cancel()
+  const [job] = await pending()
+  expect(job?.cancel?.state).toBe('requested')
+  await waitFor(() => events(id).some(e => e.job?.cancel?.id === job!.cancel!.id))
+  expect((await put(id, 'task', { ...opted, cancellable: false, at: 11 })).status).toBe(409)
+  await put(id, 'task', { ...opted, at: 12, value: 5 })
+  await t.hub.jobs.sweep(Date.now() + 130_000)
+  expect(await pending()).toMatchObject([{ state: 'stalled', value: 5, cancel: job!.cancel }])
+  await put(id, 'task', { run_id: firstRun, at: 13, state: 'done' })
+  expect(await pending()).toEqual([])
+  expect((await requestStop(id)).status).toBe(409)
+})
+
+test('a refusal keeps progress live and a natural finish wins over a late cancellation', async () => {
+  const { id } = await session('stop refused')
+  await put(id, 'task', opted)
+  await requestStop(id)
+  const result = { run_id: firstRun, cancel_id: (await pending())[0]!.cancel!.id, cancel_result: 'failed', cancel_error: 'Not available', at: 12 }
+  await put(id, 'task', result)
+  expect(await jobs(id)).toMatchObject([{ state: 'running', cancel: { state: 'failed', error: 'Not available' } }])
+  expect(await pending()).toEqual([])
+  await put(id, 'task', { run_id: firstRun, at: 14, state: 'done' })
+  await put(id, 'task', { ...opted, run_id: nextRun, at: 16 })
+  await requestStop(id, nextRun)
+  const cancel_id = (await pending())[0]!.cancel!.id
+  await put(id, 'task', { run_id: nextRun, at: 18, state: 'done' })
+  await put(id, 'task', { run_id: nextRun, cancel_id, cancel_result: 'cancelled', at: 20, state: 'failed' })
+  expect(await jobs(id)).toMatchObject([{ state: 'done' }])
+  expect((await jobs(id))[0]?.cancel).toBeUndefined()
+})
+
 test('a job goes with its delete, with its card\'s message and with its thread; a thread takes 50 unfinished jobs', async () => {
   const thread = await session('removal')
   const card = await thread.send('Copy: 1 of 2')

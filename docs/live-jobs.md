@@ -100,6 +100,36 @@ jobs after a restart.
   message, the earlier result stays with its original message. The app receives that result
   under a read-only `@`-prefixed id. It is not a separate job for the bot to manage.
 
+## Cooperative cancellation
+
+The hub offers `job-cancel` to the owner and to bots that ask for it at hello. A script
+opts in only if it can stop its own work cooperatively. The reporting bot includes
+`cancellable: true`, a fresh `run_id` (a UUID, or 16 to 80 letters, digits, `_` or `-`)
+and `at` on the initial PUT. Keep the same `run_id` on every update and use an increasing
+`at` in milliseconds, including between runs. Use `X-Job-Run` with that id for DELETE.
+Progress-only jobs need no changes. Deleting a card never signals a runner.
+
+1. Only the hub owner with thread access can POST `{"run_id":"…"}` to
+   `/client/threads/{thread}/jobs/{id}/cancel`. A stale run or missing opt-in returns 409.
+   The returned `job` and `THREAD_JOB` carry `cancel: {id, state: "requested"}`. The job
+   remains live. Repeated requests from any owner device return the same request id.
+2. Advertise `job-cancel-hook` alongside `job-cancel` at hello. If accepted, read
+   `GET /hub/jobs/cancellations` after hello and on each `JOB_CANCEL_REQUESTED`
+   gateway event. The hub sends only `{cancel_id}` to the reporting machine after
+   saving the request. The event is a wake, never authority to stop anything. No
+   polling is needed. Repeat a read if another wake arrives while it is in flight.
+   With an older hub the reporting machine reads `GET /hub/jobs/cancellations?wait=1` for `{jobs: [...]}`.
+   Omit `wait` for an immediate read. A wait returns on a request or after eight seconds.
+   Poll only while registered runs exist. On reconnect check for pending requests again.
+   Match thread, job and run, and deduplicate by `cancel.id` across retries. Signal only
+   the registered cooperative handler. No command, process id or arbitrary target is accepted.
+3. Acknowledge on the same job PUT with `run_id`, `at` and `cancel_id` equal to `cancel.id`.
+   Only after the work stops, send `cancel_result: "cancelled"` and `state: "failed"`
+   (the terminal state for older clients). A refusal sends `cancel_result: "failed"`,
+   `cancel_error` and the actual running or stalled state. The app reads `cancel.state`
+   and `cancel.error`. If work finishes normally first, report its actual outcome instead.
+   Reading a request, losing a connection or reaching a timeout never confirms a stop.
+
 ## Reading
 
 An app knows the hub has these routes from `jobs` in `features` of `GET /client/state`.

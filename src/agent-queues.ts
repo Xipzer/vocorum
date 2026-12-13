@@ -21,7 +21,7 @@ import { JSON_LIMIT, readBody } from './http.ts'
 import type { Hub } from './hub.ts'
 import { botTokenKey } from './store.ts'
 import { maskSecrets } from './workspace-board.ts'
-import { JOBS_FEATURE } from './jobs.ts'
+import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LIVE_FEATURE } from './live-runs.ts'
@@ -57,6 +57,7 @@ export type QueueItem = { id: string; messageId?: string; from?: QueueFrom; text
 export type Sleep = { until: number; reason: string }
 type Row = { seq: number; items: QueueItem[]; total: number; sleep: Sleep | null; reportedAt: number; mergeAuto?: boolean }
 type Hello = { features: Set<string>; at: number; key: string }
+const JOB_CANCEL_HOOK = 'job-cancel-hook'
 // One thread's report, read from a bot.
 type Report = { seq: number; items: unknown[]; left: unknown[]; sleep: unknown; mergeAuto?: boolean }
 
@@ -152,6 +153,13 @@ export class AgentQueues {
   /** The bot of this machine said this feature in its hello on its current connection. */
   hasFeature(machine: string | null | undefined, feature: string) {
     return Boolean(machine && this.hellos.get(machine.toLowerCase())?.features.has(feature))
+  }
+
+  jobCancelRequested(machine: string, id: string) {
+    const hello = this.hellos.get(machine.toLowerCase())
+    if (!hello?.features.has(JOB_CANCEL_HOOK) || !hello.features.has(JOB_CANCEL_FEATURE)) return
+    if (this.hub.botTokens.get(hello.key)?.toLowerCase() !== machine.toLowerCase()) return
+    this.hub.twin.sendToGatewayToken(hello.key, 'JOB_CANCEL_REQUESTED', { cancel_id: id })
   }
 
   /** The bot of this machine understands queued and forked sends on its current connection. */
@@ -261,7 +269,7 @@ export class AgentQueues {
     const activityEpoch = features.includes(ACTIVITY_FEATURE) ? this.hub.sessions.activity.hello(machine) : undefined
     if (!activityEpoch) this.hub.sessions.activity.forget(machine, true)
     const mentionLinks = features.includes(MENTION_LINKS_FEATURE) ? await this.mentionLinks() : undefined
-    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, ...(mentionLinks && { mentionLinks }) }
+    return { features: [FEATURE, LIVE_FEATURE, JOBS_FEATURE, JOB_CANCEL_FEATURE, ...(features.includes(JOB_CANCEL_FEATURE) ? [JOB_CANCEL_HOOK] : []), TERMINAL_FEATURE, STATS_FEATURE, LOG_FEATURE, ACTIVITY_FEATURE, SEND_ONCE_FEATURE, DELIVERY_FEATURE, MENTION_LINKS_FEATURE].filter((f) => features.includes(f)), limits: { message: null }, activityEpoch, ...(mentionLinks && { mentionLinks }) }
   }
 
   // The owner's Discord ids, each with the hub user it stands for and that user's name now.

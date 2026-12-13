@@ -5,7 +5,7 @@
 // where their permissions allow. Human actions go through the twin's
 // simulate* methods as that person, so bots see exactly what Discord would send.
 
-import { JOBS_FEATURE } from './jobs.ts'
+import { JOB_CANCEL_FEATURE, JOBS_FEATURE } from './jobs.ts'
 import { LOG_FEATURE, STATS_FEATURE } from './machine-live.ts'
 import { TERMINAL_FEATURE } from './terminal.ts'
 import { LINK_PREVIEWS_FEATURE } from './link-previews.ts'
@@ -175,6 +175,11 @@ export class ClientApi {
       return send(200, this.hub.liveRuns.read(params['id']!))
     }
     // The thread's long jobs, running and finished (jobs.ts).
+    if (method === 'POST' && (params = match('/client/threads/:id/jobs/:job/cancel', pathname))) {
+      if (!this.hub.access.isHubOwner(v.userId)) throw new HttpError(403, 'Only the hub owner can cancel jobs')
+      await this.channel(v, params['id']!)
+      return send(200, await this.hub.jobs.cancel(params['id']!, params['job']!, (await readJson(req))['run_id']))
+    }
     if (method === 'GET' && (params = match('/client/threads/:id/jobs', pathname))) {
       await this.channel(v, params['id']!)
       return send(200, await this.hub.jobs.read(params['id']!))
@@ -572,7 +577,7 @@ export class ClientApi {
       hub_owner: this.hub.access.isHubOwner(v.userId),
       // What this hub can do that an older one cannot. delivery: a send may ask to queue or fork
       // (offered per thread: a session's sendChoice). telemetry: to the hub's owner alone, as its setting below.
-      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE] : [])],
+      features: [FEATURE, THREAD_NAMES_FEATURE, MESSAGE_NONCE_FEATURE, WORKSPACE_FEATURE, SITES_FEATURE, BRIEFING_FEATURE, RETRYING_FEATURE, PLAN_USAGE_FEATURE, MENTIONS_DISMISS_FEATURE, SEARCH_MEDIA_FEATURE, LINK_PREVIEWS_FEATURE, JOBS_FEATURE, STATS_FEATURE, LOG_FEATURE, TERMINAL_FEATURE, DELIVERY_STATE_FEATURE, ...(this.hub.access.isHubOwner(v.userId) ? [TELEMETRY_FEATURE, JOB_CANCEL_FEATURE] : [])],
       // Link previews made by the hub (link-previews.ts): on for the whole hub unless its owner turned them off.
       link_previews: this.hub.linkPreviews.enabled,
       // The owner's own devices record how he uses the app while this is on (telemetry.ts). Told to him alone.

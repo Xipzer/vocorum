@@ -6,6 +6,7 @@
 // dead machine cannot say so.
 
 import type http from 'node:http'
+import { randomUUID } from 'node:crypto'
 import { THREAD_TYPES } from './access.ts'
 import { HttpError } from './auth.ts'
 import { readBody, TEXT_LIMIT } from './http.ts'
@@ -13,6 +14,7 @@ import type { Hub } from './hub.ts'
 import { maskSecrets } from './workspace-board.ts'
 
 export const JOBS_FEATURE = 'jobs'
+export const JOB_CANCEL_FEATURE = 'job-cancel'
 export type JobState = 'running' | 'stalled' | 'done' | 'failed'
 export type Job = {
   id: string
@@ -30,6 +32,9 @@ export type Job = {
   started_at: number
   updated_at: number
   ended_at: number | null
+  run_id?: string
+  cancellable?: boolean
+  cancel?: { id: string; state: 'requested' | 'cancelled' | 'failed'; error?: string }
 }
 
 const SCHEMA = [
@@ -82,6 +87,19 @@ export class Jobs {
   private readonly pace = new Map<string, Pace>()
   private timer: NodeJS.Timeout | null = null
   private started = false
+  private writes = new Map<string, Promise<unknown>>()
+  private waiters = new Map<string, Set<() => void>>()
+
+  // Serialise mutations, including the read of a finished run. A second device
+  // or a terminal report must see the committed result of the first writer.
+  private async serial<T>(thread: string, work: () => Promise<T>) {
+    const previous = this.writes.get(thread) ?? Promise.resolve()
+    const next = previous.then(work, work)
+    this.writes.set(thread, next)
+    try { return await next } finally {
+      if (this.writes.get(thread) === next) this.writes.delete(thread)
+    }
+  }
 
   constructor(private readonly hub: Hub) {}
 
@@ -117,6 +135,7 @@ export class Jobs {
 
   stop() {
     this.started = false
+    for (const group of this.waiters.values()) for (const wake of group) wake()
     this.syncWatch()
     for (const p of this.pace.values()) if (p.timer) clearTimeout(p.timer)
     this.pace.clear()
@@ -124,11 +143,15 @@ export class Jobs {
 
   // now: a later time, for tests.
   async sweep(now = Date.now()) {
-    for (const entry of this.open.values()) {
+    for (const [k, entry] of this.open) {
       if (entry.job.state !== 'running' || now - entry.heard < staleMs(entry)) continue
-      entry.job = { ...entry.job, state: 'stalled' }
-      await this.save(entry)
-      this.tell(entry.job)
+      await this.serial(entry.job.thread_id, async () => {
+        if (this.open.get(k) !== entry) return
+        const stalled: Open = { ...entry, job: { ...entry.job, state: 'stalled' } }
+        await this.save(stalled)
+        this.open.set(k, stalled)
+        this.tell(stalled.job)
+      })
     }
   }
 
@@ -149,7 +172,7 @@ export class Jobs {
 
   // A change of state goes at once; progress within the same state at most once a second, the
   // newest last.
-  private tell(job: Job) {
+  private tell(job: Job, immediate = false) {
     const k = key(job.thread_id, job.id)
     const p = this.pace.get(k) ?? { sent: 0, state: job.state, timer: null }
     this.pace.set(k, p)
@@ -163,7 +186,7 @@ export class Jobs {
       if (ended(current.state)) this.pace.delete(k)
     }
     const wait = p.sent + EVENT_GAP_MS - Date.now()
-    if (job.state !== p.state || wait <= 0) return send()
+    if (immediate || job.state !== p.state || wait <= 0) return send()
     if (!p.timer) {
       p.timer = setTimeout(send, wait)
       p.timer.unref()
@@ -180,18 +203,20 @@ export class Jobs {
 
   // The thread is gone, or the message a card stood for.
   async removed(thread: string, messageId?: string) {
-    const { jobs } = await this.read(thread)
-    for (const job of jobs) if (!messageId || job.message_id === messageId) await this.drop(job, messageId !== undefined)
+    await this.serial(thread, async () => {
+      const { jobs } = await this.read(thread)
+      for (const job of jobs) if (!messageId || job.message_id === messageId) await this.drop(job, messageId !== undefined)
+    })
   }
 
   private async drop(job: Job, tell: boolean) {
     const k = key(job.thread_id, job.id)
+    await this.db.execute({ sql: 'DELETE FROM jobs WHERE thread_id = ? AND id = ?', args: [job.thread_id, job.id] })
     const p = this.pace.get(k)
     if (p?.timer) clearTimeout(p.timer)
     this.pace.delete(k)
     this.open.delete(k)
     this.syncWatch()
-    await this.db.execute({ sql: 'DELETE FROM jobs WHERE thread_id = ? AND id = ?', args: [job.thread_id, job.id] })
     if (tell) this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id })
   }
 
@@ -203,7 +228,55 @@ export class Jobs {
     if (owner && owner !== machine) throw new HttpError(403, "This thread is another machine's")
   }
 
+  async cancel(thread: string, id: string, run: unknown) {
+    return this.serial(thread, async () => {
+      const k = key(thread, id)
+      const entry = this.open.get(k)
+      if (!entry && ID.test(id)) {
+        const previous = (await this.read(thread)).jobs.find(j => j.id === id && j.run_id === run)
+        if (previous?.cancel?.state === 'cancelled') return { job: previous }
+      }
+      if (!entry || !entry.job.cancellable || !run || entry.job.run_id !== run) throw new HttpError(409, 'This run cannot be cancelled')
+      if (entry.job.cancel) return { job: entry.job }
+      const job: Job = { ...entry.job, updated_at: Date.now(), cancel: { id: randomUUID(), state: 'requested' } }
+      const next = { ...entry, job }
+      await this.save(next)
+      this.open.set(k, next)
+      // Only a wake. The authenticated pending read remains authoritative.
+      this.hub.queues.jobCancelRequested(job.machine, job.cancel!.id)
+      for (const wake of this.waiters.get(job.machine) ?? []) wake()
+      this.tell(job, true)
+      return { job }
+    })
+  }
+
+  // Reading does not consume a request. A lost response or hub restart must
+  // yield the same id until the reporting machine acknowledges the outcome.
+  private async cancellations(req: http.IncomingMessage, machine: string) {
+    const pending = () => [...this.open.values()].map(e => e.job).filter(j => j.machine === machine && j.cancel?.state === 'requested')
+    if (!pending().length && this.started && new URL(req.url!, 'http://localhost').searchParams.get('wait') === '1') {
+      const group = this.waiters.get(machine) ?? new Set<() => void>()
+      if (group.size >= 4) throw new HttpError(429, 'Too many waiting requests')
+      this.waiters.set(machine, group)
+      await new Promise<void>(resolve => {
+        const wake = () => {
+          clearTimeout(timer)
+          req.socket.off('close', wake)
+          group.delete(wake)
+          if (!group.size) this.waiters.delete(machine)
+          resolve()
+        }
+        const timer = setTimeout(wake, 8000)
+        group.add(wake)
+        req.socket.once('close', wake)
+      })
+    }
+    if (this.hub.botMachine(req.headers.authorization) !== machine) throw new HttpError(401, 'Bot token required')
+    return { jobs: pending() }
+  }
+
   async handleBot(req: http.IncomingMessage, pathname: string, machine: string): Promise<unknown> {
+    if (pathname === '/hub/jobs/cancellations' && req.method === 'GET') return this.cancellations(req, machine)
     if (pathname === '/hub/jobs' && req.method === 'GET') {
       return { jobs: [...this.open.values()].filter((e) => e.job.machine === machine).map((e) => e.job) }
     }
@@ -217,12 +290,14 @@ export class Jobs {
     }
     const id = decodeURIComponent(match[2])
     if (!ID.test(id)) bad('The job id is 1 to 64 of A-Z a-z 0-9 _ . : -')
-    const k = key(thread, id)
     if (req.method === 'DELETE') {
-      const job = (await this.read(thread)).jobs.find((j) => j.id === id)
-      if (job && job.machine !== machine) throw new HttpError(403, "This job is another machine's")
-      if (job) await this.drop(job, true)
-      return {}
+      return this.serial(thread, async () => {
+        const job = (await this.read(thread)).jobs.find((j) => j.id === id)
+        if (job && job.machine !== machine) throw new HttpError(403, "This job is another machine's")
+        if (job?.run_id && req.headers['x-job-run'] !== job.run_id) throw new HttpError(409, 'Wrong run')
+        if (job) await this.drop(job, true)
+        return {}
+      })
     }
     if (req.method !== 'PUT') throw new HttpError(404, 'Not found')
     let body: Record<string, unknown>
@@ -233,7 +308,11 @@ export class Jobs {
       throw new HttpError(400, 'Invalid JSON')
     }
     if (!body || typeof body !== 'object' || Array.isArray(body)) bad('body must be an object')
+    return this.serial(thread, () => this.report(thread, id, machine, body))
+  }
 
+  private async report(thread: string, id: string, machine: string, body: Record<string, unknown>) {
+    const k = key(thread, id)
     const state = body['state'] === undefined ? 'running' : STATES.has(body['state'] as JobState) ? (body['state'] as JobState) : bad('state is running, stalled, done or failed')
     const text = (name: string, max: number, min = 0) => {
       const v = body[name]
@@ -258,8 +337,23 @@ export class Jobs {
 
     const now = Date.now()
     let entry = this.open.get(k)
+    const run = body['run_id']
+    const capable = body['cancellable']
+    const result = body['cancel_result']
+    const request = body['cancel_id']
+    if (run !== undefined && (typeof run !== 'string' || !/^[a-zA-Z0-9_-]{16,80}$/.test(run) || at === null)) bad('A run needs a unique run_id and at')
+    if (capable !== undefined && (typeof capable !== 'boolean' || (capable && !run))) bad('Cancellation requires a run_id')
+    if (result !== undefined || request !== undefined) {
+      if (!run || typeof request !== 'string' || !((result === 'cancelled' && state === 'failed') || (result === 'failed' && !ended(state)))) bad('Invalid cancellation outcome')
+    }
     let previous: Job | undefined
     if (entry && entry.job.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
+    if (entry && entry.job.run_id !== run) throw new HttpError(409, 'Wrong run')
+    if (entry && result && entry.job.cancel?.id !== request) throw new HttpError(409, 'Unknown cancellation')
+    if (entry && result && entry.job.cancel?.state !== 'requested') {
+      if (entry.job.cancel?.state !== result) throw new HttpError(409, 'Cancellation already answered')
+      return { job: entry.job }
+    }
     // Out of order: the newer state is already there.
     if (entry && at !== null && entry.botAt !== null && at < entry.botAt) return { job: entry.job, stale: true }
     if (!entry) {
@@ -269,11 +363,18 @@ export class Jobs {
       const stored = row ? JSON.parse(String(row['json'])) as Job : undefined
       const measured = row?.['bot_at'] == null ? null : Number(row['bot_at'])
       if (stored && stored.machine !== machine) throw new HttpError(409, 'Another machine reports this job')
+      // Terminal results are final. A repeated acknowledgement is a read,
+      // never permission to reopen a run or apply it to its replacement.
+      if (stored?.run_id && stored.run_id === run) {
+        if (result && (stored.cancel?.id !== request || stored.cancel?.state !== result)) throw new HttpError(409, 'Run already finished')
+        return { job: stored }
+      }
+      if (result || (stored?.run_id && (!run || measured === null || at === null || at <= measured))) throw new HttpError(409, 'Wrong run')
       if (stored && at !== null && measured !== null && at < measured) return { job: stored, stale: true }
       // A finished job told done or failed again: the same job. Told to run again: a new one
       // under the old name.
       const anotherCard = stored?.message_id && messageId && stored.message_id !== messageId
-      if (stored && ended(state) && !anotherCard) {
+      if (stored && !run && ended(state) && !anotherCard) {
         const job: Job = { ...stored, state, label: label ?? stored.label, value: value === undefined ? stored.value : value, max: max === undefined ? stored.max : max, unit: unit === undefined ? stored.unit : unit, detail: detail === undefined ? stored.detail : detail, error: error === undefined ? stored.error : error, message_id: messageId === undefined ? stored.message_id : messageId, updated_at: now }
         await this.save({ job, botAt: at ?? measured, heard: now, set: false, gaps: [] })
         this.tell(job)
@@ -290,35 +391,37 @@ export class Jobs {
         set: false,
         gaps: [],
       }
-      this.open.set(k, entry)
-      this.syncWatch()
     } else {
-      entry.gaps = [...entry.gaps, now - entry.heard].slice(-PACE_GAPS)
+      entry = { ...entry, gaps: [...entry.gaps, now - entry.heard].slice(-PACE_GAPS) }
     }
     const before = entry.job
     entry.job = {
       ...before,
+      ...(typeof run === 'string' && { run_id: run, cancellable: !ended(state) && (capable ?? before.cancellable) === true }),
       state,
       label: label ?? before.label,
       value: value === undefined ? before.value : value,
       max: max === undefined ? before.max : max,
       unit: unit === undefined ? before.unit : unit,
       detail: detail === undefined ? before.detail : detail,
-      error: error === undefined ? before.error : error,
+      error: result === 'cancelled' ? 'Cancelled' : error === undefined ? before.error : error,
       message_id: messageId === undefined ? before.message_id : messageId,
       stale_after_s: staleAfter ?? before.stale_after_s,
       updated_at: now,
       ended_at: ended(state) ? now : null,
     }
+    if (before.cancel && result === 'cancelled') entry.job.cancel = { id: before.cancel.id, state: 'cancelled' }
+    else if (before.cancel && result === 'failed') entry.job.cancel = { id: before.cancel.id, state: 'failed', error: text('cancel_error', 500) || 'Cancellation failed' }
+    else if (ended(state)) delete entry.job.cancel
+    else if (before.cancel?.state === 'requested' && capable === false) throw new HttpError(409, 'Report a cancellation outcome first')
     entry.botAt = at ?? entry.botAt
     entry.set ||= staleAfter !== undefined
     entry.heard = now
     await this.save(entry, previous)
-    this.tell(entry.job)
-    if (ended(state)) {
-      this.open.delete(k)
-      this.syncWatch()
-    }
+    if (ended(state)) this.open.delete(k)
+    else this.open.set(k, entry)
+    this.syncWatch()
+    this.tell(entry.job, !!result || before.cancellable !== entry.job.cancellable)
     return { job: entry.job }
   }
 }
