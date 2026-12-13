@@ -130,7 +130,16 @@ is not kept and can be sent again.
 
 `briefingPlain` gives the Briefing as text (tiles, callouts, sections, what each item asks, the
 timeline), for Discord; a bot offers the asks there with its own selects and buttons and sends the
-same turn.
+same turn. Answered there, the item's machine tells the hub, so the page shows them as sent and offers
+no second Send; nothing goes to the agent again:
+
+```
+PUT /hub/workspace/{thread}/items/{item}/answers   (machine credential)
+{ "v": 2, "briefing": "briefing", "picks": {...}, "answers": [...], "text": "...", "user_id": "..." }
+```
+
+`v` is the newest version, the body is what the page's Send carries plus who answered. It is kept
+once per version: a repeat, or one while the page's Send is on its way, is 409.
 
 ## One model
 

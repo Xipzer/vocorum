@@ -118,7 +118,7 @@ test('what is refused: a secret in the text, a wrong type or id, another machine
   // A picture inlined as a data: URL, whose base64 holds a key shape by chance: it is not a secret.
   // Across the 4 MB pieces the file is read in, a run cut at a piece's edge is judged whole.
   const run = (n: number, mark = '') => 'iVBORw0+Kgo/'.repeat(Math.ceil(n / 12)).slice(0, n) + mark + 'Qk9+P/'.repeat(300)
-  const picture = `<img src="data:image/png;base64,${run(2000, 'AIzaSyA1234567890abcdefghijklmnopqrstuv')}">`
+  const picture = `<img src="data:image/png;base64,${run(2000, 'AIza' + 'x'.repeat(35))}">`
   expect((await put(thread.id, 'inline-picture', `<p>Chart</p>${picture}`, html)).status).toBe(200)
   const long = `<p>${'x'.repeat(4 * 1024 * 1024 - 1500)}</p><img src="data:image/png;base64,${run(5000, 'AKIAABCDEFGHIJKLMNOP')}">`
   expect((await put(thread.id, 'long-picture', long, html)).status).toBe(200)
@@ -202,6 +202,41 @@ test('a page asks its agent: the click goes to the machine of the item alone, wh
   } finally {
     bot.off('interactionCreate', onBot)
     await other.destroy()
+  }
+}, 60_000)
+
+test('a Briefing answered on the other chat: its machine marks it sent, once, and nothing reaches the agent', async () => {
+  const thread = await session('briefing elsewhere')
+  const json = { 'content-type': 'application/json', 'x-ws-kind': 'briefing' }
+  const spec = { title: 'Needs you', sections: [{ title: 'Needs you', items: [{ id: 'land', title: '1. OK to land?', choices: [{ label: 'Land it' }, { label: 'Not yet' }] }] }] }
+  expect((await put(thread.id, 'status', JSON.stringify(spec), json)).status).toBe(200)
+  const clicks: string[] = []
+  const onBot = (i: Interaction) => { if (i.isButton() && i.channelId === thread.id) clicks.push(i.customId) }
+  bot.on('interactionCreate', onBot)
+  const answers = [{ id: 'land', title: '1. OK to land?', state: 'answered', answer: 'Land it' }]
+  const body = (v: number, extra: Record<string, unknown> = {}) => JSON.stringify({ v, briefing: 'briefing', picks: { land: { choice: 'Land it' } }, answers, text: 'Answers to Needs you\n1. OK to land?: Land it', user_id: t.config.ownerUserId, ...extra })
+  const answer = (v: number, credential = token, extra: Record<string, unknown> = {}) =>
+    fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/items/status/answers`, { method: 'PUT', headers: { authorization: `Bot ${credential}`, 'content-type': 'application/json' }, body: body(v, extra) })
+  try {
+    // Another machine, an older version, an unknown person, a missing item: refused.
+    expect((await answer(1, peer)).status).toBe(404)
+    expect((await answer(0)).status).toBe(400)
+    expect((await answer(1, token, { user_id: '1' })).status).toBe(400)
+    expect((await fetch(`${t.hub.localUrl}/hub/workspace/${thread.id}/items/none/answers`, { method: 'PUT', headers: { authorization: `Bot ${token}`, 'content-type': 'application/json' }, body: body(1) })).status).toBe(404)
+    const first = await answer(1)
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ v: 1, briefing: 'briefing', answers, user_id: t.config.ownerUserId })
+    await waitFor(() => frames.some((f) => f.t === 'WORKSPACE_ITEM' && f.d['thread_id'] === thread.id && f.d['id'] === 'status'))
+    expect((await items(thread.id))[0]!).toMatchObject({ answers: [{ v: 1, briefing: 'briefing', answers }] })
+    // Once: a repeat, and then a Send from the page, are refused.
+    expect((await answer(1)).status).toBe(409)
+    const send = await owner.fetch(`/client/threads/${thread.id}/workspace/status/actions`, { method: 'POST', json: { v: 1, name: 'briefing', data: { briefing: 'briefing', picks: { land: { choice: 'Not yet' } }, answers, text: 'x' } } })
+    expect(send.status).toBe(409)
+    // Nothing was clicked to the agent: it already has the answers from the other chat.
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(clicks).toEqual([])
+  } finally {
+    bot.off('interactionCreate', onBot)
   }
 }, 60_000)
 
