@@ -106,6 +106,10 @@ An app knows the hub has these routes from `jobs` in `features` of `GET /client/
 - Gateway event `THREAD_JOB`, to the windows that can see the thread: `{"thread_id", "job"}` on every
   change, and `{"thread_id", "id", "deleted": true}` when a job is removed.
 
+The chat reads the job list once per thread and refreshes it after a reconnect. Each progress
+report updates the affected cards and the thread-wide job list. Other messages do not need to
+check the list. If a job moves to a different message, both the old and new cards update.
+
 ## Kept, and guards
 
 - Finished jobs stay with their thread. Deleting the thread removes its jobs; deleting the message a

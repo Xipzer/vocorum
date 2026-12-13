@@ -4,7 +4,7 @@
 // bot tells the hub, the hub tells every window that shows the thread. A hub without the feature
 // answers nothing and nothing is asked.
 
-import { useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { call } from './api.ts'
 import { store } from './store.ts'
 
@@ -36,11 +36,33 @@ const asked = new Set<string>()
 // learned as the reports arrive: the time its bar takes to reach the newer one.
 const gaps = new Map<string, number>()
 const gapKey = (j: Pick<Job, 'thread_id' | 'id'>) => `${j.thread_id}/${j.id}`
-const listeners = new Set<() => void>()
-const tell = () => {
-  for (const l of listeners) l()
+const cards = new Map<string, Map<string, Job>>()
+const listeners = new Map<string, Set<() => void>>()
+function useChanges(key: string) {
+  return useCallback((notify: () => void) => {
+    const group = listeners.get(key) ?? new Set<() => void>()
+    listeners.set(key, group)
+    group.add(notify)
+    return () => {
+      group.delete(notify)
+      if (!group.size) listeners.delete(key)
+    }
+  }, [key])
 }
-const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
+function tell(key: string) {
+  listeners.get(key)?.forEach((notify) => notify())
+}
+function replace(thread: string, jobs: Job[]) {
+  const before = cards.get(thread)
+  const next = new Map<string, Job>()
+  // Lists are newest first. If two jobs share a message, show the newest.
+  for (const job of jobs) if (job.message_id && !next.has(job.message_id)) next.set(job.message_id, job)
+  lists.set(thread, jobs)
+  cards.set(thread, next)
+  tell(thread)
+  for (const [id, job] of next) if (before?.get(id) !== job) tell(`${thread}:${id}`)
+  if (before) for (const id of before.keys()) if (!next.has(id)) tell(`${thread}:${id}`)
+}
 const has = () => store.data.state?.features?.includes(FEATURE) === true
 // Newest first, as the hub lists them: the unfinished ones by when they last moved.
 const order = (jobs: Job[]) => [...jobs].sort((a, b) => b.updated_at - a.updated_at)
@@ -50,8 +72,7 @@ function read(thread: string) {
   asked.add(thread)
   void call<{ jobs: Job[] }>(`/client/threads/${thread}/jobs`).then(
     ({ jobs }) => {
-      lists.set(thread, order(jobs))
-      tell()
+      replace(thread, order(jobs))
     },
     // Out of reach: what was read stays; the reconnect reads again.
     () => {},
@@ -65,29 +86,32 @@ if (typeof window !== 'undefined')
     const d = data as { thread_id: string; job?: Job; id?: string; deleted?: boolean }
     const now = lists.get(d.thread_id) ?? NONE
     if (d.deleted) {
-      lists.set(d.thread_id, now.filter((j) => j.id !== d.id))
+      replace(d.thread_id, now.filter((j) => j.id !== d.id))
       if (d.id) gaps.delete(gapKey({ thread_id: d.thread_id, id: d.id }))
     } else if (d.job) {
       const before = now.find((j) => j.id === d.job!.id)
       // A report moves updated_at; the hub calling the job stalled does not.
       if (before && d.job.updated_at > before.updated_at) gaps.set(gapKey(d.job), d.job.updated_at - before.updated_at)
-      lists.set(d.thread_id, order([d.job, ...now.filter((j) => j.id !== d.job!.id)]))
+      replace(d.thread_id, order([d.job, ...now.filter((j) => j.id !== d.job!.id)]))
     }
-    tell()
   })
 
-/** A thread's jobs, newest first; empty until read and on a hub without them. */
-export function useJobs(thread: string): Job[] {
+/** One feature subscription per chat, even when the footer is hidden. */
+export function useReadJobs(thread: string) {
   const feature = useSyncExternalStore(store.subscribe, has)
   useEffect(() => {
     if (feature && !asked.has(thread)) read(thread)
   }, [thread, feature])
-  return useSyncExternalStore(subscribe, () => lists.get(thread) ?? NONE)
+}
+
+/** A thread's jobs, newest first; empty until read and on a hub without them. */
+export function useJobs(thread: string): Job[] {
+  return useSyncExternalStore(useChanges(thread), () => lists.get(thread) ?? NONE)
 }
 
 /** The job whose card is this message (the bot's text bar), if any. */
 export function useJobFor(thread: string, messageId: string): Job | null {
-  return useJobs(thread).find((j) => j.message_id === messageId) ?? null
+  return useSyncExternalStore(useChanges(`${thread}:${messageId}`), () => cards.get(thread)?.get(messageId) ?? null)
 }
 
 export const live = (j: Job) => j.state === 'running' || j.state === 'stalled'

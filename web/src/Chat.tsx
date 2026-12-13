@@ -16,7 +16,7 @@ import { clickedLabel } from './chosen.ts'
 import { canStartThread, CreateThreadDialog, ForwardDialog } from './MessageDialogs.tsx'
 import { Attachments, Embeds, Forwarded, onlyEmbedLink, PollCard, stamp, Stickers, WorkspaceCard } from './Media.tsx'
 import { JobCard, JobLines } from './JobCard.tsx'
-import { live, useJobFor, useJobs } from './jobs.ts'
+import { live, useJobFor, useJobs, useReadJobs } from './jobs.ts'
 import { Composer, SUPPRESS_NOTIFICATIONS } from './Composer.tsx'
 import { useWork, type Work } from './working.ts'
 import { QueueTag, ROW_PLACE, SendStrip, useDeliveryOffered } from './SendWay.tsx'
@@ -1599,6 +1599,7 @@ export function Chat({
   // frame, and the store takes the same page over as the chat loads.
   const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
+  useReadJobs(channel.id)
   // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
   // Asked on this page just now, or by a card in the chat whose version he has not opened since.
   const askedNow = useAsked(channel.id)
