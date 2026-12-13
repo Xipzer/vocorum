@@ -85,6 +85,10 @@ depends on the machine's clock. A running card says nothing about how fresh it i
 
 ## Stalled
 
+The hub checks for stalled jobs every two seconds while any jobs are open. Checks stop when
+the last job ends or is removed. They resume when a job starts or the hub restores unfinished
+jobs after a restart.
+
 - A `running` job with no PUT for `stale_after_s` (or, when the job set none, three of its own
   recent intervals, as above) becomes `stalled`: the hub changes the state and tells the readers.
 - The next PUT with `running` makes it `running` again.

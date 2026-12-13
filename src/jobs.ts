@@ -81,6 +81,7 @@ export class Jobs {
   private readonly open = new Map<string, Open>()
   private readonly pace = new Map<string, Pace>()
   private timer: NodeJS.Timeout | null = null
+  private started = false
 
   constructor(private readonly hub: Hub) {}
 
@@ -91,6 +92,7 @@ export class Jobs {
   // A job that ran when the hub stopped is as it was. Its bot could not reach the hub meanwhile, so
   // the wait for its next word starts now.
   async start() {
+    this.started = true
     for (const statement of SCHEMA) await this.db.execute(statement)
     if (!(await this.db.execute('PRAGMA table_info(jobs)')).rows.some((r) => r['name'] === 'stale_set')) await this.db.execute('ALTER TABLE jobs ADD COLUMN stale_set INTEGER NOT NULL DEFAULT 0')
     const now = Date.now()
@@ -99,13 +101,23 @@ export class Jobs {
       const job = JSON.parse(String(r['json'])) as Job
       this.open.set(key(job.thread_id, job.id), { job, botAt: r['bot_at'] === null ? null : Number(r['bot_at']), heard: now, set: Number(r['stale_set']) === 1, gaps: [] })
     }
+    this.syncWatch()
+  }
+
+  private syncWatch() {
+    if (!this.started || !this.open.size) {
+      if (this.timer) clearInterval(this.timer)
+      this.timer = null
+      return
+    }
+    if (this.timer) return
     this.timer = setInterval(() => void this.sweep().catch((error) => console.warn('[jobs] stall watch failed:', error)), SWEEP_MS)
     this.timer.unref()
   }
 
   stop() {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.started = false
+    this.syncWatch()
     for (const p of this.pace.values()) if (p.timer) clearTimeout(p.timer)
     this.pace.clear()
   }
@@ -171,6 +183,7 @@ export class Jobs {
     if (p?.timer) clearTimeout(p.timer)
     this.pace.delete(k)
     this.open.delete(k)
+    this.syncWatch()
     await this.db.execute({ sql: 'DELETE FROM jobs WHERE thread_id = ? AND id = ?', args: [job.thread_id, job.id] })
     if (tell) this.hub.events.send('THREAD_JOB', { thread_id: job.thread_id, id: job.id, deleted: true }, { channelId: job.thread_id })
   }
@@ -263,6 +276,7 @@ export class Jobs {
         gaps: [],
       }
       this.open.set(k, entry)
+      this.syncWatch()
     } else {
       entry.gaps = [...entry.gaps, now - entry.heard].slice(-PACE_GAPS)
     }
@@ -286,7 +300,10 @@ export class Jobs {
     entry.heard = now
     await this.save(entry)
     this.tell(entry.job)
-    if (ended(state)) this.open.delete(k)
+    if (ended(state)) {
+      this.open.delete(k)
+      this.syncWatch()
+    }
     return { job: entry.job }
   }
 }

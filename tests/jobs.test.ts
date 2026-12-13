@@ -62,6 +62,32 @@ test('the hello names the jobs feature to a bot that asks for it, and the state 
   expect(await (await hub('/hub/hello', 'POST', { features: ['delivery'] })).json()).toMatchObject({ features: ['delivery'] })
 })
 
+test('the stall watch runs only while jobs are open, including after recovery', async () => {
+  const { id } = await session('stall watch')
+  const watch = () => t.hub.jobs['timer']
+  expect(watch()).toBeNull()
+  await put(id, 'one', { label: 'One' })
+  const first = watch()
+  expect(first).not.toBeNull()
+  await put(id, 'two', { label: 'Two' })
+  await put(id, 'one', { state: 'done' })
+  expect(watch()).toBe(first)
+  await put(id, 'two', { state: 'failed' })
+  expect(watch()).toBeNull()
+  await put(id, 'three', { label: 'Three' })
+  expect(watch()).not.toBeNull()
+  const recovered = new Jobs(t.hub)
+  try {
+    await recovered.start()
+    expect(recovered['timer']).not.toBeNull()
+  } finally {
+    recovered.stop()
+  }
+  expect(recovered['timer']).toBeNull()
+  await hub(`/hub/jobs/${id}/three`, 'DELETE')
+  expect(watch()).toBeNull()
+})
+
 test('a job reaches the readers as it goes: made, progress with the newest last, done at once', async () => {
   const thread = await session('download')
   // A new job needs its label.
