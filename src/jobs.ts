@@ -49,6 +49,7 @@ const SCHEMA = [
     PRIMARY KEY (thread_id, id)
   )`,
   `CREATE INDEX IF NOT EXISTS jobs_open ON jobs (ended, machine)`,
+  `CREATE TABLE IF NOT EXISTS retired_job_runs (thread_id TEXT NOT NULL, id TEXT NOT NULL, run_id TEXT NOT NULL, PRIMARY KEY(thread_id, id, run_id))`,
 ]
 // stale_set: 1 when the job chose its stale_after_s.
 
@@ -155,19 +156,27 @@ export class Jobs {
     }
   }
 
+  private retire(job: Job) {
+    return { sql: 'INSERT OR IGNORE INTO retired_job_runs VALUES (?, ?, ?)', args: [job.thread_id, job.id, job.run_id!] }
+  }
+
   private async save(entry: Open, previous?: Job) {
     const write = (j: Job, at: number | null, set: boolean) => ({
       sql: 'INSERT INTO jobs (thread_id, id, machine, json, ended, bot_at, stale_set) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (thread_id, id) DO UPDATE SET machine = excluded.machine, json = excluded.json, ended = excluded.ended, bot_at = excluded.bot_at, stale_set = excluded.stale_set',
       args: [j.thread_id, j.id, j.machine, JSON.stringify(j), ended(j.state) ? 1 : 0, at, set ? 1 : 0],
     })
     const current = write(entry.job, entry.botAt, entry.set)
+    // The old run must stay fenced even when the replacement is terminal
+    // and no longer in memory, including retries that reuse the same card.
+    const retired = previous?.run_id ? [this.retire(previous)] : []
     if (previous?.message_id && previous.message_id !== entry.job.message_id) {
       // A compact outcome has no counts in its text. Keep the old message's
       // result under a key outside the bot id alphabet, in the same transaction.
       const history = { ...previous, id: `@${previous.message_id}` }
-      await this.db.batch([write(history, null, false), current], 'write')
+      await this.db.batch([...retired, write(history, null, false), current], 'write')
       this.tell(history)
-    } else await this.db.execute(current)
+    } else if (retired.length) await this.db.batch([...retired, current], 'write')
+    else await this.db.execute(current)
   }
 
   // A change of state goes at once; progress within the same state at most once a second, the
@@ -211,7 +220,9 @@ export class Jobs {
 
   private async drop(job: Job, tell: boolean) {
     const k = key(job.thread_id, job.id)
-    await this.db.execute({ sql: 'DELETE FROM jobs WHERE thread_id = ? AND id = ?', args: [job.thread_id, job.id] })
+    const remove = { sql: 'DELETE FROM jobs WHERE thread_id = ? AND id = ?', args: [job.thread_id, job.id] }
+    if (job.run_id && ID.test(job.id)) await this.db.batch([this.retire(job), remove], 'write')
+    else await this.db.execute(remove)
     const p = this.pace.get(k)
     if (p?.timer) clearTimeout(p.timer)
     this.pace.delete(k)
@@ -236,8 +247,9 @@ export class Jobs {
         const previous = (await this.read(thread)).jobs.find(j => j.id === id && j.run_id === run)
         if (previous?.cancel?.state === 'cancelled') return { job: previous }
       }
-      if (!entry || !entry.job.cancellable || !run || entry.job.run_id !== run) throw new HttpError(409, 'This run cannot be cancelled')
+      if (!entry || !run || entry.job.run_id !== run) throw new HttpError(409, 'This run cannot be cancelled')
       if (entry.job.cancel) return { job: entry.job }
+      if (!entry.job.cancellable) throw new HttpError(409, 'This run cannot be cancelled')
       const job: Job = { ...entry.job, updated_at: Date.now(), cancel: { id: randomUUID(), state: 'requested' } }
       const next = { ...entry, job }
       await this.save(next)
@@ -370,6 +382,7 @@ export class Jobs {
         return { job: stored }
       }
       if (result || (stored?.run_id && (!run || measured === null || at === null || at <= measured))) throw new HttpError(409, 'Wrong run')
+      if (typeof run === 'string' && (await this.db.execute({ sql: 'SELECT 1 FROM retired_job_runs WHERE thread_id = ? AND id = ? AND run_id = ?', args: [thread, id, run] })).rows.length) throw new HttpError(409, 'Retired run')
       if (stored && at !== null && measured !== null && at < measured) return { job: stored, stale: true }
       // A finished job told done or failed again: the same job. Told to run again: a new one
       // under the old name.

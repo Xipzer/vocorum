@@ -462,20 +462,34 @@ export class AgentQueues {
     if (action !== 'merge' && !row.items.some((i) => i.id === id)) throw new QueueRefused(404, 'No such item in the list', 'gone')
     const customId = `queue:${action}:${id}`
     const key = `${thread}\0${customId}`
-    if (this.waiting.has(key)) throw new QueueRefused(409, 'Waiting for the agent', 'waiting')
-    // A component click needs a message; the newest of the hub bot's in the thread that carries no board.
-    const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
-    const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
-    const target = recent.find((r) => !carriers.has(r.id))
-    if (!target) throw new QueueRefused(409, 'The agent has no message in this thread', 'not-current')
-    this.waiting.add(key)
-    return {
-      customId,
-      machine,
-      messageId: target.id,
-      arm: () => this.clicks.set(key, machine),
-      disarm: () => this.clicks.delete(key),
-      done: () => this.waiting.delete(key),
+    // Merge and reorder depend on the whole list. Reserve before the first
+    // lookup, including when another device asks for a different action.
+    if (this.waiting.has(thread)) throw new QueueRefused(409, 'Waiting for the agent', 'waiting')
+    this.waiting.add(thread)
+    const connection = this.hellos.get(machine)
+    const done = () => this.waiting.delete(thread)
+    try {
+      // A component click needs a message; the newest of the hub bot's in the thread that carries no board.
+      const recent = await this.hub.twin.prisma.message.findMany({ where: { channelId: thread, authorId: this.hub.options.config.botUserId }, orderBy: { id: 'desc' }, take: 20, select: { id: true } })
+      const carriers = await this.hub.boards.carriers(recent.map((r) => r.id))
+      const target = recent.find((r) => !carriers.has(r.id))
+      if (!target) throw new QueueRefused(409, 'The agent has no message in this thread', 'not-current')
+      return {
+        customId,
+        machine,
+        messageId: target.id,
+        arm: () => {
+          if (this.rows.get(thread)?.get(machine) !== row || this.hellos.get(machine) !== connection || !this.vouched(machine, row) || this.hub.sessions.summaryOf(thread)?.machine?.toLowerCase() !== machine) {
+            throw new QueueRefused(409, 'The list changed. Check it and try again.', 'not-current')
+          }
+          this.clicks.set(key, machine)
+        },
+        disarm: () => this.clicks.delete(key),
+        done,
+      }
+    } catch (error) {
+      done()
+      throw error
     }
   }
 

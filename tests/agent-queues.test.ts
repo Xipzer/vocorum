@@ -202,7 +202,13 @@ test('a merge: the parts leave as merged, the merged item carries them in order,
   const thread = await session('merge-parts')
   await waitFor(() => summary(thread.id)?.sendChoice === true)
   const a = (await send(thread.id, { content: 'first part', delivery: 'queue' }).then((r) => r.json())) as Sent
-  const b = (await send(thread.id, { content: 'second part', delivery: 'queue' }).then((r) => r.json())) as Sent
+  const form = new FormData()
+  form.append('file', new Blob(['original report bytes']), 'report.txt')
+  const file = await (await owner.fetch('/client/uploads', { method: 'POST', body: form })).json() as { id: string }
+  const intent = { content: 'second part', delivery: 'queue', nonce: '100213', enforce_nonce: true, message_reference: { message_id: a.id }, allowed_mentions: { replied_user: false }, attachmentIds: [file.id], descriptions: { [file.id]: 'original description' } }
+  const b = await (await send(thread.id, intent)).json() as Sent
+  expect((await send(thread.id, intent).then(r => r.json()) as Sent).id).toBe(b.id)
+  expect((await owner.fetch(`/client/channels/${thread.id}/messages/${b.id}`, { method: 'PATCH', json: { content: 'edited part' } })).status).toBe(200)
   const now = Date.now()
   expect((await report(thread.id, { seq: 1, items: [{ id: 'p1', messageId: a.id, queuedAt: now }, { id: 'p2', messageId: b.id, queuedAt: now }] })).status).toBe(200)
   // mergedInto only goes with delivered.
@@ -211,7 +217,9 @@ test('a merge: the parts leave as merged, the merged item carries them in order,
   expect((await report(thread.id, { seq: 3, items: [merged], left: [{ id: 'p1', outcome: 'delivered', mergedInto: 'msg_merged_1' }, { id: 'p2', outcome: 'delivered', mergedInto: 'msg_merged_1' }] })).status).toBe(200)
   for (const m of [a, b]) expect((await message(thread.id, m.id)).extra).toMatchObject({ delivery_outcome: 'delivered', delivery_merged: true })
   const parts = ((await queue(thread.id)) as { items: Array<{ parts: Array<{ messageId?: string; text?: string }> }> }).items[0]!.parts
-  expect(parts.map((p) => [p.messageId, p.text])).toEqual([[a.id, 'first part'], [b.id, 'second part']])
+  expect(parts.map((p) => [p.messageId, p.text])).toEqual([[a.id, 'first part'], [b.id, 'edited part']])
+  const history = await owner.json(`/client/channels/${thread.id}/messages?limit=50`) as { messages: Sent[] }
+  expect(history.messages.filter(m => m.id === b.id)).toMatchObject([{ content: 'edited part', message_reference: { message_id: a.id }, attachments: [{ id: file.id, description: 'original description' }] }])
 })
 
 test('a merged item\'s part ids must differ within it; the same id may be a part of two items', async () => {
@@ -236,6 +244,43 @@ test('a runaway report: at most 50 parts of an item and 200 in the whole list ar
   expect(kept.map((i) => i.parts.length)).toEqual([50, 50, 50, 50, 0, 0])
   expect(kept.reduce((sum, i) => sum + i.parts.length, 0)).toBe(QUEUE_CAPS.parts)
   expect(kept[3]!.parts.at(-1)!.id).toBe('m3-p49')
+})
+
+test('competing queue mutations cannot pass a pending lookup or follow a cleared list', async () => {
+  const thread = await session('overlapping queue actions')
+  await waitFor(() => summary(thread.id)?.sendChoice === true)
+  const items = ['a', 'b'].map(id => ({ id, text: id, queuedAt: Date.now() }))
+  expect((await report(thread.id, { seq: 1, items })).status).toBe(200)
+  const clicks: string[] = []
+  const onClick = (i: Interaction) => {
+    if (!i.isButton() || i.channelId !== thread.id) return
+    clicks.push(i.customId)
+    void i.deferUpdate()
+  }
+  bot!.on('interactionCreate', onClick)
+  const original = t.hub.boards.carriers.bind(t.hub.boards)
+  const lookup = vi.spyOn(t.hub.boards, 'carriers')
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  try {
+    lookup.mockImplementationOnce(async ids => { await gate; return original(ids) })
+    const merge = act(thread.id, { action: 'merge', item: 'all' })
+    await waitFor(() => lookup.mock.calls.length > 0)
+    const other = await pairedDevice(t.hub, 'queue-peer')
+    const competitors = await Promise.all([{ action: 'merge', item: 'all' }, { action: 'first', item: 'b' }, { action: 'remove', item: 'a' }].map(body => act(thread.id, body, other)))
+    expect.soft(competitors.map(r => r.status)).toEqual([409,409,409])
+    expect((await report(thread.id, { seq: 2, items: [] })).status).toBe(200)
+    release()
+    expect.soft((await merge).status).toBe(409)
+    expect.soft(clicks).toEqual([])
+    expect((await report(thread.id, { seq: 3, items: [...items].reverse() })).status).toBe(200)
+    expect((await act(thread.id, { action: 'first', item: 'a' })).status).toBe(200)
+    expect(clicks).toEqual(['queue:first:a'])
+  } finally {
+    release()
+    lookup.mockRestore()
+    bot!.off('interactionCreate', onClick)
+  }
 })
 
 test('an action is a click to the bot of that machine alone, and the app gets what it answered', async () => {

@@ -68,6 +68,20 @@ in the search box to clear the search.
   and on a screen 3200 px wide or more, whether every session opens with it beside
   the chat. For bot authors: [the Workspace board](workspace-board-blocks.md).
 
+## When two windows act on the same item
+
+If another window is already changing a thread’s queue, wait for the agent to
+answer before trying again. If the list has changed, check the current order
+before you retry.
+
+A job can reuse its card for a new run. Once the hub records the replacement,
+a late update from the previous run cannot bring that run back. A stop request
+for the old run cannot stop the replacement.
+
+An approval applies to one pending request. If another window denies it or the
+request expires while you are confirming, the old confirmation cannot approve
+it. Repeating Undo while a reversal is pending returns that same request.
+
 ## Looks
 
 On a computer, scroll the server icons or press Tab to move through them.

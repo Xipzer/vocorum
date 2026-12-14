@@ -59,6 +59,11 @@ export class Requests {
         created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, status TEXT NOT NULL,
         decided_at INTEGER, result TEXT, undo TEXT)`)
       .then(() => this.db.execute('ALTER TABLE change_requests ADD COLUMN undo TEXT').catch(() => undefined))
+      .then(async () => {
+        if (!(await this.db.execute('PRAGMA table_info(change_requests)')).rows.some(r => r['name'] === 'reverses'))
+          await this.db.execute('ALTER TABLE change_requests ADD COLUMN reverses TEXT')
+        await this.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_reversal ON change_requests(reverses) WHERE status NOT IN ('expired','denied')")
+      })
       .then(() => undefined)
     return this.ready
   }
@@ -74,7 +79,7 @@ export class Requests {
   }
 
   // POST /admin/requests { method, route, body, summary, reason, origin }
-  async create(input: Record<string, unknown>, { prefix = '' }: { prefix?: string } = {}) {
+  async create(input: Record<string, unknown>, { prefix = '', reverses, viewer }: { prefix?: string; reverses?: string; viewer?: Viewer } = {}) {
     const method = String(input['method'] ?? '').toUpperCase()
     const route = String(input['route'] ?? '')
     // Plain ids only: an encoded route would be judged on one id and applied to another.
@@ -105,7 +110,13 @@ export class Requests {
     }
     if (allowed.shell?.(body)) row.summary += ' (roles can give a shell on your machines through agents: check which)'
     await this.migrate()
-    await this.db.execute({ sql: 'INSERT INTO change_requests (id, method, route, body, kind, summary, reason, origin, created_at, expires_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', args: [row.id, row.method, row.route, row.body, row.kind, row.summary, row.reason, row.origin, row.created_at, row.expires_at, row.status] })
+    if (viewer && !this.hub.access.isHubOwner(viewer.userId)) throw new HttpError(403, 'Only the hub owner decides requests')
+    const inserted = await this.db.execute({ sql: `INSERT INTO change_requests (id, method, route, body, kind, summary, reason, origin, created_at, expires_at, status, reverses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(reverses) WHERE status NOT IN ('expired','denied') DO NOTHING`, args: [row.id, row.method, row.route, row.body, row.kind, row.summary, row.reason, row.origin, row.created_at, row.expires_at, row.status, reverses ?? null] })
+    if (reverses && !inserted.rowsAffected) {
+      const [existing] = await this.rows("reverses = ? AND status = 'pending'", [reverses])
+      if (existing) return this.toClient(existing)
+      throw new HttpError(409, 'This reversal is no longer available')
+    }
     this.notify('REQUEST_CREATE', await this.toClient(row, { secrets: true }))
     return this.toClient(row)
   }
@@ -208,15 +219,42 @@ export class Requests {
     return row
   }
 
+  // All windows and the local CLI share one hub. Claim only after the prompt:
+  // a denial must still be possible while someone is deciding.
+  private deciding = new Set<string>()
+  private async finish(id: string, viewer: Viewer | null, approve: boolean, confirmedAt?: number) {
+    if (this.deciding.has(id)) throw new HttpError(409, 'This request is being decided')
+    this.deciding.add(id)
+    try {
+      const row = await this.pending(id)
+      if (viewer && !this.hub.access.isHubOwner(viewer.userId)) throw new HttpError(403, 'Only the hub owner decides requests')
+      if (approve && viewer && confirmedAt !== undefined) return { result: await this.apply(row, viewer, confirmedAt) }
+      if (approve) throw new HttpError(400, 'Confirm again')
+      await this.decide(id, 'denied', null)
+      return { denied: id }
+    } finally { this.deciding.delete(id) }
+  }
+
   // Runs the change as the owner, through the same handlers as the settings screens.
-  private async apply(row: RequestRow) {
+  private async apply(row: RequestRow, viewer: Viewer, confirmedAt: number) {
     const body = Buffer.from(row.body)
     const req = Object.assign(Readable.from([body]), { method: row.method, headers: { 'content-type': 'application/json', 'content-length': String(body.length) } }) as unknown as http.IncomingMessage
     const owner = this.owner()
     const before = await this.snapshot(row)
+    const check = () => {
+      if (!this.hub.access.isHubOwner(viewer.userId)) throw new HttpError(403, 'Only the hub owner decides requests')
+      if (Date.now() >= confirmedAt + STEP_UP_MS) throw new HttpError(400, 'Confirm again')
+      if (Date.now() >= Number(row.expires_at)) throw new HttpError(409, 'This request is expired')
+    }
+    const current = await this.pending(row.id)
+    if (current.route !== row.route || current.body !== row.body || current.method !== row.method || Number(current.expires_at) <= Date.now()) throw new HttpError(409, 'Request changed or expired')
+    check()
     try {
       let result = await this.hub.members.handle(req, row.route, owner)
-      if (result === undefined) result = await this.hub.settings.handle(req, {} as http.ServerResponse, row.route, owner)
+      if (result === undefined) {
+        check()
+        result = await this.hub.settings.handle(req, {} as http.ServerResponse, row.route, owner)
+      }
       if (result === undefined) throw new HttpError(400, 'Nothing handles that change')
       const undo = before ?? this.reverseFromResult(row, result)
       if (undo) await this.db.execute({ sql: 'UPDATE change_requests SET undo = ? WHERE id = ?', args: [JSON.stringify(undo), row.id] })
@@ -261,12 +299,12 @@ export class Requests {
   }
 
   // A new request that reverts an approved one; it needs approval like any other.
-  async undo(id: string, origin: string) {
+  async undo(id: string, origin: string, viewer?: Viewer) {
     const [row] = await this.rows('id = ?', [id])
     if (!row) throw new HttpError(404, 'Unknown request')
     if (row.status !== 'approved' || !row.undo) throw new HttpError(409, 'That request cannot be undone this way')
     const reverse = JSON.parse(row.undo) as { method: string; route: string; body: Record<string, unknown> }
-    return this.create({ ...reverse, reason: `Reverts request ${row.id}: ${row.summary}`, origin }, { prefix: 'Undo: ' })
+    return this.create({ ...reverse, reason: `Reverts request ${row.id}: ${row.summary}`, origin }, { prefix: 'Undo: ', reverses: id, viewer })
   }
 
   private async decide(id: string, status: RequestRow['status'], result: unknown) {
@@ -284,9 +322,7 @@ export class Requests {
     if (undo && method === 'POST') return this.undo(undo['id']!, String((await readJson(req))['origin'] ?? 'cli'))
     const params = match('/admin/requests/:id/deny', pathname)
     if (params && method === 'POST') {
-      await this.pending(params['id']!)
-      await this.decide(params['id']!, 'denied', null)
-      return { denied: params['id'] }
+      return this.finish(params['id']!, null, false)
     }
     throw new HttpError(404, 'Not found')
   }
@@ -298,11 +334,9 @@ export class Requests {
     const method = req.method ?? 'GET'
     let params: Record<string, string> | null
     if (pathname === '/client/requests' && method === 'GET') return { requests: await this.list(undefined, { secrets: true }) }
-    if ((params = match('/client/requests/:id/undo', pathname)) && method === 'POST') return this.undo(params['id']!, `app (${v.device.name})`)
+    if ((params = match('/client/requests/:id/undo', pathname)) && method === 'POST') return this.undo(params['id']!, `app (${v.device.name})`, v)
     if ((params = match('/client/requests/:id/deny', pathname)) && method === 'POST') {
-      await this.pending(params['id']!)
-      await this.decide(params['id']!, 'denied', null)
-      return { denied: params['id'] }
+      return this.finish(params['id']!, v, false)
     }
     // Step-up: a passkey assertion made for this request, on this device, now.
     if ((params = match('/client/requests/:id/approve/options', pathname)) && method === 'POST') {
@@ -327,11 +361,11 @@ export class Requests {
       if (v.device.kind === 'app') {
         if (!challenge.challenge) throw new HttpError(400, 'Confirm on this device again')
         await this.hub.auth.verifyAppApproval(v.device.id, challenge.challenge, row.id, body)
-        return { result: await this.apply(row) }
+        return this.finish(row.id, v, true, challenge.at)
       }
       const { device } = await this.hub.auth.login(origin!, body, { stepUp: true })
       if (device.id !== v.device.id) throw new HttpError(403, 'Use the passkey of this device')
-      return { result: await this.apply(row) }
+      return this.finish(row.id, v, true, challenge.at)
     }
     throw new HttpError(404, 'Not found')
   }

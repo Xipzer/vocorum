@@ -273,6 +273,19 @@ const requestStop = (id: string, run_id = firstRun, device = owner) => device.fe
 const pending = async (credential = token) => (await (await hub('/hub/jobs/cancellations', 'GET', undefined, credential)).json() as { jobs: Job[] }).jobs
 const opted = { label: 'Copy', run_id: firstRun, cancellable: true, value: 3, at: 10 }
 
+test('a completed run cannot return after its replacement finishes, even with a later timestamp',async()=>{
+  const {id}=await session('attempt fence')
+  const report=(data:object)=>put(id,'task',{...opted,...data})
+  await report({})
+  await report({state:'done',at:12})
+  expect((await report({run_id:nextRun,at:12})).status).toBe(409)
+  expect((await report({run_id:nextRun,at:13})).status).toBe(200)
+  const [done,late]=await Promise.all([report({run_id:nextRun,state:'done',at:14}),report({state:'failed',at:14})])
+  expect(done.status).toBe(200);expect(late.status).toBe(409)
+  expect((await report({at:16})).status).toBe(409)
+  expect(await jobs(id)).toMatchObject([{state:'done',run_id:nextRun}])
+})
+
 test('a committed cancellation wakes only the subscribed machine with the request id, once', async () => {
   const { id } = await session('hooked copy')
   const other = new Client({ intents: [GatewayIntentBits.Guilds], rest: { api: `${t.hub.localUrl}/api` } })

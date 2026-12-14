@@ -2,7 +2,7 @@
 // happens until the owner approves it on a paired device with a fresh passkey
 // assertion, and then it runs through the normal permission checks.
 
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { readSecret } from '../src/config.ts'
 import { pairedDevice, startTestHub, type TestDevice } from './helpers.ts'
 
@@ -21,6 +21,33 @@ beforeAll(async () => {
 })
 
 afterAll(() => t?.cleanup())
+
+test('a delayed confirmation cannot reverse a denial or outlive its authority', async () => {
+  for (const change of ['deny', 'expire', 'owner'] as const) {
+    const created = await admin('POST', '/admin/requests', { method: 'POST', route: `/client/guilds/${t.config.guildId}/invites`, body: { username: `sample${change}` }, reason: 'sample', origin: 'fixture' })
+    const id = created.json.id
+    const wait = Promise.withResolvers<void>()
+    const entered = Promise.withResolvers<void>()
+    const login = t.hub.auth.login.bind(t.hub.auth)
+    const mock = vi.spyOn(t.hub.auth, 'login').mockImplementationOnce(async (...args) => {
+      const result = await login(...args)
+      entered.resolve()
+      await wait.promise
+      return result
+    })
+    const authority = vi.spyOn(t.hub.access, 'isHubOwner')
+    try {
+      const approval = approve(owner, id)
+      await entered.promise
+      if (change === 'deny') expect((await owner.fetch(`/client/requests/${id}/deny`, { method: 'POST', json: {} })).status).toBe(200)
+      if (change === 'expire') await t.hub.store.db.execute({ sql: 'UPDATE change_requests SET expires_at = 0 WHERE id = ?', args: [id] })
+      if (change === 'owner') authority.mockReturnValue(false)
+      wait.resolve()
+      expect.soft((await approval).status, change).toBe(change === 'owner' ? 403 : 409)
+      expect.soft(await t.hub.twin.prisma.user.count({ where: { username: `sample${change}` } })).toBe(0)
+    } finally { wait.resolve(); mock.mockRestore(); authority.mockRestore() }
+  }
+})
 
 async function approve(device: TestDevice, id: string) {
   const { challengeId, options } = await device.json(`/client/requests/${id}/approve/options`, { method: 'POST', json: {} })
@@ -80,6 +107,45 @@ test('admin routes stay off the network: a proxied request is refused', async ()
   const token = readSecret(t.paths.adminToken)
   const res = await fetch(`http://127.0.0.1:${t.hub.port}/admin/requests`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': 'x@example.com' } })
   expect(res.status).toBe(403)
+})
+
+const proposal = async (name: string) => (await admin('POST', '/admin/requests', { method: 'PATCH', route: `/client/guilds/${t.config.guildId}`, body: { name } })).json.id as string
+
+test('two owners race one approval and one reversal; repeats cannot mint more reversals', async () => {
+  const second = await pairedDevice(t.hub, 'second-owner')
+  const id = await proposal('Race fixture')
+  const race = async (target: string) => (await Promise.all([approve(owner,target),approve(second,target)])).map(r=>r.status).sort()
+  expect(await race(id)).toEqual([200,409])
+  const undo = (device: TestDevice) => device.fetch(`/client/requests/${id}/undo`,{method:'POST',json:{}})
+  const responses = await Promise.all([undo(owner),undo(second)])
+  const ids = await Promise.all(responses.map(async r=>(await r.json() as {id:string}).id))
+  expect(new Set(ids).size).toBe(1)
+  expect(await race(ids[0]!)).toEqual([200,409])
+  expect((await undo(second)).status).toBe(409)
+})
+
+test('retry cannot move a confirmation to the adjacent item or reuse it',async()=>{
+  const a=await proposal('First fixture'), b=await proposal('Adjacent fixture')
+  const {challengeId,options}=await owner.json(`/client/requests/${a}/approve/options`,{method:'POST',json:{}})
+  const json={challengeId,response:owner.authenticator.authenticate(options,owner.origin)}
+  for(const target of [b,a]) expect((await owner.fetch(`/client/requests/${target}/approve`,{method:'POST',json})).status).toBe(400)
+  for(const target of [a,b])expect((await admin('POST',`/admin/requests/${target}/deny`,{})).status).toBe(200)
+})
+
+for(const change of ['expiry','rights','challenge']) test(`recheck ${change} after preparing the reversal snapshot`,async()=>{
+  const id=await proposal(`Guard ${change}`)
+  const access=vi.spyOn(t.hub.access,'isHubOwner'), now=vi.spyOn(Date,'now')
+  const snapshot=vi.spyOn(t.hub.requests as unknown as {snapshot:()=>Promise<null>},'snapshot').mockImplementationOnce(async()=>{
+    if(change==='expiry')await t.hub.store.db.execute({sql:'UPDATE change_requests SET expires_at=0 WHERE id=?',args:[id]})
+    if(change==='rights')access.mockReturnValue(false)
+    if(change==='challenge')now.mockReturnValue(Date.now()+301000)
+    return null
+  })
+  const before=t.hub.guilds.find(g=>g.id===t.config.guildId)?.name
+  try {
+    expect((await approve(owner,id)).status).toBe(change==='expiry'?409:change==='rights'?403:400)
+    expect(t.hub.guilds.find(g=>g.id===t.config.guildId)?.name).toBe(before)
+  }finally{snapshot.mockRestore();access.mockRestore();now.mockRestore()}
 })
 
 test('an approved change can be undone, through a new request', async () => {
