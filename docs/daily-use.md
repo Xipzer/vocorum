@@ -14,6 +14,11 @@ These cover every server, so they sit at the top of the server list on the left.
 
 ## Sessions and channels
 
+If a sidebar search finds no visible channels or threads, the list tells you
+there are no matches. If a status filter is active, choose **Show all statuses**
+to search across every status without losing the words you typed. Press Escape
+in the search box to clear the search.
+
 - Each machine's bot gets its own category, with a channel per project.
 - Write in a project channel to start a session. The bot answers in a thread.
 - Threads stay in creation order, newest first. A reply can bring a quiet thread back to its place. After its inactivity timer runs out, find it under "older". The thread you have open stays put.

@@ -1757,6 +1757,9 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
   // Favorites folds per server.
   const favouritesKey = `favourites:${guild}`
   const favouritesHidden = Boolean(collapsed[favouritesKey] && !q && !filtering)
+  // Count the rows we actually offer. A thread in the snapshot may have been
+  // left, muted or held out of the list while the pointer rests on it.
+  let hasResults = favouriteRows.length > 0
 
   // Drag to reorder, as Discord, for people who can manage channels, with a mouse; not on phones.
   const mouse = useMediaQuery('(min-width: 768px) and (pointer: fine)')
@@ -1909,7 +1912,6 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
       <ListPills list={listRef} edge="top" />
       <div className="channel-list" ref={listRef} {...holdHandlers}>
         {!q && extensions.map((e) => e.SidebarRow && <e.SidebarRow key={e.id} active={current === `x:${e.id}`} onOpen={() => onOpen(`x:${e.id}`)} />)}
-        {filtering && !state.threads.some(t=>inGuild(t)&&hit(t)&&passes(t)) && <div className="mark-empty" role="status">No matching threads. <button onClick={()=>changeMask(ALL_MARKS)}>Show all statuses</button></div>}
         {!q && extensions.map(e => e.BeforeChannels && <e.BeforeChannels key={e.id} current={current} onOpen={onOpen} />)}
         {favouriteRows.length > 0 && (
           <div className="category">
@@ -1966,6 +1968,7 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             ]
           })
           if (q || filtering ? rows.length === 0 : channels.length > 0 && !anyKept) return null
+          if (rows.length) hasResults = true
           return (
             <div
               key={category?.id ?? 'root'}
@@ -2019,6 +2022,13 @@ function SidebarView({ state, seen, lasts, current, open, onOpen: openLatest, ct
             </div>
           )
         })}
+        {!hasResults && (filtering ? (
+          <div className="mark-empty" role="status">
+            No matching threads. <button onClick={() => changeMask(ALL_MARKS)}>Show all statuses</button>
+          </div>
+        ) : q ? (
+          <div role="status"><Empty icon="search" title="No matching channels or threads" /></div>
+        ) : null)}
       </div>
         <ListPills list={listRef} edge="bottom" />
         <BulkBar kind="threads" onSheet={setSheet} />

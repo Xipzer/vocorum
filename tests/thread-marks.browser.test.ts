@@ -2,6 +2,7 @@
 // (the same live state, working.ts), and every mark stays through a theme switch, in every theme.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, startFold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 const check = test.skipIf(!behaviour)
 let f: Awaited<ReturnType<typeof startFold>>
@@ -11,6 +12,35 @@ beforeAll(async () => {
 afterAll(async () => f?.stop())
 
 const mark = (p: import('playwright-core').Page, id: string) => p.locator(`.channel-list [data-nav="${id}"]`).getAttribute('data-thread-activity')
+
+check('sidebar search reports an empty list even when a thread you left matches the filter', async () => {
+  const p = await f.page('desktop')
+  try {
+    const left = await f.demo.kimaki.threads.create({ name: 'Departure chart' })
+    await left.send('Leaving at noon')
+    await rewriteState(p, s => ({ ...s, left_threads: [left.id] }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const field = p.getByLabel('Search sessions')
+    const list = p.locator('.sidebar .channel-list')
+    const status = list.getByRole('status')
+    await field.fill('Unknown project')
+    expect(await status.innerText()).toContain('No matching channels or threads')
+    await field.fill('website')
+    await list.locator(`[data-nav="${f.demo.website.id}"]`).waitFor()
+    expect(await status.count()).toBe(0)
+    await field.fill('Departure chart')
+    await p.getByRole('button', { name: 'Filter threads by status' }).click()
+    await p.getByLabel('Failed', { exact: true }).uncheck()
+    await p.keyboard.press('Escape')
+    expect(await list.locator('[data-nav]').count()).toBe(0)
+    await status.getByRole('button', { name: 'Show all statuses' }).click()
+    expect(await field.inputValue()).toBe('Departure chart')
+    expect(await status.innerText()).toContain('No matching channels or threads')
+    await field.press('Escape')
+    await list.locator(`[data-nav="${f.demo.website.id}"]`).waitFor()
+    expect(await status.count()).toBe(0)
+  } finally { await p.context().close() }
+}, 60_000)
 
 check('a thread whose agent is in a live run, with nothing posted yet, has the busy mark as the chat has its line', async () => {
   const t = await f.demo.kimaki.threads.create({ name: 'Thinking only' })
