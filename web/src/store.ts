@@ -793,14 +793,24 @@ class Store {
   // After a reload the messages still waiting to go show again, sending, under what the hub has;
   // a sender calls it too when one of its own starts to wait in a chat that is loaded.
   showWaiting(channelId: string) {
-    for (const o of this.senders.flatMap((s) => s.waitingIn(channelId))) {
-      const page = this.data.messages[channelId]
-      if (!page || page.list.some((r) => r.nonce === o.nonce)) continue
-      const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
-      this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
-      if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
-      if (o.waiting) this.waitNonce(channelId, o.nonce, true)
-    }
+    for (const o of this.senders.flatMap((s) => s.waitingIn(channelId))) this.showNonce(channelId, o)
+  }
+
+  /** One message on its way, shown as its row unless a row has its nonce already. */
+  showNonce(channelId: string, o: ReturnType<Store['senders'][number]['waitingIn']>[number]) {
+    const page = this.data.messages[channelId]
+    if (!page || page.list.some((r) => r.nonce === o.nonce)) return
+    const replied = o.reply ? page.list.find((r) => r.id === o.reply!.id) : undefined
+    this.sendLocal(channelId, o.content, replied, o.reply?.ping ?? true, o.flags, o.delivery, o.voice, o.nonce, o.attachments)
+    if (o.failed) this.failNonce(channelId, o.nonce, o.failed, o.final)
+    if (o.waiting) this.waitNonce(channelId, o.nonce, true)
+  }
+
+  /** A voice note's row shown before its recording was kept: its recording, length and waveform now. */
+  voiceNonce(channelId: string, nonce: string, voice: NonNullable<Message['local_voice']>) {
+    const page = this.data.messages[channelId]
+    if (!page?.list.some((r) => r.local && r.nonce === nonce)) return
+    this.setMessages(channelId, { ...page, list: page.list.map((r) => (r.local && r.nonce === nonce ? { ...r, local_voice: voice } : r)) })
   }
 
   dropLocal(channelId: string, id: string) {

@@ -15,7 +15,7 @@
 // short) or one for an agent's page waits in the message box, one a chat.
 import { useEffect, useSyncExternalStore } from 'react'
 import { ApiError, api, type Message } from './api.ts'
-import { deliveryFields } from './busy-contract.ts'
+import { deliveryFields, type Delivery } from './busy-contract.ts'
 import { RETRY_MS, keepsNonces, nonceNow, onBack, unreached } from './outbox.ts'
 import { followFork } from './queue.ts'
 import { store } from './store.ts'
@@ -67,6 +67,16 @@ export function onVoiceOutcome(channelId: string, listener: (o: VoiceOutcome) =>
   heard.set(channelId, list.add(listener))
   return () => void list.delete(listener)
 }
+/** He sent a note that is still being recorded to the end (recorder.ts): its row shows in its chat
+ *  at once, sending, under the nonce it goes with, with its reply and the way it goes, and without
+ *  its recording until that is kept here (deliverVoice puts it in). Nothing is stored or sent by this. */
+export function showSending(d: { key: string; nonce: string; reply?: string; ping?: boolean; delivery?: Delivery; durationSecs: number }) {
+  store.showNonce(voiceChannel(d.key), { nonce: d.nonce, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: '', duration_secs: d.durationSecs } })
+}
+/** The note shown sending had no sound after all (recorder.ts onEmpty): its row goes. */
+export function retireSending(key: string, nonce: string) {
+  if (![...notes.values()].some((n) => n.draft?.nonce === nonce)) store.dropNonce(voiceChannel(key), nonce)
+}
 /** Kept in the box, not sent: one the microphone cut short waits for him to send, save or discard. */
 export async function keepVoice(d: VoiceDraft) {
   set(d.key, { ...NONE, draft: d })
@@ -99,6 +109,8 @@ const pressed = new Set<string>()
 const seen = new Set<string>()
 /** The note is a row in its chat: he sent it through the hub's own send, and it is kept until the hub has it. */
 const isSent = (d: VoiceDraft) => Boolean(d.nonce && d.key === sentKey(voiceBox(d.key), d.nonce))
+/** The note as its row plays it. */
+const voiceOf = (d: VoiceDraft): NonNullable<Message['local_voice']> => ({ url: urlOf(d), duration_secs: d.meta?.durationSecs || undefined, waveform: d.meta?.waveform || undefined })
 /** The note's row says how it stands: on its way, waiting for the hub, or refused and why. */
 const mark = (d: VoiceDraft) => {
   const channelId = voiceChannel(d.key)
@@ -161,7 +173,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         await saveVoice(key, d, from)
         durable = true
       } catch {
-        // The recording still belongs to the box. Keep Save audio available.
+        // The recording still belongs to the box. Keep Save audio available. A row shown as it was
+        // sent (showSending) goes: the note is not on its way.
+        store.dropNonce(channelId, nonce)
         set(key, NONE)
         set(from, { ...NONE, draft: given })
         tell(from, { kind: 'unsent', draft: given, durable: false, waiting: false, inChat: false })
@@ -173,6 +187,9 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       // As a typed message: the note shows in the chat at once, sending, played from this device,
       // while the hub converts it; the hub's message takes its place. The way it goes shows on it too.
       set(key, { draft: d, sending: true })
+      // A row shown as it was sent has its recording now, kept and playable (showWaiting leaves a
+      // row it finds under the nonce as it is).
+      if (!how.via) store.voiceNonce(channelId, d.nonce!, voiceOf(d))
       if (!how.via) mark(d)
       const upload = async () => {
         d = { ...d, attachment: (await api.upload(d.blob, d.name, meta)).id }
@@ -264,7 +281,7 @@ if (typeof window !== 'undefined') {
   // The chat shows his notes that wait or failed, as rows, and the hub's copy of one takes its
   // row's place: then the hub has it, whether or not the answer to the send ever came.
   store.senders.push({
-    waitingIn: (channelId) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: { url: urlOf(d), duration_secs: d.meta?.durationSecs || undefined, waveform: d.meta?.waveform || undefined }, ...(d.failed !== undefined && { failed: d.failed }), waiting: Boolean(d.wanted) && !pressed.has(d.key) })),
+    waitingIn: (channelId) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed }), waiting: Boolean(d.wanted) && !pressed.has(d.key) })),
     arrived: (nonce) => {
       const note = [...notes.values()].find((n) => n.draft?.nonce === nonce && isSent(n.draft))
       const d = note?.draft

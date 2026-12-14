@@ -588,12 +588,14 @@
   position: relative;
 }
 .composer .send {
-  background: var(--accent);
+  --send-fill: var(--accent);
+  background: var(--send-fill);
   color: #fff;
   border-radius: 8px;
 }
 .composer .send:is(:hover, :active):not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, #000);
+  --send-fill: color-mix(in srgb, var(--accent) 88%, #000);
+  background: var(--send-fill);
   color: #fff;
 }
 .composer .send > svg {
@@ -618,11 +620,13 @@
 .composer .send-ring circle {
   transition: stroke-dasharray 120ms linear;
 }
-/* Over the lock the arrow stands alone, as in Discord. */
-.composer .send.plain,
-.composer .send.plain:is(:hover, :active):not(:disabled) {
-  background: transparent;
-  color: var(--text-muted);
+/* Over the lock the arrow stands alone, as in Discord: while a finger holds, Send's square gives
+   way to the shut lock by how near the lock the finger is (--rec-shut, Composer.tsx), not on a
+   clock, so nothing is ever caught half faded. */
+.composer .mic.send,
+.composer .mic.send:is(:hover, :active):not(:disabled) {
+  background: color-mix(in srgb, var(--send-fill) calc(100% - 100% * var(--rec-shut, 0)), transparent);
+  color: color-mix(in srgb, #fff calc(100% - 100% * var(--rec-shut, 0)), var(--text-muted));
 }
 
 /* The recording bar, measured from Discord on iPhone: a bin where the + was, a 5.3pt red
@@ -630,8 +634,10 @@
 .composer .rec-trash {
   color: var(--text-strong);
 }
+/* Over the bin it is Discord's red square, the bin white on it: let go, the note is dropped. */
 .composer .rec-trash.over {
-  color: var(--danger);
+  background: var(--danger);
+  color: #fff;
 }
 .recording-label {
   flex: 1;
@@ -717,14 +723,15 @@
   border-radius: 10px;
   background: var(--bg-3);
   color: var(--text-strong);
-  transition: opacity 160ms ease, scale 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  opacity: calc(1 - var(--rec-shut, 0));
+  scale: calc(1 - 0.15 * var(--rec-shut, 0));
 }
 @property --rec-up { syntax: '<number>'; inherits: true; initial-value: 1; }
 .rec-up {
   opacity: var(--rec-up);
 }
 /* Over it, past the lock: a 56pt accent square, padlock shut, centred over Send and 48pt higher;
-   it pops in (scale and opacity) as the pill gives way. */
+   it comes in (scale and opacity) as the pill gives way, with the finger's last 24pt to the lock. */
 .rec-shut {
   position: absolute;
   left: calc(50% - 28px);
@@ -736,21 +743,12 @@
   border-radius: 12px;
   background: var(--accent);
   color: #fff;
-  opacity: 0;
-  scale: 0.6;
-  transition: opacity 160ms ease, scale 260ms cubic-bezier(0.34, 1.4, 0.64, 1);
+  opacity: var(--rec-shut, 0);
+  scale: calc(0.6 + 0.4 * var(--rec-shut, 0));
 }
 .rec-shut > svg {
   width: 32px;
   height: 32px;
-}
-.rec-lock.on .rec-shut {
-  opacity: 1;
-  scale: 1;
-}
-.rec-lock.on .rec-pill {
-  opacity: 0;
-  scale: 0.85;
 }
 /* Phones: over Send, inside the box's own 7pt inset. */
 @media (max-width: 767px) {
@@ -776,6 +774,17 @@
   }
   .rec-tip {
     bottom: calc(100% + 20px);
+  }
+}
+/* Sent or dropped: the box's own parts come back over the bar's place, faded in on the
+   compositor (opacity only), as Discord's crossfade. Only after a recording (.rec-back), never
+   when the box first shows. */
+.composer.rec-back > :is(.attach, textarea, .emoji-button, .mic, .send) {
+  animation: rec-back var(--rec-back) var(--ease-out) both;
+}
+@keyframes rec-back {
+  from {
+    opacity: 0;
   }
 }
 /* What the recorder is doing, for screen readers: always on the page, never seen. */

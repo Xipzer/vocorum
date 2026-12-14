@@ -15,7 +15,7 @@ import { can, P } from './perms.ts'
 import { DropNotice, useFileDrop } from './drop-files.tsx'
 import { matchCommands } from './command-match.ts'
 import { heldKey, loadFiles, recordVoice, saveFiles, voiceFile, voiceKey as voiceKeyOf, type VoiceDraft } from './voiceDraft.ts'
-import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, useVoiceNote } from './voice-outbox.ts'
+import { deliverVoice as sendVoice, discardVoice as dropVoice, keepVoice, onVoiceOutcome, retireSending, showSending, useVoiceNote } from './voice-outbox.ts'
 import { createDraftFiles, fileKind, readDraft, uploading, uploadName, useDraftFiles, writeDraft, type DraftFile, type Fetched } from './draft.ts'
 import { useRecorder } from './recorder.ts'
 import { motion } from './text.ts'
@@ -44,7 +44,7 @@ import { CommandCard, isVocorum, vocorumCommandsFor, type VocorumCommand } from 
 import { CommandPicker, noteUsed, pickerRows, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic } from './haptics.ts'
-import { listen, mark } from './perf.ts'
+import { handling, listen, mark } from './perf.ts'
 
 type Upload = DraftFile
 
@@ -686,6 +686,15 @@ export function Composer({
       return keepVoice({ key: heldKey(voiceKey, nonce), nonce, blob: audio, name: voiceFile(audio), reason })
     },
     onDiscard: () => setSaid('Recording discarded.'),
+    // Through the hub's own send the note is a row in the chat from the moment it is sent, as
+    // Discord's "Sending" one; an agent's page posts its own way, and shows none.
+    onSending: (nonce, delivery, seconds) => {
+      if (!target?.send) showSending({ key: heldKey(voiceKey, nonce), nonce, reply: replyTo?.id, ping: replyPing, delivery, durationSecs: seconds })
+    },
+    onEmpty: (nonce) => {
+      if (nonce) retireSending(heldKey(voiceKey, nonce), nonce)
+      setSaid('Nothing recorded.')
+    },
     onTap: () => {
       setTip('Hold to record, release to send')
       setSaid('Nothing recorded. Hold the button to record.')
@@ -694,11 +703,14 @@ export function Composer({
       setSaid('')
       onError(message)
     },
-    bin: () => trash.current?.getBoundingClientRect(),
+    bin: () => binAt(),
     onEnter: (e) => deliveryNow((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey ? 'fork' : e.altKey ? 'queue' : undefined),
   })
   // A finger holding counts from the hold itself, before the microphone has opened (recorder.ts).
   const recording = rec.phase === 'starting' || rec.phase === 'holding' || rec.phase === 'locked'
+  // The box's parts fade back in once a recording has ended (composer.css .rec-back), and only then.
+  const [recorded, setRecorded] = useState(false)
+  if (recording && !recorded) setRecorded(true)
   // Not while a note waits to be sent or is on its way.
   const takesVoice = !target || Boolean(target.voice)
   const mayRecord = () => {
@@ -1439,27 +1451,36 @@ export function Composer({
   const posted = posting && going.length ? going.reduce((sum, u) => sum + (u.attachment ? 1 : (u.progress ?? 0)), 0) / going.length : 0
 
   // While a finger holds a recording, what it moves follows it, as on Discord's iPhone app: Send
-  // under the finger goes with it (up to the lock, left to the bin), the lock rises to meet it
-  // and its arrow fades, the bin grows as the finger nears it and the timer gives way. Written on
-  // those parts directly at each move (a translate, a scale or an opacity each), never through a
-  // render; let go, they spring back on their own transitions (composer.css).
+  // under the finger goes up with it to the lock, the lock rises to meet it and its arrow fades.
+  // Towards the bin Send stays in its place, the timer and waveform stay, the bin grows and the
+  // lock gives way, so only one way is offered (film of 12 Dec, X007: Send travelled onto the bin
+  // and covered it, the timer went and the lock stayed, as if he were sending). Over the
+  // last 24px before the lock, the shut lock comes in and Send's square gives way to it
+  // (--rec-shut), by where the finger is and not on a clock of their own: a flick up and down
+  // shows each frame where the finger is, and nothing is ever left half faded. Written on those
+  // parts directly at each move (a translate, a scale, an opacity or that share), never through
+  // a render, and with nothing measured per move: the bin's place is read once a hold (binAt).
+  // Let go, they spring back on their own transitions (composer.css).
   const pressAt = useRef<{ x: number; y: number } | null>(null)
+  const binBox = useRef<DOMRect | undefined>(undefined)
+  const binAt = () => (binBox.current ??= trash.current?.getBoundingClientRect())
   const lockPart = useRef<HTMLSpanElement>(null)
   const follow = (e: React.PointerEvent<HTMLButtonElement>) => {
     const from = pressAt.current
     if (!from || !recorder.read().held) return
     const dx = Math.min(0, e.clientX - from.x), dy = Math.min(0, e.clientY - from.y)
-    const bin = trash.current?.getBoundingClientRect()
+    const bin = binAt()
     const reach = bin ? Math.max(1, from.x - (bin.left + bin.width / 2)) : 200
-    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72)
-    e.currentTarget.style.translate = `${Math.max(dx, -reach)}px ${Math.max(dy, -72)}px`
+    const near = Math.min(1, -dx / reach), up = Math.min(1, -dy / 72), shut = String(Math.min(1, Math.max(0, (-dy - 48) / 24)))
+    e.currentTarget.style.translate = `0 ${Math.max(dy, -72)}px`
+    e.currentTarget.style.setProperty('--rec-shut', shut)
     if (lockPart.current) {
       lockPart.current.style.translate = `0 ${Math.round(-24 * up)}px`
+      lockPart.current.style.opacity = String(Math.max(0, 1 - 1.4 * near))
       lockPart.current.style.setProperty('--rec-up', String(1 - up))
+      lockPart.current.style.setProperty('--rec-shut', shut)
     }
     if (trash.current) trash.current.style.scale = String(1 + 0.35 * near)
-    const label = trash.current?.parentElement?.querySelector<HTMLElement>('.recording-label')
-    if (label) label.style.opacity = String(Math.max(0, 1 - 1.4 * near))
   }
   const pressMic = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault()
@@ -1480,15 +1501,17 @@ export function Composer({
     if (holding) mark('mic-hold', { shown: true })
     if (holding) return
     pressAt.current = null
+    binBox.current = undefined
     for (const el of document.querySelectorAll<HTMLElement>('.composer .mic, .composer .rec-trash, .composer .recording-label, .composer .rec-lock')) {
       el.style.translate = ''
       el.style.scale = ''
       el.style.opacity = ''
+      el.style.removeProperty('--rec-shut')
     }
   }, [holding])
   // The holding pointer's handlers, on the mic and on Send: the same element under the finger.
   const held = {
-    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) },
+    onPointerMove: handling('pointermove', (e: React.PointerEvent<HTMLButtonElement>) => { recorder.move(e); follow(e) }),
     onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.lift(e) },
     onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => { e.currentTarget.style.translate = ''; recorder.drop(e) },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -1502,7 +1525,7 @@ export function Composer({
       confirm: true,
       groups: [[{ label: 'Discard', icon: 'trash', red: true, run: () => retained && void dropVoice(retained.key).catch(() => onError('Could not discard the draft.')) }]],
     })
-  const heard = !recording ? said : rec.phase === 'starting' ? 'Opening the microphone.' : rec.phase === 'locked' ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
+  const heard = !recording ? said : !rec.held ? 'Recording a voice message. Enter sends it, Escape discards it.' : rec.zone === 'lock' ? 'Over the lock. Release to keep recording.' : rec.zone === 'trash' ? 'Over the bin. Release to discard.' : 'Recording a voice message. Release to send it.'
 
   return (
     <>
@@ -1652,7 +1675,7 @@ export function Composer({
         })()}
         {dropping && <DropNotice to={/^Message (.+)$/.exec(placeholder)?.[1] ?? null} />}
           <div
-            className={`composer${dragging ? ' dropping' : ''}`}
+            className={`composer${dragging ? ' dropping' : ''}${recorded && !recording ? ' rec-back' : ''}`}
             onDragOver={(e) => {
               if (![...e.dataTransfer.types].includes('Files')) return
               e.preventDefault()
@@ -1689,7 +1712,9 @@ export function Composer({
             {slash.backdrop}
             {recording ? (
               <div className="recording-label" aria-busy={rec.phase === 'starting'}>
-                <span className="rec-dot" style={rec.phase === 'starting' ? { visibility: 'hidden' } : undefined} />
+                {/* Recording from the press, as on Discord: the microphone opening is the recorder's
+                    business, never the controls'. The timer counts only what is recorded. */}
+                <span className="rec-dot" />
                 <span className="num">{clockSecs(rec.seconds)}</span>
                 <Wave analyser={rec.analyser} />
               </div>
@@ -1806,7 +1831,7 @@ export function Composer({
               // The same element as the mic under the finger, so the press carries on.
               // Locked, where the thread takes them: a hold offers the ways, as for text. A hold let go
               // anywhere but a way sends nothing, and the recording goes on.
-              <button className={`icon-button mic send${rec.zone === 'lock' ? ' plain' : ''}`} {...held} onPointerDown={(e) => {
+              <button className="icon-button mic send" {...held} onPointerDown={(e) => {
                 recorder.press(e)
                 if (rec.phase === 'locked') sendHold.props?.onPointerDown(e)
               }} onContextMenu={sendHold.props?.onContextMenu} onClick={(e) => (sendHold.swallow() ? recorder.heldSend() : recorder.click(e.detail))} data-holding={sendHold.open || undefined} aria-label="Send voice message" title={rec.phase === 'locked' && sendHold.props ? 'Send (hold for more ways)' : 'Send (Enter)'}>
@@ -1842,7 +1867,7 @@ export function Composer({
             )}
             {rec.held && (
               <>
-                <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Discard' : rec.phase === 'starting' ? 'Opening microphone…' : 'Release to Send'}</span>
+                <span className="rec-tip">{rec.zone === 'lock' ? 'Release to Lock' : rec.zone === 'trash' ? 'Release to Cancel' : 'Release to Send'}</span>
                 <span ref={lockPart} className={`rec-lock${rec.zone === 'lock' ? ' on' : ''}`} aria-hidden>
                   {/* The open pill and the shut square are both there; the zone crossfades them. */}
                   <span className="rec-pill">

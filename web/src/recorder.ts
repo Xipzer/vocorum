@@ -7,9 +7,15 @@
 // until Send or the bin. stopping: asked to send, or the microphone gave out, and the last
 // of the audio is still arriving.
 //
-// The recorder owns the stream, the MediaRecorder, the level meter, the clock and the pointer
-// that holds it. Every way out goes through release(): cancel, send, a quick tap, an error,
-// the microphone ending by itself and the composer leaving the page.
+// The recorder owns the microphone, the MediaRecorder, the level meter, the clock and the pointer
+// that holds it. Every way out of a take goes through release(): cancel, send, a quick tap, an
+// error, the microphone ending by itself and the composer leaving the page.
+//
+// The microphone outlives a take by a moment (WARM_MS), as Discord's does: on his iPhone the web
+// view takes a second to open one (getUserMedia) and nearer two when it is asked again right after
+// one closed, so a hold straight after the bin or a send began recording 1.8 to 2.4 s late (film
+// of 12 Dec, item 109). A press while it is still open records at once. It closes when that moment
+// is over, when the microphone ends by itself, when the page is hidden and when the composer goes.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { hold } from './busy.ts'
@@ -35,6 +41,13 @@ export type RecorderEvents = {
   onDiscard: () => void
   /** A touch too short to be a hold. */
   onTap: () => void
+  /** Asked to send, before the last of the audio is in: the note's nonce, how it goes and how
+   *  long it is, so its row can show in the chat at once, sending (voice-outbox.ts). */
+  onSending?: (nonce: string, delivery: Delivery | undefined, seconds: number) => void
+  /** A hold, or a send, that ended before the microphone gave any sound: nothing to send, and
+   *  nothing went wrong (a microphone that is slow to open, as on iPhone, is not a fault).
+   *  `nonce`: the take's, when it had one, whose sending row then goes. */
+  onEmpty: (nonce?: string) => void
   onError: (message: string) => void
   /** The bin's box, for a finger sliding onto it. */
   bin: () => DOMRect | undefined
@@ -45,8 +58,10 @@ export type RecorderEvents = {
 type Point = { x: number; y: number }
 type Press = { pointerId: number; pointerType: string; clientX: number; clientY: number; currentTarget: Element }
 type Hold = { id: number; el: Element; at: number; from: Point; last: Point }
+// An open microphone, its level meter with it.
+type Mic = { stream: MediaStream; audio: AudioContext | null; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null; dead: boolean }
 type Take = {
-  stream: MediaStream; mime: string; chunks: Blob[]; media?: MediaRecorder; audio?: AudioContext
+  mic: Mic; mime: string; chunks: Blob[]; media?: MediaRecorder; started: number
   end?: 'send' | 'cancel' | 'lost'; reason?: string; settled?: boolean; wait?: number
   journal?: ReturnType<typeof recordVoice>; events: RecorderEvents; delivery?: Delivery
 }
@@ -55,6 +70,9 @@ const IDLE: RecorderView = { phase: 'idle', zone: 'hold', seconds: 0, analyser: 
 /** Reject accidental tap-to-send on release. Never delay feedback or microphone start. */
 export const HOLD_MS = 300
 const STOPPED = 'The microphone stopped.'
+const INTERRUPTED = 'Recording was interrupted.'
+/** How long the microphone stays open after a take, for the next press to record at once. */
+export const WARM_MS = 2500
 
 function pickMime() {
   for (const type of ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/mp4']) if (MediaRecorder.isTypeSupported(type)) return type
@@ -64,9 +82,15 @@ function pickMime() {
 export class Recorder {
   private view = IDLE
   private listeners = new Set<() => void>()
-  // The microphone request in flight. Dropped by release(): a microphone that opens after
-  // that finds another attempt, or none, and is closed at once.
+  // The press waiting for the microphone. Dropped by release(): a microphone that opens after
+  // that finds another attempt, or none, and is kept for a moment as a warm one is.
   private attempt: object | null = null
+  // The microphone: open (in a take, or warm between takes), or being opened for whoever asks.
+  private mic: Mic | null = null
+  private opening: Promise<Mic | null> | null = null
+  private cooling: number | undefined
+  // Changed when the composer goes: a microphone that opens after that is closed at once.
+  private era = {}
   private take: Take | null = null
   private hold: Hold | null = null
   private clock: number | undefined
@@ -125,6 +149,10 @@ export class Recorder {
   lift(e: Press) {
     const hold = this.hold
     if (hold?.id !== e.pointerId) return
+    // Where the finger let go, when the browser gives it: a page held up while the microphone
+    // opens (iPhone) may take the slide's last moves only with the lift, and a slide onto the
+    // lock must still lock. Some browsers say 0,0 there: the last move stands then.
+    if (e.clientX || e.clientY) hold.last = { x: e.clientX, y: e.clientY }
     const zone = this.zone(hold)
     // An intentional slide is a lock or discard even before the tap guard ends.
     if (zone === 'hold' && Date.now() - hold.at < HOLD_MS) {
@@ -132,11 +160,11 @@ export class Recorder {
       return this.events().onTap()
     }
     // Let go before the microphone opened: on the lock it records hands-free once it opens;
-    // anywhere else there is nothing to send yet.
+    // anywhere else there is nothing to send, and nothing went wrong: no word of an error.
     if (this.view.phase === 'starting') {
       if (zone !== 'lock') {
         this.stop('cancel')
-        if (zone !== 'trash') this.events().onError('The microphone was still opening. Nothing was recorded.')
+        if (zone !== 'trash') this.events().onEmpty()
         return
       }
       this.hold = null
@@ -157,7 +185,7 @@ export class Recorder {
   drop(e: Press) {
     if (this.hold?.id !== e.pointerId) return
     // System interruptions are not a deliberate slide to the bin.
-    if (this.take && Date.now() - this.hold.at >= HOLD_MS) this.stop('lost', 'Recording was interrupted.')
+    if (this.take && Date.now() - this.hold.at >= HOLD_MS) this.stop('lost', INTERRUPTED)
     else this.cancel()
   }
 
@@ -175,20 +203,35 @@ export class Recorder {
   }
 
   send(delivery?: Delivery) {
-    // There is no audio to send yet. Never carry an early click or its
-    // modifiers forward to an arbitrary point in the eventual recording.
-    if (this.view.phase === 'starting') return this.events().onError('Microphone still opening. Nothing sent. Try again when the red dot appears.')
-    if (!this.take || (this.view.phase !== 'holding' && this.view.phase !== 'locked')) return
+    // There is no audio to send yet: the take ends with nothing in it, as a short hold does.
+    // Never carry an early click or its modifiers forward to an arbitrary point in the
+    // eventual recording.
+    if (this.view.phase === 'starting') {
+      this.stop('cancel')
+      return this.events().onEmpty()
+    }
+    const take = this.take
+    if (!take || (this.view.phase !== 'holding' && this.view.phase !== 'locked')) return
     // Resolve the reply and queue/fork choice at release, before the encoder
     // stops. An empty take has no state that the next recording can inherit.
-    this.take.events = this.events()
-    this.take.delivery = delivery
+    take.events = this.events()
+    take.delivery = delivery
+    // The note is sent from this moment: its row shows now, before the encoder's last audio,
+    // its storage and its analysis, under the nonce it will be sent with.
+    if (take.journal) take.events.onSending?.(take.journal.nonce, delivery, Math.max(1, Math.round((Date.now() - take.started) / 1000)))
     this.stop('send')
   }
 
   leave() {
-    if (this.take?.journal) this.stop('lost', 'Recording was interrupted.')
+    if (this.take?.journal) this.stop('lost', INTERRUPTED)
     else this.cancel()
+    this.era = {}
+    this.close()
+  }
+
+  /** The page was hidden: a microphone kept warm between takes is closed. */
+  cool() {
+    if (!this.take && !this.attempt) this.close()
   }
 
   /** Drop the recording, or a microphone that is still opening. A note already on its way is left alone. */
@@ -199,9 +242,10 @@ export class Recorder {
     if (phase !== 'starting' || notifyOpening) this.events().onDiscard()
   }
 
-  // The one teardown. After it nothing is live: no track, no recording MediaRecorder, no
-  // AudioContext, no clock and no captured pointer.
-  private release() {
+  // The one teardown of a take. After it nothing records: no recording MediaRecorder, no clock
+  // and no captured pointer. The microphone stays open for WARM_MS when `warm` (a take ended as
+  // asked), and is closed at once when it gave out.
+  private release(warm = false) {
     this.attempt = null
     this.armed = false
     window.clearInterval(this.clock)
@@ -211,10 +255,53 @@ export class Recorder {
       try {
         if (take.media && take.media.state !== 'inactive') take.media.stop()
       } catch { /* already stopping */ }
-      for (const track of take.stream.getTracks()) track.stop()
-      void take.audio?.close().catch(() => {})
     }
     if (hold?.el.hasPointerCapture(hold.id)) hold.el.releasePointerCapture(hold.id)
+    if (warm) this.keepWarm()
+    else this.close()
+  }
+
+  private keepWarm() {
+    window.clearTimeout(this.cooling)
+    if (this.mic && !this.mic.dead) this.cooling = window.setTimeout(() => this.cool(), WARM_MS)
+    else this.close()
+  }
+
+  // The microphone closed: no live track and no AudioContext left.
+  private close() {
+    window.clearTimeout(this.cooling)
+    const mic = this.mic
+    this.mic = null
+    if (!mic) return
+    mic.dead = true
+    // The meter first, then the microphone under it: nothing is left reading a stopped track.
+    mic.source?.disconnect()
+    void mic.audio?.close().catch(() => {})
+    for (const track of mic.stream.getTracks()) track.stop()
+  }
+
+  // The microphone, open or opening: one request at a time, whoever asked first.
+  private openMic(): Promise<Mic | null> {
+    if (this.mic && !this.mic.dead) return Promise.resolve(this.mic)
+    const era = this.era
+    this.opening ??= navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => {
+      // The composer went while it opened.
+      if (era !== this.era) {
+        stream.getTracks().forEach((track) => track.stop())
+        return null
+      }
+      const mic: Mic = { stream, audio: null, source: null, analyser: null, dead: false }
+      this.mic = mic
+      for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => this.ended(mic))
+      return mic
+    }).finally(() => { this.opening = null })
+    return this.opening
+  }
+
+  // The microphone went away (unplugged, taken by the system, permission withdrawn).
+  private ended(mic: Mic) {
+    if (this.take?.mic === mic) this.lose(this.take, STOPPED)
+    if (this.mic === mic) this.close()
   }
 
   private stop(end: 'send' | 'cancel' | 'lost', reason?: string) {
@@ -223,7 +310,7 @@ export class Recorder {
       take.end = end
       take.reason = reason
     }
-    this.release()
+    this.release(end !== 'lost')
     if (end === 'cancel') void take?.journal?.finish()
     // Dropped, or the microphone never opened: nothing to wait for.
     if (!take?.media || end === 'cancel') return this.show(IDLE)
@@ -253,10 +340,14 @@ export class Recorder {
     this.show(IDLE)
     const audio = new Blob(take.chunks, { type: take.media?.mimeType || take.mime || 'audio/webm' })
     const { events, journal } = take
-    // Stopped before the microphone delivered sound: only container framing.
+    // Stopped before the microphone delivered sound: only container framing. A microphone or
+    // recorder that failed says so; a take that only ended before the first sound arrived (a
+    // short hold on a microphone slow to open, an interruption) goes without a word, as on
+    // Discord: nothing went wrong, and the microphone is not to blame.
     if (audio.size < 1024) {
       void journal?.finish()
-      return events.onError(take.end === 'lost' ? `${take.reason} Nothing was recorded.` : 'Nothing was recorded. Check the microphone and try again.')
+      if (take.end === 'lost' && take.reason !== INTERRUPTED) return events.onError(`${take.reason} Nothing was recorded.`)
+      return events.onEmpty(journal?.nonce)
     }
     const save = async () => take.end === 'send' ? events.onNote(audio, journal?.nonce ?? '', take.delivery) : events.onLost(audio, take.reason ?? STOPPED, journal?.nonce ?? '')
     if (journal) void journal.finish(save)
@@ -266,22 +357,30 @@ export class Recorder {
   private async open(hold: Hold | null) {
     const attempt = (this.attempt = {})
     this.hold = hold
+    window.clearTimeout(this.cooling)
+    // A microphone still open from the last take records from the press itself.
+    if (this.mic && !this.mic.dead) return this.begin(this.mic)
     this.show({ ...IDLE, phase: 'starting', held: !!hold })
-    let stream: MediaStream
+    let mic: Mic | null
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      mic = await this.openMic()
     } catch (e) {
       if (this.attempt !== attempt) return
       this.stop('cancel')
       return this.unavailable(e)
     }
-    // Let go, cancelled or gone from the page before the microphone opened.
-    if (this.attempt !== attempt) return stream.getTracks().forEach((track) => track.stop())
+    // Let go, cancelled or gone from the page before the microphone opened: kept warm a moment
+    // for a press that follows, as after a take.
+    if (this.attempt !== attempt) return void (!this.take && this.keepWarm())
+    if (mic) this.begin(mic)
+  }
+
+  private begin(mic: Mic) {
     this.attempt = null
-    const take: Take = (this.take = { stream, mime: pickMime(), chunks: [], events: this.events() })
+    const take: Take = (this.take = { mic, mime: pickMime(), chunks: [], events: this.events(), started: Date.now() })
     try {
       take.journal = take.events.journal?.()
-      const media = (take.media = new MediaRecorder(stream, take.mime ? { mimeType: take.mime } : undefined))
+      const media = (take.media = new MediaRecorder(mic.stream, take.mime ? { mimeType: take.mime } : undefined))
       media.ondataavailable = (e) => {
         if (!e.data.size || take.end === 'cancel' || take.settled) return
         take.chunks.push(e.data)
@@ -289,30 +388,31 @@ export class Recorder {
       }
       media.onstop = () => this.settle(take)
       media.onerror = () => this.lose(take, 'The recording failed.')
-      for (const track of stream.getAudioTracks()) track.addEventListener('ended', () => this.lose(take, STOPPED))
       media.start(250)
     } catch (e) {
       this.stop('cancel')
       return this.unavailable(e)
     }
-    // A live level meter while recording.
-    let analyser: AnalyserNode | null = null
-    try {
-      const audio = (take.audio = new AudioContext())
-      analyser = audio.createAnalyser()
-      analyser.fftSize = 256
-      audio.createMediaStreamSource(stream).connect(analyser)
-      // Opened after an await: some browsers start it suspended.
-      void audio.resume().catch(() => {})
-    } catch {
-      analyser = null
+    // A live level meter while recording, made once a microphone and kept with it.
+    if (!mic.audio) {
+      try {
+        const audio = (mic.audio = new AudioContext())
+        mic.analyser = audio.createAnalyser()
+        mic.analyser.fftSize = 256
+        mic.source = audio.createMediaStreamSource(mic.stream)
+        mic.source.connect(mic.analyser)
+      } catch {
+        mic.analyser = null
+      }
     }
-    const started = Date.now()
+    // Opened after an await, or idle since the last take: some browsers have it suspended.
+    void mic.audio?.resume().catch(() => {})
+    const started = take.started
     this.clock = window.setInterval(() => {
       const seconds = Math.floor((Date.now() - started) / 1000)
       if (seconds !== this.view.seconds) this.show({ seconds })
     }, 200)
-    this.show({ phase: this.hold ? 'holding' : 'locked', analyser, held: Boolean(this.hold) })
+    this.show({ ...IDLE, phase: this.hold ? 'holding' : 'locked', analyser: mic.analyser, held: Boolean(this.hold) })
   }
 
   private unavailable(e: unknown) {
@@ -344,6 +444,18 @@ export function useRecorder(events: RecorderEvents) {
   latest.current = events
   const [recorder] = useState(() => new Recorder(() => latest.current))
   useEffect(() => () => recorder.leave(), [recorder])
+  // Hidden (the app sent to the back, the screen locked) or gone (a reload, a new page, the
+  // window closing): the microphone kept warm is closed, never left for the browser to tear down.
+  useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden' && recorder.cool()
+    const gone = () => recorder.cool()
+    document.addEventListener('visibilitychange', hidden)
+    window.addEventListener('pagehide', gone)
+    return () => {
+      document.removeEventListener('visibilitychange', hidden)
+      window.removeEventListener('pagehide', gone)
+    }
+  }, [recorder])
   // Locked: Enter sends, Esc drops. Listening for as long as the composer is there, so no
   // key slips through between the microphone opening and the next paint.
   useEffect(() => {

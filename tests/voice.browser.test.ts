@@ -467,8 +467,8 @@ test.skipIf(!ready)('leaving the channel keeps the recording there and lets go o
   } finally { await context.close() }
 }, 120_000)
 
-test.skipIf(!ready)('Enter, Fork and Send before the mic opens give feedback and never post an empty take', async () => {
-  const { context, page, mic, uploads } = await desktop()
+test.skipIf(!ready)('Enter, Fork and Send before the mic opens end the take with nothing in it, without an error, and never post an empty take', async () => {
+  const { context, page, mic, bar, uploads } = await desktop()
   try {
     for (const key of ['Enter', 'Control+Shift+Enter', 'Send']) {
       await page.evaluate(() => window.mediaWatch.hold())
@@ -476,8 +476,10 @@ test.skipIf(!ready)('Enter, Fork and Send before the mic opens give feedback and
       await page.locator('.recording-label[aria-busy="true"]').waitFor()
       if (key === 'Send') await page.getByRole('button', { name: 'Send voice message' }).click()
       else await page.keyboard.press(key)
-      await page.getByText('Microphone still opening. Nothing sent. Try again when the red dot appears.', { exact: true }).first().waitFor({ timeout: 3000 })
-      await page.keyboard.press('Escape')
+      // As a hold let go before the first sound (item 109b): the bar goes, and nothing is blamed.
+      await bar.waitFor({ state: 'detached' })
+      expect(await page.locator('.snackbar').count()).toBe(0)
+      expect(await page.locator('.rec-live').textContent()).toBe('Nothing recorded.')
       await page.evaluate(() => window.mediaWatch.open())
       await released(page)
       await mic.waitFor()
@@ -729,8 +731,6 @@ test.skipIf(!ready)('app: the first frame acknowledges touch and a slow micropho
     await frames(page, 3)
     expect(await label.isVisible()).toBe(true)
     expect(await page.locator('.rec-lock').count()).toBe(0)
-    await page.getByRole('button', { name: 'Send voice message' }).tap()
-    await page.getByText('Microphone still opening. Nothing sent. Try again when the red dot appears.', { exact: true }).first().waitFor({ timeout: 3000 })
     await page.evaluate(() => window.mediaWatch.open())
     await page.waitForFunction(() => window.mediaWatch.heard() > 4096, undefined, SLOW)
     await page.getByRole('button', { name: 'Discard voice message' }).tap()
@@ -770,12 +770,16 @@ test.skipIf(!ready)('phone: hold the mic to record, release to send', async () =
         const probe = document.createElement('i')
         probe.style.cssText = 'background: var(--accent); color: #fff'
         document.body.append(probe)
-        const want = [getComputedStyle(probe).backgroundColor, getComputedStyle(probe).color]
+        // As painted, however the style writes the colour (rgb(), or color() from a color-mix()).
+        const ink = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+        const painted = (c: string) => { ink.clearRect(0, 0, 1, 1); ink.fillStyle = c; ink.fillRect(0, 0, 1, 1); return `rgb(${[...ink.getImageData(0, 0, 1, 1).data].slice(0, 3).join(', ')})` }
+        const want = [getComputedStyle(probe).backgroundColor, getComputedStyle(probe).color].map(painted)
         probe.remove()
         const send = getComputedStyle(document.querySelector('.composer .send')!)
+        const got = [send.backgroundColor, send.color].map(painted)
         const lum = (c: string) => { const [r, g, b] = c.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
-        const [a, b] = [lum(send.backgroundColor), lum(send.color)].sort((x, y) => y - x)
-        return { want, got: [send.backgroundColor, send.color], contrast: (a! + 0.05) / (b! + 0.05) }
+        const [a, b] = got.map(lum).sort((x, y) => y - x)
+        return { want, got, contrast: (a! + 0.05) / (b! + 0.05) }
       }, tone)
       // Polled: the fill eases between tones.
       await expect.poll(async () => { const l = await look(); return l.got.join() === l.want.join() }, SLOW).toBe(true)
@@ -841,7 +845,7 @@ test.skipIf(!ready)('phone: while held, what the finger moves follows it, as on 
     const read = () => page.evaluate(() => {
       const s = (q: string) => document.querySelector<HTMLElement>(q)
       const num = (v: string | undefined) => (v ?? '').split(' ').map((x) => Math.round(parseFloat(x) || 0))
-      return { send: num(s('.composer .send')?.style.translate), lock: num(s('.rec-lock')?.style.translate), up: Number(getComputedStyle(s('.rec-up')!).opacity), bin: Number(s('.rec-trash')?.style.scale || 1), label: Number(getComputedStyle(s('.recording-label')!).opacity) }
+      return { send: num(s('.composer .send')?.style.translate), lock: num(s('.rec-lock')?.style.translate), up: Number(getComputedStyle(s('.rec-up')!).opacity), bin: Number(s('.rec-trash')?.style.scale || 1), label: Number(getComputedStyle(s('.recording-label')!).opacity), lockShown: Number(getComputedStyle(s('.rec-lock')!).opacity) }
     })
     // Up, short of the lock: Send goes up with the finger, the lock rises to meet it, its arrow fades.
     await slide({ x: at.x, y: at.y - 36 })
@@ -851,14 +855,16 @@ test.skipIf(!ready)('phone: while held, what the finger moves follows it, as on 
     expect(now.up).toBeLessThan(0.7)
     expect(await page.locator('.rec-lock.on').count()).toBe(0)
     await page.screenshot({ path: path.join(shots, 'voice-phone-follow-up.png') })
-    // Back down and left, halfway to the bin: Send follows, the bin grows, the timer gives way.
+    // Back down and left, halfway to the bin, as Discord's (X007): Send stays in its place, the
+    // timer and waveform stay, the bin grows and the lock gives way.
     const bin = (await page.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
     const half = { x: (at.x + bin.x + bin.width / 2) / 2, y: at.y }
     await slide(half)
     now = await read()
-    expect(now.send[0]).toBeLessThan(-40)
+    expect(now.send.every((v) => v === 0)).toBe(true)
     expect(now.bin).toBeGreaterThan(1.1)
-    expect(now.label).toBeLessThan(0.5)
+    expect(now.label).toBe(1)
+    expect(now.lockShown).toBeLessThan(0.5)
     await page.screenshot({ path: path.join(shots, 'voice-phone-follow-left.png') })
     // Let go there: sent, and everything back where it rests.
     await touch('touchEnd', half)
@@ -889,7 +895,7 @@ test.skipIf(!ready)('phone: the bin drops a recording, locked or held; a quick t
     const bin = (await page.getByRole('button', { name: 'Discard voice message' }).boundingBox())!
     const over = { x: bin.x + bin.width / 2, y: bin.y + bin.height / 2 }
     await slide(over)
-    await page.getByText('Release to Discard', { exact: true }).waitFor()
+    await page.getByText('Release to Cancel', { exact: true }).waitFor()
     await touch('touchEnd', over)
     await page.locator('.recording-label').waitFor({ state: 'detached' })
     await released(page)

@@ -39,6 +39,7 @@ const handlers = {
   onLost: (audio, reason) => events.push('lost: ' + reason),
   onDiscard: () => events.push('discard'),
   onTap: () => events.push('tap'),
+  onEmpty: () => events.push('empty'),
   onError: (message) => events.push('error: ' + message),
   bin: () => undefined,
 }
@@ -122,6 +123,10 @@ const record = async () => {
   expect(await read()).toMatchObject({ busy: ['recording'], live: 1 })
 }
 const FREE = { phase: 'idle', busy: [], live: 0 }
+// A take ended as asked: not busy at once; the microphone stays open a moment (WARM_MS) for a
+// press that follows, then is let go.
+const IDLE = { phase: 'idle', busy: [] }
+const letGo = () => expect.poll(async () => (await read()).live, WAIT).toBe(0)
 
 test.skipIf(!executablePath)('a recording is busy from the press until it is let go: cancel, send, leaving the page, the microphone going away', async () => {
   await page.evaluate(() => window.rig.mount())
@@ -136,13 +141,18 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
 
   // Cancel.
   await record()
-  expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ ...FREE, events: ['discard'] })
+  expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ ...IDLE, live: 1, events: ['discard'] })
+  // A press while it is still open records from the press itself, on the same microphone.
+  expect(await page.evaluate(() => { window.rig.start(); return window.rig.read() })).toMatchObject({ phase: 'locked', busy: ['recording'], live: 1 })
+  expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ ...IDLE, events: ['discard', 'discard'] })
+  await letGo()
 
   // Send: the microphone is let go at once, and it stays busy until the last of the audio is in.
   await record()
-  expect(await page.evaluate(() => { window.rig.send(); return window.rig.read() })).toMatchObject({ phase: 'stopping', busy: ['recording'], live: 0 })
+  expect(await page.evaluate(() => { window.rig.send(); return window.rig.read() })).toMatchObject({ phase: 'stopping', busy: ['recording'] })
   await reaches('idle')
-  expect(await read()).toMatchObject({ ...FREE, events: ['discard', 'note with sound'] })
+  expect(await read()).toMatchObject({ ...IDLE, events: ['discard', 'discard', 'note with sound'] })
+  await letGo()
 
   // The composer leaves the page: while recording, and while the microphone is still opening.
   await record()
@@ -158,14 +168,15 @@ test.skipIf(!executablePath)('a recording is busy from the press until it is let
   await record()
   await page.evaluate(() => window.rig.unplug())
   await reaches('idle')
-  expect(await read()).toMatchObject({ ...FREE, events: ['discard', 'note with sound', 'discard', 'lost: The microphone stopped.'] })
+  expect(await read()).toMatchObject({ ...FREE, events: ['discard', 'discard', 'note with sound', 'discard', 'lost: The microphone stopped.'] })
 
   // Two chats recording at once: busy until both have ended.
   await record()
   await page.evaluate(() => window.rig.other.start())
   await expect.poll(async () => (await read()).live, WAIT).toBe(2)
-  expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: ['recording'], live: 1 })
-  expect(await page.evaluate(() => { window.rig.other.cancel(); return window.rig.read() })).toMatchObject(FREE)
+  expect(await page.evaluate(() => { window.rig.cancel(); return window.rig.read() })).toMatchObject({ phase: 'idle', busy: ['recording'] })
+  expect(await page.evaluate(() => { window.rig.other.cancel(); return window.rig.read() })).toMatchObject(IDLE)
+  await letGo()
 }, 60_000)
 
 test.skipIf(!executablePath)('a held finger has the lock and the bin from the hold itself, before the microphone opens, and the slide counts from its first point (item 39)', async () => {

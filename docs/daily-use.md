@@ -36,6 +36,13 @@ in the search box to clear the search.
 - Type `/` to see the bot's commands.
 - Voice notes: on a phone, hold the microphone and let go to send. With a mouse or
   the keyboard, a click starts recording; send it with Send or Enter.
+  On a phone, the recording controls appear as soon as you press. A quick tap
+  shows how to record. If you release before the microphone is ready, no empty
+  note is sent. When you send a recording, it appears in the chat straight away
+  while it uploads.
+
+  The microphone can stay open for 2.5 seconds between notes so you can start
+  another recording quickly. Hiding the page closes the idle microphone.
 
 ## Watching and steering an agent
 

@@ -150,7 +150,8 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
   if (failed) return <span className="voice-transcript" role="status">Recording unavailable</span>
   return (
     <div className="voice-message">
-      <button className="voice-play" onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(fail))} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
+      {/* A note sent a moment ago has no recording here yet (voice-outbox.ts showSending): it plays once it has. */}
+      <button className="voice-play" disabled={!url} onClick={() => (playing ? audio.current?.pause() : void audio.current?.play().catch(fail))} aria-label={playing ? 'Pause voice note' : 'Play voice note'}>
         <Icon name={playing ? 'pause' : 'play'} size={16} />
       </button>
       <div
@@ -197,7 +198,7 @@ function VoiceMessage({ url, duration, waveform }: { url: string; duration?: num
       </button>
       <audio
         ref={audio}
-        src={url}
+        src={url || undefined}
         muted={muted}
         onError={fail}
         preload="none"

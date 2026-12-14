@@ -404,6 +404,9 @@
   /* A row that arrives on a live list (the Dashboard) fades in where it lands. */
   --row-in: 200ms;
   --pill-grow: 200ms;
+  /* The message box coming back when a voice note is sent or dropped: Discord's iPhone app crossfades
+     the bar out and the box in over about 90 ms (film of 12 Dec, 41.787 to 41.870 s). */
+  --rec-back: 90ms;
   /* Measured on Discord's rail: the hover pill is at its 20px about 200 ms after the pointer
      arrives and gone about 100 ms after it leaves. */
   --pill-shrink: 100ms;
@@ -528,6 +531,7 @@
     --image-in: 0ms;
     --row-in: 0ms;
     --pill-grow: 0ms;
+    --rec-back: 0ms;
     --pill-shrink: 0ms;
     --tick-in: 0ms;
   }
