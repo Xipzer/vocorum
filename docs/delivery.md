@@ -5,6 +5,13 @@ not when the hub wrote it into the bot's gateway socket. A socket can look open 
 is written into it is lost, and nothing tells anyone. Source: `src/inbox.ts`, the twin's
 `obligations.ts`.
 
+## Connection status in chat
+
+A thread can load its history before the live event connection is ready. If the first
+greeting takes more than three seconds, chat shows “Connecting to the hub…” until
+the greeting arrives. If the connection closes, the retry notice applies instead.
+Neither notice tells you whether an agent has taken a message.
+
 ## Which messages
 
 A message is an obligation when all of these hold at the moment it is written:

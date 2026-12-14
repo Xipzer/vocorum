@@ -2186,17 +2186,18 @@ function Welcome({ name }: { name: string }) {
 // gone when the socket is back. The system light in the user panel says the same, quietly.
 function OfflineNotice() {
   const online = useStore((d) => d.online)
+  const connecting = useStore((d) => !d.eventsClosed)
   const [shown, setShown] = useState(false)
   useEffect(() => {
     if (online) return setShown(false)
     const timer = window.setTimeout(() => setShown(true), 3000)
     return () => window.clearTimeout(timer)
   }, [online])
-  if (!shown) return null
+  if (!shown || online) return null
   return (
     <div className="offline-notice" role="status">
-      <Icon name="warn" size={16} />
-      Can't reach the hub. Retrying.
+      <Icon name={connecting ? 'retry' : 'warn'} size={16} />
+      {connecting ? 'Connecting to the hub…' : "Can't reach the hub. Retrying."}
     </div>
   )
 }

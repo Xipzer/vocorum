@@ -26,6 +26,33 @@ const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 const STATUS = '**/client/auth/status'
 const STATE = '**/client/state'
 
+for (const theme of ['vocorum', 'og']) {
+  test.skipIf(!ready)(`a thread that loads before the first event greeting is connecting, not retrying (${theme})`, async () => {
+    const p = await f.page('phone', { theme })
+    let release!: () => void
+    const greeting = new Promise<void>((resolve) => { release = resolve })
+    try {
+      await p.routeWebSocket('**/client/events', (client) => {
+        const server = client.connectToServer()
+        server.onMessage(async (frame) => {
+          await greeting
+          client.send(frame)
+        })
+      })
+      await f.go(p, `#/c/${f.demo.thread.id}`)
+      await p.locator('.chat-title', { hasText: 'Fix footer' }).waitFor()
+      const notice = p.locator('.offline-notice:not(.share-again)')
+      await notice.waitFor({ timeout: 8000 })
+      expect(await notice.textContent()).toBe('Connecting to the hub…')
+      release()
+      await notice.waitFor({ state: 'detached' })
+    } finally {
+      release()
+      await p.close()
+    }
+  })
+}
+
 type Row = { what: string; start: number; end?: number; status?: number }
 // Every request to the hub's own routes and the event connection, timed from when the watch began.
 // `end`: the answer's first byte, or the connection's greeting.

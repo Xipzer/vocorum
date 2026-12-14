@@ -59,6 +59,8 @@ type Data = {
   // channel id -> user id -> typing until (ms)
   typing: Record<string, Record<string, number>>
   online: boolean
+  /** A slow first event greeting is not a failed connection. */
+  eventsClosed?: boolean
   seen: Record<string, string>
   sessions: Record<string, SessionSummary>
   /** Whether the hub's list of sessions has been read since the app opened (it is empty until then). */
@@ -511,7 +513,7 @@ class Store {
       const staleFrom = m.staleFrom ?? m.list.findLast((x) => !x.local)?.id
       return [id, staleFrom === m.staleFrom ? m : { ...m, staleFrom }]
     }))
-    this.set({ online, sessions, messages })
+    this.set({ online, sessions, messages, eventsClosed: true })
     // No catch-up is tried while the hub is out of reach: the next connection starts one.
     for (const tries of this.catchUps.values()) {
       window.clearTimeout(tries.retry)

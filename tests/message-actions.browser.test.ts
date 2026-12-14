@@ -206,8 +206,10 @@ test.skipIf(!ready)('phone: the long-press sheet offers Forward and Create Threa
   const message = await post(channel, 'Long press me')
   const page = await open({ width: 390, height: 844 }, true, channel)
   const row = page.locator(`#m-${message}`)
-  const box = (await row.boundingBox())!
   const client = await page.context().newCDPSession(page)
+  // CDP touches raw screen coordinates. Wait for the message to be stable and hit-testable first.
+  await row.tap({ trial: true })
+  const box = (await row.boundingBox())!
   const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
   // Held until the sheet is up, not for a fixed time: under load the press timer can fire late,
