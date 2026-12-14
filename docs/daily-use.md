@@ -52,6 +52,9 @@ in the search box to clear the search.
 
 ## Looks
 
+On a computer, scroll the server icons or press Tab to move through them.
+The last icon stays within reach above the account panel, even during a call.
+
 Settings > Appearance has the themes, named as Discord's row: **Vocorum** (ours, the
 default), then Discord's **Ash**, **Dark** and **Onyx**. The accent colour is its own
 choice: a row of presets or a colour of your own. The chat can have a dot pattern, a

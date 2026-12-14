@@ -238,7 +238,7 @@
 }
 html[data-voice='on'] .sidebar .rail,
 html[data-voice='on'] .side-main {
-  padding-bottom: calc(var(--panel-h) + 80px + env(safe-area-inset-bottom));
+  --dock-space: calc(var(--panel-h) + 80px + env(safe-area-inset-bottom));
 }
 
 /* A bot's activity in voice: "Thinking", "Searching the web", with three soft dots. */
@@ -313,4 +313,3 @@ html[data-voice='on'] .side-main {
   white-space: nowrap;
   min-width: 0;
 }
-

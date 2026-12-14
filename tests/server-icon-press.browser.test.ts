@@ -4,6 +4,7 @@
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
+import { rewriteState } from './helpers.ts'
 
 let f: Fold
 
@@ -14,6 +15,35 @@ beforeAll(async () => {
 afterAll(async () => { if (ready) await f.stop() })
 
 const server = '.rail .rail-item:has(.rail-guild:not(.rail-home, .rail-dm, .rail-face))'
+
+test.skipIf(!behaviour)('a long server rail scrolls to its last icon above the user panel', async () => {
+  const p = await f.page({ width: 1024, height: 680 })
+  try {
+    const extra = Array.from({ length: 24 }, (_, i) => ({ id: String(1000 + i), name: `Dock ${i}`, icon: null }))
+    await rewriteState(p, state => ({ ...state, guilds: [...state.guilds, ...extra] }))
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const icons = p.locator(server), last = icons.last()
+    // A locator click would first scroll even a clipped rail into view.
+    const reachable = (icon: typeof last) => icon.evaluate(el => {
+      const r = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    })
+    expect(await reachable(last)).toBe(false)
+    await icons.first().hover()
+    await p.mouse.wheel(0, 2000)
+    await expect.poll(() => reachable(last)).toBe(true)
+    await last.click({ button: 'right' })
+    await p.getByRole('menuitem', { name: 'Copy server ID' }).waitFor()
+    await p.keyboard.press('Escape')
+    // Tabbing past the bottom must not leave focus under the floating panel.
+    await icons.first().focus()
+    const count = await icons.count()
+    for (let i = 1; i < count; i++) {
+      await p.keyboard.press('Tab')
+      expect(await reachable(icons.nth(i))).toBe(true)
+    }
+  } finally { await p.context().close() }
+}, 60_000)
 
 test.skipIf(!behaviour)('phone: a long press on a server icon shows its name, Mark As Read, Notifications and More Options beside it; More Options is its menu', async () => {
   const p = await f.page('phone')

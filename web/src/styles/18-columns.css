@@ -17,7 +17,6 @@
   }
   .sidebar .rail {
     width: var(--rail-w, 72px);
-    overflow: hidden;
     transition: width var(--move) var(--ease-out);
   }
   .sidebar .rail > * {
@@ -113,4 +112,3 @@
     transition: none !important;
   }
 }
-

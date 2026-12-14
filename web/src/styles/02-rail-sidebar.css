@@ -21,6 +21,8 @@ html[data-keyboard='open'] .footer {
   gap: 8px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* Keep the left-edge pip in view even with classic scrollbars. */
+  scrollbar-width: none;
   overscroll-behavior-x: none;
   touch-action: pan-y;
   /* No rule of its own, on any layout: the list beside it is a framed card (a computer's frame, a
@@ -235,6 +237,7 @@ button img,
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.rail::-webkit-scrollbar,
 .channel-list::-webkit-scrollbar {
   display: none;
 }
