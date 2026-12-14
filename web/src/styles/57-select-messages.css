@@ -100,6 +100,8 @@
    stands beside the line on a wide screen; on a phone it is in the row's sheet (a tap). */
 .message.waiting :is(.markdown, .voice-message, .attachments) { opacity: 0.5; }
 .send-waiting { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px; color: var(--text-muted); font-size: 12px; line-height: 16px; }
+/* Centre the main letter strokes on the receipt ring, leaving the row in place. */
+.send-waiting > .send-mark + span { translate: 0 1px; }
 .send-waiting-act { margin-left: 4px; font-weight: var(--fw-medium); text-decoration: none; }
 .send-waiting-act:hover { color: var(--text); }
 @media (max-width: 767px) {

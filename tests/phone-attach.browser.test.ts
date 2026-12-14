@@ -135,6 +135,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       await still(page, `attach-${at}-options`)
       await options.getByRole('menuitem', { name: 'Image Description' }).tap()
       // The description takes focus; the name is there too.
+      await page.getByRole('dialog', { name: 'Modify Attachment' }).waitFor()
       await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('placeholder'))).toBe('Add a description')
       await page.getByPlaceholder('Add a description').fill('the hub icon')
       // The field selects the name up to its extension as it takes focus: typed over once it has.
@@ -266,7 +267,7 @@ test.skipIf(!ready)('desktop keeps its tiles inside the box, and a failed tile i
     expect(await page.locator('.upload-row, .upload-thumb, .upload-reasons').count()).toBe(0)
     const tile = await rect(page, '.upload-tile')
     expect([tile.w, tile.h]).toEqual([218, 218])
-    expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Spoiler Attachment', 'Modify Attachment', 'Remove Attachment'])
+    expect(await page.locator('.upload-tile').first().getByRole('button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')))).toEqual(['Preview first.png', 'Spoiler Attachment', 'Modify Attachment', 'Remove Attachment'])
     await page.mouse.move(0, 0)
     if (shots) await page.locator('.footer').screenshot({ path: path.join(shots, 'attach-desktop-footer.png'), animations: 'disabled' })
     // A failed upload: "Upload failed" and Retry on the tile, the reason in its tooltip and for screen readers.

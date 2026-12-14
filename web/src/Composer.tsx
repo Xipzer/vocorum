@@ -25,6 +25,8 @@ import { below, Sheet, useBackCloses, usePress, type SheetAt, type SheetSpec } f
 import { cronLabel, remindTime, whenPicker } from './remind.ts'
 import { api, type Attachment, type Command, type InteractionResult, type Message } from './api.ts'
 import { Icon } from './icons.tsx'
+import { Lightbox } from './Media.tsx'
+import { SendMark } from './SendMark.tsx'
 import { customName, customTag, emojify, expandEmoji, serverEmoji } from './emoji.tsx'
 import type { CustomEmojiInfo } from './api.ts'
 import { FORK, SEND_AGAIN, useDeliveryOffered, useSendChoice, type SendAgain, type Way } from './SendWay.tsx'
@@ -73,8 +75,21 @@ function RetryIn({ at, short }: { at?: number; short?: boolean }) {
   )
 }
 
+// The image stays in the draft. Open its original object URL, not a copy
+// scaled to the tile, and keep the preview separate from the file actions.
+function ReviewImage({ url, name, alt }: { url: string; name: string; alt?: string }) {
+  const [open, setOpen] = useState(false)
+  return <>
+    <button type="button" className="draft-enlarge" aria-label={`Preview ${name}`} aria-haspopup="dialog" title="Enlarge image" onClick={() => setOpen(true)}>
+      <Icon name="expand" size={20} />
+    </button>
+    {open && <Lightbox items={[{ url, name, alt }]} start={0} onClose={() => setOpen(false)} />}
+  </>
+}
+
 function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: Upload; onSpoiler: () => void; onEdit: () => void; onRemove: () => void; onRetry: () => void }) {
   const busy = uploading(upload)
+  const up = useJustUp(busy, Boolean(upload.error || upload.waiting))
   // A library item's picture is the library's thumbnail, a still for a video too.
   const kind = upload.library ? 'image' : fileKind(upload)
   return (
@@ -116,7 +131,8 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
           </div>
         )}
         {upload.spoiler && !upload.error && <span className="spoiler-pill">Spoiler</span>}
-        {busy && <UploadProgress upload={upload} />}
+        {upload.preview && kind === 'image' && !upload.waiting && !upload.error && <ReviewImage url={upload.preview} name={upload.name} alt={upload.description} />}
+        {(busy || up) && <UploadProgress upload={upload} up={!busy} />}
       </div>
       <span className="upload-tile-name" title={upload.name}>
         {upload.name}
@@ -136,16 +152,16 @@ function UploadTile({ upload, onSpoiler, onEdit, onRemove, onRetry }: { upload: 
   )
 }
 
-// How far a file has gone up: a bar that fills once it is known, a sliding one until then. Each
-// is its own element, so the filling one starts where it is told, not grown back from full.
-// `up`: the file has just gone up, and the bar runs to its end and fades.
-function UploadProgress({ upload, up }: { upload: Upload; up?: boolean }) {
-  if (up) return <span key="known" className="upload-progress known up" aria-hidden style={{ '--done': 1 } as React.CSSProperties} />
-  if (upload.progress === undefined) return <span key="sliding" className="upload-progress" role="progressbar" aria-label="Uploading" />
-  return <span key="known" className="upload-progress known" role="progressbar" aria-label="Uploading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(upload.progress * 100)} style={{ '--done': upload.progress } as React.CSSProperties} />
+function UploadProgress({ upload, up }: { upload: Upload; up: boolean }) {
+  const value = upload.progress === undefined ? undefined : Math.round(upload.progress * 100)
+  return (
+    <span className={`upload-progress${value === undefined ? '' : ' known'}${up ? ' up' : ''}`} aria-hidden={up || undefined} role="progressbar" aria-label="Uploading" aria-valuenow={up ? 100 : value}>
+      <SendMark size={22} progress={upload.progress} done={up} />
+    </span>
+  )
 }
 // A file just up, for the moment its bar takes to finish (composer.css, upload-up). Not one that failed.
-const UP_MS = 300
+const UP_MS = 550
 function useJustUp(busy: boolean, failed: boolean) {
   const [was, setWas] = useState(busy)
   const [up, setUp] = useState(false)
@@ -309,6 +325,7 @@ function FilePreview({ name, alt, image, video, from }: { name: string; alt: str
       {video && !failed ? (
         <video ref={player} poster={image} aria-label={alt} controls muted playsInline autoPlay onPointerDown={(e) => e.stopPropagation()} />
       ) : image && <img src={image} alt={alt} draggable={false} />}
+      {image && !video && <ReviewImage url={image} name={name} alt={alt === name ? undefined : alt} />}
       {failed && <span role="status">Video preview unavailable</span>}
     </div>
   )

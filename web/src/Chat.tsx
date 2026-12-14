@@ -32,6 +32,7 @@ import { useUnseenAsk } from './workspace-items.ts'
 import { ChannelStart } from './ChannelStart.tsx'
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { SendMark } from './SendMark.tsx'
 import { channelIcon } from './perms.ts'
 import { extensions } from './extensions.tsx'
 import { renamer, renameThread } from './RenameThread.tsx'
@@ -540,7 +541,7 @@ function InboxState({ inbox }: { inbox: NonNullable<Message['inbox']> }) {
   const received = inbox.state === 'accepted'
   return (
     <div className="send-waiting" role="status">
-      <Icon name={received ? 'check' : 'clock'} size={14} />
+      <SendMark done={received} />
       <span>{received ? 'Received by' : 'Waiting for'} {machine}</span>
     </div>
   )

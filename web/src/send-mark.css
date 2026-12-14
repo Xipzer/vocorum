@@ -1,0 +1,12 @@
+.send-mark { flex: none; vertical-align: middle; }
+.send-mark.confirmed { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .send-mark.pending {
+    animation: send-turn 900ms linear infinite;
+    animation-play-state: var(--ambient, running);
+  }
+  .send-mark .send-arc { transition: stroke-dashoffset 150ms ease-out; }
+  .send-mark.confirmed path { transition: stroke-dashoffset 200ms ease-out 90ms; }
+  .send-mark.confirmed { transition: color 180ms ease-out; }
+}
+@keyframes send-turn { to { transform: rotate(1turn); } }

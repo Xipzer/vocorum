@@ -103,6 +103,8 @@ test.skipIf(!ready)('a file that cannot reach the hub waits, not failed, and goe
     await back(page)
     await uploaded
     await expect.poll(() => tile.getAttribute('class')).not.toMatch(/\b(waiting|failed|busy)\b/)
+    // Let the confirmation finish on the paused clock.
+    await page.clock.runFor(1000)
     await expect.poll(() => tile.locator('.upload-progress').count()).toBe(0)
     expect(await tile.getByText('Waiting for connection').count()).toBe(0)
   } finally { await ctx.close() }

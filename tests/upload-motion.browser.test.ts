@@ -122,25 +122,37 @@ for (const phone of [true, false]) {
   }, 60_000)
 }
 
-test.skipIf(!ready)('phone: a file just up has its bar run to the end and fade as the picture comes up to full', async () => {
+test.skipIf(!ready)('phone: a file just up finishes the ring and draws its tick as the picture comes up to full', async () => {
   const { page } = await open('Up')
   try {
     const fast = await slowUploads(page, 600)
     const watching = progressSeen(page, 'up.png')
+    const frames = page.evaluate(() => new Promise<number[]>((resolve) => {
+      const samples: number[] = []
+      let started = false
+      function read() {
+        const badge = document.querySelector('.upload-progress')
+        if (badge) started = true
+        else if (started) return resolve(samples)
+        const tick = badge?.querySelector('path')
+        if (tick) samples.push(parseFloat(getComputedStyle(tick).strokeDashoffset))
+        requestAnimationFrame(read)
+      }
+      read()
+    }))
     await input(page).setInputFiles(pngs(['up'], 900))
     await watching
     await fast()
     await expect.poll(() => page.locator('.upload-progress').count()).toBe(0)
     const all = await motions(page)
     onlyCompositor(all)
-    // The bar: whole, then fading out after it has run to the end.
+    const trace = await frames
+    expect(trace.some(n => n > 0 && n < 1)).toBe(true)
+    expect(trace.at(-1)).toBe(0)
     const fade = all.find((m) => m.name === 'upload-up')
-    expect(fade, 'the bar fades').toBeTruthy()
-    expect(fade!.duration).toBe(150)
+    expect(fade, 'the finished mark fades').toBeTruthy()
     expect(fade!.points[0]!.opacity).toBe(1)
     expect(fade!.points.at(-1)!.opacity).toBe(0)
-    const last = all.filter((m) => m.pseudo === '::after').at(-1)!
-    expect(last.points.at(-1)!.sx).toBe(1)
     // The picture: from the busy 0.55 to full over 200 ms, through the frames between.
     const picture = all.find((m) => m.target === 'IMG' && m.props.includes('opacity'))
     expect(picture, 'the picture comes up').toBeTruthy()
@@ -234,29 +246,28 @@ for (const at of ['start', 'end'] as const) {
   }, 60_000)
 }
 
-test.skipIf(!ready)('the progress bar fills by scaling from its left end on Discord\'s 150 ms curve, never by its width', async () => {
+test.skipIf(!ready)('the ring fills between upload reports without moving its target', async () => {
   const { page } = await open('Fill')
   try {
     const fast = await slowUploads(page, 400)
     const watching = progressSeen(page, 'fill.png')
+    const trace = page.evaluate(() => new Promise<{ x: number; left: number; reported: number }[]>(resolve => {
+      const values: { x: number; left: number; reported: number }[] = []
+      const read = () => {
+        const bar = document.querySelector('.upload-progress[aria-valuenow]')
+        if (bar && !bar.closest('.busy')) return resolve(values)
+        const arc = bar?.querySelector('.send-arc')
+        if (arc && bar) values.push({ x: bar.getBoundingClientRect().x, left: parseFloat(getComputedStyle(arc).strokeDashoffset), reported: Number(bar.getAttribute('aria-valuenow')) })
+        requestAnimationFrame(read)
+      }
+      read()
+    }))
     await input(page).setInputFiles(pngs(['fill'], 1200))
     await watching
     await fast()
-    const fills = (await motions(page)).filter((m) => m.pseudo === '::after' && m.target === 'Uploading')
-    onlyCompositor(fills)
-    expect(fills.length).toBeGreaterThanOrEqual(2)
-    for (const m of fills) {
-      expect(m.props).toEqual(['transform'])
-      expect(m.duration).toBe(150)
-      expect(m.easing).toBe('cubic-bezier(0.16, 1, 0.3, 1)')
-      const first = m.points[0]!, last = m.points.at(-1)!
-      // It grows, and it decelerates: more than half of the way in the first third.
-      expect(last.sx).toBeGreaterThan(first.sx)
-      const third = m.points.find((p) => p.at >= 50)!
-      expect((third.sx - first.sx) / (last.sx - first.sx)).toBeGreaterThan(0.5)
-      // Scaled from the left: the bar's left end stays where it is.
-      expect(new Set(m.points.map((p) => p.x)).size).toBe(1)
-    }
+    const middle = (await trace).filter(v => v.reported > 25 && v.reported < 90)
+    expect(middle.some((v, i) => i && middle[i - 1]!.reported === v.reported && middle[i - 1]!.left > v.left)).toBe(true)
+    expect(new Set(middle.map(v => Math.round(v.x))).size).toBe(1)
+    onlyCompositor(await motions(page))
   } finally { await page.context().close() }
 }, 60_000)
-

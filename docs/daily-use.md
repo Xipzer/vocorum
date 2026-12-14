@@ -12,6 +12,17 @@ These cover every server, so they sit at the top of the server list on the left.
 - **Mentions** lists the messages that mention you.
 - **Scheduled** lists your reminders and scheduled messages.
 
+## Preview an image and check delivery
+
+Before sending, select the image thumbnail in the message box to open a larger
+preview. Zoom in to check the details, then close the preview to return to your
+draft. Opening the preview does not send the image.
+
+The ring on an attachment shows upload progress. A tick on the attachment
+means the upload finished. Agent delivery has its own status below the message:
+**Waiting for** means the agent has not acknowledged it yet. **Received by**
+means the agent has accepted it. The agent may still be working on your request.
+
 ## Sessions and channels
 
 If a sidebar search finds no visible channels or threads, the list tells you
