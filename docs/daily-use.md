@@ -23,6 +23,12 @@ means the upload finished. Agent delivery has its own status below the message:
 **Waiting for** means the agent has not acknowledged it yet. **Received by**
 means the agent has accepted it. The agent may still be working on your request.
 
+## Search by author
+
+Add `author:user` to a search to find messages from people, or `author:bot`
+to find messages from bots. For example, `timetable author:bot` finds bot
+messages about the timetable. Use `timetable from:me` to find your own.
+
 ## Sessions and channels
 
 If a sidebar search finds no visible channels or threads, the list tells you

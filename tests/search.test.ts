@@ -1,6 +1,4 @@
-// Search, the mentions inbox and pins through the client API, against a
-// discord.js bot: the index follows creates, edits and deletes live.
-
+// Code by ~Xipzer
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { AttachmentBuilder, Client, GatewayIntentBits, type TextChannel } from 'discord.js'
 import { ftsExpression, parseQuery, snippet } from '../src/search.ts'
@@ -59,7 +57,7 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect(phrase.results[0].snippet).toContain('**no text**')
   expect((await search('deploy timeout')).total).toBe(1)
   expect((await search('architecture')).total).toBe(1)
-  // Discord's tabs: Files are the other files, Media pictures and videos; attachment is any.
+
   expect((await search('has:file')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['notes'])
   expect((await search('has:image')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['diagram'])
   expect((await search('has:video')).results.map((r: { message: { content: string } }) => r.message.content)).toEqual(['demo'])
@@ -67,9 +65,12 @@ test('search finds text, phrases, components and files, with filters, and follow
   expect((await search('has:attachment')).total).toBe(3)
   expect((await phone.json('/client/state')).features).toContain('search-media')
   expect((await search('footer from:me')).total).toBe(1)
+  expect((await search('footer author:bot')).results.map((r: { message: { id: string } }) => r.message.id)).toEqual([answer.id])
+  expect((await search('footer author:user')).total).toBe(1)
+  expect((await search('footer from:me author:bot')).total).toBe(0)
   expect((await search('footer from:Kimaki')).total).toBe(1)
   expect((await search(`footer in:${thread.id}`)).total).toBe(1)
-  // A channel scope includes its threads.
+
   expect((await search('footer in:#general')).total).toBe(2)
   expect((await search('footer before:2000-01-01')).total).toBe(0)
 
@@ -94,7 +95,7 @@ test('a voice note is not a file: has:file leaves it out, and audio sent as a fi
   expect(recording.flags & (1 << 13)).toBe(0)
   const ids = async (q: string) => (await search(`${q} in:${room.id}`)).results.map((r: { message: { id: string } }) => r.message.id)
   expect(await ids('has:file')).toEqual([recording.id])
-  // Still an attachment, and still found by its file's name.
+
   expect(await ids('has:attachment')).toEqual([recording.id, note.id])
   expect(await ids('voice-message')).toEqual([note.id])
 })
@@ -173,7 +174,7 @@ test('snippets mark prefix hits and phrases, and cut long text around the first 
 })
 
 test('a snippet keeps a mention whole and the marks around uncut text', () => {
-  // The id inside <@…> is not a word to start from: the reader used to get "123456789> could you…".
+
   expect(snippet('<@123456789> could you check the sample names?', parseQuery('sample'))).toBe('<@123456789> could you check the **sample** names?')
   expect(snippet('(see <#42>) the sample is ready.', parseQuery('sample'))).toBe('(see <#42>) the **sample** is ready.')
   const long = `${Array.from({ length: 30 }, (_, i) => `w${i}`).join(' ')} <@123456789> ${Array.from({ length: 30 }, (_, i) => `v${i}`).join(' ')}`
