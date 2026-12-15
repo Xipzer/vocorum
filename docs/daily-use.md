@@ -189,6 +189,13 @@ as WireGuard. Vocorum is never put on the internet.
 > Anyone who can talk to an agent bot can run commands on that machine. Kimaki
 > answers admins and people with the `kimaki` role. Only you can give that role.
 
+## Changing channel permissions
+
+If you remove someone's access while the hub is checking it, the hub
+discards the outdated result and checks the new rules. This also applies
+to threads in that channel. If the rules change on all three attempts,
+the request stops. Try again once the changes have settled.
+
 ## Disk space
 
 Search adds about 150 MB to `hub.db` for every 400,000 messages, and a search

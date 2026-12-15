@@ -1,15 +1,8 @@
-// Who may see and do what, computed like Discord: the guild owner and
-// Administrator get everything; otherwise @everyone plus the member's roles,
-// then the channel's overwrites (@everyone, roles, the member), and no
-// View Channel means nothing at all in that channel. Threads follow their
-// parent channel. Every client route and every event fan-out asks this, so a
-// person never receives a channel they cannot view.
-
+// Code by ~Xipzer
 import { HttpError } from './auth.ts'
 import type { Hub } from './hub.ts'
 import type { Overwrite } from './store.ts'
 
-// Discord's bits (a subset the hub enforces and the UI offers).
 export const P = {
   CREATE_INSTANT_INVITE: 1n << 0n,
   ADMINISTRATOR: 1n << 3n,
@@ -33,10 +26,9 @@ export const P = {
 } as const
 export type PermissionName = keyof typeof P
 export const ALL = Object.values(P).reduce((a, b) => a | b, 0n)
-// What a new person gets through @everyone in a new guild.
+
 export const DEFAULT_EVERYONE = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.SEND_MESSAGES_IN_THREADS | P.CREATE_PUBLIC_THREADS | P.ADD_REACTIONS | P.ATTACH_FILES | P.READ_MESSAGE_HISTORY | P.USE_APPLICATION_COMMANDS | P.CONNECT | P.SPEAK
 
-// Discord's thread channel types: announcement, public and private threads.
 export const THREAD_TYPES: ReadonlySet<number> = new Set([10, 11, 12])
 
 export function parseBits(value: unknown): bigint {
@@ -68,9 +60,9 @@ const DM_PERMS = P.VIEW_CHANNEL | P.SEND_MESSAGES | P.READ_MESSAGE_HISTORY | P.A
 type View = {
   version: number
   guilds: Map<string, { perms: bigint; roles: string[]; topRole: number; owner: boolean }>
-  // Every channel and thread this person may open, by id: permission checks ask this.
+
   channels: Map<string, bigint>
-  // The same without test fixtures (fixtures.ts): everything that lists channels asks this.
+
   listed: Map<string, bigint>
 }
 
@@ -85,37 +77,46 @@ export class Access {
     return this.hub.options.config.ownerUserId
   }
 
-  // The hub's owner runs the machine: services, bots and guild registration are theirs alone.
   isHubOwner(userId: string) {
     return userId === this.owner
   }
 
-  // Anything that changes roles, members, channels or overwrites. Called after the change is
-  // written, so a listener that asks again gets the new answer.
   invalidate() {
     this.version++
     this.overwriteCache = null
     for (const listener of this.listeners) listener()
   }
 
-  // What stays open across requests (a voice connection) asks again when access changes.
   private listeners = new Set<() => void>()
   onChange(listener: () => void) {
     this.listeners.add(listener)
     return () => void this.listeners.delete(listener)
   }
 
-  // A write using a previously computed permission view must not outlive its grants.
   isCurrent(view: View) {
     return view.version === this.version
   }
 
+  get generation() { return this.version }
+
   private async overwrites() {
-    this.overwriteCache ??= await this.hub.store.overwrites()
-    return this.overwriteCache
+    if (this.overwriteCache) return this.overwriteCache
+    const version = this.version
+    const rows = await this.hub.store.overwrites()
+
+    if (version === this.version) this.overwriteCache = rows
+    return rows
   }
 
   async view(userId: string): Promise<View> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const view = await this.loadView(userId)
+      if (this.isCurrent(view)) return view
+    }
+    throw new HttpError(409, 'Permissions are changing. Try again.')
+  }
+
+  private async loadView(userId: string): Promise<View> {
     const cached = this.views.get(userId)
     if (cached && cached.version === this.version) return cached
     const version = this.version
@@ -147,21 +148,20 @@ export class Access {
         if (THREAD_TYPES.has(channel.type)) continue
         const own = admin ? ALL : applyOverwrites(perms, overwrites.get(channel.id) ?? [], { guildId: guild.id, roles, userId })
         if (own & P.VIEW_CHANNEL) view.channels.set(channel.id, own)
-        // A fixture: marked itself, or in a marked category.
+
         if (this.hub.fixtures.has(channel.id) || (channel.parentId && this.hub.fixtures.has(channel.parentId))) fixtures.add(channel.id)
       }
       for (const channel of channels) {
         if (!THREAD_TYPES.has(channel.type)) continue
         const parent = channel.parentId ? view.channels.get(channel.parentId) : undefined
         if (parent === undefined || !byId.has(channel.parentId!)) continue
-        // A private thread: only its members, its starter, and people who manage threads (as on Discord).
+
         if (channel.type === 12 && !admin && !(parent & P.MANAGE_THREADS) && channel.ownerId !== userId && !(privateThreads ??= new Set((await prisma.threadMember.findMany({ where: { userId, channel: { type: 12 } }, select: { channelId: true } })).map((t) => t.channelId))).has(channel.id)) continue
         view.channels.set(channel.id, parent)
         if (fixtures.has(channel.parentId!)) fixtures.add(channel.id)
       }
     }
-    // Direct messages: only their two sides, with what Discord allows in a DM.
-    // With someone who no longer shares a server, only the history stays.
+
     const dms = this.hub.dms.of(userId)
     const peers = dms.some((dm) => !dm.machine) ? new Set((await prisma.guildMember.findMany({ where: { guildId: { in: [...view.guilds.keys()] } }, select: { userId: true } })).map((m) => m.userId)) : new Set<string>()
     for (const dm of dms) {
@@ -169,18 +169,14 @@ export class Access {
       view.channels.set(dm.id, dm.machine || peers.has(other) ? DM_PERMS : P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY)
     }
     for (const [id, bits] of view.channels) if (!fixtures.has(id)) view.listed.set(id, bits)
-    this.views.set(userId, view)
+    if (this.isCurrent(view)) this.views.set(userId, view)
     return view
   }
 
-  // Permissions in a channel or thread; 0n when the user cannot view it.
   async channel(userId: string, channelId: string): Promise<bigint> {
     return (await this.view(userId)).channels.get(channelId) ?? 0n
   }
 
-  // A channel this person can view (404 otherwise, so a hidden channel does not even exist for
-  // them) where they hold `perm` (403 otherwise). Only a channel of one of the hub's guilds, or
-  // a direct message of theirs. Every route that takes a channel id asks this.
   async viewable(userId: string, channelId: string, perm = 0n) {
     const channel = await this.hub.twin.prisma.channel.findUnique({ where: { id: channelId } })
     const inHub = this.hub.guildIds.has(channel?.guildId ?? '') || this.hub.dms.isMember(userId, channelId)
@@ -203,12 +199,10 @@ export class Access {
     return Boolean(guild && (guild.perms & perm) === perm)
   }
 
-  // Every channel this person may open, test fixtures included: for checks by id.
   async visibleChannels(userId: string): Promise<Set<string>> {
     return new Set((await this.view(userId)).channels.keys())
   }
 
-  // What lists show this person: what they may open, without test fixtures (fixtures.ts).
   async listedChannels(userId: string): Promise<Set<string>> {
     return new Set((await this.view(userId)).listed.keys())
   }
@@ -217,18 +211,15 @@ export class Access {
     return (await this.view(userId)).listed.has(channelId)
   }
 
-  // A test fixture this person may open: in no list, reached by id alone.
   async fixture(userId: string, channelId: string) {
     const view = await this.view(userId)
     return view.channels.has(channelId) && !view.listed.has(channelId)
   }
 
-  // Answers from the view built before the latest change (for deletes).
   cachedCan(userId: string, channelId: string) {
     return this.views.get(userId)?.channels.has(channelId) ?? false
   }
 
-  // Human users who share at least one guild with this user (or everyone for the owner).
   async peers(userId: string): Promise<Set<string>> {
     const guilds = [...(await this.view(userId)).guilds.keys()]
     const members = await this.hub.twin.prisma.guildMember.findMany({ where: { guildId: { in: guilds } }, select: { userId: true } })
