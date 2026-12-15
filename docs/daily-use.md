@@ -90,6 +90,10 @@ it. Repeating Undo while a reversal is pending returns that same request.
 
 ## Looks
 
+On phones, each line of a message fits as many words as the space allows.
+The margins stay the same. On a computer, the app can move a word to the
+last line to avoid leaving a single word there.
+
 On a computer, scroll the server icons or press Tab to move through them.
 The last icon stays within reach above the account panel, even during a call.
 

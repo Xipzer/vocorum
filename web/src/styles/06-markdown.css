@@ -1,4 +1,4 @@
-/* Markdown */
+/* Code by ~Xipzer */
 .markdown {
   word-wrap: break-word;
   overflow-wrap: anywhere;
@@ -7,6 +7,11 @@
 .paragraph {
   white-space: pre-wrap;
   text-wrap: pretty;
+}
+@media (max-width: 767px) {
+  .paragraph {
+    text-wrap: wrap;
+  }
 }
 .markdown h1,
 .markdown h2,
@@ -36,9 +41,6 @@
 .subtext strong {
   font-weight: 500;
 }
-/* Bold reads at least as plainly as Discord's: gg sans bold carries about 1.64 times the ink of
-   its regular, Inter at 700 about 1.5, at 750 about 1.58. The brighter text colour makes up the
-   rest. Weightless (:where), so quotes, subtext and relays keep their own quieter bold. */
 :where(.markdown) strong {
   font-weight: 750;
   color: var(--text-strong);
@@ -56,7 +58,6 @@
   background: var(--code-bg, var(--bg-3));
   border-radius: var(--r-inline);
   font-family: var(--mono);
-  /* 14px in 16px text: Discord's inline code, the same 8.4px character pitch as its code blocks. */
   font-size: 87.5%;
   font-variant-ligatures: none;
 }
