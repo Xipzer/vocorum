@@ -1,7 +1,7 @@
 // The agent-maintained thread brief, decisions, outputs and links. A hub with no
 // published board still shows Now from its pinned or latest bot message.
 
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AgentBoard } from './AgentBoard.tsx'
 import { can, P } from './perms.ts'
 import type { Attachment, Component, Message } from './api.ts'
@@ -11,7 +11,7 @@ import { useLayer } from './layers.ts'
 import { Markdown, type MarkdownContext } from './markdown.tsx'
 import { bytes, Lightbox, unavailableFile } from './Media.tsx'
 import { PdfPages } from './PdfPages.tsx'
-import { drawn } from './perf.ts'
+import { drawn, listen } from './perf.ts'
 import { useStable } from './stable.ts'
 import { byId, machineName, snowflakeGt, store, useAgentName, useLinkedSessions, useLinkedThreads, useStore } from './store.ts'
 import { displayName, plain } from './text.ts'
@@ -380,6 +380,23 @@ function Table({ rows }: { rows: string[][] }) {
 
 // One output at full size: the tools for its header and its body. The Workspace popover
 // (WorkspacePopover.tsx) and the old side panel's Look both draw it.
+// His place in each file of a thread's Workspace, per viewer and thread, the newest 20. A PDF's page
+// and a video's time outlive the Workspace closing; a document's scroll is for trips between files
+// while it is open (forgetScrolls): opened again it starts at the top, where a pull moves the sheet.
+const places = new Map<string, Map<string, number>>()
+store.onViewerChange(() => places.clear())
+export function workspacePlaces(viewer: string | undefined, channelId: string) {
+  const key = `${viewer ?? ''}:${channelId}`
+  const kept = places.get(key) ?? new Map<string, number>()
+  places.delete(key)
+  places.set(key, kept)
+  if (places.size > 20) places.delete(places.keys().next().value!)
+  return kept
+}
+export function forgetScrolls(kept: Map<string, number>) {
+  for (const key of [...kept.keys()]) if (key.startsWith('scroll:')) kept.delete(key)
+}
+
 export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Output; positions: Map<string, number>; v: number; ctx: MarkdownContext; onV: (v: number) => void; onJump: (m: Message) => void }) {
   const version = output.versions[Math.min(v, output.versions.length - 1)]!
   const { attachment, message } = version
@@ -405,6 +422,37 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
   const rows = useMemo(() => text == null ? null : output.kind === 'table' ? parseCsv(text, ext === 'tsv' ? '\t' : ',') : ext === 'json' ? jsonRows(text) : null, [text, ext, output.kind])
   const prev = v > 0 && kindOf(output.versions[v - 1]!.attachment) === 'image' ? output.versions[v - 1]! : null
   const n = output.versions.length
+  // A document's scroll and a video's time come back when he returns to the file (positions).
+  const scroller = useRef<HTMLDivElement>(null)
+  const scrollKey = `scroll:${attachment.id}:${source ? 'source' : 'shown'}`
+  // Put back once, as the file is shown: never again under him while he reads or pulls the sheet.
+  const restored = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const body = scroller.current
+    if (!body || text === null) return
+    const el = body.querySelector<HTMLElement>('.ws-table-wrap') ?? body
+    if (restored.current !== scrollKey) {
+      restored.current = scrollKey
+      const top = positions.get(scrollKey)
+      if (top) el.scrollTop = top
+    }
+    const keep = () => positions.set(scrollKey, el.scrollTop)
+    const off = listen(el, 'scroll', keep, { passive: true })
+    // A scroll event comes a frame late: what is kept is where the body is as it goes.
+    return () => { off(); keep() }
+  }, [text, rows, scrollKey, positions])
+  const media = useRef<HTMLMediaElement>(null)
+  useLayoutEffect(() => {
+    const el = media.current
+    if (!el) return
+    const key = `time:${attachment.id}`
+    const at = positions.get(key)
+    if (at) el.currentTime = at
+    return () => {
+      if (el.ended) positions.delete(key)
+      else if (el.readyState) positions.set(key, el.currentTime)
+    }
+  }, [url, attachment.id, output.kind, positions])
   const tools = (
     <>
       {n > 1 && (
@@ -442,7 +490,7 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
   )
   const body = (
     <>
-      <div className="look-body">
+      <div className="look-body" ref={scroller}>
         {output.kind === 'image' &&
           (compare && prev ? (
             <div className="look-compare">
@@ -456,8 +504,8 @@ export function useLook({ output, positions, v, ctx, onV, onJump }: { output: Ou
           ) : (
             <img key={url} className="look-image" src={url} alt={output.name} onClick={() => enlarge(attachment)} />
           ))}
-        {output.kind === 'video' && <video className="look-media" src={url} controls preload="metadata" />}
-        {output.kind === 'audio' && <audio className="look-audio" src={url} controls preload="metadata" />}
+        {output.kind === 'video' && <video ref={media as React.RefObject<HTMLVideoElement>} className="look-media" src={url} controls preload="metadata" />}
+        {output.kind === 'audio' && <audio ref={media as React.RefObject<HTMLAudioElement>} className="look-audio" src={url} controls preload="metadata" />}
         {/* Drawn by the app itself (PdfPages, pdf.js), in the browser and the apps alike. */}
         {output.kind === 'pdf' && <PdfPages key={attachment.id} file={attachment.id} url={url} name={output.name} download={attachment.filename} positions={positions} />}
         {output.kind === 'file' && (

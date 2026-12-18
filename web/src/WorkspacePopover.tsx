@@ -22,7 +22,7 @@ import { useStable } from './stable.ts'
 import { byId, machineOf, useStore } from './store.ts'
 import { displayName } from './text.ts'
 import { PHONE, useMediaQuery } from './viewport.ts'
-import { agoAt, kindOf, stem, useLook, useOutputs, type Kind, type Output } from './Workspace.tsx'
+import { agoAt, forgetScrolls, kindOf, stem, useLook, useOutputs, workspacePlaces, type Kind, type Output } from './Workspace.tsx'
 import { usePage } from './WorkspacePage.tsx'
 import { siteState, useSite } from './WorkspaceSite.tsx'
 import { seen, setShowing, unseen, useWorkspaceItems, type WorkspaceItem } from './workspace-items.ts'
@@ -147,9 +147,10 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
   const machine = useStore((d) => machineOf(d.state, channel))
   const bots = useStore((d) => d.state?.machine_bots)
   const published = useWorkspaceItems(channelId, true)
-  // Keep page numbers, not documents, for trips between files in this Workspace.
+  // Keep places, not documents, for trips between files and for the Workspace opened again.
   const viewer = useStore(d => d.state?.me.id)
-  const positions = useMemo(() => new Map<string, number>(), [channelId, viewer])
+  const positions = useMemo(() => workspacePlaces(viewer, channelId), [channelId, viewer])
+  useEffect(() => () => forgetScrolls(positions), [positions])
   const items = useMemo<Item[]>(
     () => [
       ...published.filter((i) => i.versions.length || i.site).map((i) => ({ id: i.id, title: i.title, hub: i, ...(i.kind === 'doc' && { output: hubOutput(i) }) })),
