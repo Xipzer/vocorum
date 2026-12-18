@@ -164,6 +164,11 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
       const read = store.get(key)
       read.onsuccess = () => {
         const kept = read.result as VoiceDraft | undefined
+        // A row that came back with no revision is not another window's take. Every writer here
+        // stamps one, so this is drift: a row an older build left, or one whose revision did not
+        // survive. Comparing against nothing refused the write for good, and the send ended with
+        // nothing written and nothing shown, every later attempt refusing the same way.
+        if (kept && !kept.revision?.id) { write(); return }
         if (!kept?.revision?.id || kept.revision.id !== before.revision?.id || kept.revision.blob !== kept.blob || before.revision.blob !== before.blob ||
           kept.nonce !== before.nonce || kept.name !== before.name || kept.attachment !== before.attachment || kept.delivery !== before.delivery ||
           kept.reply !== before.reply || kept.ping !== before.ping || kept.wanted !== before.wanted || kept.failed !== before.failed ||

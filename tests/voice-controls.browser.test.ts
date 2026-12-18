@@ -89,6 +89,7 @@ beforeAll(async () => {
           if (change === 'round trip') { bind('21'); bind('20'); return }
           if (change === 'unchanged') return
           const before = await saved()
+          if (change === 'no revision') return put({ ...before, revision: undefined })
           if (change === 'raw bytes') return put({ ...before, blob: new Blob(['other']) })
           if (change === 'raw choice') return put({ ...before, delivery: undefined })
           await saveVoice(key, { ...before, ...(change === 'bytes' ? { blob: new Blob(['other']) } : { delivery: 'fork' }) })
@@ -176,6 +177,19 @@ for (const installed of [false, true]) for (const action of ['retry', 'discard']
     } finally { await context.close() }
   })
 }
+
+// A row an older build left, or one whose revision did not survive, is drift and not another
+// window's take. Refusing to write it ended the send with nothing posted and nothing shown.
+test.skipIf(!executablePath)('a voice row left without its revision is written, not refused', async () => {
+  const { a, b, context } = await windows(false)
+  try {
+    await b.evaluate(`scene.replace('no revision')`)
+    await a.getByRole('button', { name: 'retry' }).click()
+    const { posts, kept } = await read(a)
+    expect(posts).toHaveLength(2)
+    expect(kept).toBeNull()
+  } finally { await context.close() }
+})
 
 for (const replace of [false, true]) test.skipIf(!executablePath)(`in-flight voice acceptance survives a stale discard, replacement: ${replace}`, async () => {
   const { a, b, context } = await windows()
