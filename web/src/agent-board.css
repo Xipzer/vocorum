@@ -14,7 +14,8 @@
 .board-prose .markdown { font: 400 14px/20px var(--font); }
 .board-prose .markdown > :first-child { margin-top: 0; }.board-prose .markdown > :last-child { margin-bottom: 0; }
 .board-line .board-correct { width: 24px; height: 24px; flex: none; opacity: 0; }
-.board-line:hover .board-correct, .board-line:focus-within .board-correct { opacity: 1; }
+.board-line:focus-within .board-correct { opacity: 1; }
+@media (hover: hover) { .board-line:hover .board-correct { opacity: 1; } }
 .board-task { align-self: flex-start; display: grid; place-items: center; width: 16px; min-height: 20px; flex: none; color: var(--text-muted); }
 .board-task.current { color: var(--accent); }.board-line[data-done] .board-prose { color: var(--text-muted); }
 @media (hover: none), (max-width: 767px) { .board-line .board-correct { width: 32px; height: 32px; opacity: 1; } }

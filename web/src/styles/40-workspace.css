@@ -799,9 +799,13 @@ svg.flip {
   color: #fff;
   opacity: 0;
 }
-.media-cell:hover .open-in-workspace,
 .media-cell .open-in-workspace:focus-visible {
   opacity: 1;
+}
+@media (hover: hover) {
+  .media-cell:hover .open-in-workspace {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .media-cell .open-in-workspace {

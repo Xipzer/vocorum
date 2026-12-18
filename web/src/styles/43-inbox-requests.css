@@ -147,8 +147,10 @@
   margin-left: 0;
   line-height: var(--row-line);
 }
-.ov-item:hover .ov-age.title-age {
-  visibility: visible;
+@media (hover: hover) {
+  .ov-item:hover .ov-age.title-age {
+    visibility: visible;
+  }
 }
 .link-title .ov-age.title-age {
   margin-left: 0;

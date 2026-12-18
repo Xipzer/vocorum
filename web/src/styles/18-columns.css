@@ -82,9 +82,11 @@
     opacity: 0;
     transition: opacity var(--fast);
   }
-  .col-handle:hover::after {
-    opacity: 0.6;
-    transition-delay: 150ms;
+  @media (hover: hover) {
+    .col-handle:hover::after {
+      opacity: 0.6;
+      transition-delay: 150ms;
+    }
   }
   html[data-resizing='side'] .col-handle.col-side::after,
   html[data-resizing='rail'] .col-handle.col-rail::after {

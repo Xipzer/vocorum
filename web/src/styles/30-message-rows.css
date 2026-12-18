@@ -46,17 +46,22 @@
   height: 28px;
   opacity: 0;
 }
-.ov-item:hover .ov-dismiss,
 .ov-dismiss:focus-visible {
   opacity: 1;
+}
+/* Hovering brings Dismiss up where a pointer hovers; a touch screen shows it at rest (or swipes the row). */
+@media (hover: hover) {
+  .ov-item:hover .ov-dismiss {
+    opacity: 1;
+  }
+  .ov-item:hover .ov-age {
+    visibility: hidden;
+  }
 }
 @media (hover: none) {
   .ov-dismiss {
     opacity: 1;
   }
-}
-.ov-item:hover .ov-age {
-  visibility: hidden;
 }
 
 /* A first message is never shorter than its avatar: the band always holds the 40px

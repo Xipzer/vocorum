@@ -117,12 +117,16 @@
 .cm-row:not(.unread) {
   opacity: 0.6;
 }
-.cm-row:not(.unread):is(:hover, :focus-within, .open) {
+.cm-row:not(.unread):is(:focus-within, .open) {
   opacity: 1;
 }
+/* A read row comes up to full strength under a hovering pointer; on touch, as it opens. */
 @media (hover: hover) {
   .cm-row:hover {
     background: var(--hover);
+  }
+  .cm-row:not(.unread):hover {
+    opacity: 1;
   }
 }
 .cm-main {
@@ -151,8 +155,13 @@
 .cm-row.old {
   opacity: 0.4;
 }
-.cm-row.old:is(:hover, :focus-within, .open) {
+.cm-row.old:is(:focus-within, .open) {
   opacity: 1;
+}
+@media (hover: hover) {
+  .cm-row.old:hover {
+    opacity: 1;
+  }
 }
 /* Something failed: its dot is the danger colour, unread or not, and its line is never faded. */
 .cm-row.failed .cm-dot {

@@ -136,9 +136,17 @@
   pointer-events: none;
 }
 .media-cell .open-in-workspace + .image-actions { right: 42px; }
-.media-cell:hover > .image-actions, .media-cell > .image-actions:focus-visible {
+.media-cell > .image-actions:focus-visible {
   opacity: 1;
   pointer-events: auto;
+}
+/* Hovering brings the menu button up where a pointer hovers. On touch, holding the picture opens the
+   same menu (image.press), so the button stays away. */
+@media (hover: hover) {
+  .media-cell:hover > .image-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .media-cell.failed > a span {
   max-width: 100%;
@@ -307,9 +315,19 @@
   opacity: 0;
   transition: opacity var(--t-fast);
 }
-.video-attachment:hover .video-expand,
 .video-expand:focus-visible {
   opacity: 1;
+}
+/* Hovering brings it up where a pointer hovers; a touch screen shows it at rest. */
+@media (hover: hover) {
+  .video-attachment:hover .video-expand {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .video-expand {
+    opacity: 1;
+  }
 }
 .spoiler-cover {
   position: absolute;

@@ -278,8 +278,13 @@ mark {
   gap: var(--r-inline);
   visibility: hidden;
 }
-.mention-row:is(:hover, :focus-within) .mention-actions {
+.mention-row:focus-within .mention-actions {
   visibility: visible;
+}
+@media (hover: hover) {
+  .mention-row:hover .mention-actions {
+    visibility: visible;
+  }
 }
 @media (hover: none) {
   .mention-actions {

@@ -86,9 +86,13 @@
   opacity: 0;
   transition: opacity var(--fast);
 }
-.codeblock:hover .codeblock-copy,
 .codeblock-copy:focus {
   opacity: 1;
+}
+@media (hover: hover) {
+  .codeblock:hover .codeblock-copy {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .codeblock-copy {

@@ -98,9 +98,19 @@
   font: 600 14px/18px var(--font);
   color: var(--text-strong);
 }
-.system-light:hover .system-pop,
 .system-light:focus-visible .system-pop {
   display: flex;
+}
+/* A hovering pointer brings the details up; on touch a tap on the light (it takes focus) does. */
+@media (hover: hover) {
+  .system-light:hover .system-pop {
+    display: flex;
+  }
+}
+@media (hover: none) {
+  .system-light:focus .system-pop {
+    display: flex;
+  }
 }
 .sys-row {
   display: flex;

@@ -55,9 +55,13 @@
   padding: 0 6px;
   opacity: 0;
 }
-.message:hover .reaction.add,
 .reaction.add:focus-visible {
   opacity: 1;
+}
+@media (hover: hover) {
+  .message:hover .reaction.add {
+    opacity: 1;
+  }
 }
 @media (hover: none) {
   .reaction.add {

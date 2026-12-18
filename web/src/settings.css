@@ -1101,9 +1101,19 @@ select.settings-input {
   opacity: 0.5;
   transition: opacity var(--fast);
 }
-.settings-channel:hover .settings-row-tools,
 .settings-row-tools:focus-within {
   opacity: 1;
+}
+/* A row's tools come up under a hovering pointer; a touch screen shows them at full strength. */
+@media (hover: hover) {
+  .settings-channel:hover .settings-row-tools {
+    opacity: 1;
+  }
+}
+@media (hover: none) {
+  .settings-row-tools {
+    opacity: 1;
+  }
 }
 .settings-row-tools .icon-button {
   width: 32px;

@@ -315,10 +315,15 @@ img.emoji.jumbo {
   opacity: 0;
   transition: opacity var(--t-fast);
 }
-.codeblock:hover .codeblock-tools,
 .codeblock-tools[data-failed],
 .codeblock-tools:focus-within {
   opacity: 1;
+}
+/* Hovering brings the tools up where a pointer hovers; a touch screen shows them at rest. */
+@media (hover: hover) {
+  .codeblock:hover .codeblock-tools {
+    opacity: 1;
+  }
 }
 .codeblock-tools [role='alert'] {
   color: var(--danger-text);
