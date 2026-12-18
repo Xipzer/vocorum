@@ -222,10 +222,28 @@ let failures = 0
 // note on its way for good. Past this wait it counts as not reached: the note is kept, says it
 // waits, and goes again under the same nonce, which cannot make a second message.
 const POST_WAIT = 90_000
-const uploadWait = (bytes: number) => 120_000 + bytes / 16
 const bounded = <T,>(work: Promise<T>, ms: number) => new Promise<T>((resolve, reject) => {
   const late = window.setTimeout(() => reject(new ApiError(0, 'The hub did not answer. Recording kept.')), ms)
   work.then(v => { window.clearTimeout(late); resolve(v) }, e => { window.clearTimeout(late); reject(e) })
+})
+// An upload is waited for as long as it moves, however slow the uplink: a long note on a phone's
+// uplink can take longer to send than to record. It ends only when nothing has gone for STALL_WAIT,
+// or the hub has not answered ANSWER_WAIT after the last byte (it converts the note first). Where
+// the request cannot say how far it has gone (the app's web view), it is given a floor of 2 kB/s.
+// An upload that ends is stopped, not left running: never two uploads of one take at once.
+const STALL_WAIT = 60_000
+const ANSWER_WAIT = 120_000
+const uploadVoice = (d: VoiceDraft, meta: NonNullable<VoiceDraft['meta']>) => new Promise<{ id: string }>((resolve, reject) => {
+  const stop = new AbortController()
+  let late = 0
+  const wait = (ms: number) => {
+    window.clearTimeout(late)
+    late = window.setTimeout(() => { stop.abort(); reject(new ApiError(0, 'The upload stopped. Recording kept.')) }, ms)
+  }
+  wait(120_000 + d.blob.size / 2)
+  api.upload(d.blob, d.name, meta, part => {
+    wait(part >= 1 ? ANSWER_WAIT : STALL_WAIT)
+  }, stop.signal).then(v => { window.clearTimeout(late); resolve(v) }, e => { window.clearTimeout(late); stop.abort(); reject(e) })
 })
 
 /** Sends the note. `via`: an agent page's own send, from the box. `quiet`: not pressed for (a resend by itself): its row keeps saying it waits. */
@@ -351,7 +369,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       const upload = async () => {
         checkDestination()
         if (seen.has(key)) throw new Accepted()
-        const attachment = (await bounded(api.upload(d.blob, d.name, meta), uploadWait(d.blob.size))).id
+        const attachment = (await uploadVoice(d, meta)).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.

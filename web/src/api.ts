@@ -329,9 +329,11 @@ function answer<T>(status: number, ok: boolean, text: string): T {
 }
 
 // A file posted with word of how much of it has gone: fetch cannot tell, a request object can.
-function post<T>(path: string, headers: Record<string, string>, body: Blob, progress: (part: number) => void): Promise<T> {
+function post<T>(path: string, headers: Record<string, string>, body: Blob | ArrayBuffer, progress: (part: number) => void, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new ApiError(0, "Can't reach the hub. Check the connection and try again."))
     const x = new XMLHttpRequest()
+    signal?.addEventListener('abort', () => x.abort(), { once: true })
     x.open('POST', path)
     if (writer()) {
       if (!currentInput()) throw new ApiError(0, 'This window belongs to a previous account. Reload to continue.')
@@ -394,8 +396,8 @@ export const api = {
     call<User[]>(`/client/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}?limit=${limit}${after ? `&after=${after}` : ''}`),
   threadLive: (threadId: string) => call<ThreadLive>(`/client/threads/${threadId}/live`),
   patchThread: (channelId: string, body: { name?: string; archived?: boolean; locked?: boolean; role_line?: string | null }) => call<Channel>(`/client/channels/${channelId}`, { method: 'PATCH', json: body }),
-  /** `progress`: told the part sent so far, 0 to 1, as it goes. */
-  upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void) => {
+  /** `progress`: told the part sent so far, 0 to 1, as it goes. `signal`: ends a voice note's upload (voice-outbox.ts). */
+  upload: async (file: Blob, filename: string, voice?: { durationSecs: number; waveform: string }, progress?: (part: number) => void, signal?: AbortSignal) => {
     // Any size: the file is the body, which the hub writes straight to disk. The Mac app's web
     // view drops a Blob body as it drops a form (see call), so the app sends the bytes.
     const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(filename) }
@@ -419,12 +421,16 @@ export const api = {
     if (!voice) return call<Attachment>('/client/uploads', { method: 'POST', headers, body: native ? await file.arrayBuffer() : file })
     const form = new FormData()
     form.append('file', file, filename)
-    if (voice) {
-      form.append('voice', '1')
-      form.append('durationSecs', String(voice.durationSecs))
-      form.append('waveform', voice.waveform)
-    }
-    return call<Attachment>('/client/uploads', { method: 'POST', body: form })
+    form.append('voice', '1')
+    form.append('durationSecs', String(voice.durationSecs))
+    form.append('waveform', voice.waveform)
+    // A note goes by the request that says how far it has gone, so a slow uplink that still moves is
+    // waited for and one that has stopped can be told apart and ended (voice-outbox.ts). The form as
+    // bytes, as call sends it. The app's web view hands its requests to the app whole: there it goes
+    // as call sends it, and ends by the signal.
+    if (native || !progress) return call<Attachment>('/client/uploads', { method: 'POST', body: form, signal })
+    const encoded = new Response(form)
+    return post<Attachment>('/client/uploads', { 'content-type': encoded.headers.get('content-type')! }, await encoded.arrayBuffer(), progress, signal)
   },
   search: (q: string, offset = 0, order: SearchOrder = 'newest', within?: SearchWithin, context = false) => call<{ total: number; total_capped?: boolean; results: SearchResult[] }>(`/client/search?q=${encodeURIComponent(q)}&offset=${offset}&order=${order}${within ? '&' + new URLSearchParams(within) : ''}${context ? '&context=1' : ''}`),
   links: (channelId: string) => call<{ links: SessionLink[] }>(`/client/channels/${channelId}/links`),

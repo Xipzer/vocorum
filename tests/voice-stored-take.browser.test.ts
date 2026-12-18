@@ -41,8 +41,32 @@ beforeAll(async () => {
       onVoiceOutcome(channel, o => outcomes.push(o.kind))
       const row = () => store.data.messages[channel].list.find(m => m.local && m.nonce === nonce)
       // 271 seconds of a phone's recording, as bytes: only their size and type matter here.
-      const take = () => ({ key: box, nonce, name: 'voice-message.m4a', blob: new Blob([new Uint8Array(300_000)], { type: 'audio/mp4' }), meta: { durationSecs: 271.45, waveform: '' } })
-      api.upload = async () => { uploads++; if (hang) { hang--; return new Promise(() => {}) } return { id: '1000000000000000001' } }
+      let bytes = 300_000
+      const take = () => ({ key: box, nonce, name: 'voice-message.m4a', blob: new Blob([new Uint8Array(bytes)], { type: 'audio/mp4' }), meta: { durationSecs: bytes / 15_103, waveform: '' } })
+      // A phone's uplink: bytes per ms (kB/s), shared by the uploads on it, each told how far it has
+      // gone as a request is. Stopped, an upload leaves the link; one left running keeps its share.
+      const link = { rate: 0, live: [], most: 0, stalls: [] }
+      setInterval(() => {
+        const now = Date.now(), rate = link.stalls.some(([from, to]) => now >= from && now < to) ? 0 : link.rate
+        if (!link.live.length || !rate) return
+        const share = rate * 500 / link.live.length
+        for (const u of [...link.live]) {
+          u.sent = Math.min(u.size, u.sent + share)
+          u.progress?.(u.sent / u.size)
+          if (u.sent >= u.size) { link.live.splice(link.live.indexOf(u), 1); u.resolve({ id: '1000000000000000001' }) }
+        }
+      }, 500)
+      const transport = api.upload
+      api.upload = async (blob, name, meta, progress, signal) => {
+        uploads++
+        if (hang) { hang--; return new Promise(() => {}) }
+        if (!link.rate) return { id: '1000000000000000001' }
+        return new Promise((resolve, reject) => {
+          const u = { size: blob.size, sent: 0, progress, resolve }
+          link.live.push(u); link.most = Math.max(link.most, link.live.length)
+          signal?.addEventListener('abort', () => { const at = link.live.indexOf(u); if (at >= 0) link.live.splice(at, 1); reject(new Error('aborted')) })
+        })
+      }
       api.send = async (id, body) => {
         posts.push(body)
         if (refuse) { refuse--; throw new (await import('./api.ts')).ApiError(409, 'Refused') }
@@ -59,6 +83,17 @@ beforeAll(async () => {
           await new Promise(resolve => { const look = () => row() ? resolve() : setTimeout(look, 20); look() })
         },
         hang(n) { hang = n },
+        // A take of this many bytes on an uplink of this rate, which stops for each [from, to] ms after now.
+        uplink(size, rate, stalls = []) { bytes = size; link.rate = rate; link.stalls = stalls.map(([a, b]) => [Date.now() + a, Date.now() + b]) },
+        most() { return link.most },
+        // The real request for a note, ended by its signal while the hub holds it.
+        async realUpload() {
+          const stop = new AbortController()
+          const going = transport(new Blob([new Uint8Array(200_000)], { type: 'audio/mp4' }), 'voice-message.m4a', { durationSecs: 13, waveform: '' }, () => {}, stop.signal)
+          await new Promise(r => setTimeout(r, 300))
+          stop.abort()
+          return { ended: await going.then(() => 'answered', e => e.status === 0 ? 'unreached' : String(e)) }
+        },
         // Without waiting for the send's lock: counted while it is held.
         count() { return { uploads, posts: posts.length } },
         refuse(n) { refuse = n },
@@ -139,4 +174,50 @@ for (const engine of ['chromium', 'webkit'] as const) {
       expect({ uploads: s.uploads, row: s.row, kept: s.kept }).toEqual({ uploads: 2, row: null, kept: null })
     } finally { await close() }
   }, 30_000)
+
+  // Ten minutes at the recorder's own rate (15.1 kB/s, Chromium's default Opus) on an uplink slower
+  // than the recording: it takes longer to send than to record, and still sends, once.
+  for (const rate of [13, 10]) test.skipIf(!engines[engine])(`a 10 minute note on a ${rate} kB/s uplink sends, with one upload: ${engine}`, async () => {
+    const { p, close } = await open(engine)
+    try {
+      await p.evaluate(`scene.uplink(${600 * 15_103}, ${rate})`)
+      const sent = p.evaluate('scene.send()')
+      await expect.poll(async () => (await p.evaluate<{ uploads: number }>('scene.count()')).uploads).toBe(1)
+      for (let m = 0; m < 30 && !(await p.evaluate<{ posts: number }>('scene.count()')).posts; m++) await p.clock.runFor(60_000)
+      expect(await sent).toBe('sent')
+      const s = await read(p)
+      expect({ uploads: s.uploads, most: await p.evaluate('scene.most()'), posted: s.posts.length, outcomes: s.outcomes, row: s.row, kept: s.kept })
+        .toEqual({ uploads: 1, most: 1, posted: 1, outcomes: ['sent'], row: null, kept: null })
+    } finally { await close() }
+  }, 120_000)
+
+  test.skipIf(!engines[engine])(`a note's upload goes as one request (a form, as before), and its signal ends it: ${engine}`, async () => {
+    const { p, context, close } = await open(engine)
+    try {
+      const held: string[] = [], failed: string[] = []
+      await context.route('**/client/uploads', async r => { held.push(r.request().headers()['content-type'] ?? ''); await new Promise(() => {}) })
+      p.on('requestfailed', r => { if (r.url().endsWith('/client/uploads')) failed.push(r.url()) })
+      await p.clock.resume()
+      expect(await p.evaluate('scene.realUpload()')).toEqual({ ended: 'unreached' })
+      await expect.poll(() => failed.length).toBe(1)
+      expect(held).toHaveLength(1)
+      expect(held[0]).toMatch(/^multipart\/form-data; boundary=/)
+    } finally { await close() }
+  }, 30_000)
+
+  // An uplink that stops for five minutes part way: the upload is ended, not left running, and the
+  // note goes again once; never two uploads of it at once.
+  test.skipIf(!engines[engine])(`an upload that stops moving is ended, and the note goes again alone: ${engine}`, async () => {
+    const { p, close } = await open(engine)
+    try {
+      await p.evaluate(`scene.uplink(${120 * 15_103}, 10, [[60_000, 360_000]])`)
+      const sent = p.evaluate('scene.send()')
+      await expect.poll(async () => (await p.evaluate<{ uploads: number }>('scene.count()')).uploads).toBe(1)
+      for (let m = 0; m < 30 && !(await p.evaluate<{ posts: number }>('scene.count()')).posts; m++) await p.clock.runFor(60_000)
+      expect(await sent).toBe('waiting')
+      const s = await read(p)
+      expect({ uploads: s.uploads, most: await p.evaluate('scene.most()'), posted: s.posts.length, row: s.row, kept: s.kept })
+        .toEqual({ uploads: 2, most: 1, posted: 1, row: null, kept: null })
+    } finally { await close() }
+  }, 120_000)
 }
