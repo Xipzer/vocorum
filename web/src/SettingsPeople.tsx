@@ -22,6 +22,7 @@ const fmtTime = (ms: number) => dayTime(new Date(ms))
 const nameOf = (u: User | undefined) => (u ? (u.global_name ?? u.username) : 'Someone')
 
 type RoleChange = Parameters<typeof api.patchRole>[2]
+const ROLE_POSITIONS_FEATURE = 'role-positions'
 const roleChanged = () => new Error('Roles changed. Check the current settings and try again.')
 const confirmsRole = (role: Role, change: RoleChange) =>
   (Object.keys(change) as Array<keyof RoleChange>).every(key => role[key] === change[key])
@@ -90,6 +91,21 @@ export function useGuild(state: HubState) {
     if (after !== before || resolving() || version !== store.data.viewerVersion) throw roleChanged()
     store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, ...change } })
   }
+  // Roles moved in one request: all the listed rows must still be as shown, and the reply must
+  // place each where asked. The reply is the hub's order after this move: a row still where it was
+  // takes its new place; a row moved since (by the socket or a read) keeps what it has; a read on
+  // its way brings the hub's order itself.
+  const moveRoles = async (moves: Array<[Role, number]>) => {
+    const find = (id: string) => store.data.state?.roles?.[guild.id]?.find(r => r.id === id)
+    if (!sameServer() || resolving() || moves.some(([role]) => find(role.id) !== role || !manageable(role))) throw roleChanged()
+    const reply = await api.moveRoles(guild.id, moves.map(([role, position]) => ({ id: role.id, position })))
+    if (!sameServer() || !moves.every(([role, position]) => reply.find(r => r.id === role.id)?.position === position)) throw roleChanged()
+    if (resolving()) return
+    for (const [role, position] of moves) {
+      const after = find(role.id)
+      if (after && after.position === role.position) store.apply('GUILD_ROLE_UPDATE', { guild_id: guild.id, role: { ...after, position } })
+    }
+  }
   const current = (member: GuildMember) => {
     const live = store.data.state
     const list = live?.members?.[guild.id]
@@ -138,6 +154,7 @@ export function useGuild(state: HubState) {
   return {
     current,
     editRole,
+    moveRoles,
     // A role's permissions, or a member's roles, still on their way to the hub.
     sendingPermissions: (role: Role) => writing.has(permissionsKey(role)),
     sendingRoles: (member: GuildMember) => writing.has(rolesKey(member)),
@@ -401,12 +418,17 @@ export function RolesPage({ state }: { state: HubState }) {
       if (!source) setEditing(r.id)
     }, source ? `Duplicated ${source.name}.` : undefined).finally(() => setCreating(false))
   }
-  // Only the first move (and its own echo) may intervene between the two
-  // writes. Closing or replacing the list retires the second action.
+  // A hub that moves roles together swaps both in one request, so the hub never holds half a swap.
+  // An older hub takes two: only the first move (and its own echo) may intervene between them, and
+  // closing or replacing the list retires the second.
   const swap = (a: Role, b: Role) => {
     const list = panel.current
     if (!list || moving || !ctx.manageable(a) || !ctx.manageable(b)) return
     setMoving(true)
+    if (store.data.state?.features?.includes(ROLE_POSITIONS_FEATURE)) {
+      void feedback.run(() => ctx.moveRoles([[a, b.position], [b, a.position]])).finally(() => setMoving(false))
+      return
+    }
     void feedback.run(async () => {
       await ctx.editRole(a, { position: b.position })
       if (ctx.resolving()) await store.loadState()

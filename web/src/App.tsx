@@ -302,7 +302,11 @@ function DashboardButtons() {
   const waiting = useWaiting().length
   const services = useServiceCounts()
   return <>
-    <PanelMark kind="agents" icon="robot" label={waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents'} onOpen={() => { const tab = keptTab('agents', AGENT_TABS); show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false }) }}>
+    <PanelMark kind="agents" icon="robot" label={waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents'} onOpen={() => {
+      // Waiting wins while something waits; his own last tab comes back once nothing does.
+      const tab = waiting ? undefined : keptTab('agents', AGENT_TABS)
+      show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
+    }}>
       <CountBadge count={waiting} />
     </PanelMark>
     <PanelMark kind="machines" icon="bolt" label={services.label ? `Machines: ${services.label}` : 'Machines'} onOpen={() => show({ kind: 'machines', tab: keptTab('machines', MACHINE_TABS) })}>
@@ -1254,9 +1258,23 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
 }
 
 // The draggable right edge of a column: invisible until hovered, a hairline while dragging.
+// It lies over the first pixels of the next column, so only a drag and a double click are its own:
+// a right click or a click that did not drag belongs to what lies under it, as on Discord's edge.
 function ColumnHandle({ id, label }: { id: ColumnId; label: string }) {
   const columns = useColumns()
   const collapsed = columns[id].collapsed
+  const downX = useRef<number | null>(null)
+  const pass = (e: React.MouseEvent<HTMLElement>, type: 'click' | 'contextmenu') => {
+    const grip = e.currentTarget
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !grip.contains(el))
+    if (!under) return
+    e.preventDefault()
+    under.dispatchEvent(new MouseEvent(type, {
+      bubbles: true, cancelable: true, composed: true, view: window, detail: e.detail,
+      button: e.button, buttons: e.buttons, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
+      ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
+    }))
+  }
   return (
     <div
       className={`col-handle col-${id}`}
@@ -1264,7 +1282,16 @@ function ColumnHandle({ id, label }: { id: ColumnId; label: string }) {
       aria-orientation="vertical"
       aria-label={`${label}: drag to resize, double click to ${collapsed ? 'open' : 'fold'}`}
       title={`${collapsed ? 'Open' : 'Fold'} the ${label.toLowerCase()} (${keys(id === 'rail')}), or drag`}
-      onPointerDown={(e) => startResize(id, e)}
+      onPointerDown={(e) => {
+        downX.current = e.button === 0 ? e.clientX : null
+        startResize(id, e)
+      }}
+      onClick={(e) => {
+        const from = downX.current
+        downX.current = null
+        if (from !== null && Math.abs(e.clientX - from) <= 2) pass(e, 'click')
+      }}
+      onContextMenu={(e) => pass(e, 'contextmenu')}
       onDoubleClick={() => toggleColumn(id)}
     />
   )

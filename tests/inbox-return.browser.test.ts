@@ -77,9 +77,10 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
     }
     const p = await f.page('phone', {}, { ios: true })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    const mentions = p.getByRole('tab', { name: /^Mentions/ })
     const inbox = async () => {
       await p.keyboard.press('Control+i')
-      await p.getByRole('tab', { name: /^Mentions/ }).tap()
+      await mentions.tap()
     }
     const row = p.locator('.inbox-panel .cm-main', { hasText: 'Sample 6 ready' })
     const y = () => row.evaluate(el => el.getBoundingClientRect().top - el.closest('.panel-body')!.getBoundingClientRect().top)
@@ -90,7 +91,10 @@ test.skipIf(!ready)('reopening phone Mentions keeps the jumped row in place afte
     await p.locator('.chat-history .highlight').waitFor()
     await p.goBack()
     await f.demo.website.send(`<@${f.owner}> A new card above the reader`)
-    await inbox()
+    // Reopened within minutes, the Inbox comes back on Mentions by itself (tab-memory.ts), so the
+    // reader does not tap the tab again: a tap would rightly take focus to the tab.
+    await p.keyboard.press('Control+i')
+    await expect.poll(() => mentions.getAttribute('aria-selected')).toBe('true')
     await row.waitFor()
     await expect.poll(y).toBeCloseTo(before, 0)
     expect(await row.evaluate(el => el === document.activeElement)).toBe(true)

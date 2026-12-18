@@ -26,7 +26,9 @@ for (const theme of ['vocorum','dark'] as const) test.skipIf(!behaviour)(`return
     await composer.press('ArrowUp')
     await box.fill('Edited but not saved')
     await composer.fill('Independent draft')
-    await row.click({button:'right',position:{x:5,y:5}})
+    // The row's own padding, clear of the editor. Its first 8px are the channel list's resize handle,
+    // which since d4c76c47 sits wholly on the chat side of the edge (18-columns.css).
+    await row.click({button:'right',position:{x:12,y:5}})
     await p.getByRole('menuitem',{name:'Edit Message',exact:true}).click()
     await p.locator('.sheet-layer').waitFor({state:'detached'})
     if (process.env['HUB_SCREENSHOTS']) await p.screenshot({path:`${process.env['HUB_SCREENSHOTS']}/edit-${theme}.png`})

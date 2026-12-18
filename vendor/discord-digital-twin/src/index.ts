@@ -701,6 +701,14 @@ export class DigitalDiscord {
     return api
   }
 
+  // Several roles moved at once (Modify Guild Role Positions): all in one transaction, then a
+  // GUILD_ROLE_UPDATE for each. Answers every role of the guild, lowest first.
+  async setRolePositions({ guildId, positions }: { guildId: string; positions: Array<{ id: string; position: number }> }): Promise<APIRole[]> {
+    const moved = await this.prisma.$transaction(positions.map(({ id, position }) => this.prisma.role.update({ where: { id, guildId }, data: { position } })))
+    for (const role of moved) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
+    return (await this.prisma.role.findMany({ where: { guildId }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(roleToAPI)
+  }
+
   // Also takes the role off every member that had it.
   async deleteRole({ guildId, roleId }: { guildId: string; roleId: string }): Promise<void> {
     await this.prisma.role.delete({ where: { id: roleId, guildId } })

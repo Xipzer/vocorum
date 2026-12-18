@@ -211,7 +211,9 @@ function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => vo
       <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' && <span>Stalled</span>}</span>
       <JobMeter job={job} />
       <span className="job-fold" data-open={expanded || undefined}
-        onTransitionEnd={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}>
+        onTransitionEnd={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}
+        // A fold cut short (the panel put away mid-way) ends without transitionend.
+        onTransitionCancel={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}>
         <span className="job-fold-clip">
           {(expanded || leaving) && <span className="job-report">
             <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : 'Running')} · Updated {at(job.updated_at)}</span>

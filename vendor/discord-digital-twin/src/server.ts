@@ -1825,6 +1825,26 @@ export function createServer({
         return apiRole
       },
     })
+    // Modify Guild Role Positions: the listed roles move together, then a GUILD_ROLE_UPDATE each.
+    .route({
+      method: 'PATCH',
+      path: '/guilds/:guild_id/roles',
+      async handler({ params, request }): Promise<APIRole[]> {
+        const body = (await request.json()) as Array<{ id: string; position?: number | null }>
+        const moves = body.filter((m): m is { id: string; position: number } => typeof m.position === 'number')
+        const known = await prisma.role.count({ where: { guildId: params.guild_id, id: { in: moves.map((m) => m.id) } } })
+        if (known !== new Set(moves.map((m) => m.id)).size) {
+          throw new Response(
+            JSON.stringify({ code: 10011, message: 'Unknown Role', errors: {} }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        const moved = await prisma.$transaction(moves.map(({ id, position }) => prisma.role.update({ where: { id }, data: { position } })))
+        for (const role of moved) gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: params.guild_id, role: roleToAPI(role) })
+        const roles = await prisma.role.findMany({ where: { guildId: params.guild_id }, orderBy: { position: 'asc' } })
+        return roles.map(roleToAPI)
+      },
+    })
     .route({
       method: 'PATCH',
       path: '/guilds/:guild_id/roles/:role_id',

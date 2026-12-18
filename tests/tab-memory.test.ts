@@ -15,14 +15,15 @@ vi.mock('react', () => ({ useEffect: (start: () => (() => void) | undefined) => 
 
 const modulePath = '../web/src/tab-memory.ts'
 const { keptTab, useKeepTab, TAB_MEMORY_MS }: {
-  keptTab: (drawer: string, offered: readonly string[], now?: number) => string | undefined
-  useKeepTab: (drawer: string, tab: string) => void
+  keptTab: (drawer: string, offered: readonly string[]) => string | undefined
+  useKeepTab: (drawer: string, tab: string, keep?: boolean) => void
   TAB_MEMORY_MS: number
 } = await import(modulePath)
 const close = () => { for (const leave of harness.leave.splice(0)) leave() }
+const clocks = () => vi.useFakeTimers({ now: 1_000_000, toFake: ['Date', 'performance', 'setTimeout'] })
 
 test('a drawer reopened within the window returns to its tab, per drawer, then forgets it', () => {
-  vi.useFakeTimers({ now: 1_000_000 })
+  clocks()
   try {
     useKeepTab('agents', 'failed'); close()
     useKeepTab('machines', 'logs'); close()
@@ -38,6 +39,39 @@ test('a drawer reopened within the window returns to its tab, per drawer, then f
     vi.advanceTimersByTime(1)
     expect(keptTab('agents', ['busy', 'done'])).toBeUndefined()
     expect(keptTab('machines', ['stats', 'logs'])).toBeUndefined()
+    // A tab the app picked is not kept.
+    useKeepTab('agents', 'waiting', false); close()
+    expect(keptTab('agents', ['busy', 'waiting'])).toBeUndefined()
+  } finally { vi.useRealTimers() }
+})
+
+test('the wall clock moving does not stretch or cut the window', () => {
+  clocks()
+  try {
+    useKeepTab('machines', 'logs'); close()
+    // Set back ten minutes (a resume, a time sync): five steady minutes still end it.
+    vi.setSystemTime(Date.now() - 10 * 60_000)
+    vi.advanceTimersByTime(TAB_MEMORY_MS - 1)
+    expect(keptTab('machines', ['stats', 'logs'])).toBe('logs')
+    vi.advanceTimersByTime(1)
+    expect(keptTab('machines', ['stats', 'logs'])).toBeUndefined()
+    // Set forward an hour: it is still there.
+    useKeepTab('machines', 'usage'); close()
+    vi.setSystemTime(Date.now() + 60 * 60_000)
+    expect(keptTab('machines', ['stats', 'usage'])).toBe('usage')
+  } finally { vi.useRealTimers() }
+})
+
+test('a permission refresh while open still dates the memory from the close', () => {
+  clocks()
+  try {
+    useKeepTab('machines', 'logs')
+    vi.advanceTimersByTime(4 * 60_000)
+    // ACCESS_CHANGED: the viewer version moves, the viewer does not.
+    harness.data.viewerVersion++
+    close()
+    vi.advanceTimersByTime(TAB_MEMORY_MS - 1)
+    expect(keptTab('machines', ['stats', 'logs'])).toBe('logs')
   } finally { vi.useRealTimers() }
 })
 
@@ -55,9 +89,8 @@ test('a tab is never offered back to another viewer, after lost owner rights, or
   useKeepTab('inbox', 'unreads'); close()
   harness.reset()
   expect(keptTab('inbox', ['you', 'unreads'])).toBeUndefined()
-  // A drawer that closes because the viewer changed does not leave its tab for the next one.
+  // A drawer that closes because of a handoff leaves nothing, even back to the same viewer.
   useKeepTab('agents', 'failed')
-  harness.data.viewerVersion++
   harness.reset()
   close()
   expect(keptTab('agents', ['busy', 'failed'])).toBeUndefined()

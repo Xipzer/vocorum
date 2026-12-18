@@ -510,6 +510,7 @@ export const api = {
   removeMember: (guildId: string, userId: string) => call<{ removed: string }>(`/client/guilds/${guildId}/members/${userId}`, { method: 'DELETE' }),
   setMemberRoles: (guildId: string, userId: string, roles: string[]) => call<{ user_id: string; roles: string[] }>(`/client/guilds/${guildId}/members/${userId}/roles`, { method: 'PUT', json: { roles } }),
   createRole: (guildId: string, body: { name: string; color?: number; permissions?: string; hoist?: boolean; mentionable?: boolean }) => call<Role>(`/client/guilds/${guildId}/roles`, { method: 'POST', json: body }),
+  moveRoles: (guildId: string, moves: Array<{ id: string; position: number }>) => call<Role[]>(`/client/guilds/${guildId}/roles`, { method: 'PATCH', json: moves }),
   patchRole: (guildId: string, roleId: string, body: { name?: string; color?: number; permissions?: string; hoist?: boolean; mentionable?: boolean; position?: number }) => call<Role>(`/client/guilds/${guildId}/roles/${roleId}`, { method: 'PATCH', json: body }),
   deleteRole: (guildId: string, roleId: string) => call<{ deleted: string }>(`/client/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' }),
   setOverwrite: (channelId: string, targetId: string, body: { type: 0 | 1; allow: string; deny: string } | null) =>

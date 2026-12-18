@@ -1317,6 +1317,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
   // Bookmarks and Reminders are tabs on a computer; on a phone they open from For you.
   const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you', 'unreads', 'mentions']
   const [tab, setTab] = useState<InboxTab>(() => startMentions ? 'mentions' : keptTab('inbox', offered) ?? 'you')
+  // Mentions reached through its own entry is the app's pick, not his: only a tab chosen in the Inbox is kept.
+  const [chosen, setChosen] = useState(!startMentions)
+  const choose = (next: InboxTab) => { setChosen(true); setTab(next) }
   // Phone More opens a child of For you. Its Back belongs to this Inbox,
   // not the page behind it. Keep the reading anchor local to this opening.
   const notificationsBody = useRef<HTMLDivElement>(null)
@@ -1331,11 +1334,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
       })
       place.current = { top: body.scrollTop, id: row?.dataset.mention, y: row && row.getBoundingClientRect().top - top, access: store.data.accessVersion }
     }
-    setTab(target)
+    choose(target)
   }
   const child = !desktop && (tab === 'bookmarks' || tab === 'reminders' || tab === 'scheduled')
-  const entry = useBackEntry(child, () => setTab('you'))
-  useKeepTab('inbox', offered.includes(tab) ? tab : 'you')
+  const entry = useBackEntry(child, () => choose('you'))
+  useKeepTab('inbox', offered.includes(tab) ? tab : 'you', chosen)
   useLayoutEffect(() => {
     if (child) return
     const body = notificationsBody.current, at = place.current
@@ -1466,7 +1469,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, startMentions }: 
         // Suppress type-anywhere only while focus is parked here.
         if (e.target === e.currentTarget && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
       }}>
-        <PanelTabs instant={desktop} label="Inbox" value={tab} onChange={setTab} tabs={[
+        <PanelTabs instant={desktop} label="Inbox" value={tab} onChange={choose} tabs={[
           { id: 'you', label: 'For you' },
           { id: 'unreads', label: <>Unreads{chats.length > 0 && <span className="num"> {chats.length}</span>}</> },
           { id: 'mentions', label: <span title={unreadCount ? `${unreadCount} unread ${unreadCount === 1 ? 'mention' : 'mentions'}` : undefined}>Mentions</span> },

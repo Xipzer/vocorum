@@ -52,6 +52,7 @@ export class Members {
     if ((params = match('/client/guilds/:id/members/:user', pathname)) && method === 'DELETE') return this.removeMember(v, params['id']!, params['user']!)
     if ((params = match('/client/guilds/:id/members/:user/roles', pathname)) && method === 'PUT') return this.setRoles(v, params['id']!, params['user']!, await readJson(req))
     if ((params = match('/client/guilds/:id/roles', pathname)) && method === 'POST') return this.createRole(v, params['id']!, await readJson(req))
+    if ((params = match('/client/guilds/:id/roles', pathname)) && method === 'PATCH') return this.moveRoles(v, params['id']!, await readJson<unknown>(req))
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'PATCH') return this.updateRole(v, params['id']!, params['role']!, await readJson(req))
     if ((params = match('/client/guilds/:id/roles/:role', pathname)) && method === 'DELETE') return this.deleteRole(v, params['id']!, params['role']!)
     if ((params = match('/client/channels/:id/category-sync', pathname)) && (method === 'GET' || method === 'POST')) return this.categorySync(req, v, params['id']!, method === 'POST' ? await readJson(req) : undefined)
@@ -214,6 +215,32 @@ export class Members {
     const updated = await this.hub.twin.updateRole({ guildId, roleId, ...fields, permissions: fields.permissions === undefined ? undefined : String(fields.permissions) })
     this.hub.access.invalidate()
     return updated
+  }
+
+  // [{ id, position }, ...], as Discord's Modify Guild Role Positions: the roles listed move together
+  // or none does. Each one, where it is and where it goes, must be below the actor's highest role,
+  // as for a single role; @everyone does not move. Answers every role of the server.
+  private async moveRoles(v: Viewer, guildId: string, body: unknown) {
+    const actor = await this.me(v, guildId, P.MANAGE_ROLES)
+    if (!Array.isArray(body) || !body.length || body.length > 250) throw new HttpError(400, 'Expected a list of { id, position }')
+    const moves = body.map((item: Record<string, unknown> | null) => {
+      const id = item?.['id'], position = item?.['position']
+      if (typeof id !== 'string' || !/^\d+$/.test(id)) throw new HttpError(400, 'Each move needs a role id')
+      if (!Number.isInteger(position) || (position as number) < 1 || (position as number) > 250) throw new HttpError(400, 'position must be 1 to 250')
+      return { id, position: position as number }
+    })
+    if (new Set(moves.map((m) => m.id)).size !== moves.length) throw new HttpError(400, 'A role is listed twice')
+    if (moves.some((m) => m.id === guildId)) throw new HttpError(400, '@everyone cannot move')
+    const owner = this.hub.access.isHubOwner(v.userId)
+    for (const move of moves) {
+      const role = await this.role(guildId, move.id)
+      this.below(actor, role.position)
+      this.below(actor, move.position)
+      if (!owner && RESERVED_ROLE_NAMES.has(role.name.toLowerCase())) throw new HttpError(403, 'Only the hub owner can change this role')
+    }
+    const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves })
+    this.hub.access.invalidate()
+    return roles
   }
 
   private async deleteRole(v: Viewer, guildId: string, roleId: string) {

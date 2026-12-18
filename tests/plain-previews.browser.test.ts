@@ -83,6 +83,9 @@ for (const theme of ['vocorum', 'dark']) test.skipIf(!ready)(`saved, permission 
 
       await page.keyboard.press('Control+i')
       const inbox = page.locator('.side-panel')
+      // Reopened within minutes, the Inbox comes back on the tab it was left on (tab-memory.ts):
+      // Reminders after the first round. The permission ask is under For you.
+      await inbox.getByRole('tab', { name: /^For you/ }).click()
       const ask = inbox.locator('.needs-ask')
       await ask.waitFor()
       await capture('permission')
