@@ -1210,7 +1210,11 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
         [store.isOutput(channel) ? { label: 'Show as conversation', icon: 'chat', run: () => void store.setOutput(channel, false) } : { label: 'Show as output feed', icon: 'feed', run: () => void store.setOutput(channel, true) }],
         // Its threads, as Discord's sheet ends (not for a voice channel, which has none).
         channel.type === 2 ? [] : [{ label: 'Threads', icon: 'threads', run: () => { onOpen(channel.id); sessionActions.threads?.(channel.id) } }],
-        [{ label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) }],
+        // On touch the row's invite icon never shows (hover only): this is the way in, as Discord's menu has it.
+        [
+          ...(canInvite(channel.guild_id) ? [{ label: 'Invite people', icon: 'invite' as const, run: () => sessionActions.settings?.('members') }] : []),
+          { label: 'Edit channel', icon: 'gear', run: () => sessionActions.channelSettings?.(channel.id) },
+        ],
         [
           { label: 'Copy link', icon: 'link', run: () => void copyText(`${shareOrigin()}/#/c/${channel.id}`) },
           { label: 'Copy ID', icon: 'hash', run: () => void copyText(channel.id) },
