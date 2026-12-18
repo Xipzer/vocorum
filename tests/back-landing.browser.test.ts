@@ -1,6 +1,7 @@
 // A panel opened while the app is still stepping through history (Back reached the entry a jump left
 // behind, and the app steps over it) waits for that step to land, then takes its own Back entry: it
 // stays open, the next Back closes it and keeps the channel, and the one after changes the channel.
+// A Forward onto a left-behind last entry has nowhere to step on to: the next panel takes its Back at once.
 // Synthetic channels and mentions on a test hub; the phone opened as the iPhone app, both engines.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
@@ -57,3 +58,33 @@ for (const [name, key, host] of [['the Inbox', 'i', '.inbox-panel'], ['Search', 
     } finally { await p.context().close() }
   }, 60_000)
 }
+
+test.skipIf(!ready)('a phone: after Forward onto the last, left-behind entry, the next panel takes its own Back at once', async () => {
+  const p = await f.page('phone', {}, { touch: true, ios: true })
+  try {
+    if (engine === 'webkit') await pairedEvents(f, p)
+    const here = `#/c/${f.demo.website.id}`
+    await f.go(p, here)
+    await p.locator('.chat-header').filter({ visible: true }).first().waitFor()
+    await p.waitForTimeout(400)
+    // The Inbox, closed by Back: its entry is left ahead, the last one.
+    await p.keyboard.press('Control+i')
+    await p.locator('.inbox-panel').waitFor()
+    await p.goBack()
+    await p.locator('.inbox-panel').waitFor({ state: 'detached' })
+    await p.waitForTimeout(400)
+    // Forward reaches it with nothing open; the app cannot step on past the last entry.
+    await p.goForward()
+    await p.waitForTimeout(600)
+    expect(await p.locator('.inbox-panel').count()).toBe(0)
+    // Search opened now takes its own entry, and one Back closes it.
+    await p.keyboard.press('Control+f')
+    const panel = p.locator('.search-panel').first()
+    await panel.waitFor()
+    await p.waitForTimeout(400)
+    expect(await layers(p)).toBe(1)
+    await p.goBack()
+    await panel.waitFor({ state: 'detached', timeout: 3000 })
+    expect(await hash(p)).toBe(here)
+  } finally { await p.context().close() }
+}, 60_000)

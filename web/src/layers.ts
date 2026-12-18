@@ -284,20 +284,23 @@ const LINK = 'link'
 // The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
 let lastLayers: string[] = []
 const note = () => { if (history.state !== null) lastLayers = entryLayers() }
-type Nav = EventTarget & { currentEntry: { index: number } | null }
+type Nav = EventTarget & { currentEntry: { index: number } | null; entries(): unknown[] }
 const nav = typeof window === 'undefined' ? undefined : (window as { navigation?: Nav }).navigation
 // A step this file takes through history (a left-behind entry stepped over, a closed layer's entry
 // taken back) lands a moment later. A layer opened before it lands waits for it: an entry pushed on
 // the entry being left would be left with it, and the landing would close that layer at once. (WebKit's
-// navigation.canGoBack can be false with entries behind, so every step is taken and waited for; the
-// next popstate of any kind ends a wait.)
+// navigation.canGoBack can be false with entries behind, so every step back is taken and waited for.
+// Forward onto a left-behind last entry has nowhere on to go, and no popstate would end its wait: the
+// step goes back instead, as if that Forward had not been taken.) Each step in flight waits for a
+// popstate of its own, of any kind.
 let landing: Promise<void> | null = null
+let steps = 0
+let landed = () => {}
 function travel(forward: boolean) {
-  const mine: Promise<void> = new Promise(landed => window.addEventListener('popstate', () => {
-    if (landing === mine) landing = null
-    landed()
-  }, { once: true }))
-  landing = mine
+  const at = nav?.currentEntry?.index
+  if (forward && at !== undefined && at >= nav!.entries().length - 1) forward = false
+  if (!steps) landing = new Promise<void>(done => (landed = done))
+  steps++
   if (forward) history.forward()
   else history.back()
 }
@@ -311,6 +314,10 @@ if (typeof window !== 'undefined') {
   let from = -1
   nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
   window.addEventListener('popstate', () => {
+    if (steps && --steps === 0) {
+      landing = null
+      landed()
+    }
     note()
     const innermost = entryLayers().at(-1)
     if (innermost === undefined || backOpen.has(innermost)) return
