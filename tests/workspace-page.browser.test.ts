@@ -11,8 +11,9 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { snowflake } from '../src/config.ts'
 import type { ThreadChannel } from 'discord.js'
-import type { Page } from 'playwright-core'
-import { behaviour, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
+import type { Locator, Page } from 'playwright-core'
+import { behaviour, engine, ready, startFold, still, stills, webDir, type Fold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 import { waitFor } from './helpers.ts'
 
 const kit = fs.existsSync(path.join(webDir, 'workspace-kit/manifest.json'))
@@ -52,7 +53,15 @@ beforeAll(async () => {
 }, 120_000)
 afterAll(async () => { if (f) await f.stop() })
 
+// WebKit's socket to the test hub goes through the paired route, so what the bot publishes reaches the page.
+async function device(...args: Parameters<Fold['page']>) {
+  const p = await f.page(...args)
+  if (engine === 'webkit') await pairedEvents(f, p)
+  return p
+}
 const pop = (p: Page) => p.locator('.workspace-pop')
+// WebKit's innerText puts line breaks around a block that Chromium's leaves out.
+const textOf = (l: Locator) => l.innerText().then((t) => t.trim())
 const inPage = (p: Page) => p.frameLocator('.wsp-frame')
 const hashOf = (p: Page) => p.evaluate(() => location.hash)
 async function openThread(p: Page) {
@@ -73,7 +82,7 @@ async function openOnPhone(p: Page) {
 const workspaceButton = (p: Page) => p.locator('.app > .chat .chat-header').getByRole('button', { name: /^Workspace/ })
 
 test.skipIf(!behaviour || !kit)('a delayed Workspace read cannot roll back an update or bring back a closed document', async () => {
-  const p = await f.page('desktop')
+  const p = await device('desktop')
   const headers = { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': 'Plan' }
   const url = `**/client/threads/${work.id}/workspace`
   const plan = pop(p).locator('.look-doc')
@@ -116,7 +125,7 @@ test.skipIf(!behaviour || !kit)('a delayed Workspace read cannot roll back an up
 }, 60_000)
 
 test.skipIf(!behaviour || !kit)('a changed viewer cannot inherit an open workspace after a failed refresh',async()=>{
-  const p=await f.page('desktop')
+  const p=await device('desktop')
   try {
     await f.go(p,`#/c/${work.id}?w=rollout-notes`)
     const doc=pop(p).locator('.look-doc')
@@ -137,7 +146,7 @@ test.skipIf(!behaviour || !kit)('a changed viewer cannot inherit an open workspa
 })
 
 test.skipIf(!behaviour || !kit)('an offline Workspace keeps the current page, but a loss of access removes it until access returns', async () => {
-  const p = await f.page('phone')
+  const p = await device('phone')
   const url = `**/client/threads/${work.id}/workspace`
   try {
     await f.go(p, `#/c/${work.id}?w=rollout-notes`)
@@ -155,7 +164,7 @@ test.skipIf(!behaviour || !kit)('an offline Workspace keeps the current page, bu
 })
 
 test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no origin, and talks to the Workspace only through the bridge', async () => {
-  const p = await f.page('desktop')
+  const p = await device('desktop')
   await openThread(p)
   expect(await pop(p).count()).toBe(0)
   await workspaceButton(p).click()
@@ -228,7 +237,7 @@ test.skipIf(!behaviour || !kit)('a page the agent wrote is shown live, with no o
 }, 90_000)
 
 test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to look marks the button and opens nothing, and what he has seen is kept', async () => {
-  const p = await f.page('desktop')
+  const p = await device('desktop')
   await openThread(p)
   // Nothing is open: the agent publishes a second version and asks him to look.
   await put('deploy-dash', page('Deploy dashboard, second cut'), { 'content-type': 'text/html', 'x-ws-show': '1' })
@@ -236,7 +245,7 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   // The chat has a card where it asked: a file's row with the item's name, what it is, and Open on its right edge.
   const card = p.locator('.message .ws-card').last()
   await card.waitFor()
-  expect(await card.locator('.file-meta').innerText()).toBe('Deploy dashboard\nPage in the Workspace · version 2')
+  expect(await textOf(card.locator('.file-meta'))).toBe('Deploy dashboard\nPage in the Workspace · version 2')
   const [row, open] = await Promise.all([card.locator('.file-row').boundingBox(), card.getByRole('button', { name: 'Open', exact: true }).boundingBox()])
   expect(Math.round(open!.height)).toBe(32)
   expect(Math.round(row!.y + row!.height / 2)).toBe(Math.round(open!.y + open!.height / 2))
@@ -245,7 +254,7 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   // Open shows the version the card names, and the address says so.
   await card.getByRole('button', { name: 'Open', exact: true }).click()
   await inPage(p).getByRole('heading', { name: 'Deploy dashboard' }).waitFor()
-  expect(await pop(p).locator('.look-versions').innerText()).toBe('v2/2')
+  expect(await textOf(pop(p).locator('.look-versions'))).toBe('v2/2')
   expect(await hashOf(p)).toBe(`#/c/${work.id}?w=deploy-dash@2`)
   await expect.poll(() => workspaceButton(p).getAttribute('aria-label')).toBe('Workspace')
   // The hub has what he looked at, for his other devices.
@@ -254,7 +263,7 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   // card in the chat, until that version has been looked at.
   await pop(p).getByRole('button', { name: 'Close', exact: true }).click()
   await put('rollout-notes', notes + '\n\nA fourth step.', { 'content-type': 'text/markdown', 'x-ws-show': '1' })
-  const later = await f.page('desktop')
+  const later = await device('desktop')
   await openThread(later)
   await expect.poll(() => workspaceButton(later).getAttribute('aria-label')).toBe('Workspace: the agent asks you to look')
   expect(await pop(later).count()).toBe(0)
@@ -281,14 +290,14 @@ test.skipIf(!behaviour || !kit)('a new version arrives while he looks, an ask to
   await pop(p).getByRole('button', { name: 'Newer version' }).click()
   // A third version while it is open and shown: the newest is shown, and nothing is marked.
   await put('deploy-dash', page('Deploy dashboard, third cut'), { 'content-type': 'text/html', 'x-ws-show': '1' })
-  await expect.poll(() => pop(p).locator('.look-versions').innerText()).toBe('v3/3')
+  await expect.poll(() => textOf(pop(p).locator('.look-versions'))).toBe('v3/3')
   await expect.poll(() => inPage(p).locator('title').evaluate((t) => t.textContent)).toBe('Deploy dashboard, third cut')
   expect(await workspaceButton(p).getAttribute('aria-label')).toBe('Workspace')
   await p.context().close()
 }, 90_000)
 
 test.skipIf(!behaviour || !kit)('a phone: the page fills the sheet, and words for the message box bring the sheet down to it', async () => {
-  const p = await f.page('phone')
+  const p = await device('phone')
   await openThread(p)
   // From the dashboard's card in the chat: the sheet opens on it.
   await p.locator('.message .ws-card', { hasText: 'Deploy dashboard' }).last().getByRole('button', { name: 'Open', exact: true }).tap()
@@ -307,7 +316,7 @@ test.skipIf(!behaviour || !kit)('a phone: the page fills the sheet, and words fo
 test.skipIf(!behaviour || !kit)('inside the app a page loads the app\'s own way to the hub; an app from before that offers the download', async () => {
   // A stand-in for the app around the page, and what it says it can do.
   const inApp = async (features: string[]) => {
-    const p = await f.page('desktop')
+    const p = await device('desktop')
     await p.addInitScript(`window.calls = []; window.__TAURI_INTERNALS__ = { metadata: {}, transformCallback: (f) => { window.onAppEvent = f; return 1 }, invoke: async (cmd, args) => { window.calls.push([cmd, args]); if (cmd === 'events_subscribe') setTimeout(() => window.onAppEvent && window.onAppEvent({ index: 0, message: { t: 'HELLO', d: {} } }), 0); return cmd === 'window_maximized' ? false : null } }`)
     await p.route('**/app/info', (r) => r.fulfill({ json: { version: '0.2.60', platform: 'linux', paired: true, signedOut: false, origin: f.origin, device: 'Laptop', pendingLink: null, update: null, features } }))
     await openThread(p)
@@ -336,7 +345,7 @@ test.skipIf(!behaviour || !kit)('inside the app a page loads the app\'s own way 
 
 for (const [name, size] of [['1440', 'desktop'], ['3840', { width: 3840, height: 2160 }], ['phone', 'phone']] as const) {
   test.skipIf(!stills || !kit)(`stills: the agent's page at ${name}`, async () => {
-    const p = await f.page(size)
+    const p = await device(size)
     await openThread(p)
     // The card where the agent asked him to look.
     if (!(await p.locator('.message .ws-card').count())) {
@@ -382,7 +391,7 @@ for (const [name, size] of [['1440', 'desktop'], ['3840', { width: 3840, height:
 }
 
 test.skipIf(!behaviour || !kit)('the file menu stays open while the agent publishes, and lists what arrived', async () => {
-  const p = await f.page('desktop')
+  const p = await device('desktop')
   await openThread(p)
   await workspaceButton(p).click()
   await pop(p).locator('.wsp-title').click()
