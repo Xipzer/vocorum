@@ -59,10 +59,13 @@ type Picker = { trigger: HTMLButtonElement; body: (finish: (run: () => void) => 
 
 type SheetProps = { spec: SheetSpec & { signal?: AbortSignal }; onClose: () => void; picker?: Picker }
 
-// Inside a phone's sheet (a page held in a drawer, ChannelPage): a sheet opened from there (a
-// member's profile, Notifications) is a sheet of the screen, over the drawer, its foot on the
-// screen's. Drawn inside it, it was placed in the drawer, which a finger moves and which scrolls.
-const InPhoneSheet = createContext(false)
+/** Inside something that holds fixed layers to its own box: a phone's sheet (a page held in a
+ *  drawer, ChannelPage), which a finger moves and which scrolls, or the computer's channel column,
+ *  whose layout containment does the same (18-columns.css). A sheet opened from there (a member's
+ *  profile, Notifications, the microphone menu under his name) is a sheet of the screen, drawn at the
+ *  body. Drawn in place, it was placed in that box and its backdrop covered only the box: a press
+ *  beside it reached the page with the menu still open. */
+export const HoldsLayers = createContext(false)
 
 // A tap target over the drawer's grab. Keep the native button in the tab
 // order and accessibility tree; show its text when navigating by keyboard.
@@ -73,7 +76,7 @@ export function DrawerClose({ onClick }: { onClick: () => void }) {
 /** One sheet at a time, but one opened while the last still slides away (a quick second tap)
  *  is a new sheet over it: the leaving one ends only itself, and the new one stays open. */
 export function Sheet({ spec, onClose, picker }: SheetProps) {
-  const nested = useContext(InPhoneSheet)
+  const nested = useContext(HoldsLayers)
   const [key, setKey] = useState(0)
   const [gone, setGone] = useState<Array<{ key: number; spec: SheetSpec; picker?: Picker }>>([])
   const current = useRef(key)
@@ -592,7 +595,7 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
         onLostPointerCapture={(e) => letGo(e.timeStamp)}
       >
         {isPhone && <div className="grab" />}
-        {spec.card && <InPhoneSheet.Provider value={isPhone}>{spec.card(finish)}</InPhoneSheet.Provider>}
+        {spec.card && <HoldsLayers.Provider value={isPhone}>{spec.card(finish)}</HoldsLayers.Provider>}
         {!spec.card && <div className="sheet-head" hidden={(spec.plain && !isPhone) || (spec.headless && isPhone)}>
           {spec.badge && <div className="sheet-badge">{spec.badge}</div>}
           <div className="sheet-titles">

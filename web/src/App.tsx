@@ -29,7 +29,7 @@ import { can, canInvite, channelIcon, isPrivate, P } from './perms.ts'
 import { FirstSteps } from './FirstSteps.tsx'
 import { ChatMentions, Empty, InboxPanel, type InboxStart, LinksPanel, MembersPanel, PanelDrawer, PinsPanel, ServicesPanel, ThreadsPanel, panelShut, type ServicesScope } from './Panels.tsx'
 import { ChannelPage } from './ChannelPage.tsx'
-import { addShortcut, below, beside, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { addShortcut, below, beside, HoldsLayers, Sheet, sessionActions, usePress, type SheetAction, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import type { MarkdownContext } from './markdown.tsx'
 import { ModalDialog, type OpenModal } from './Modal.tsx'
 import { peopleIn, rolesIn, sameGuild } from './scope.ts'
@@ -1821,7 +1821,9 @@ function sameRows(before: Channel[], after: Channel[]) {
   }
   return true
 }
-const SidebarMemo = memo(SidebarView, sameSidebar)
+// The column's layout containment (18-columns.css) holds fixed layers to its box: what it opens is
+// a sheet of the screen (Sheet.tsx HoldsLayers).
+const SidebarMemo = memo((props: SidebarProps) => <HoldsLayers.Provider value><SidebarView {...props} /></HoldsLayers.Provider>, sameSidebar)
 // A filter replaces the list, unlike an incoming row. Start each result set at
 // its first match and return to the original place when the search is cleared.
 function useListSearch(scope: string) {
