@@ -132,3 +132,49 @@ test('every layer fixed to the window starts under the title bar', () => {
   const wrong = atTop.filter((r) => r.selectors.some((s) => classes(last(s)).some((c) => fixed.has(c)) && !/absolute|sticky/.test(r.body)))
   expect(wrong.map((r) => `${r.file}: ${r.selectors.join(', ')}`)).toEqual([])
 })
+
+// A control that hovering brings up is brought up so only where a pointer hovers: under
+// `(hover: hover)` (or a fine pointer, or html[data-desktop]). A touch screen keeps its last touch
+// as a hover, so a rule outside that leaves the control up after a tap on an iPad or a phone on its
+// side (mobile audit M6, the channel row's gear). The rules below predate the rule; each needs its
+// owner to name the control's touch route (a hold menu, or shown at rest on touch) before it moves.
+const HOVER_REVEAL_KNOWN = new Set([
+  "agent-board.css: .board-line:hover .board-correct, .board-line:focus-within .board-correct",
+  "calm-lists.css: .cm-row:not(.unread):is(:hover, :focus-within, .open)",
+  "calm-lists.css: .cm-row.old:is(:hover, :focus-within, .open)",
+  "media.css: .media-cell:hover > .image-actions, .media-cell > .image-actions:focus-visible",
+  "media.css: .video-attachment:hover .video-expand, .video-expand:focus-visible",
+  "running.css: .run-head[data-selecting=false] ~ .run-row:not(:hover,:focus-within) .run-box",
+  "running.css: .run-head[data-selecting=true] ~ .run-row .run-pick .st, .run-row:is(:hover,:focus-within) .run-pick .st",
+  "running.css: .run-row:is(:hover,:focus-within) .run-tools",
+  "running.css: .run-row:is(:hover,:focus-within):has(.run-tools) .ov-age",
+  "settings.css: .settings-channel:hover .settings-row-tools, .settings-row-tools:focus-within",
+  "styles/02-rail-sidebar.css: .rail-item[data-muted]:not(:hover, :focus-visible, .active) .rail-guild",
+  "styles/06-markdown.css: .codeblock:hover .codeblock-copy, .codeblock-copy:focus",
+  "styles/15-side-panels.css: .mention-row:is(:hover, :focus-within) .mention-actions",
+  "styles/18-columns.css: .col-handle:hover::after",
+  "styles/24-metrics-phone.css: .system-light:hover .system-pop, .system-light:focus-visible .system-pop",
+  "styles/30-message-rows.css: .ov-item:hover .ov-dismiss, .ov-dismiss:focus-visible",
+  "styles/30-message-rows.css: .ov-item:hover .ov-age",
+  "styles/31-reactions.css: .message:hover .reaction.add, .reaction.add:focus-visible",
+  "styles/37-agent-markdown.css: .codeblock:hover .codeblock-tools, .codeblock-tools[data-failed], .codeblock-tools:focus-within",
+  "styles/40-workspace.css: .media-cell:hover .open-in-workspace, .media-cell .open-in-workspace:focus-visible",
+  "styles/43-inbox-requests.css: .ov-item:hover .ov-age.title-age",
+])
+test('a control that hovering brings up is brought up only where there is hover', () => {
+  const loose: string[] = []
+  for (const file of files.filter((f) => f.endsWith('.css'))) {
+    const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const stack: string[] = []
+    for (const [, before, brace] of css.matchAll(/([^{}]*)([{}])/g)) {
+      if (brace === '{') { stack.push(before!.trim()); continue }
+      const selector = stack.pop() ?? ''
+      if (selector.startsWith('@') || !selector.includes(':hover') || !/(^|[;\s])(display|opacity|visibility)\s*:/.test(before!)) continue
+      const media = stack.filter((s) => s.startsWith('@')).join(' ')
+      if (/\(hover: hover\)|\(pointer: fine\)/.test(media) || selector.includes('data-desktop')) continue
+      const rule = `${file}: ${selector.replace(/\s+/g, ' ')}`
+      if (!HOVER_REVEAL_KNOWN.has(rule)) loose.push(rule)
+    }
+  }
+  expect(loose).toEqual([])
+})

@@ -253,13 +253,22 @@ html[data-desktop] .side-title[aria-expanded="true"] .side-title-pill > svg {
 .channel.active .row-gear {
   color: var(--text-strong);
 }
+/* The open row's gear, and the pressed row's, on every wide layout. Hovering brings them up only
+   where there is a pointer to hover: a touch screen keeps its last touch as a hover, and would
+   leave a row's tools up after a tap (an iPad, a phone on its side). Its hold menu has both. */
 @media (min-width: 768px) {
-  .channel.active .row-gear,
-  .channel:hover :is(.row-gear, .row-invite) {
+  .channel:is(.active, :active) .row-gear {
     display: inline-grid;
   }
   .channel .badge + :is(.row-gear, .row-invite),
-  .channel .badge + .row-invite + .row-gear,
+  .channel .badge + .row-invite + .row-gear {
+    margin-left: 6px;
+  }
+}
+@media (min-width: 768px) and (hover: hover) {
+  .channel:hover :is(.row-gear, .row-invite) {
+    display: inline-grid;
+  }
   .channel:hover .row-invite + .row-gear {
     margin-left: 6px;
   }
