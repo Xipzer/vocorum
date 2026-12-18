@@ -279,16 +279,32 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
 // stepped over in the direction of travel.
 const backOpen = new Set<string>()
 const entryLayers = (): string[] => (Array.isArray(history.state?.layers) ? history.state.layers : [])
+// A link that opens a layer (#/inbox) makes a history entry of its own (see linkEntry).
+const LINK = 'link'
+// The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
+let lastLayers: string[] = []
+const note = () => { if (history.state !== null) lastLayers = entryLayers() }
 if (typeof window !== 'undefined') {
+  note()
   const nav = (window as { navigation?: EventTarget & { currentEntry: { index: number } | null } }).navigation
   let from = -1
   nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
   window.addEventListener('popstate', () => {
+    note()
     const innermost = entryLayers().at(-1)
     if (innermost === undefined || backOpen.has(innermost)) return
     if (from >= 0 && (nav?.currentEntry?.index ?? -1) > from) history.forward()
     else history.back()
   })
+}
+
+/** A link that opens a layer made a history entry of its own (the app shows the page he was on under it).
+ *  That entry is not a page, so it is not a Back step: the layer the link opens takes it as its own
+ *  entry, and when that layer is already open below it, the entry is taken back at once. */
+export function linkEntry() {
+  const open = lastLayers.at(-1)
+  if (open !== undefined && backOpen.has(open)) history.back()
+  else history.replaceState({ ...history.state, layers: [LINK] }, '')
 }
 
 export type BackEntry = { /** This layer's entry is the one on top (nothing opened over it since). */ isTop: () => boolean; /** Close as Back would: take its entry back if it is on top, else call onBack at once. */ back: () => void }
@@ -302,7 +318,9 @@ export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
     if (!open) return
     const url = location.href
     backOpen.add(id)
-    if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
+    if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
+    else if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
+    note()
     const onPop = () => {
       if (!entryLayers().includes(id)) run.current()
     }

@@ -321,8 +321,9 @@ for (const theme of ['vocorum', 'dark']) for (const menu of ['Notifications', 'M
     const after = await state()
     save(`${menu}-${theme}-first`, { before, deltas, moves, after })
     expect.soft(moves).toEqual(deltas.map(dy => ({ outer: 0, inner: dy, row: dy })))
-    expect(before).toEqual({ url, inbox: true, sheet: true, layers: 1, click: false, jump: null })
-    expect(after).toEqual({ ...before, sheet: false, layers: 0 })
+    // Two Back entries: the phone Inbox's own (Back closes a side panel first) and the menu's over it.
+    expect(before).toEqual({ url, inbox: true, sheet: true, layers: 2, click: false, jump: null })
+    expect(after).toEqual({ ...before, sheet: false, layers: 1 })
   })
 
   check(`cancel and reverse in ${menu} leave both drawers usable: ${theme}`, async () => {
@@ -384,7 +385,7 @@ for (const theme of ['vocorum', 'dark']) {
     const after = await state()
     save(`unmount-${theme}`, { first, removed, after })
     expect.soft([first.outer, removed.outer]).toEqual([0, 0])
-    expect(after).toEqual({ url, inbox: true, sheet: false, layers: 0, click: false, jump: null })
+    expect(after).toEqual({ url, inbox: true, sheet: false, layers: 1, click: false, jump: null })
     await p.evaluate('window.unregister = window.decline()')
     const row = await finger('.mention-open')
     await row.start()

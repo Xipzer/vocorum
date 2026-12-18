@@ -3,7 +3,8 @@
 // gaps (a deleted role) takes the move without a false "Roles changed".
 import { expect, test } from 'vitest'
 import type { Page } from 'playwright-core'
-import { ready, startFold } from './fold-kit.ts'
+import { engine, ready, startFold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 const call = (p: Page, path: string, method: string, body?: unknown) => p.evaluate(async ([path, method, body]) => {
   const r = await fetch(path as string, { method: method as string, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -14,6 +15,8 @@ test.skipIf(!ready)('a tied pair swaps, and a server with gaps takes the move wi
   const f = await startFold()
   try {
     const p = await f.page('desktop')
+    // WebKit's socket to the test hub goes through the paired route, so the new roles reach the page.
+    if (engine === 'webkit') await pairedEvents(f, p)
     await f.go(p, `#/c/${f.demo.website.id}`)
     const guild = f.demo.website.guildId
     const roles = `/client/guilds/${guild}/roles`
@@ -43,6 +46,8 @@ test.skipIf(!ready)('a server with a gap below (a deleted role) takes a plain sw
   const f = await startFold()
   try {
     const p = await f.page('desktop')
+    // WebKit's socket to the test hub goes through the paired route, so the new roles reach the page.
+    if (engine === 'webkit') await pairedEvents(f, p)
     await f.go(p, `#/c/${f.demo.website.id}`)
     const roles = `/client/guilds/${f.demo.website.guildId}/roles`
     const gone = await call(p, roles, 'POST', { name: 'Sample gone' }) as { id: string }

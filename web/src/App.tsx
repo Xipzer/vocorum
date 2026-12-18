@@ -74,7 +74,7 @@ import { initColumns, keys, startResize, toggleColumn, useColumnKeys, useColumns
 initColumns()
 import { CountBadge } from './CountBadge.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { layerOpen, useLayer } from './layers.ts'
+import { layerOpen, linkEntry, useLayer } from './layers.ts'
 import { editable, focusBox, messageBox, resumeBox } from './message-box.ts'
 import { E } from './emoji.tsx'
 import { Forum } from './Forum.tsx'
@@ -3087,16 +3087,19 @@ function Main() {
   // A request link (#/requests/<id>, from an agent or the CLI) opens the Inbox where it waits, For you,
   // and #/inbox opens Mentions: a link names its tab, whatever tab the Inbox was left on.
   useEffect(() => {
-    const onHash = () => {
+    const onHash = (followed: boolean) => {
       const mentions = location.hash === '#/inbox'
       if (!mentions && !/^#\/requests\/[0-9a-f]{12}$/.test(location.hash)) return
       const back = current?.startsWith('x:') ? `#/x/${current.slice(2)}` : current === 'overview' ? '#/overview' : current ? `#/c/${current}` : '#'
       history.replaceState(history.state, '', back)
+      // A link followed in the app added an entry: not a Back step of its own (layers.ts).
+      if (followed) linkEntry()
       setPanel({ kind: 'inbox', start: mentions ? 'mentions' : 'you', opened: Date.now() })
     }
-    onHash()
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    onHash(false)
+    const followed = () => onHash(true)
+    window.addEventListener('hashchange', followed)
+    return () => window.removeEventListener('hashchange', followed)
   }, [current])
   sessionActions.scheduled = channelId => setPanel({ kind: 'agents', tab: 'scheduled', channelId })
   const [jumpTo, setJumpTo] = useState<{ channelId: string; messageId: string; nonce: number } | null>(null)
