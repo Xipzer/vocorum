@@ -209,7 +209,7 @@ try {
     await check("an agent's running web app shows in a frame of its own, socket included", async () => {
       const site = await publishSite(hub)
       try {
-        return judgeSite(await page.eval<SiteSeen>(frameSite(site.url)))
+        return judgeSite({ ...(await page.eval<SiteSeen>(frameSite(site.url))), relayed: site.relayed })
       } finally {
         site.stop()
       }
