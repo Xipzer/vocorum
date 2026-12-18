@@ -24,7 +24,7 @@ async function seed(name: string) {
 // The row's height on each frame for a while after the next press lands, however long the
 // press takes to arrive (a loaded WebKit can take longer than the motion).
 const frames = async (p: Page, ms: number) => {
-  const line = p.locator('.waiting-jobs .job-line').first()
+  const line = p.locator('.waiting-jobs').locator('.job-entry, .job-line').first()
   await line.evaluate((el, ms) => {
     const w = window as unknown as { __rows: Promise<number[]> }
     w.__rows = new Promise<number[]>(done => el.addEventListener('click', () => {
@@ -49,7 +49,9 @@ for (const touch of [false, true]) for (const theme of ['vocorum', 'dark']) {
       const jobs = p.locator('.waiting-jobs')
       const line = jobs.locator('.job-line')
       await line.waitFor()
-      const closed = (await line.boundingBox())!.height
+      // The row's surface: its button, and the report under it when open.
+      const surface = jobs.locator('.job-entry, .job-line').first()
+      const closed = (await surface.boundingBox())!.height
       const press = () => touch ? line.tap() : line.click()
       const opening = await frames(p, 420)
       await press()
@@ -58,18 +60,18 @@ for (const touch of [false, true]) for (const theme of ['vocorum', 'dark']) {
       expect(await p.locator(`#m-${message.id}.highlight`).count()).toBe(0)
       expect(await jobs.isVisible()).toBe(true)
       await jobs.getByText('Checking the licence notices').waitFor()
-      const tall = (await line.boundingBox())!.height
+      const tall = (await surface.boundingBox())!.height
       expect(tall).toBeGreaterThan(closed + 12)
-      // In between, not in one frame.
-      expect(open.some(h => h > closed + 2 && h < tall - 2)).toBe(true)
+      // In between, not in one frame. Headless WebKit draws only a few frames in the 240 ms: one short of the end counts.
+      expect(open.some(h => h > closed + 2 && h < tall - 0.5)).toBe(true)
       const closing = await frames(p, 420)
       await press()
       const shut = await closing.read()
       expect(await line.getAttribute('aria-expanded')).toBe('false')
-      expect(shut.some(h => h > closed + 2 && h < tall - 2)).toBe(true)
+      expect(shut.some(h => h > closed + 2 && h < tall - 0.5)).toBe(true)
       const log = process.env['FRAMES_TO']
       if (log) fs.appendFileSync(log, JSON.stringify({ engine, theme, touch, closed, tall, open: open.slice(0, 20), shut: shut.slice(0, 18) }) + '\n')
-      await expect.poll(async () => (await line.boundingBox())!.height).toBeLessThan(closed + 1)
+      await expect.poll(async () => (await surface.boundingBox())!.height).toBeLessThan(closed + 1)
       expect(await jobs.getByText('Checking the licence notices').count()).toBe(0)
       // Jump stays the way to the card.
       await press()
@@ -88,13 +90,14 @@ test.skipIf(!ready)('Jobs: with reduced motion a row opens and closes at once', 
     await f.go(p, `#/c/${thread.id}`)
     await p.locator('.strip-count').click()
     const line = p.locator('.waiting-jobs .job-line')
-    const closed = (await line.boundingBox())!.height
+    const surface = p.locator('.waiting-jobs').locator('.job-entry, .job-line').first()
+    const closed = (await surface.boundingBox())!.height
     const opening = await frames(p, 200)
     await line.click()
     const open = await opening.read()
-    const tall = (await line.boundingBox())!.height
+    const tall = (await surface.boundingBox())!.height
     expect(open.filter(h => h > closed + 2 && h < tall - 2)).toEqual([])
     await line.click()
-    expect((await line.boundingBox())!.height).toBeLessThan(closed + 1)
+    expect((await surface.boundingBox())!.height).toBeLessThan(closed + 1)
   } finally { await p.context().close() }
 }, 30_000)

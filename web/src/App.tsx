@@ -19,7 +19,7 @@ import { CustomStatusModal, liveCustom, ownStatus, STATUS_TEXT, StatusItems } fr
 import { Avatar, DmAvatar, machineIcon } from './Avatar.tsx'
 import { Chat } from './Chat.tsx'
 import { Overview, useWaiting } from './Overview.tsx'
-import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, type DashboardView } from './Dashboard.tsx'
+import { AGENT_TABS, DashboardPanel, MACHINE_TABS, useServiceCounts, waitKey, type DashboardView } from './Dashboard.tsx'
 import { keptTab } from './tab-memory.ts'
 import { scrollList, useScrollAnchor } from './scroll-anchor.ts'
 import { extensions, type ClientExtension, type RailEntry } from './extensions.tsx'
@@ -299,12 +299,13 @@ function Tree({ children }: { children: React.ReactNode }) {
 const OpenDashboard = createContext<(view: DashboardView) => void>(() => {})
 function DashboardButtons() {
   const show = useContext(OpenDashboard)
-  const waiting = useWaiting().length
+  const waits = useWaiting()
+  const waiting = waits.length
   const services = useServiceCounts()
   return <>
     <PanelMark kind="agents" icon="robot" label={waiting ? `Agents: ${waiting} ${waiting === 1 ? 'needs' : 'need'} you` : 'Agents'} onOpen={() => {
-      // Waiting wins while something waits; his own last tab comes back once nothing does.
-      const tab = waiting ? undefined : keptTab('agents', AGENT_TABS)
+      // His own last tab, unless an agent began waiting since he last had Agents open: then Waiting.
+      const tab = keptTab('agents', AGENT_TABS, waits.map(waitKey))
       show(tab ? { kind: 'agents', tab } : { kind: 'agents', tab: waiting ? 'waiting' : 'busy', chosen: false })
     }}>
       <CountBadge count={waiting} />

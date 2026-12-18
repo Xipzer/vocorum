@@ -1,5 +1,5 @@
 // Live progress in history and the Waiting panel. Terminal outcomes stay in history.
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons.tsx'
 import { SwipeRow } from './SwipeRow.tsx'
 import { useDesktop } from './viewport.ts'
@@ -196,32 +196,37 @@ function JobMeter({ job }: { job: Job }) {
 // chat, whether or not its card is loaded. The row only opens and closes in place.
 function JobLine({ job, onJump }: { job: Job; onJump?: (messageId: string) => void }) {
   const labelId = useId()
+  const reportId = useId()
   const [expanded, setExpanded] = useState(false)
   // The report stays drawn while it folds away, then leaves the tree.
   const [leaving, setLeaving] = useState(false)
+  const fold = useRef<HTMLDivElement>(null)
   const id = job.message_id
-  const toggle = (button: HTMLButtonElement) => {
-    const fold = button.querySelector<HTMLElement>('.job-fold')
-    const moving = expanded && fold !== null && parseFloat(getComputedStyle(fold).transitionDuration) > 0
+  const toggle = () => {
+    const moving = expanded && fold.current !== null && parseFloat(getComputedStyle(fold.current).transitionDuration) > 0
     setLeaving(moving)
     setExpanded(v => !v)
   }
+  const settle = (e: React.TransitionEvent) => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }
+  // The report lies under the row's button, not in it: its words can be selected and read on
+  // their own, and the button's name stays the job and how far it is.
   const line = (
-    <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} onClick={e => toggle(e.currentTarget)}>
-      <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' && <span>Stalled</span>}</span>
-      <JobMeter job={job} />
-      <span className="job-fold" data-open={expanded || undefined}
-        onTransitionEnd={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}
+    <div className={`job-entry ${job.state}`}>
+      <button type="button" className={`job-line ${job.state}`} aria-expanded={expanded} aria-controls={reportId} onClick={toggle}>
+        <span className="job-line-title"><span className="job-label" id={labelId}>{job.label}</span>{job.state === 'stalled' && <span>Stalled</span>}</span>
+        <JobMeter job={job} />
+      </button>
+      <div ref={fold} id={reportId} className="job-fold" data-open={expanded || undefined} role="group" aria-labelledby={labelId}
         // A fold cut short (the panel put away mid-way) ends without transitionend.
-        onTransitionCancel={e => { if (e.target === e.currentTarget && !expanded) setLeaving(false) }}>
-        <span className="job-fold-clip">
-          {(expanded || leaving) && <span className="job-report">
+        onTransitionEnd={settle} onTransitionCancel={settle}>
+        <div className="job-fold-clip">
+          {(expanded || leaving) && <div className="job-report">
             <span className="num">{amount(job) || (job.state === 'stalled' ? 'Stalled' : 'Running')} · Updated {at(job.updated_at)}</span>
             {job.detail && <span className="job-detail">{job.detail}</span>}
-          </span>}
-        </span>
-      </span>
-    </button>
+          </div>}
+        </div>
+      </div>
+    </div>
   )
   const target = id && onJump ? <div className="job-target">
     {line}

@@ -487,12 +487,20 @@ for (const theme of ['vocorum', 'dark']) {
         const get = IDBObjectStore.prototype.get, all = IDBObjectStore.prototype.getAll
         let released = false
         window.addEventListener('restore-audio', () => { released = true })
+        // A slow device is late with the whole read: the request's result and its transaction's
+        // completion, which a read that also writes (listVoice) waits for. Released in that order.
         const defer = (request: IDBRequest) => {
           request.addEventListener('success', e => {
             if (released) return
             e.stopImmediatePropagation()
             document.documentElement.dataset.heldAudio = ''
             window.addEventListener('restore-audio', () => request.dispatchEvent(new Event('success')), { once: true })
+          }, { once: true })
+          const tx = request.transaction
+          tx?.addEventListener('complete', e => {
+            if (released) return
+            e.stopImmediatePropagation()
+            window.addEventListener('restore-audio', () => tx.dispatchEvent(new Event('complete')), { once: true })
           }, { once: true })
         }
         IDBObjectStore.prototype.getAll = function (...args) {

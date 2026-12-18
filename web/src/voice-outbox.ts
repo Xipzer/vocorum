@@ -103,7 +103,7 @@ export async function discardVoice(key: string, reviewed?: () => boolean) {
   // A failed final save may have left only the encoder chunks. Discard
   // those in the same transaction or a reload would resurrect the note.
   const removed = await saveVoice(key, undefined, undefined, d && ownFragments(d), d && reviewed ? { draft: d, current: reviewed } : undefined)
-  if (removed === false || (reviewed && !reviewed())) return
+  if (removed === false || (reviewed && !reviewed())) return d && reviewed ? recheck(d) : undefined
   if (d?.nonce) sendFeedback(d.nonce, 'cancel')
   if (d) letGo(d)
   set(key, NONE)
@@ -123,6 +123,39 @@ const letGo = (d: VoiceDraft) => {
   if (url) URL.revokeObjectURL(url)
   urls.delete(d.key)
   seen.delete(d.key)
+  replaced.delete(d.key)
+}
+// A take this window posted, replaced since on the device by another (recheck): the hub's
+// copy of it says it went, and the replacement keeps its row.
+const replaced = new Map<string, VoiceDraft>()
+// What the device keeps under this key now. This window's own copy can be older: another
+// window may have sent, deleted or replaced the take since.
+const onDevice = (key: string) => listVoice().then(all => all.find(d => d.key === key))
+// A press on a note's row was refused: the take changed since the row was drawn (another window,
+// or the account went and came back), or it is on its way. Never in silence, and never for good:
+// say why, and draw the row from what the device keeps now, so the next press acts on that.
+async function recheck(shown: VoiceDraft) {
+  const key = shown.key, owner = voiceOwner(key)
+  // As at start: a take an older writer left gets its identity before it is offered again.
+  const kept = (await listVoice(d => d.key === key && isSent(d) && owner())).find(d => d.key === key)
+  if (!owner()) return store.notice('This voice note belongs to another account. Switch back to it to send or delete it.')
+  if (notes.get(key)?.sending) return store.notice('This voice note is being sent now.')
+  if (!kept) {
+    letGo(notes.get(key)?.draft ?? shown)
+    set(key, NONE)
+    return store.notice('This voice note was already sent or deleted in another window. Check the chat.')
+  }
+  if (!isSent(kept)) return store.notice('This voice note changed in another window and cannot be shown here. Reload to check it.')
+  // Its row is drawn again in its place from the kept take: its recording, the way it goes, its reply.
+  // What this window posted of a take another has replaced: the hub's answer to that still reports it sent.
+  if (shown.posted?.length && kept.revision?.id !== shown.revision?.id) replaced.set(key, shown)
+  const old = urls.get(key)
+  urls.delete(key)
+  set(key, { ...NONE, draft: kept })
+  const row = waitingIn(voiceChannel(key)).find(o => o.nonce === kept.nonce)
+  if (row) store.redrawNonce(voiceChannel(key), row, r => (r.local_voice?.url ?? '') === (old ?? ''))
+  if (old) URL.revokeObjectURL(old)
+  store.notice('This voice note changed since it was shown. Check it, then Retry or Delete again.')
 }
 // Sends he pressed for show as sending; one going again by itself keeps saying it waits.
 const pressed = new Set<string>()
@@ -133,6 +166,10 @@ const seen = new Set<string>()
 const ownFragments = (d: VoiceDraft) => (d.nonce && d.key !== sentKey(voiceBox(d.key), d.nonce) ? d.nonce : undefined)
 // The hub has this note: stop before any further upload, write or progress.
 class Accepted extends Error {}
+// Whether the hub's message is this take's own: it posted that upload. A take
+// saved before takes recorded what they posted has only its upload to go by.
+const isCopyOf = (d: VoiceDraft, message: Message) => message.attachments?.some(a =>
+  d.posted ? d.posted.includes(a.id) : a.id === d.attachment) ?? false
 // A matching history row or live echo can finish the send before HTTP.
 // Wake the lock holder so it can retire exactly the revision it wrote.
 const awaitingReply = new Map<string, () => void>()
@@ -242,8 +279,21 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       if (current()) tell(key, { kind: 'sent', draft: d })
       return 'sent' as const
     }
-    const superseded = () => {
+    const superseded = async () => {
       if (seen.has(key)) return done()
+      // His press on the row: say why it did not go, and show what is kept now.
+      if (retry && !quiet) {
+        set(key, previous ?? NONE)
+        const shown = previous?.draft ?? given
+        await recheck(d.posted ? { ...shown, posted: d.posted } : shown)
+        return 'unsent' as const
+      }
+      // Gone from the device: another window sent or settled it. Its row goes here too.
+      if (await onDevice(key).then(kept => !kept, () => false)) {
+        if (previous?.draft) letGo(previous.draft)
+        set(key, NONE)
+        return 'unsent' as const
+      }
       // This window's view keeps what this take posted, so its own late
       // receipt still settles it. The guarded delete keeps the replacement.
       set(key, previous?.draft && d.posted ? { ...previous, draft: { ...previous.draft, posted: d.posted } } : previous ?? NONE)
@@ -413,6 +463,8 @@ const sentIn = (channelId: string) => {
   const box = `${voiceKey(inputHub(state), state.me.id, channelId)}:`
   return [...notes.values()].flatMap((n) => (n.draft && n.draft.key.startsWith(box) && !seen.has(n.draft.key) && isSent(n.draft) ? [n.draft] : [])).sort((a, b) => (BigInt(a.nonce!) < BigInt(b.nonce!) ? -1 : 1))
 }
+/** His sent notes of this chat, as their rows show them. */
+const waitingIn = (channelId: string) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed }), waiting: Boolean(d.wanted) && !pressed.has(d.key) }))
 // Only an older hub may omit the nonce. Match one take in this viewer's chat by the
 // uploaded recording, reply and delivery, never by the usually empty message text.
 function legacyVoiceNonce(message: Message) {
@@ -436,17 +488,40 @@ if (typeof window !== 'undefined') {
   // row's place: then the hub has it, whether or not the answer to the send ever came.
   store.senders.push({
     legacyVoiceNonce,
-    waitingIn: (channelId) => sentIn(channelId).map((d) => ({ nonce: d.nonce!, content: '', ...(d.reply && { reply: { id: d.reply, ping: d.ping ?? true } }), ...(d.delivery && { delivery: d.delivery }), voice: voiceOf(d), ...(d.failed !== undefined && { failed: d.failed }), waiting: Boolean(d.wanted) && !pressed.has(d.key) })),
-    arrived: (nonce, message) => {
+    waitingIn,
+    arrived: function arrived(nonce, message): boolean | void {
       const state = store.data.state
       if (!state || message.author.id !== state.me.id || !((message.flags ?? 0) & (1 << 13))) return
       const box = voiceKey(inputHub(state), state.me.id, message.channel_id)
       const note = notes.get(sentKey(box, nonce))
       const d = note?.draft
       if (!d || !isSent(d) || seen.has(d.key)) return
-      // Only a take that was posted with this upload. A slot reused since (a
-      // replacement saved by another window, then a reload) keeps its take.
-      if (!message.attachments?.some(a => d.posted?.includes(a.id))) return false
+      // Only this take's own copy. A slot reused since (a replacement saved by
+      // another window, then a reload) keeps its take beside the hub's copy.
+      const earlier = replaced.get(d.key)
+      if (!isCopyOf(d, message) && earlier && isCopyOf(earlier, message)) {
+        replaced.delete(d.key)
+        confirmVoice(message.id)
+        sendFeedback(nonce, 'success')
+        tell(d.key, { kind: 'sent', draft: earlier })
+        return false
+      }
+      if (!isCopyOf(d, message)) {
+        // This window's copy of the take can be older than the device's: another
+        // window may have posted or settled it since. The device's decides.
+        void onDevice(d.key).then(kept => {
+          if (notes.get(d.key) !== note || seen.has(d.key) || !voiceOwner(d.key)()) return
+          if (!kept) {
+            if (note.sending) return
+            letGo(d)
+            set(d.key, NONE)
+          } else if (isSent(kept) && isCopyOf(kept, message)) {
+            set(d.key, { ...note, draft: kept })
+            arrived(nonce, message)
+          }
+        }, () => {})
+        return false
+      }
       // On its way now: that send ends it, knowing the hub has it. Waiting: it is let go here.
       if (note.sending && d.delivery === 'fork') followFork(message.channel_id, message.id)
       confirmVoice(message.id)
@@ -471,11 +546,11 @@ if (typeof window !== 'undefined') {
     // A newly opened window can see the durable row of a send in progress.
     const discard = () => discardVoice(d.key, reviewed)
     return {
-      retry: () => { if (reviewed()) void deliverVoice(d) },
+      retry: () => { void (reviewed() ? deliverVoice(d) : recheck(d)) },
       discard: () => {
-        if (!reviewed()) return
+        if (!reviewed()) return void recheck(d)
         const locks = navigator.locks
-        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock && discard()) : discard()).catch(() => {})
+        void (locks ? locks.request(`vocorum-voice:${d.key}`, { ifAvailable: true }, lock => lock ? discard() : store.notice('This voice note is being sent from another window.')) : discard()).catch(() => {})
       },
       more: [{ label: 'Save audio', icon: 'download', run: () => { if (owner()) saveAudio(d) } }],
     }

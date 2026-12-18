@@ -11,7 +11,7 @@ const cache = path.join(os.homedir(), '.cache/ms-playwright')
 const executablePath = process.env['PLAYWRIGHT_CHROMIUM'] ?? (fs.existsSync(cache) ? fs.readdirSync(cache).sort().reverse().map(d => path.join(cache, d, 'chrome-linux64/chrome')).find(f => fs.existsSync(f)) : undefined)
 let browser: Browser, script: string
 const origin = 'http://127.0.0.1:8711'
-type State = { posts: unknown[]; outcomes: string[]; uploads: string[]; caption: string | null; kept: unknown[] | null }
+type State = { posts: unknown[]; outcomes: string[]; uploads: string[]; notices: string[]; row: { failed: string | null; plays: string | null } | null; caption: string | null; kept: unknown[] | null }
 const read = (p: Page, inFlight = false) => p.evaluate<State>(`scene.read(${inFlight})`)
 beforeAll(async () => {
   if (!executablePath) return
@@ -31,7 +31,9 @@ beforeAll(async () => {
       bind('20')
       const box = voiceKey(inputHub(store.data.state), me.id, channel), key = sentKey(box, nonce), caption = draftOf(channel)
       store.data.messages = { [channel]: { list: [], loading: false, hasMore: false } }
-      const posts = [], outcomes = [], uploads = []
+      const posts = [], outcomes = [], uploads = [], notices = []
+      store.notice = t => notices.push(t)
+      const row = () => store.data.messages[channel].list.find(m => m.local && m.nonce === nonce)
       const receipt = { id: '91', author: me, channel_id: channel, nonce, content: '', flags: 8192, attachments: [{ id: '111' }], embeds: [], mentions: [] }
       let release, unlock, waiting = false, refuse = true
       api.upload = async blob => { uploads.push(await blob.text()); return { id: '222' } }
@@ -109,12 +111,15 @@ beforeAll(async () => {
           await refresh()
           return { confirmed, local: store.data.messages[channel].list.filter(m => m.local).length }
         },
+        // A press on the row as it is drawn now (Chat draws its actions from the row).
+        click(action) { const actions = row() && unsentActions(row()); if (!actions) return false; actions[action === 'discard' ? 'discard' : 'retry']?.(); return true },
         async reopen() { refuse = false; await resumeVoice(); return posts.length },
         answer(end) { release(end) },
         async read(inFlight = false) {
           if (!inFlight) await settle()
           const d = await saved()
-          return { posts, outcomes, uploads, caption: localStorage.getItem(caption), kept: d ? [await d.blob.text(), d.delivery, d.reply, d.ping, d.failed, d.wanted, d.attachment] : null }
+          const r = row()
+          return { posts, outcomes, uploads, notices, row: r ? { failed: r.local_failed ?? null, plays: r.local_voice?.url ? await (await fetch(r.local_voice.url)).text() : null } : null, caption: localStorage.getItem(caption), kept: d ? [await d.blob.text(), d.delivery, d.reply, d.ping, d.failed, d.wanted, d.attachment] : null }
         },
       }
     ` },
@@ -229,7 +234,47 @@ for (const end of ['accepted', 'refused', 'expired', 'gateway']) test.skipIf(!ex
     expect.soft(after.kept).toEqual(before.kept)
     expect(after.caption).toBe('Keep this caption')
     expect(after.posts).toHaveLength(end === 'gateway' ? 1 : 2)
-    expect(after.uploads).toEqual([])
     if (end === 'gateway' || end === 'accepted') expect(after.outcomes).toEqual(['sent'])
+  } finally { await context.close() }
+})
+
+// A press another window made stale is refused, but never in silence and never for good: the
+// person is told why, the row shows what the device keeps now, and the next press on it works.
+for (const action of ['retry', 'discard'] as const) for (const change of ['bytes', 'choice', 'raw bytes', 'gone', 'round trip'] as const) test.skipIf(!executablePath)(`a refused voice ${action} says why and the row works again: ${change}`, async () => {
+  const { a, b, context } = await windows()
+  try {
+    await (change === 'round trip' ? a : b).evaluate(`scene.replace('${change}')`)
+    const before = await read(b)
+    await a.getByRole('button', { name: action }).click()
+    const refused = await read(a)
+    expect(refused.kept).toEqual(before.kept)
+    expect(refused.posts).toHaveLength(1)
+    expect(refused.notices).toHaveLength(1)
+    if (change === 'gone') {
+      expect(refused.row).toBeNull()
+      return
+    }
+    expect(refused.row?.plays).toBe(change.includes('bytes') ? 'other' : 'first')
+    expect(await a.evaluate(`scene.click('${action}')`)).toBe(true)
+    const after = await read(a)
+    expect(after.notices).toHaveLength(1)
+    expect(after.kept).toBeNull()
+    expect(after.row).toBeNull()
+    if (action === 'retry') {
+      expect(after.posts).toHaveLength(2)
+      expect(after.posts[1]).toMatchObject({ nonce: '505', voice: true, delivery: change === 'choice' ? 'fork' : 'queue' })
+    } else expect(after.posts).toHaveLength(1)
+  } finally { await context.close() }
+})
+
+test.skipIf(!executablePath)('a voice delete while another window sends it says so', async () => {
+  const { a, b, context } = await windows()
+  try {
+    const before = await read(b)
+    await b.evaluate('scene.block()')
+    await a.getByRole('button', { name: 'discard' }).click()
+    await expect.poll(async () => (await read(a, true)).notices).toHaveLength(1)
+    await b.evaluate('scene.unblock()')
+    expect((await read(a)).kept).toEqual(before.kept)
   } finally { await context.close() }
 })

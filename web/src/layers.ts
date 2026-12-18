@@ -178,14 +178,39 @@ if (typeof document !== 'undefined') {
 }
 export function focusNow(): HTMLElement | null {
   const active = document.activeElement as HTMLElement | null
-  return active && active !== document.body ? active : last?.isConnected ? last : active
+  return marked(active && active !== document.body ? active : last?.isConnected ? last : active)
+}
+
+// What an opener is, beyond its node: a list or a header drawn again while a layer is open (a row
+// that moved to another group, a bar redrawn at a new size) makes a new node for the same control.
+// Noted as it opens, while its place in the page can still be read; its look (open, away) is not part of it.
+const marks = new WeakMap<HTMLElement, string>()
+const KEPT = ['role', 'aria-label', 'title', 'name', 'href']
+const scopeOf = (el: Element) => {
+  const at = el.parentElement?.closest('[id], [data-id], [data-mention], [data-channel], [data-nav]')
+  return at ? [...at.attributes].filter((a) => a.name === 'id' || a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).join(' ') : ''
+}
+const markOf = (el: HTMLElement) => [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
+function marked(el: HTMLElement | null) {
+  if (el && el !== document.body && !marks.has(el)) marks.set(el, markOf(el))
+  return el
+}
+/** The opener itself while it is in the page, else the one control now drawn in its place. */
+export function openerNow(opener: HTMLElement): HTMLElement | null {
+  if (opener.isConnected) return opener
+  const mark = marks.get(opener)
+  if (!mark) return null
+  const same = [...document.getElementsByTagName(opener.tagName)].filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0 && !el.matches(':disabled') && markOf(el) === mark)
+  return same.length === 1 ? same[0]! : null
 }
 /** Focus goes back to what opened a layer as it goes: one rule for every layer that took focus
  *  (a modal, the search field). `root`: the layer, while it is still in the page. */
 export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null) {
   const active = document.activeElement
   // Only when focus was left in the layer (or nowhere): a close that already moved it keeps its choice.
-  if (!opener?.isConnected || (active && active !== document.body && !root?.contains(active))) return
+  if (active && active !== document.body && !root?.contains(active)) return
+  opener = opener && openerNow(opener)
+  if (!opener) return
   // A phone keeps its keyboard down: focus does not go back into a text field by itself.
   if (coarse() && opener.matches('input, textarea, [contenteditable]')) return
   opener.focus({ preventScroll: true })
@@ -215,7 +240,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */
 export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null> } = {}) {
-  const [opener] = useState(() => options.opener ?? focusNow())
+  const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
   const letGo = useRef<(() => void) | null>(null)
   const layer = useLayer(true, escape, {
     key: (e) => {

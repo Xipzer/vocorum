@@ -11,12 +11,15 @@ vi.mock('../web/src/store.ts', () => ({ store: {
   settingsViewer: () => harness.viewer,
   data: harness.data,
 } }))
-vi.mock('react', () => ({ useEffect: (start: () => (() => void) | undefined) => { harness.leave.push(start() ?? (() => {})) } }))
+vi.mock('react', () => ({
+  useEffect: (start: () => (() => void) | undefined) => { harness.leave.push(start() ?? (() => {})) },
+  useRef: <T,>(value: T) => ({ current: value }),
+}))
 
 const modulePath = '../web/src/tab-memory.ts'
 const { keptTab, useKeepTab, TAB_MEMORY_MS }: {
-  keptTab: (drawer: string, offered: readonly string[]) => string | undefined
-  useKeepTab: (drawer: string, tab: string, keep?: boolean) => void
+  keptTab: (drawer: string, offered: readonly string[], needs?: readonly string[]) => string | undefined
+  useKeepTab: (drawer: string, tab: string, keep?: boolean, seen?: readonly string[]) => void
   TAB_MEMORY_MS: number
 } = await import(modulePath)
 const close = () => { for (const leave of harness.leave.splice(0)) leave() }
@@ -45,20 +48,51 @@ test('a drawer reopened within the window returns to its tab, per drawer, then f
   } finally { vi.useRealTimers() }
 })
 
-test('the wall clock moving does not stretch or cut the window', () => {
+test('a wall clock set back does not stretch the window; a machine asleep ends it', () => {
   clocks()
   try {
     useKeepTab('machines', 'logs'); close()
-    // Set back ten minutes (a resume, a time sync): five steady minutes still end it.
+    // Set back ten minutes (a time sync): five steady minutes still end it.
     vi.setSystemTime(Date.now() - 10 * 60_000)
     vi.advanceTimersByTime(TAB_MEMORY_MS - 1)
     expect(keptTab('machines', ['stats', 'logs'])).toBe('logs')
     vi.advanceTimersByTime(1)
     expect(keptTab('machines', ['stats', 'logs'])).toBeUndefined()
-    // Set forward an hour: it is still there.
+    // A night asleep: the wall clock runs on, the page's steady clock stood still.
     useKeepTab('machines', 'usage'); close()
-    vi.setSystemTime(Date.now() + 60 * 60_000)
+    vi.setSystemTime(Date.now() + 10 * 60 * 60_000)
+    expect(keptTab('machines', ['stats', 'usage'])).toBeUndefined()
+    // A short sleep inside the window keeps it.
+    useKeepTab('machines', 'usage'); close()
+    vi.setSystemTime(Date.now() + 2 * 60_000)
+    vi.advanceTimersByTime(2 * 60_000)
     expect(keptTab('machines', ['stats', 'usage'])).toBe('usage')
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(keptTab('machines', ['stats', 'usage'])).toBeUndefined()
+  } finally { vi.useRealTimers() }
+})
+
+test('his tab gives way only to a wait begun since he left, and comes back once he has seen it', () => {
+  clocks()
+  try {
+    // A long-standing wait: he leaves Agents on Done with it in view.
+    useKeepTab('agents', 'done', true, ['a@1']); close()
+    expect(keptTab('agents', ['busy', 'waiting', 'done'], ['a@1'])).toBe('done')
+    // Another agent begins waiting: Waiting wins, and his Done is not forgotten.
+    expect(keptTab('agents', ['busy', 'waiting', 'done'], ['a@1', 'b@2'])).toBeUndefined()
+    // The drawer opens on Waiting for him (not his choice) and is closed: what it showed is noted.
+    useKeepTab('agents', 'waiting', false, ['a@1', 'b@2']); close()
+    expect(keptTab('agents', ['busy', 'waiting', 'done'], ['a@1', 'b@2'])).toBe('done')
+    // The same thread waiting again later is a new wait.
+    expect(keptTab('agents', ['busy', 'waiting', 'done'], ['a@1', 'b@3'])).toBeUndefined()
+    // Waits that end change nothing.
+    expect(keptTab('agents', ['busy', 'waiting', 'done'], [])).toBe('done')
+    // A wait that began while the drawer was open counts as seen when it is closed.
+    useKeepTab('agents', 'failed', true, ['a@1'])
+    harness.leave.length = 0
+    useKeepTab('agents', 'failed', true, ['a@1', 'c@4'])
+    close()
+    expect(keptTab('agents', ['busy', 'waiting', 'failed'], ['a@1', 'c@4'])).toBe('failed')
   } finally { vi.useRealTimers() }
 })
 

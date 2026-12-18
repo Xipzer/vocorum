@@ -2774,7 +2774,16 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   // column keeps its plain rows.
   const cards = !useDesktop()
   const compact = !useDesk()
-  if (!state || !here) return null
+  const checking = useStore((d) => Boolean(d.pendingAccess))
+  if (!state) return null
+  // While his access is checked again the list is held back, but the panel and a profile open from it
+  // stay: what he opened, and the way back to it, outlast the check. A channel that is gone closes it.
+  if (!here) return checking ? (
+    <Panel title="Members" icon="members" kind="members" onClose={onClose}>
+      <div className="panel-body" aria-busy="true" />
+      {sheet && <Sheet spec={sheet} onClose={() => (setSheet(null), setOpened(null))} />}
+    </Panel>
+  ) : null
   if (thread && !participants?.size) return (
     <Panel title="Members" icon="members" kind="members" onClose={onClose}>
       <div className="panel-body">

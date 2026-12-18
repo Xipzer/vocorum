@@ -124,7 +124,7 @@ async function tapGoes(p: Page, touch: boolean) {
   // The row opens in place, with its card loaded too; only Jump moves the chat.
   await (touch ? job.tap() : job.click())
   expect(await job.getAttribute('aria-expanded')).toBe('true')
-  const jump = job.locator('xpath=..').getByRole('button', { name: 'Jump to job in chat' })
+  const jump = job.locator('xpath=ancestor::div[contains(concat(" ", @class, " "), " job-target ")][1]').getByRole('button', { name: 'Jump to job in chat' })
   await (touch ? jump.tap() : (await job.hover(), jump.click()))
   await jobs.waitFor({ state: 'detached' })
   await expect.poll(() => card.evaluate((c) => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })).toBe(true)

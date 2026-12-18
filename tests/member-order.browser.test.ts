@@ -173,8 +173,9 @@ for (const size of ['phone', 'desktop'] as const) for (const theme of ['vocorum'
       expect.soft(await card.innerText()).toContain(name)
       name = ''
       f.hub.events.send('ACCESS_CHANGED', { guild_id: guild })
+      // The list is held back while access is checked; the card goes once the check finds her gone.
       await panel.locator('.member', { hasText: 'Nova' }).waitFor({ state: 'detached' })
-      expect(await card.count()).toBe(0)
+      await expect.poll(() => card.count()).toBe(0)
     } finally { await p.context().close() }
   })
 }

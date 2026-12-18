@@ -13,7 +13,7 @@ import type { Attachment, Message } from './api.ts'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Icon, type IconName } from './icons.tsx'
-import { focusBack, focusNow, useLayer } from './layers.ts'
+import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes } from './Media.tsx'
 import { drawn, listen } from './perf.ts'
@@ -224,8 +224,9 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     }
   }, [phone, mode, item?.id, item?.output?.kind])
   const close = () => {
-    const back = opener?.isConnected && opener.getClientRects().length && !opener.matches(':disabled')
-      ? opener : document.querySelector<HTMLElement>('.app > .chat .chat-history')
+    const now = opener && openerNow(opener)
+    const back = now?.getClientRects().length && !now.matches(':disabled')
+      ? now : document.querySelector<HTMLElement>('.app > .chat .chat-history')
     focusBack(back, box.current)
     onClose()
   }

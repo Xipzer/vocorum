@@ -40,7 +40,7 @@
 }
 /* Its state is its left edge (card-edges.css, data-edge from JobCard.tsx); the outline stays neutral. */
 .job-card.stalled .job-fresh,
-.job-line.stalled {
+.job-entry.stalled {
   color: var(--warn);
 }
 :is(.job-card, .job-line).stalled .job-track > i {
@@ -88,7 +88,7 @@
 @media (hover: none), (pointer: coarse) {
   .job-target { display: flex; align-items: center; }
   .job-jump { min-width: 44px; min-height: 44px; }
-  .job-line[aria-expanded="false"] + .job-jump { display: none; }
+  .job-entry:has(> .job-line[aria-expanded="false"]) + .job-jump { display: none; }
 }
 .job-row .swipe-row-actions .job-cancel { max-width: none; }
 .job-cancel .job-error { overflow-wrap: anywhere; }
@@ -101,6 +101,14 @@
 }
 .job-stop:disabled { color: var(--text-muted); }
 .job-stop:enabled:is(:hover, :focus-visible) { background: var(--bg-4); }
+/* The row's surface holds its button (the whole width of the row, as before) and the report under it. */
+.job-entry {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--r-control);
+  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
+  color: var(--text-muted);
+}
 .job-line {
   display: flex;
   flex-direction: column;
@@ -110,10 +118,11 @@
   min-width: 0;
   min-height: var(--hit);
   padding: var(--r-inline) var(--control-pad);
-  font: var(--fw-regular) var(--fs-meta) / var(--lh-meta) var(--font);
-  color: var(--text-muted);
+  font: inherit;
+  color: inherit;
   border-radius: var(--r-control);
 }
+.job-entry:has(> .job-line[aria-expanded="true"]) > .job-line { border-end-start-radius: 0; border-end-end-radius: 0; }
 @media (pointer: coarse) {
   .job-line, .job-stop { min-height: 44px; justify-content: center; }
 }
@@ -129,7 +138,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.job-line:not(:disabled):is(:hover, :focus-visible) { background: var(--bg-4); }
+.job-entry:has(> .job-line:not(:disabled):is(:hover, :focus-visible)) { background: var(--bg-4); }
 /* The report opens under the row and folds back into it on the Waiting panel's own clocks
    (--panel-in with --ease-out, --panel-out with --panel-out-ease); with reduced motion, at once. */
 .job-fold {
@@ -145,8 +154,18 @@
   transition-timing-function: var(--ease-out);
 }
 .job-fold-clip { min-height: 0; overflow: hidden; }
-.job-line .job-report { display: grid; gap: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.job-line .job-report .job-detail { color: var(--text); }
+.job-entry .job-report {
+  display: grid;
+  gap: 4px;
+  /* The button's own bottom padding already stands above it. */
+  margin-top: calc(8px - var(--r-inline));
+  padding: 0 var(--control-pad) var(--r-inline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+}
+.job-entry .job-report .job-detail { color: var(--text); }
 .job-card.job-outcome {
   display: block;
   color: var(--text-muted);

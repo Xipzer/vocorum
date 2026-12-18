@@ -1,40 +1,43 @@
 // Agents, Machines and Inbox reopen on the tab he left them on, for a few minutes. Waiting wins
-// while something waits; a tab the app picked (Waiting, the Mentions entry) is never kept as his.
+// only for a wait begun since he last had Agents open; a tab the app picked (Waiting, the Mentions
+// entry) is never kept as his.
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import type { Locator, Page } from 'playwright-core'
-import { ready, startFold, type Fold } from './fold-kit.ts'
+import { engine, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
 beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
 afterAll(async () => { if (f) await f.stop() })
 
-// The memory runs on the page's steady clock; the wall clock is moved too, to show it is not read.
-const later = (p: Page, ms: number) => p.evaluate(ms => {
-  const steady = performance.now.bind(performance), wall = Date.now
-  performance.now = () => steady() + ms
-  Date.now = () => wall() - ms
-}, ms)
+// Moves the page's clocks: the steady one by `steady`, the wall one by `wall`.
+const later = (p: Page, steady: number, wall = steady) => p.evaluate(([steady, wall]: [number, number]) => {
+  const s = performance.now.bind(performance), w = Date.now
+  performance.now = () => s() + steady
+  Date.now = () => w() + wall
+}, [steady, wall] as [number, number])
 const tabs = (panel: Locator) => panel.locator('.dashboard-tabs, .inbox-tabs').first()
-const selected = (panel: Locator) => tabs(panel).locator('[role=tab][aria-selected=true]').innerText()
+// The tab's name, without its count.
+const selected = async (panel: Locator) => (await tabs(panel).locator('[role=tab][aria-selected=true]').innerText()).split('\n')[0]!.trim()
 
-// Something waits from the start, and on a computer it is dismissed in the panel: the count
-// changes without live events, which the test kit's WebKit windows do not receive.
+// Something waits from the start, long before he opens anything. A new wait arrives as a fresh
+// overview after a reconnect, which the test kit's WebKit windows see too (they get no live events).
 for (const phone of [false, true]) {
-  test.skipIf(!ready)(`each drawer reopens on his last tab, Waiting wins while something waits (${phone ? 'phone' : 'desktop'})`, async () => {
+  test.skipIf(!ready)(`each drawer reopens on his last tab, Waiting wins for a new wait (${phone ? 'phone' : 'desktop'})`, async () => {
     const p = await f.page(phone ? 'phone' : 'desktop', { theme: 'dark' }, phone ? { ios: true } : {})
     const press = (l: Locator) => phone ? l.tap() : l.click()
     const since = new Date(Date.now() - 60_000).toISOString()
     const ask = { id: f.demo.thread.id, title: 'Review the cover', state: 'waiting', since, ask: { text: 'Which cover?', messageId: '101' } }
-    await p.route('**/client/overview*', r => r.fulfill({ json: { machines: [], sessions: [ask] } }))
+    const sessions = [ask]
+    await p.route('**/client/overview*', r => r.fulfill({ json: { machines: [], sessions } }))
     try {
       await f.go(p, `#/c/${f.demo.kimaki.id}`)
       if (phone) await press(p.getByRole('button', { name: 'Channels' }).first())
       const agents = { button: p.locator('.agents-button'), panel: p.locator('.agents-panel') }
       await expect.poll(() => agents.button.locator('.count-badge').allTextContents()).toEqual(['1'])
       const drawers = [
-        { ...agents, pick: 'Done', first: '', settled: 'Running' },
-        { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '', settled: '' },
-        { button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '', settled: '' },
+        { ...agents, pick: 'Done', first: '' },
+        { button: p.locator('.machines-button'), panel: p.locator('.machines-panel'), pick: 'Logs', first: '' },
+        { button: p.locator('.inbox-button').first(), panel: p.locator('.inbox-panel'), pick: 'Unreads', first: '' },
       ]
       // Its X where it has one (the Inbox dropdown on a computer has none), else Escape.
       const shut = async (d: { panel: Locator }) => {
@@ -52,28 +55,42 @@ for (const phone of [false, true]) {
         await expect.poll(() => selected(d.panel)).toContain(d.pick)
         await shut(d)
         await open(d)
-        // Agents: Waiting wins over his Done while the agent still waits.
-        expect(await selected(d.panel)).toContain(d === drawers[0] ? 'Waiting' : d.pick)
+        // Agents too: the agent that waits was waiting when he left, so his Done comes back.
+        expect(await selected(d.panel)).toContain(d.pick)
         await shut(d)
       }
       expect(drawers[0]!.first).toContain('Waiting')
-      if (!phone) {
-        // Nothing waits any more: his own tab comes back.
+      // Another agent begins waiting: Waiting wins once, then his Done comes back. (A live event:
+      // the test kit's WebKit windows get none, so there the unit test covers this step.)
+      if (engine !== 'webkit') {
+        const fresh = { ...ask, id: f.demo.website.id, title: 'Publish the preview', since: new Date().toISOString(), ask: { text: 'Publish now?', messageId: '102' } }
+        sessions.push(fresh)
+        f.hub.events.send('SESSION_STATE', fresh, { channelId: fresh.id })
+        await expect.poll(() => agents.button.locator('.count-badge').allTextContents(), { timeout: 8_000 }).toEqual(['2'])
         await open(agents)
-        const row = agents.panel.locator('.ov-item', { hasText: 'Review the cover' })
-        await row.hover()
-        await row.getByRole('button', { name: 'Dismiss' }).click()
-        await expect.poll(() => agents.button.locator('.count-badge').count()).toBe(0)
+        expect(await selected(agents.panel)).toContain('Waiting')
         await shut(agents)
         await open(agents)
         expect(await selected(agents.panel)).toContain('Done')
         await shut(agents)
       }
-      // Five steady minutes on, every drawer forgets, though the wall clock went back.
-      await later(p, 5 * 60_000)
+      // Five steady minutes on, though the wall clock went back, every drawer forgets.
+      await later(p, 5 * 60_000, -5 * 60_000)
       for (const d of drawers) {
         await open(d)
-        expect(await selected(d.panel)).toContain(!phone && d.settled ? d.settled : d.first)
+        expect(await selected(d.panel)).toContain(d.first)
+        await shut(d)
+      }
+      // A night asleep: the wall clock runs on while the steady clock stands still.
+      for (const d of drawers.slice(1)) {
+        await open(d)
+        await press(tabs(d.panel).getByRole('tab', { name: d.pick }))
+        await shut(d)
+      }
+      await later(p, 1000, 10 * 60 * 60_000)
+      for (const d of drawers.slice(1)) {
+        await open(d)
+        expect(await selected(d.panel)).toContain(d.first)
         await shut(d)
       }
     } finally { await p.context().close() }

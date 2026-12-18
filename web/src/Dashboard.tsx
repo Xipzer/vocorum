@@ -383,6 +383,8 @@ function Log({ machine, onMachine }: { machine: string | null; onMachine: (m: st
 
 // Only the visible tab watches a machine, log or account feed.
 type AgentTab = Exclude<SessionSummary['state'], 'idle'> | 'scheduled'
+/** One wait: an agent's thread and when that wait began. The same thread waiting again later is a new wait. */
+export const waitKey = (s: SessionSummary) => `${s.id}\n${s.since}`
 export const AGENT_TABS: readonly AgentTab[] = ['busy', 'waiting', 'failed', 'done', 'scheduled']
 // `chosen: false`: the tab was picked for him (Waiting while something waits), so it is not his last tab.
 export type DashboardView = { kind: 'agents'; tab?: AgentTab; channelId?: string; chosen?: false } | { kind: 'machines'; tab?: MachineTab }
@@ -472,7 +474,9 @@ export function DashboardPanel({ view, services, ...actions }: DashboardActions 
   const desktop = useDesktop()
   const viewer = useStore(d => d.viewerVersion ?? 0)
   const agents = view.kind === 'agents'
-  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false))
+  const waits = useWaiting()
+  // Agents notes which waits it showed him, so only a wait begun since then takes the drawer to Waiting.
+  useKeepTab(view.kind, view.tab ?? (agents ? 'busy' : 'stats'), !(agents && view.chosen === false), agents ? waits.map(waitKey) : undefined)
   return (
     <Panel key={viewer} title={agents ? 'Agents' : 'Machines'} icon={agents ? 'robot' : 'bolt'} kind={view.kind} anchor={desktop ? `.${view.kind}-button` : undefined} onClose={actions.onClose}>
       {view.kind === 'agents' ? <AgentTabs {...actions} tab={view.tab} channelId={view.channelId} />
