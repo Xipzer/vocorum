@@ -128,29 +128,49 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     onSection(null)
   }
   // A page that reads its list again on the way in (Devices) is drawn before the list is back: his
-  // place is kept for it as it arrives, until it is reached or he scrolls, touches or types.
+  // place is kept for it as it arrives, until it is reached or he moves the page himself (a touch, a
+  // wheel, a key, or a scroll from anything else, as a screen reader's). His own scrolls are his place
+  // from then on, so turning the phone (out of the stack and back) returns to where he was reading.
   useLayoutEffect(() => {
     if (!phone || !section) return
     const content = body()
     if (!content) return
     const want = positions.current.get(section) ?? 0
-    content.scrollTop = want
-    if (content.scrollTop >= want - 1) return
     const moves = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const
+    let keeping = true
+    let set = -1
+    const max = () => content.scrollHeight - content.clientHeight
     const place = () => {
       content.scrollTop = want
-      if (content.scrollTop >= want - 1) stop()
+      set = content.scrollTop
+      if (set >= want - 1) stop()
     }
     const growing = new MutationObserver(place)
     const timer = window.setTimeout(() => stop(), 10_000)
     function stop() {
+      if (!keeping) return
+      keeping = false
       growing.disconnect()
       clearTimeout(timer)
       for (const type of moves) document.removeEventListener(type, stop, true)
     }
+    const scrolled = () => {
+      // A width past the phone's is the layout changing under him, not him.
+      if (!isPhone()) return
+      const top = content.scrollTop
+      // The keeping's own move, or the browser holding it to a shorter page.
+      if (keeping && (Math.abs(top - set) <= 1 || (top >= max() - 1 && set >= top))) return
+      stop()
+      positions.current.set(section, top)
+    }
     growing.observe(content, { childList: true, subtree: true })
     for (const type of moves) document.addEventListener(type, stop, true)
-    return stop
+    content.addEventListener('scroll', scrolled, { passive: true })
+    place()
+    return () => {
+      stop()
+      content.removeEventListener('scroll', scrolled)
+    }
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
 

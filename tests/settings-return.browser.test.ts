@@ -38,3 +38,58 @@ for (const motion of ['no-preference', 'reduce'] as const) test.skipIf(!ready)(`
     await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(600, -1)
   } finally { await p.context().close() }
 }, 40_000)
+
+// Back to Devices, answered late with `rows` rows; the page is where his place is being kept.
+async function back(rows: number) {
+  const p = await f.page('phone')
+  let reads = 0
+  await p.route('**/client/devices', async r => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    if (++reads > 1) await new Promise(resolve => setTimeout(resolve, 300))
+    await r.fulfill({ json: { devices: reads > 1 ? devices.slice(0, rows) : devices } })
+  })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.locator('.user-panel-me').tap()
+  await p.locator('.profile-dock button').tap()
+  await p.locator('.settings-phone-list').waitFor()
+  const row = p.locator('.settings-phone-row', { hasText: /^Devices$/ })
+  const content = p.locator('.settings-push.page .settings-content')
+  await row.tap()
+  await p.getByText('Sample device 40').waitFor({ state: 'attached' })
+  await content.evaluate(el => { el.scrollTop = 600 })
+  await p.goBack()
+  await content.waitFor({ state: 'detached' })
+  await row.tap()
+  await p.getByText(`Sample device ${rows}`).waitFor({ state: 'attached' })
+  return { p, content }
+}
+
+test.skipIf(!ready)('a move that is not a touch, wheel or key (a screen reader) ends the keeping', async () => {
+  // Four rows: 600 cannot be reached, so the keeping would otherwise run on.
+  const { p, content } = await back(4)
+  try {
+    await p.waitForTimeout(300)
+    expect(await content.evaluate(el => { el.scrollTop = 0; return el.scrollTop })).toBe(0)
+    await p.waitForTimeout(200)
+    await content.evaluate(el => { const i = document.createElement('i'); el.append(i); i.remove() })
+    await p.waitForTimeout(200)
+    expect(await content.evaluate(el => el.scrollTop)).toBe(0)
+  } finally { await p.context().close() }
+}, 40_000)
+
+test.skipIf(!ready)('turning the phone and back keeps where he was reading, not where he left', async () => {
+  const { p, content } = await back(40)
+  try {
+    await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(600, -1)
+    await p.touchscreen.tap(195, 600)
+    await content.evaluate(el => { el.scrollTop = 1500 })
+    await p.waitForTimeout(200)
+    await p.setViewportSize({ width: 844, height: 390 })
+    await p.waitForTimeout(500)
+    await p.setViewportSize({ width: 390, height: 844 })
+    await content.waitFor()
+    await p.getByText('Sample device 40').waitFor({ state: 'attached' })
+    await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeCloseTo(1500, -1)
+  } finally { await p.context().close() }
+}, 40_000)
