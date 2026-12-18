@@ -141,9 +141,13 @@ function VoiceMessage({ url, duration, waveform, originalSize, channelId, messag
     const el = audio.current
     if (el) return () => closeNote(el)
   }, [failed])
-  // The row's estimate can change before the browser knows the media duration.
+  // The file's length once the browser knows it: a row's stated length can be an estimate that is
+  // wrong. But a file that agrees with the stated length to within the clock's second keeps the
+  // stated one (duration_secs, as Discord and the one-line preview show it): a converted file
+  // measures a little longer or shorter than its recording, and the clock rounds up, so reading the
+  // file there made a note's length change as the hub's copy took its row's place (0:02, 0:03).
   const [measured, setMeasured] = useState(0)
-  const length = measured || duration || 0
+  const length = measured && !(duration && Math.abs(measured - duration) < 1) ? measured : duration || measured || 0
   const readLength = (e: React.SyntheticEvent<HTMLAudioElement>) => {
     const seconds = e.currentTarget.duration
     setMeasured(Number.isFinite(seconds) && seconds > 0 ? seconds : 0)
