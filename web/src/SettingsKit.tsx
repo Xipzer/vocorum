@@ -1,10 +1,11 @@
 // Building blocks for the settings layers: pages, groups, rows, fields, switches,
 // radios and confirms, in one look.
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { HubState } from './api.ts'
 import { Icon } from './icons.tsx'
 import { accentInk } from './accent.ts'
+import { focusNow, openerNow } from './layers.ts'
 import { forever } from './notify.ts'
 import { store } from './store.ts'
 import { weekdayTime } from './text.ts'
@@ -42,6 +43,34 @@ export function currentGuild(state: HubState) {
 
 // `stacked`: its groups stay one under the other at every width, where a wide window would
 // otherwise flow a page's groups into columns (settings.css).
+const scrollerOf = (el: HTMLElement | null) => {
+  for (let at = el?.parentElement; at; at = at.parentElement) if (/(auto|scroll)/.test(getComputedStyle(at).overflowY)) return at
+  return null
+}
+/** A page that opens one of its rows as an editor in its place (a role): Back comes back to the list
+ *  where he left it, with focus on what opened the editor. The list is drawn again, so its place is the
+ *  scroller's offset, and the opener is found again by what it is (layers.ts). `leave(list)` as the
+ *  editor opens, `back()` as it goes. */
+export function useEditorReturn() {
+  const left = useRef<{ top: number; scroller: HTMLElement | null; opener: HTMLElement | null; back?: boolean } | null>(null)
+  useLayoutEffect(() => {
+    const at = left.current
+    if (!at?.back) return
+    left.current = null
+    if (at.scroller?.isConnected) at.scroller.scrollTop = at.top
+    const opener = at.opener && openerNow(at.opener)
+    const active = document.activeElement
+    if (opener && (!active || active === document.body || !active.isConnected)) opener.focus({ preventScroll: true })
+  })
+  return {
+    leave: (list: HTMLElement | null) => {
+      const scroller = scrollerOf(list)
+      left.current = { top: scroller?.scrollTop ?? 0, scroller, opener: focusNow() }
+    },
+    back: () => { if (left.current) left.current.back = true },
+  }
+}
+
 export function Page({ title, stacked, children }: { title: string; stacked?: boolean; children: ReactNode }) {
   return (
     <>

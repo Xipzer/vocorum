@@ -190,8 +190,10 @@ const scopeOf = (el: Element) => {
   const at = el.parentElement?.closest('[id], [data-id], [data-mention], [data-channel], [data-nav]')
   return at ? [...at.attributes].filter((a) => a.name === 'id' || a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`).join(' ') : ''
 }
-const markOf = (el: HTMLElement) => [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
-function marked(el: HTMLElement | null) {
+// A tooltip takes a control's title into data-tip once hovered (Tooltip.tsx): one label either way.
+const markOf = (el: HTMLElement) => [el.tagName, ...KEPT.map((name) => el.getAttribute(name) ?? (name === 'title' ? el.getAttribute('data-tip') : null) ?? ''), ...[...el.attributes].filter((a) => a.name.startsWith('data-') && !a.name.startsWith('data-tip')).map((a) => `${a.name}=${a.value}`), (el.textContent ?? '').trim().slice(0, 160), scopeOf(el)].join('\n')
+/** Note what `el` is, so that focus can find it again once it is drawn anew (openerNow). */
+export function marked<T extends HTMLElement | null>(el: T): T {
   if (el && el !== document.body && !marks.has(el)) marks.set(el, markOf(el))
   return el
 }

@@ -14,7 +14,7 @@ import { Icon } from './icons.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
 import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
-import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useFeedback } from './SettingsKit.tsx'
+import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
 import { useBackEntry, useLayer } from './layers.ts'
 
@@ -386,6 +386,8 @@ export function RolesPage({ state }: { state: HubState }) {
   const [creating, setCreating] = useState(false)
   const [moving, setMoving] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const editorReturn = useEditorReturn()
+  const edit = (id: string) => { editorReturn.leave(panel.current); setEditing(id) }
   const feedback = useFeedback()
   const [menu, setMenu] = useState<{ role: Role; checking: boolean; at: { x: number; y: number } } | null>(null)
   const [deleting, setDeleting] = useState<Role | null>(null)
@@ -393,8 +395,8 @@ export function RolesPage({ state }: { state: HubState }) {
   const writable = ctx.canRoles && !ctx.checking && !moving && !creating
   if (deleting && (!writable || !ctx.roles.includes(deleting) || !ctx.manageable(deleting))) setDeleting(null)
   const role = editing ? ctx.roles.find((r) => r.id === editing) : undefined
-  if (editing && !role) setEditing(null)
-  if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => setEditing(null)} />
+  if (editing && !role) { editorReturn.back(); setEditing(null) }
+  if (role) return <RoleEditor key={role.id} state={state} ctx={ctx} role={role} onBack={() => { editorReturn.back(); setEditing(null) }} />
   const list = ctx.roles.filter((r) => r.id !== ctx.guild.id).sort((a, b) => b.position - a.position)
   const count = (r: Role) => ctx.members.filter((m) => m.roles.includes(r.id)).length
   const create = (source?: Role) => {
@@ -415,7 +417,7 @@ export function RolesPage({ state }: { state: HubState }) {
         if (!ctx.authorised() || r.name !== body.name || r.permissions !== (source?.permissions ?? '0')) throw roleChanged()
         store.apply('GUILD_ROLE_CREATE', { guild_id: ctx.guild.id, role: r })
       }
-      if (!source) setEditing(r.id)
+      if (!source) edit(r.id)
     }, source ? `Duplicated ${source.name}.` : undefined).finally(() => setCreating(false))
   }
   // A hub that moves roles together swaps both in one request, so the hub never holds half a swap.
@@ -470,7 +472,7 @@ export function RolesPage({ state }: { state: HubState }) {
       title: r.name,
       groups: [
         [
-          { label: 'Edit', icon: 'gear', run: () => setEditing(r.id) },
+          { label: 'Edit', icon: 'gear', run: () => edit(r.id) },
           ...(!everyone && writable && ctx.canGrantRole(r) ? [{ label: 'Duplicate', icon: 'copy' as const, run: () => create(r) }] : []),
           ...(!everyone && writable && ctx.manageable(r) ? [{ label: 'Delete', icon: 'trash' as const, red: true, run: () => { if (ctx.authorised()) setDeleting(r) } }] : []),
         ],
@@ -500,7 +502,7 @@ export function RolesPage({ state }: { state: HubState }) {
             </button>
           </>
         )}
-        <button className="icon-button" onClick={() => setEditing(r.id)} aria-label={`Edit ${r.name}`} title="Edit">
+        <button className="icon-button" onClick={() => edit(r.id)} aria-label={`Edit ${r.name}`} title="Edit">
           <Icon name="gear" size={16} />
         </button>
       </div>
@@ -533,7 +535,7 @@ export function RolesPage({ state }: { state: HubState }) {
               <div className="settings-item-note">The default for everyone on the server</div>
             </div>
             <div className="settings-row-tools">
-              <button className="icon-button" onClick={() => setEditing(ctx.guild.id)} aria-label="Edit @everyone" title="Edit">
+              <button className="icon-button" onClick={() => edit(ctx.guild.id)} aria-label="Edit @everyone" title="Edit">
                 <Icon name="gear" size={16} />
               </button>
             </div>

@@ -24,7 +24,7 @@ import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
-import { focusBack, focusNow, useBackEntry, useLayer } from './layers.ts'
+import { focusBack, focusNow, marked, openerNow, useBackEntry, useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
 import { E } from './emoji.tsx'
@@ -1335,7 +1335,11 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClos
   // not the page behind it. Keep the reading anchor local to this opening.
   const notificationsBody = useRef<HTMLDivElement>(null)
   const place = useRef<{ top: number; id?: string; y?: number; access?: number } | null>(null)
+  // The child is a new panel (its own key), so what he went in by is drawn again on the way back.
+  const moreButton = useRef<HTMLButtonElement>(null)
+  const wentIn = useRef<HTMLElement | null>(null)
   const enter = (target: Destination) => {
+    wentIn.current = marked(moreButton.current)
     const body = notificationsBody.current
     if (body) {
       const { top, bottom } = body.getBoundingClientRect()
@@ -1352,6 +1356,10 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClos
   useKeepTab('inbox', offered.includes(tab) ? tab : 'you', chosen)
   useLayoutEffect(() => {
     if (child) return
+    const from = wentIn.current && openerNow(wentIn.current)
+    wentIn.current = null
+    const active = document.activeElement
+    if (from && (!active || active === document.body || !active.isConnected)) from.focus({ preventScroll: true })
     const body = notificationsBody.current, at = place.current
     place.current = null
     if (!body || !at || at.access !== store.data.accessVersion) return
@@ -1482,7 +1490,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClos
           {(desktop || hasUnread) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
           {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
         </button>}
-        {notifications && <button className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
+        {notifications && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
           <Icon name="more" size={20} />
         </button>}
         </> : undefined
