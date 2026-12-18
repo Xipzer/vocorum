@@ -28,7 +28,7 @@ import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.tsx'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useConfirmed, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
@@ -1588,8 +1588,9 @@ store.onEvent((type, data) => {
 
 // A correction belongs to the author even if its row disappears. Offer
 // read-only recovery without ever moving it into the message composer.
-function MissingEdits({ channel, messages }: { channel: Channel; messages: Message[] }) {
+function MissingEdits({ channel, messages, loading }: { channel: Channel; messages: Message[]; loading: boolean }) {
   const viewer = useStore(d => d.viewerVersion)
+  const pending = useStore(d => !!d.pendingAccess)
   const [ids, setIds] = useState(() => editIds(channel.id))
   const [open, setOpen] = useState<{ id: string; saved: EditProposal | null; unfinished: EditProposal | null } | null>(null)
   useEffect(() => {
@@ -1600,9 +1601,11 @@ function MissingEdits({ channel, messages }: { channel: Channel; messages: Messa
     })
     return () => { off() }
   }, [channel.id, viewer])
-  if (!ids.size || store.data.pendingAccess || !can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY, channel)) return null
-  return [...ids].map(id => {
-    if (messages.some(m => m.id === id)) return null
+  // Which rows to offer is known only with the chat's history read and access settled. Meanwhile
+  // (a reconnect or an access check) keep the rows already offered; only a settled answer removes one.
+  const missing = useConfirmed(!loading && !pending,
+    () => can(P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY, channel) ? [...ids].filter(id => !messages.some(m => m.id === id)) : [], [] as string[])
+  return missing.map(id => {
     const draft = editDraft(channel.id, id)
     // Discard only the version shown when Review was opened. A rerender
     // during review must not quietly retarget that action to newer words.
@@ -3128,7 +3131,7 @@ export function Chat({
             ]
           })}
         </div>
-        {entry && !entry.loading && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} />}
+        {entry && <MissingEdits key={`${state.me.id}:${channel.id}`} channel={channel} messages={entry.list} loading={!!entry.loading} />}
         {composing && <div className="status-room" aria-hidden="true" />}
       </div>
       {/* The chat's foot (.chat-foot): the jump button's dock, and under it the bar the chat ends in, whichever it

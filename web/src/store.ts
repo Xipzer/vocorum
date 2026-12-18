@@ -2920,6 +2920,16 @@ export function useSearchState() {
   }, [state, pending])
 }
 
+// What a view last showed with the hub's answer in hand. While a read that can change it is in
+// flight (a reconnect's catch-up, an access check after ACCESS_CHANGED) it keeps showing that, so
+// nothing blinks out and back; it takes the new answer once the read settles, which is also when a
+// row whose access was dropped goes. `read` runs only when settled; `empty` is shown before then.
+export function useConfirmed<T>(settled: boolean, read: () => T, empty: T): T {
+  const last = useRef(empty)
+  if (settled) last.current = read()
+  return last.current
+}
+
 // `same` keeps the earlier value while it holds, for a component that shows less of a part of
 // the store than changes in it: it is drawn again only for what it shows.
 export function useStore<T>(select: (data: Data) => T, same?: (a: T, b: T) => boolean): T {
