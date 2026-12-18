@@ -282,6 +282,19 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
     width: 56px;
   }
 }
+/* A phone with no grid: the sheet is the bar alone, and it spans the sheet, its actions sharing the
+   width, not a short card in the middle of an empty drawer. */
+@media (max-width: 767px) {
+  .attach-sheet:not(.grid):not(.content) .attach-bar {
+    align-self: stretch;
+    max-width: none;
+    margin-inline: 8px;
+  }
+  .attach-sheet:not(.grid):not(.content) .attach-bar button {
+    flex: 1 1 0;
+    width: auto;
+  }
+}
 /* Over the grid, which dims behind it towards the bottom of the screen. */
 .attach-sheet.grid .attach-bar {
   position: absolute;

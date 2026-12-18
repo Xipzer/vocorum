@@ -979,7 +979,7 @@ function NotificationsPage({ state }: { state: HubState }) {
 // Each tile previews its theme: the frame colour on the left, the chat on the right, the accent as a dot.
 function ThemeTiles({ themes: THEMES, value, onChange }: { themes: ThemeInfo[]; value: Theme; onChange: (theme: Theme) => void }) {
   return (
-    <div className="settings-themes" role="radiogroup" aria-label="Theme">
+    <div className="settings-themes looks" role="radiogroup" aria-label="Theme">
       {THEMES.map((t) => (
         <label key={t.id} className={`settings-theme${value === t.id ? ' on' : ''}`}>
           <input type="radio" name="theme" value={t.id} checked={value === t.id} onChange={() => onChange(t.id)} />

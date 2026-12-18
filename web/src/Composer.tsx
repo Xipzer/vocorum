@@ -1327,7 +1327,7 @@ export function Composer({
       const people = peopleIn(hub, store.channel(channelId))
         .filter((u) => (u.global_name ?? '').toLowerCase().includes(q) || u.username.toLowerCase().includes(q))
         .slice(0, 10 - roles.length - everyone.length)
-        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.username, insert: `<@${u.id}> `, glyph: '@' }))
+        .map((u) => ({ key: u.id, label: u.global_name ?? u.username, hint: u.global_name && u.global_name !== u.username ? u.username : undefined, insert: `<@${u.id}> `, glyph: '@' }))
       return [...people, ...roles, ...everyone]
     }
     if (token.trigger === '#') {

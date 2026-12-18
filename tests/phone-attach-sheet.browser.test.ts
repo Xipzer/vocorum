@@ -445,11 +445,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 402, height: 874 }
       // The chat above dims while it is open, as Discord's; the box does not.
       await expect.poll(() => page.locator('.messages').evaluate((el) => getComputedStyle(el).opacity)).toBe('0.7')
       expect(await page.locator('.composer-box').evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
-      // Discord's bar: 68pt tall with 16pt corners, each action 68pt wide, a 24pt glyph over a 12pt label.
-      // As Discord's: no Camera in the bar (it is the grid's first tile), Photos before Files.
+      // Discord's bar: 68pt tall with 16pt corners, a 24pt glyph over a 12pt label. As Discord's: no
+      // Camera in the bar (it is the grid's first tile), Photos before Files. With no grid under it the
+      // bar spans the sheet, 8 in from each edge, its actions sharing the width: Discord's 68pt-wide
+      // card alone in the middle of a full-width drawer looked unfinished (Astra's phone audit, 18 Dec,
+      // lesser point 10). Over the grid it keeps Discord's 68pt actions.
       expect(await bar(page).getByRole('button').allInnerTexts()).toEqual(['Photos', 'Files', 'Schedule', 'Voice'])
-      expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, 4 * 68 + 14, viewport.width / 2])
-      expect(await bar(page).evaluate((el) => { const b = el.querySelector('button')!, g = b.querySelector('svg')!.getBoundingClientRect(); return [getComputedStyle(el).borderRadius, b.getBoundingClientRect().width, g.width, g.height, getComputedStyle(b).fontSize] })).toEqual(['16px', 68, 24, 24, '12px'])
+      expect([tools.h, tools.w, Math.round(tools.x + tools.w / 2)]).toEqual([68, viewport.width - 16, viewport.width / 2])
+      expect(await bar(page).evaluate((el) => { const b = el.querySelector('button')!, g = b.querySelector('svg')!.getBoundingClientRect(); return [getComputedStyle(el).borderRadius, g.width, g.height, getComputedStyle(b).fontSize] })).toEqual(['16px', 24, 24, '12px'])
       // The chat is still there above, at its end.
       const last = await rect(page, '.messages .message >> nth=-1')
       expect(last.y).toBeGreaterThan(0)

@@ -883,6 +883,30 @@ select.settings-input {
   width: 48px;
   height: 48px;
 }
+/* A phone: the themes share one row, each its part of the width (five of 72 wrapped, Onyx alone
+   on a second row); the tile keeps its shape. */
+@media (max-width: 767px) {
+  .settings-themes.looks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+    gap: 16px 8px;
+  }
+  .settings-themes.looks .settings-theme {
+    min-width: 0;
+  }
+  .settings-themes.looks .settings-theme-tile {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 72 / 56;
+  }
+  .settings-themes.looks .settings-theme-label {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
 .settings-theme-label {
   font: 500 14px/18px var(--font);
   color: var(--text-muted);
