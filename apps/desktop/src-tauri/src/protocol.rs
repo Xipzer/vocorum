@@ -295,6 +295,9 @@ pub fn app_label(app: &AppHandle) -> String {
     (None, Some(commit)) => label.push_str(&format!("; ui {} built-in", short(commit))),
     (None, None) => {}
   }
+  // The Update automatically switch, so the hub can tell an update held by the setting from a fault.
+  #[cfg(desktop)]
+  label.push_str(if crate::updates::automatic(app) { "; auto-update on" } else { "; auto-update off" });
   label
 }
 

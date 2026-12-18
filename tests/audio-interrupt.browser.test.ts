@@ -59,8 +59,12 @@ beforeAll(async () => {
       store.loadState = () => new Promise(() => {})
       window.change = how => {
         if (how === 'access') return store.applyEvent('ACCESS_CHANGED', { guild_id: '11' })
+        // An access check that keeps access, and one that settles with this chat gone (then given back).
         if (how === 'restore') return store.set({ pendingAccess: undefined })
-        if (how === 'viewer') return store.set({ viewerVersion: (store.data.viewerVersion ?? 0) + 1 })
+        if (how === 'lost') return store.set({ pendingAccess: undefined, state: { ...store.data.state, channels: [] } })
+        if (how === 'regain') return store.set({ state: { ...store.data.state, channels: [channel] } })
+        // Another account, as the store's handoff does it: a new account epoch and viewer version.
+        if (how === 'viewer') { Reflect.set(store, 'accountEpoch', Reflect.get(store, 'accountEpoch') + 1); return store.set({ viewerVersion: (store.data.viewerVersion ?? 0) + 1 }) }
         if (how === 'transcript') rows[0] = { ...rows[0], content: 'New transcript' }
         if (how === 'length') rows[0] = note('81', a, '41', 31)
         if (how === 'file') rows[0] = { ...note('81', a, '43', 14), flags: rows[0].flags }
@@ -138,13 +142,14 @@ async function update(time: number) {
   await frame()
 }
 for (const theme of ['vocorum', 'dark']) {
-  for (const how of ['file', 'row', 'access', 'viewer', 'length', 'metadata', 'transcript', 'seek'] as const) {
+  for (const how of ['file', 'row', 'access', 'lost', 'viewer', 'length', 'metadata', 'transcript', 'seek'] as const) {
     check(`waveform release after ${how}: ${theme}`, async () => {
       await open(theme)
       const move = await scrub(), before = await state()
       expect(before.focused).toBe(true)
       expect(before.time).toBeCloseTo(8, 0)
-      await change(how)
+      if (how === 'lost') { await change('access'); await change('lost'); await change('regain') }
+      else await change(how)
       if (how === 'access') await change('restore')
       if (how === 'metadata') await p.locator('#slot0 audio').evaluate(el => {
         Object.defineProperty(el, 'duration', { value: 26 })
@@ -156,28 +161,30 @@ for (const theme of ['vocorum', 'dark']) {
       await p.mouse.up(); await frame()
       const after = await state()
       save(`${theme}-${how}`, { before, incoming, after })
-      const same = ['length', 'metadata', 'transcript', 'seek'].includes(how)
+      // An access check that keeps access keeps the same player; only a settled loss retires it.
+      const same = ['access', 'length', 'metadata', 'transcript', 'seek'].includes(how)
       const max = how === 'length' ? 31 : how === 'metadata' ? 26 : how === 'file' ? 14 : 20
       expect(after).toMatchObject({ max, focused: same, same, paused: true, dock: null })
-      expect(after.time).toBeCloseTo(how === 'transcript' ? 16 : 3, 0)
+      expect(after.time).toBeCloseTo(how === 'transcript' ? 16 : how === 'access' ? 16 : 3, 0)
       if (same) {
         await p.keyboard.press('ArrowRight'); await frame()
-        expect((await state()).time).toBeCloseTo(how === 'transcript' ? 20 : 8, 0)
+        expect((await state()).time).toBeCloseTo(how === 'transcript' || how === 'access' ? 20 : 8, 0)
       }
     })
   }
 
-  for (const how of ['row', 'file', 'access', 'transcript']) check(`playing note after ${how}: ${theme}`, async () => {
+  for (const how of ['row', 'file', 'access', 'lost', 'transcript']) check(`playing note after ${how}: ${theme}`, async () => {
     await open(theme)
     await p.locator('#slot0 .voice-play').click()
     await p.locator('.voice-mini-source').waitFor()
     await p.waitForFunction(() => document.querySelector('audio')!.readyState >= 2)
     const move = await scrub(), before = await state()
-    await change(how)
+    if (how === 'lost') { await change('access'); await change('lost') }
+    else await change(how)
     await move(0.75); await p.mouse.up(); await frame()
     const after = await state()
     save(`${theme}-playing-${how}`, { before, after })
-    if (how === 'transcript') expect(after).toMatchObject({ dock: 'Maple', same: true, focused: true, paused: false })
+    if (how === 'transcript' || how === 'access') expect(after).toMatchObject({ dock: 'Maple', same: true, focused: true, paused: false })
     else expect(after).toMatchObject({ oldPaused: true, connected: false, focused: false, dock: null })
     if (how === 'row') {
       await p.locator('#slot0 .voice-play').click()
@@ -211,8 +218,10 @@ for (const theme of ['vocorum', 'dark']) {
       await p.waitForTimeout(160)
       const after = await state()
       save(`${theme}-pending-${action}`, { before, switched, after })
-      expect(after).toMatchObject({ oldPaused: true, unavailable: false })
-      if (action === 'switch' || press) {
+      // An access check that keeps access lets the pending note start; the rest stop it.
+      expect(after).toMatchObject({ oldPaused: action !== 'access', unavailable: false })
+      if (action === 'access') expect(after.dock).toBe('Maple')
+      else if (action === 'switch' || press) {
         expect(after).toMatchObject({ dock: 'Cedar', otherPaused: false, jump: undefined })
         await p.locator('.voice-mini-source').click()
         expect((await state()).jump).toBe('82')
@@ -220,7 +229,8 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { release() }
   })
 
-  for (const how of ['file', 'access']) check(`native audio control retires on ${how}: ${theme}`, async () => {
+  // A plain audio file retires with its row or with another account; an access check keeps it.
+  for (const how of ['file', 'viewer', 'access']) check(`native audio control ${how === 'access' ? 'stays through' : 'retires on'} ${how}: ${theme}`, async () => {
     await open(theme)
     await change('audio')
     const control = p.locator('#slot0 audio[controls]')
@@ -241,6 +251,7 @@ for (const theme of ['vocorum', 'dark']) {
     const after = await state()
     save(`${theme}-native-${how}`, { before, after })
     expect(before.time).toBeGreaterThan(0)
-    expect(after).toMatchObject({ same: false, oldPaused: true, connected: false, time: 3, dock: null })
+    if (how === 'access') expect(after).toMatchObject({ same: true, connected: true, time: 3 })
+    else expect(after).toMatchObject({ same: false, oldPaused: true, connected: false, time: 3, dock: null })
   })
 }

@@ -154,6 +154,7 @@
   --emoji-rail-filter: grayscale(1);
   --emoji-rail-opacity: 0.6;
   --avatar-bg: var(--bg-4);
+  --avatar-raised: #56575f;
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), the ink on a
      green count badge, and the backing of a text file's preview. */
   --warn-text: var(--warn);

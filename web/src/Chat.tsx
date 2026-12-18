@@ -28,7 +28,7 @@ import { deliveryOf } from './busy-contract.ts'
 import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.tsx'
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
-import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, useConfirmed, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
+import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
 import { workspaceWaiting } from './Workspace.tsx'
 import { useAsked } from './board-asks.ts'
 import { useUnseenAsk } from './workspace-items.ts'
@@ -1022,7 +1022,8 @@ const MessageItem = memo(function MessageItem({
   const recording = recordingOf(message)
   const player = recording ?? (spoken && message.local ? message.local_voice : undefined)
   // Retire the captured waveform and its audio together, even if the next row reuses the file.
-  const playbackBlocked = useStore(d => !!d.pendingAccess)
+  const listed = useStore(() => !!store.channel(channelId))
+  const playback = useAccessScope(() => listed)
   // Keep the heading beside a playable note. When only words are available,
   // leave them in full, even for a long transcript.
   const foldTranscript = player && (message.content.length > 160 || message.content.split('\n', 4).length === 4)
@@ -1333,7 +1334,8 @@ const MessageItem = memo(function MessageItem({
   }
   // Beside the row, not in it: the row's press and key handlers must not hear the dialog.
   return (
-    <>
+    // Media in the row are kept through an access check while this chat stays listed (useAccessScope).
+    <ScopeChannel.Provider value={channelId}>
     {dialog === 'thread' && <CreateThreadDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     {dialog === 'forward' && <ForwardDialog message={message} name={name} ctx={ctx} onClose={() => setDialog(null)} />}
     <div id={`m-${message.id}`} className={`message${compact ? ' compact' : ''}${mine ? ' you' : ''}${needs ? ' needs' : ''}${mentioned ? ' mentioned' : ''}${failed ? ' failed' : ''}${privateReply ? ' private-reply' : ''}${message.local ? (message.local_failed !== undefined ? ' unsent' : message.local_waiting ? ' waiting' : ' sending') : ''}${replying ? ' replying' : ''}`} {...(privateReply ? {} : press)} {...warm} onPointerMove={handling('pointermove', moved)} tabIndex={-1} role="article" onKeyDown={privateReply ? undefined : onKey} onClick={privateReply ? undefined : (e) => (markOnAlt(e), tapTwice(e))}>
@@ -1413,7 +1415,7 @@ const MessageItem = memo(function MessageItem({
         )}
         {forward && <Forwarded snapshot={forward} ctx={ctx} source={forwardSource} onSource={message.message_reference?.channel_id && ctx.openChannel ? () => ctx.openChannel!(message.message_reference!.channel_id!) : undefined} attachments={forward.components?.length ? ((forward.flags ?? 0) & IS_COMPONENTS_V2 ? [] : unshown(forward.attachments ?? [], forward.components)) : forward.attachments ?? []} components={forward.components?.length ? <Components components={forward.components} ctx={ctx} interact={NO_INTERACT} disabled channelId={message.channel_id} files={forward.attachments ?? []} /> : null} />}
         <Embeds embeds={embeds} ctx={ctx} onRemove={removePreviews} />
-        {player && !playbackBlocked && <VoiceMessage key={JSON.stringify([viewer, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
+        {player && playback !== null && <VoiceMessage key={JSON.stringify([playback, channelId, message.id, message.author.id, player.url])} channelId={channelId} messageId={message.id} sender={name} url={player.url} duration={player.duration_secs ?? message.voice_note?.duration_secs} waveform={player.waveform} originalSize={recording?.size} />}
         {foldTranscript && <details className="voice-words">
           <summary>Transcript</summary>
           <div className="voice-transcript">{message.content}</div>
@@ -1495,7 +1497,7 @@ const MessageItem = memo(function MessageItem({
         </button>
       </div>}
     </div>
-    </>
+    </ScopeChannel.Provider>
   )
 })
 
@@ -2556,8 +2558,9 @@ export function Chat({
     const unbind = follow.bind(el)
     heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
     underLine(el)
+    noteReader(el)
     const observer = new ResizeObserver(() => {
-      if (!resized(el)) follow.keep(el)
+      if (!rewrapped(el) && !resized(el)) follow.keep(el)
       heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }
       underLine(el)
     })
@@ -2571,6 +2574,53 @@ export function Chat({
   // can report the change as a scroll up before the pane's new size is observed: that is not him
   // leaving the end. A computer's window keeps its top, as before; only a touch screen keeps the bottom.
   const heldView = useRef({ height: 0, fromEnd: 0 })
+  // A change of the pane's width (a phone turned, a window or a panel resized) wraps every message
+  // anew, so no pixel offset finds the reader again: not the top's (WebKit has no scroll anchoring),
+  // nor the touch screen's distance from the end (which sent him somewhere else after a turn). What
+  // he reads is kept by message: the one across the line the view keeps (its top on a computer, the
+  // message box's edge on a touch screen) and how far into it the line fell, as a share of its height
+  // (rewrapped, a message is as tall as its new lines; one wholly past the line keeps its distance
+  // from it in px). A pane drawn at no
+  // width (a layout on its way between phone and columns) has nothing in view: nothing is read or
+  // moved until it has a width again, so the reader is not taken to the end on the way.
+  const reader = useRef<{ id: string; at: number; share: number | null; width: number } | null>(null)
+  const readingLine = (el: HTMLElement) => {
+    const box = el.getBoundingClientRect()
+    return window.matchMedia('(pointer: coarse)').matches ? box.bottom - 1 : box.top + 1
+  }
+  const noteReader = (el: HTMLElement) => {
+    const rows = el.getElementsByClassName('message')
+    const line = readingLine(el)
+    // The first message whose foot is below the line: the one across it, or else the next.
+    let lo = 0, hi = rows.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (rows[mid]!.getBoundingClientRect().bottom > line) hi = mid
+      else lo = mid + 1
+    }
+    let row: Element | undefined
+    for (let i = lo; i < rows.length && !row; i++) if (rows[i]!.id.startsWith('m-')) row = rows[i]
+    if (!row) return void (reader.current = null)
+    const box = row.getBoundingClientRect()
+    reader.current = { id: row.id, at: box.top - line, share: box.top <= line && box.height ? (line - box.top) / box.height : null, width: el.clientWidth }
+  }
+  // Returns true when the view is the reader's to keep here: put back, or not to be touched now.
+  const rewrapped = (el: HTMLElement) => {
+    if (!el.clientWidth || !el.clientHeight) return true
+    const was = reader.current
+    if (was && was.width !== el.clientWidth && follow.state === 'free' && !follow.reading(el)) {
+      const row = el.ownerDocument.getElementById(was.id)
+      if (row && el.contains(row)) {
+        const box = row.getBoundingClientRect()
+        follow.scroll(el, el.scrollTop + box.top - readingLine(el) - (was.share === null ? was.at : -was.share * box.height))
+        follow.settle(el, 'free')
+        noteReader(el)
+        return true
+      }
+    }
+    noteReader(el)
+    return false
+  }
   // How much of the chat runs on under the line above the message box, for the fade there
   // (08-composer.css): none at the end, so the newest message is never dimmed; full once a
   // message's height of it is under the fade.
@@ -3052,7 +3102,7 @@ export function Chat({
         }}
         onScroll={handling('scroll', (e) => {
           const el = e.currentTarget
-          resized(el)
+          if (!rewrapped(el)) resized(el)
           const was = follow.state
           dragged(el, follow.scrolled(el))
           heldView.current = { height: el.clientHeight, fromEnd: fromEnd(el) }

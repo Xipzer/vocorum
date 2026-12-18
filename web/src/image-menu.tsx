@@ -65,7 +65,7 @@ export function saveImage(url: string, name: string, source?: HTMLElement) {
 
 function mediaCopyAttempt(source?: HTMLElement) {
   const latest = beginCopy(), viewer = store.viewerGuard(), access = store.data.accessVersion
-  return () => latest() && viewer() && access === store.data.accessVersion && (!source || source.isConnected)
+  return () => latest() && viewer() && (source ? source.isConnected : access === store.data.accessVersion)
 }
 
 async function copyMediaLink(url: string, source?: HTMLElement) {

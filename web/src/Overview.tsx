@@ -244,7 +244,7 @@ export function Overview({ onMenu, onOpen, onSearch }: { onMenu: () => void; onO
     <section className="chat overview">
       <header className="chat-header">
         <button className="icon-button menu" onClick={onMenu} aria-label="Channels">
-          <Icon name="back" size={22} className="phone-only" />
+          <Icon name="backArrow" size={24} className="phone-only" />
           <Icon name="sidebar" size={20} className="desk-only-icon" />
         </button>
         <div className="chat-titles">

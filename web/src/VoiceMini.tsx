@@ -1,10 +1,10 @@
-import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Icon } from './icons.tsx'
-import { store, useStore } from './store.ts'
+import { store, useAccessScope, useStore } from './store.ts'
 
 // The dock controls the original recording. Only play, pause or dismissal
 // changes it; the inline waveform alone follows the audio clock.
-type Note = { owner: number; audio: HTMLAudioElement; channelId: string; messageId: string; sender: string; paused: boolean; viewer?: number }
+type Note = { owner: number; audio: HTMLAudioElement; channelId: string; messageId: string; sender: string; paused: boolean; account: () => boolean }
 let active: Note | null = null
 let nextOwner = 0
 const listeners = new Set<() => void>()
@@ -24,7 +24,7 @@ export function playingNote(audio: HTMLAudioElement, channelId: string, messageI
   // A press on the previous player must not finish on its successor. Pause and
   // resume of this same player retain the controls and their keyboard focus.
   const owner = active?.audio === audio ? active.owner : ++nextOwner
-  publish({ owner, audio, channelId, messageId, sender, paused: false, viewer: store.data.viewerVersion })
+  publish({ owner, audio, channelId, messageId, sender, paused: false, account: store.viewerGuard() })
 }
 
 export function pausedNote(audio: HTMLAudioElement) {
@@ -39,11 +39,15 @@ export function closeNote(audio: HTMLAudioElement) {
 
 export function VoiceMini({ channelId, title, jump }: { channelId: string; title: string; jump: (id: string) => void }) {
   const note = useSyncExternalStore(subscribe, () => active?.channelId === channelId ? active : null, () => null)
-  const viewer = useStore(d => d.viewerVersion)
+  // The note plays on through an access check; another account or a settled loss of this chat ends it.
+  const listed = useStore(() => !!store.channel(channelId))
+  const scope = useAccessScope(() => listed)
+  const shown = useRef(scope)
   useLayoutEffect(() => {
-    if (note && note.viewer !== viewer) closeNote(note.audio)
-  }, [note, viewer])
-  if (!note || note.viewer !== viewer) return null
+    if (note && (!note.account() || (shown.current !== null && scope === null))) closeNote(note.audio)
+    shown.current = scope
+  }, [note, scope])
+  if (!note || !note.account() || scope === null) return null
   const { audio, sender, paused, messageId } = note
   const toggle = () => {
     if (!audio.paused) audio.pause()

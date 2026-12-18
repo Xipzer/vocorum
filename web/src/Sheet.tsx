@@ -22,13 +22,21 @@ import { store } from './store.ts'
 export type SheetAction = { label: string; icon?: IconName; run: () => void; /** Needs the original tap's permission, e.g. the clipboard. */ duringTap?: boolean; red?: boolean; /** A go action (Add file): the theme's green. */ green?: boolean; radio?: boolean; toggle?: boolean; check?: boolean; checked?: boolean; sub?: string; more?: true | (() => SheetSpec | null | Promise<SheetSpec | null>); /** Shown but not pressable (a list still loading). */ disabled?: boolean; /** A picture in the icon's place (a model maker's mark). */ art?: ReactNode; /** A chevron at its end: it opens something of its own. */ chevron?: boolean; /** An icon at its end (Open Media Link's arrow, as on Discord). */ end?: IconName }
 /** Where a menu opens: at a point (right-click, long press) or dropped from a control,
  *  8px below it and aligned to its start or end edge, like Discord's. */
-export type SheetAt = { x: number; y: number } | { rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }
+export type SheetAt = { x: number; y: number } | ({ rect: DOMRect; align: 'start' | 'end'; /** The column to stay over while the window has room. */ pane?: { left: number; right: number } | null } | { rect: DOMRect; side: 'left' | 'right' } | { rect: DOMRect; /** Over the control and held by its bottom edge, so a list that grows or shrinks stays on it. */ above: 'start' | 'end' }) & {
+  /** Where the anchor is now, or null once it is gone: a window resized under an open sheet moves what it opened from. */
+  measure?: () => DOMRect | null
+}
 export type SheetSpec = { messageActions?: boolean; /** A phone: the sheet has a half height it opens at, showing `shown` of the screen's height with what is under it in view above (0.6: its top 40% down, the message sheet as Discord's); drawn up it stands at its whole height. `from`: the parts a finger moves it by when what is inside scrolls by itself (the emoji picker's head); without it a finger moves it from anywhere on it, a row included. */ half?: { shown: number; from?: string }; /** A touch tablet (an iPad) shows it as a phone does: a sheet from the bottom, centred (a file's options, as Discord's). One opened at a point (a long press) is shown so there without asking. */ tablet?: boolean; title: string; subtitle?: string; badge?: ReactNode; /** Phones: shown under the title, before the actions (a file's picture). */ preview?: ReactNode; /** Phones: one action as a full-width button under the rest (Remove file). */ wide?: SheetAction; groups: SheetAction[][]; /** Phones: a heading over each group, by index. */ headings?: Array<string | undefined>; at?: SheetAt; plain?: boolean; /** A question before an action: the title stays on desktop too. */ confirm?: boolean; /** A card (a profile) in place of the title and actions. Focus starts on its `data-autofocus` element, else on the card. */ card?: (finish: (run: () => void) => void) => ReactNode; cardClass?: string; /** It floats at its anchor on phones too, not a bottom sheet: a card (the emoji picker), or a phone's small menu beside what was held (a server's icon). */ popover?: boolean; /** A row over the items (the message menu's quick reactions); `phone`: in the bottom sheet. */ lead?: (finish: (run: () => void) => void, phone: boolean) => ReactNode; /** Phones: no title over the items (the message is in view, as in Discord's iPhone sheet). */ headless?: boolean; }
 
 /** A menu that drops from the clicked control. */
-export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align })
+/** An anchor's live box, or null while it is gone or not laid out (an element hidden by a layout change). */
+export const measured = (rect: () => DOMRect | null) => () => {
+  const r = rect()
+  return r && (r.width || r.height) ? r : null
+}
+export const below = (el: Element, align: 'start' | 'end' = 'end'): SheetAt => ({ rect: el.getBoundingClientRect(), align, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
 /** A popout beside the clicked control, its top level with the control's. */
-export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side })
+export const beside = (el: Element, side: 'left' | 'right'): SheetAt => ({ rect: el.getBoundingClientRect(), side, measure: measured(() => el.isConnected ? el.getBoundingClientRect() : null) })
 
 // Whether the last input was a key or a pointer, to decide where focus goes when a menu opens.
 export const addShortcut = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'u'
@@ -377,7 +385,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
     // smaller first frame, or the last action can grow outside the window.
     const place = () => {
       const { offsetWidth: width, offsetHeight: height } = el
-      const at = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
+      const opened = spec.at ?? { x: window.innerWidth / 2 - width / 2, y: window.innerHeight / 3 }
+      const at = 'rect' in opened ? { ...opened, rect: opened.measure?.() ?? opened.rect } : opened
       if ('above' in at) setPos({ left: fitX(at.above === 'end' ? at.rect.right - width : at.rect.left, width), bottom: window.innerHeight - at.rect.top + 8 })
       else if ('side' in at) setPos(placedBeside(at.rect, width, height, at.side))
       else if ('rect' in at) setPos(dropped(at.rect, width, height, at.align, at.pane))

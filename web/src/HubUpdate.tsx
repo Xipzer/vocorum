@@ -9,7 +9,7 @@ import { ago, Group, Item, message, Page, Switch } from './SettingsKit.tsx'
 import { sessionActions } from './Sheet.tsx'
 import { useStore } from './store.ts'
 import { appInfo, invoke, native } from './native.ts'
-import { changeHub, checkUpdates, desktopUpdates, hubRunning, installDesktop, installHub, pending, useInterruption, useUpdates } from './updates.ts'
+import { changeHub, checkUpdates, desktopUpdates, hubGoesFirst, hubRunning, installDesktop, installHub, pending, useInterruption, useUpdates } from './updates.ts'
 
 type Status = ReturnType<typeof useUpdates>
 const STEPS: Record<string, string> = { backup: 'Backing up the hub', download: 'Getting the new version', build: 'Installing and building', check: 'Trying it on a copy of the hub’s data', restart: 'Restarting the hub', rollback: 'Putting the previous version back' }
@@ -74,7 +74,8 @@ function UpdateStatus({ status, owner }: { status: Status; owner: boolean }) {
   const step = running ? run?.status === 'running' ? run.step : 'backup' : null
   const progress = step ? Math.max(0, ORDER.indexOf(step)) + 1 : 0
   const loading = owner && !hub && !hubError
-  const first = pending(hub).length > 0
+  // A pending hub version is the action unless the hub installs it itself and this app has one ready.
+  const first = pending(hub).length > 0 && (!app || hubGoesFirst(status))
   const restart = !first && !loading && !hubError && !!app
   const error = hubError || appError || failed
   const waiting = first || restart

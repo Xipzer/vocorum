@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { appInfo, invoke } from './native.ts'
 import { sessionActions } from './Sheet.tsx'
 import { store, useStore } from './store.ts'
-import { checkDesktop, desktopUpdates, hubFirst, installDesktop, useInterruption, useUpdates } from './updates.ts'
+import { appWaitsForHub, checkDesktop, desktopUpdates, installDesktop, useInterruption, useUpdates } from './updates.ts'
 
 export { desktopUpdates } from './updates.ts'
 export { UpdatesPage } from './HubUpdate.tsx'
@@ -70,7 +70,7 @@ export function UpdateCheck() {
   }, [])
   // The app downloads the signed build, installs it and restarts itself.
   const install = () => {
-    if (hubFirst()) {
+    if (appWaitsForHub()) {
       dialog.current?.close()
       sessionActions.settings?.('updates')
       return
@@ -83,13 +83,13 @@ export function UpdateCheck() {
     <header className="modal-header"><h2 id="update-check-heading">Vocorum updates</h2></header>
     <div className="modal-body">
     {installed && <p>Installed on this device: {installed}</p>}
-    <p role="status">{found && hubFirst() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status}</p>
+    <p role="status">{found && appWaitsForHub() ? 'Finish the hub update first.' : found && interrupted ? interrupted : status}</p>
     {found && <section className="update-notes"><h3>What changed</h3><Notes text={found.notes?.trim() || 'No release notes were provided.'} /></section>}
     </div>
     <form method="dialog" className="modal-footer">
       {found && !installing && <button className="button medium" autoFocus={false}>Later</button>}
       {/* A fast rejection must not turn the clicked button into a dialog submitter. */}
-      {found ? <button key="install" type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={install}>{hubFirst() ? 'View updates' : 'Restart to update'}</button> : <button key="done" className="button medium" autoFocus>Done</button>}
+      {found ? <button key="install" type="button" className="button medium success" autoFocus disabled={installing || checking || Boolean(interrupted) || Boolean(updating)} onClick={install}>{appWaitsForHub() ? 'View updates' : 'Restart to update'}</button> : <button key="done" className="button medium" autoFocus>Done</button>}
     </form>
     </div>
   </dialog> : null

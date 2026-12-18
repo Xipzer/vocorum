@@ -143,7 +143,7 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
   // Minimised: the mention arrives as NOTIFY, with the push payload. The app says what it is with its focus.
   ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios' } } }))
   await waitFor(async () => Boolean((await listed()).app))
-  expect((await listed()).app).toEqual({ version: '0.2.55', build: '412', platform: 'ios', ui: null, at: expect.any(Number) })
+  expect((await listed()).app).toEqual({ version: '0.2.55', build: '412', platform: 'ios', ui: null, autoUpdate: null, at: expect.any(Number) })
   // It names the UI it draws: built into it, or a signed bundle; a malformed one is not said.
   ws.send(JSON.stringify({ op: 'focus', d: { channel_id: null, visible: false, app: { version: '0.2.55', build: '412', platform: 'ios', ui: { commit: 'bedde27d36', source: 'built-in' } } } }))
   await waitFor(async () => Boolean((await listed()).app.ui))
@@ -172,6 +172,15 @@ test('apps get notifications on their socket: NOTIFY when nothing is in front, m
     await new Promise((resolve) => again.once('open', resolve))
     await waitFor(async () => JSON.stringify((await listed()).app.ui) === JSON.stringify(ui))
     expect((await listed()).app).toMatchObject({ version: '0.2.68', platform: 'windows', ui })
+    again.close()
+  }
+  // A desktop app says whether its Update automatically switch is on, so a held update reads as the
+  // setting or a fault; an app that does not say it (iOS, older apps) is not guessed.
+  for (const [header, autoUpdate] of [['0.2.85; macos; ui 1a2b3c4d5e6f built-in; auto-update off', false], ['0.2.85; macos; auto-update on', true], ['0.2.85; macos', null]] as const) {
+    const again = new WebSocket(`ws://127.0.0.1:${t.hub.port}/client/events`, { headers: { authorization: `Bearer ${token}`, 'tailscale-user-login': LOGIN, 'x-vocorum-app': header } })
+    await new Promise((resolve) => again.once('open', resolve))
+    await waitFor(async () => (await listed()).app.version === '0.2.85' && (await listed()).app.autoUpdate === autoUpdate)
+    expect((await listed()).app).toMatchObject({ version: '0.2.85', platform: 'macos', autoUpdate })
     again.close()
   }
   await waitFor(() => t.hub.presence.visibleDevices(t.config.ownerUserId).size === 0)

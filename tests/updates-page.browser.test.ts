@@ -194,6 +194,27 @@ for (const next of [null, '0.2.25']) check(`both offers: hub first, then check t
   await p.context().close()
 })
 
+// A hub on automatic updates installs its own pending versions; an app update waits only while the
+// hub is actually restarting. On a busy hub something is nearly always pending, and holding the app for
+// it kept the owner's open desktop app on an old version for hours (18 Dec, Mac on 0.2.82).
+check('a hub that updates itself does not hold the app: Restart to update installs it', async () => {
+  const p = await open({ mode: 'auto', checked: checked() }, { app: APP })
+  await expect.poll(() => actions(p)).toEqual(['Restart to update'])
+  const hubInstall: string[] = []
+  p.on('request', r => { if (r.url().endsWith('/client/hub/update') && r.method() === 'POST') hubInstall.push(r.url()) })
+  await button(p).click()
+  await expect.poll(() => calls(p, 'install_app_update')).toBe(1)
+  expect(hubInstall).toEqual([])
+  await p.context().close()
+})
+
+check('an app update still waits while the hub is restarting', async () => {
+  const p = await open({ mode: 'auto', checked: checked([]), run: run('running', 'restart') }, { app: APP })
+  await expect.poll(() => p.locator('.update-progress').count()).toBe(1)
+  expect(await actions(p)).toEqual([])
+  await p.context().close()
+})
+
 check('refreshed hub answers replace withdrawn offers after refusal and reconnect', async () => {
   const upToDate = { mode: 'notify', checked: checked([]), run: null }
   let p = await open({ checked: checked() }, { install: { status: 409, json: { error: 'No update', summary: upToDate } } })

@@ -31,7 +31,14 @@ const owner = () => store.data.state?.hub_owner === true
 const errorText = (e: unknown) => e instanceof Error ? e.message : String(e)
 export const pending = (hub: HubUpdate | null) => hub?.checked?.supported && !hub.checked.blocked ? hub.checked.available : []
 export const hubRunning = (s: Updates) => s.installing === 'hub' || s.hub?.run?.status === 'running'
-export const hubFirst = () => owner() && (!state.hub || Boolean(state.hubError) || hubRunning(state) || pending(state.hub).length > 0)
+// The hub's pending versions go before this app's only when the owner installs them: a hub on automatic
+// updates installs its own, and on a busy hub one is nearly always pending, so holding the app for it
+// held it for good. A restarting hub holds the app either way (it serves the app's download).
+export const hubGoesFirst = (s: Updates) => hubRunning(s) || (s.hub?.mode !== 'auto' && pending(s.hub).length > 0)
+// What a person's own Restart to update waits for.
+export const appWaitsForHub = () => owner() && hubGoesFirst(state)
+// The automatic install also waits until the hub has answered.
+export const hubFirst = () => owner() && (!state.hub || Boolean(state.hubError) || hubGoesFirst(state))
 export const interruption = () => busy.has('call') ? 'Finish your call before updating.' : busy.has('recording') ? 'Finish recording before updating.' : busy.has('upload') ? 'Wait for the upload to finish.' : null
 export const useInterruption = () => useSyncExternalStore(onBusyChange, interruption)
 
@@ -146,7 +153,7 @@ export async function installHub() {
 }
 
 export async function installDesktop(quiet = false) {
-  if (!desktopUpdates || !state.app || state.checking || state.installing || busy.size || hubFirst()) return
+  if (!desktopUpdates || !state.app || state.checking || state.installing || busy.size || (quiet ? hubFirst() : appWaitsForHub())) return
   set({ installing: 'app', appError: null })
   try {
     await invoke('install_app_update', quiet ? { quiet: true } : undefined)

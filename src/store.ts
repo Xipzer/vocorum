@@ -416,6 +416,8 @@ export class HubStore {
     await this.addColumn('forwarded_files', 'hub_made', 'INTEGER NOT NULL DEFAULT 0')
     // The UI an app draws: {commit, source: built-in | bundle, seq} as JSON, when the app says.
     await this.addColumn('device_apps', 'ui', 'TEXT')
+    // A desktop app's Update automatically switch (1 on, 0 off), when the app says.
+    await this.addColumn('device_apps', 'auto_update', 'INTEGER')
     // The row open access signs this computer's browsers in as. Before the mark it was found
     // by its name; a paired browser always has a passkey, so a passkey-less one is that row.
     if (await this.addColumn('devices', 'local', 'INTEGER NOT NULL DEFAULT 0'))
@@ -1035,14 +1037,15 @@ export class HubStore {
     return (await this.rows('SELECT * FROM devices ORDER BY created_at')).map(deviceFromRow)
   }
 
-  async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; ui: DeviceUi | null; at: number }>> {
-    return new Map((await this.rows('SELECT device_id, version, build, platform, ui, at FROM device_apps')).map((r) => [String(r['device_id']), { version: String(r['version']), build: r['build'] === null ? null : String(r['build']), platform: r['platform'] === null ? null : String(r['platform']), ui: r['ui'] ? (JSON.parse(String(r['ui'])) as DeviceUi) : null, at: Number(r['at']) }]))
+  async deviceApps(): Promise<Map<string, { version: string; build: string | null; platform: string | null; ui: DeviceUi | null; autoUpdate: boolean | null; at: number }>> {
+    return new Map((await this.rows('SELECT device_id, version, build, platform, ui, auto_update, at FROM device_apps')).map((r) => [String(r['device_id']), { version: String(r['version']), build: r['build'] === null ? null : String(r['build']), platform: r['platform'] === null ? null : String(r['platform']), ui: r['ui'] ? (JSON.parse(String(r['ui'])) as DeviceUi) : null, autoUpdate: r['auto_update'] == null ? null : Number(r['auto_update']) === 1, at: Number(r['at']) }]))
   }
 
   // ui undefined: the app did not say (its connect header), so the UI it last named stays.
-  async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null }) {
+  async setDeviceApp(deviceId: string, app: { version: string; build: string | null; platform: string | null; ui?: DeviceUi | null; autoUpdate?: boolean | null }) {
     const ui = app.ui === undefined ? null : JSON.stringify(app.ui)
-    await this.db.execute({ sql: `INSERT INTO device_apps (device_id, version, build, platform, ui, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, at = excluded.at${app.ui === undefined ? '' : ', ui = excluded.ui'}`, args: [deviceId, app.version, app.build, app.platform, ui, Date.now()] })
+    const auto = app.autoUpdate == null ? null : app.autoUpdate ? 1 : 0
+    await this.db.execute({ sql: `INSERT INTO device_apps (device_id, version, build, platform, ui, auto_update, at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET version = excluded.version, build = excluded.build, platform = excluded.platform, auto_update = excluded.auto_update, at = excluded.at${app.ui === undefined ? '' : ', ui = excluded.ui'}`, args: [deviceId, app.version, app.build, app.platform, ui, auto, Date.now()] })
   }
 
   async deviceLoaded(): Promise<Map<string, DeviceLoaded>> {

@@ -321,6 +321,23 @@ mark {
   .panel-close {
     display: none;
   }
+  /* A sheet (SheetDismiss) has no Back at its start: its title is a page's inset in, and its X ends
+     its head, after any action of its own. */
+  .side-panel.sheet-panel > .panel-head {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .side-panel.sheet-panel > .panel-head > .panel-title {
+    flex: 1;
+  }
+  .side-panel.sheet-panel > .panel-head > .panel-close {
+    display: inline-grid;
+  }
+  /* Every sheet's X, in a panel or in Settings: on its own filled square, as the Agents sheet's. */
+  .sheet-dismiss[data-mode=modal] {
+    background: var(--fill-hover);
+    border-radius: var(--r-control);
+  }
   /* A page on a phone (Phone rules, 01-tokens-base.css): its search starts a page's inset in,
      and its last row ends above the home bar, not under it. */
   .panel-search {
@@ -333,6 +350,13 @@ mark {
   /* Discord's search reads 14pt, but iOS zooms the page into any field under 16px. */
   .search input {
     font-size: 16px;
+  }
+}
+/* A touch screen's sheet X (an iPad's Agents and Machines too) is a full 44pt target. */
+@media (pointer: coarse) {
+  .sheet-dismiss[data-mode=modal] {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 .side-panel .markdown,

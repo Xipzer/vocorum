@@ -277,7 +277,7 @@ for (const theme of ['vocorum', 'dark']) {
     } finally { await p.context().close() }
   })
 
-  test.skipIf(!behaviour || engine !== 'chromium')(`archive: permission refresh closes a viewer and its pending copy prompt (${theme})`, async () => {
+  test.skipIf(!behaviour || engine !== 'chromium')(`archive: a permission refresh that keeps access keeps an open viewer and its copy prompt; a replacement closes them (${theme})`, async () => {
     const { p, row, box, show, shot, edit } = await scene(theme, tablet, 'Keep the caption', { attachments: [asset(72, 'held.png')] })
     try {
       await p.route('**/attachments/**', route => route.fulfill({ contentType: 'image/svg+xml', body: svg }))
@@ -293,6 +293,15 @@ for (const theme of ['vocorum', 'dark']) {
         await p.getByRole('button', { name: 'Open Share Sheet' }).waitFor()
       }
       await offer()
+      // An access check that keeps access: what was open stays open (only a settled loss retires it).
+      const refreshed = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
+      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.thread.guildId }); await f.hub.events.flush()
+      await refreshed
+      await p.waitForTimeout(300)
+      await shot('archive-access')
+      expect(await p.locator('.media-export').count()).toBe(1)
+      expect(await p.locator('.lightbox').count()).toBe(1)
+      // A replacement retires the viewer's pending copy prompt.
       await edit({ attachments: [asset(73, 'new.png')] })
       await row.locator('[data-picture*="new.png"]').waitFor()
       await shot('archive-retired-prompt')
@@ -303,14 +312,6 @@ for (const theme of ['vocorum', 'dark']) {
       if (await p.locator('.lightbox').count()) {
         await p.keyboard.press('Escape'); await p.locator('.lightbox').waitFor({ state: 'detached' })
       }
-      await row.locator('.media-open').tap()
-      await offer()
-      const refreshed = p.waitForResponse(r => new URL(r.url()).pathname === '/client/state')
-      f.hub.events.send('ACCESS_CHANGED', { guild_id: f.demo.thread.guildId }); await f.hub.events.flush()
-      await refreshed
-      await p.locator('.media-export').waitFor({ state: 'detached' })
-      await shot('archive-access')
-      expect.soft(await p.locator('.lightbox').count()).toBe(0)
       expect(await row.innerText()).toContain('Keep the caption')
       expect(await box.inputValue()).toBe(draft)
       expect(await p.evaluate(() => document.documentElement.dataset.shared)).toBeUndefined()

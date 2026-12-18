@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import type { Attachment, Embed, EmbedMedia, Poll, Snapshot, StickerItem } from './api.ts'
 import { playOnOpen } from './display.ts'
 import { api, ApiError } from './api.ts'
-import { store, useStore } from './store.ts'
+import { store, useAccessScope, useStore } from './store.ts'
 import { Dialog } from './Dialog.tsx'
 import { highlight } from './highlight.tsx'
 import { openInWorkspace, openItemInWorkspace, showsInWorkspace } from './board-route.ts'
@@ -563,6 +563,10 @@ const snapshot = (video: HTMLVideoElement) => ({
 })
 type Position = ReturnType<typeof snapshot>
 const inlinePlayers = new WeakMap<HTMLVideoElement, Position>()
+// Where each chat video was left, by the file it plays (a renewed address is the same file), so a
+// row drawn again, or one whose address was renewed, starts there. For the page's life, the newest 100.
+const places = new Map<string, number>()
+const placeOf = (src: string) => src.split('#')[0]!.split('?')[0]!
 
 function playback(video: HTMLVideoElement, src: string, position: Position, autoPlay = false, poster?: string) {
   const viewer = video.closest('.lightbox')
@@ -634,7 +638,8 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
   useLayoutEffect(() => {
     const video = ref.current!
     if (!src) return
-    const position = snapshot(video)
+    const key = placeOf(src)
+    const position = { ...snapshot(video), time: autoPlay ? 0 : places.get(key) ?? 0 }
     inlinePlayers.set(video, position)
     const stop = playback(video, src, position, autoPlay, poster)
     // A video that would not load while the hub was away loads again once it is back.
@@ -648,7 +653,13 @@ export function InlineVideo({ src, poster, autoPlay, ...props }: VideoHTMLAttrib
         video.poster = poster
       }
     })
-    return () => { again(); inlinePlayers.delete(video); stop() }
+    return () => {
+      again(); inlinePlayers.delete(video); stop()
+      if (autoPlay) return
+      places.delete(key)
+      if (position.time) places.set(key, position.time)
+      if (places.size > 100) places.delete(places.keys().next().value!)
+    }
   }, [src, poster, autoPlay])
   return <video ref={ref} {...props} />
 }
@@ -1036,12 +1047,11 @@ export function Attachments(props: AttachmentProps) {
 // An open viewer holds a snapshot of the original gallery. Retire that
 // snapshot and its players on replacement or access change, not text edits.
 function AttachmentScope(props: AttachmentProps & { missing: ReactNode }) {
-  const viewer = useStore(d => d.viewerVersion)
-  // A permission refresh changes the viewer before the new channels arrive.
-  // Do not remount a fetching preview under the previous permissions.
-  const pending = useStore(d => Boolean(d.pendingAccess))
-  if (pending && !((props.flags ?? 0) & IS_VOICE)) return null
-  const key = JSON.stringify([viewer, props.attachments.map(a => [a.id, a.url, a.filename, isSpoiler(a)])])
+  // A permission refresh keeps what is shown until it settles, and a settled loss of its chat
+  // retires it; another account mounts afresh, so no preview fetched under other permissions is reused.
+  const scope = useAccessScope()
+  if (scope === null) return null
+  const key = JSON.stringify([scope, props.attachments.map(a => [a.id, a.url, a.filename, isSpoiler(a)])])
   return <AttachmentSet key={key} {...props} />
 }
 
@@ -1083,10 +1093,9 @@ export type GalleryItem = Viewable & { spoiler?: boolean; missing?: Attachment }
 export function Gallery({ items }: { items: GalleryItem[] }) {
   // The open lightbox owns a snapshot, including its holds and copy sources.
   // Retire it on the same boundaries as ordinary message attachments.
-  const viewer = useStore(d => d.viewerVersion)
-  const pending = useStore(d => Boolean(d.pendingAccess))
-  if (pending) return null
-  const key = JSON.stringify([viewer, items.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])])
+  const scope = useAccessScope()
+  if (scope === null) return null
+  const key = JSON.stringify([scope, items.map(i => [i.url, i.name, i.video, i.spoiler, i.missing?.id])])
   return <GallerySet key={key} items={items} />
 }
 
@@ -1287,8 +1296,9 @@ export function Embeds(props: EmbedProps) {
 
 function EmbedScope(props: EmbedProps) {
   const { embeds } = props
-  const viewer = useStore(d => d.viewerVersion)
-  const key = JSON.stringify([viewer, embeds.map(e => [e.type, e.url, media(e.image), media(e.video), media(e.thumbnail)])])
+  // Kept through an access check (the row goes on a settled loss); another account mounts afresh.
+  const scope = useAccessScope()
+  const key = JSON.stringify([scope ?? '', embeds.map(e => [e.type, e.url, media(e.image), media(e.video), media(e.thumbnail)])])
   return <EmbedSet key={key} {...props} />
 }
 
@@ -1445,11 +1455,12 @@ function left(expiry: string | null): string {
 type PollProps = { initial: Poll; channel: string; message: string; readOnly: boolean }
 
 export function PollCard(props: PollProps) {
-  const viewer = useStore(d => d.viewerVersion)
-  const visible = useStore(d => !d.pendingAccess && !!store.channel(props.channel))
-  const first = useRef(viewer)
-  if (!visible) return null
-  return <ViewerPoll key={`${viewer}:${props.channel}:${props.message}:${props.readOnly}`} {...props} useInitial={viewer === first.current} />
+  const listed = useStore(() => !!store.channel(props.channel))
+  const scope = useAccessScope(() => listed)
+  const first = useRef(scope)
+  if (first.current === null) first.current = scope
+  if (scope === null) return null
+  return <ViewerPoll key={`${scope}:${props.channel}:${props.message}:${props.readOnly}`} {...props} useInitial={scope === first.current} />
 }
 
 const pollClosed = (poll: Poll) => !!poll.results?.is_finalized || (poll.expiry != null && !(Date.parse(poll.expiry) > Date.now()))

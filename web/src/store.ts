@@ -4,7 +4,7 @@
 import { keepClicked } from './chosen.ts'
 import { bindInput, inputOwner } from './input-owner.ts'
 import { ApiError } from './api.ts'
-import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useSyncExternalStore } from 'react'
 import { eventApplied, eventSettled } from './perf.ts'
 import { KEEP_CHATS, keepPage, keptPage, messagesRead, openMessages } from './message-cache.ts'
 import { latestReceipt, Receipts } from './receipts.ts'
@@ -2928,6 +2928,26 @@ export function useConfirmed<T>(settled: boolean, read: () => T, empty: T): T {
   const last = useRef(empty)
   if (settled) last.current = read()
   return last.current
+}
+
+// The chat a message row belongs to, for the media inside it (Chat.tsx MessageItem).
+export const ScopeChannel = createContext<string | null>(null)
+
+// The mount key of a view holding what was fetched under the viewer's access (an open lightbox,
+// a player, a poll's results), or null while it must not show. An access check in flight keeps
+// it shown and mounted as it is; only a settled answer that drops it (`allowed` false) or another
+// account (store.viewerGuard) retires it, and showing it again mounts it afresh.
+export function useAccessScope(allowed: () => boolean = () => true): string | null {
+  const channel = useContext(ScopeChannel)
+  const listed = useStore(() => !channel || !!store.channel(channel))
+  const pending = useStore(d => !!d.pendingAccess)
+  const viewer = useStore(d => d.viewerVersion ?? 0)
+  const last = useRef<{ key: string; account: () => boolean } | null>(null)
+  return useConfirmed(!pending, () => {
+    const kept = last.current?.account() ? last.current : null
+    last.current = listed && allowed() ? kept ?? { key: String(viewer), account: store.viewerGuard() } : null
+    return last.current?.key ?? null
+  }, null)
 }
 
 // `same` keeps the earlier value while it holds, for a component that shows less of a part of

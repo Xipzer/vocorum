@@ -23,6 +23,7 @@ import { canPickOutput, outputs, setDeaf, setMute, setNoise, setOutput, useVoice
 import { saveChatBackground, savedChatBackground, type ChatBackground } from './chat-background.ts'
 import { saveLinkedList, useLinkedList } from './linked-list.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { chrome, WindowFrame } from './TitleBar.tsx'
 import { useBackEntry, useLayer, useModal } from './layers.ts'
 import { disablePush, effective, enablePush, FOREVER, LEVEL_TEXT, MUTE_FOR, pushSupported } from './notify.ts'
@@ -453,20 +454,17 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   if (phone) {
     const top = section ?? off
     const going = section === null
-    const dismiss = (
-      <button className="icon-button" onClick={close} aria-label={from && !compactFrame ? 'Back' : `Close ${label.toLowerCase()}`}>
-        <Icon name={from && !compactFrame ? 'backArrow' : 'close'} size={from && !compactFrame ? 24 : undefined} />
-      </button>
-    )
+    // Opened from a channel's page, it was pushed over it and goes Back; otherwise it closes (SheetDismiss).
+    const goesBack = Boolean(from) && !compactFrame
+    const dismiss = <SheetDismiss mode={goesBack ? 'pushed' : 'modal'} onClick={close} label={goesBack ? 'Back' : `Close ${label.toLowerCase()}`} />
     return createPortal(
       <div ref={layer} className={`settings-layer phone${sheet && !compactFrame ? ' as-sheet' : ''}${drawer ? ' menu-drawer' : ''}`} role="dialog" aria-modal="true" aria-label={label}>
         {compactFrame && <WindowFrame className="settings-window" />}
         <div className={`settings-push list${section !== null ? ' under' : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
           <header className="settings-phone-head">
-            {/* Opened from a channel's page: Back to it, as Discord's arrow in its sheet. */}
-            {compactFrame ? <span /> : dismiss}
+            {goesBack ? dismiss : <span />}
             <h1>{label}</h1>
-            {compactFrame ? dismiss : <span />}
+            {goesBack ? <span /> : dismiss}
           </header>
           <div className="settings-phone-list">
             {search}
@@ -496,13 +494,11 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         {top !== null && (
           <div className={`settings-push page${going ? ' off' : ''}`} key={top} inert={going} aria-hidden={going || undefined} onAnimationEnd={(e) => going && e.target === e.currentTarget && setOff(null)}>
             <header className="settings-phone-head">
-              <button className="icon-button" onClick={() => {
+              <SheetDismiss mode="pushed" onClick={() => {
                 // A pending form (Invite, device rename or sign out) owns Back first.
                 if (stacked && !pageEntry.isTop()) history.back()
                 else returnToList()
-              }} aria-label="Back">
-                <Icon name={drawer ? 'backArrow' : 'back'} size={drawer ? 24 : undefined} />
-              </button>
+              }} label="Back" />
               <h1>{items.find((i) => i.id === top)?.label ?? title}</h1>
               {compactFrame ? dismiss : <span />}
             </header>
@@ -1052,6 +1048,7 @@ function Wallpaper() {
 }
 
 function AppearancePage() {
+  const phone = usePhone()
   const [theme, setTheme] = useState(savedTheme)
   // The accent, apart from the theme: a preset, a colour of his own, or (null) the theme's own.
   const [accent, setAccent] = useState(savedAccent)
@@ -1174,11 +1171,12 @@ function AppearancePage() {
         />
       </Group>
       <Group title="Layout">
-        <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
+        {/* A phone has no columns to widen or fold. */}
+        {!phone && <Item label="Column widths" note={`Channel list ${side.collapsed ? 'folded' : `${side.width} px`}, server list ${columns.rail.collapsed ? 'folded' : 'open'}. Reset puts both back open at their default widths.`}>
           <button className="button medium" onClick={resetColumns}>
             Reset
           </button>
-        </Item>
+        </Item>}
         <Item stack label="Linked sessions in the channel list" note="Folded keeps them behind a count on the open thread’s row until you click it. Always shown lists them under the thread as it opens. Saved on this device.">
           <Radios
             name="linked-list"

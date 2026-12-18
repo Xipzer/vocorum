@@ -16,6 +16,8 @@ button.member {
   margin: 0 8px;
   border-radius: var(--r-group);
   background: var(--group);
+  /* Its pictures stand off the card (01-tokens-base.css --avatar-raised): on --avatar-bg they were the card's colour. */
+  --avatar-bg: var(--avatar-raised);
   overflow: hidden;
 }
 .member-card > button.member {

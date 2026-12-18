@@ -258,6 +258,7 @@ button.drawer-close:focus-visible {
    under the label. */
 .sheet-layer.phone .sheet-group {
   background: var(--group);
+  --avatar-bg: var(--avatar-raised);
   border-radius: var(--r-group);
   margin: 0 0 24px;
   padding: 0;

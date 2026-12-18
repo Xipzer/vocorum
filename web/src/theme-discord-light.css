@@ -161,6 +161,7 @@
   --emoji-rail-filter: grayscale(1) brightness(0.55);
   --emoji-rail-opacity: 0.75;
   --avatar-bg: #e4e4e6;
+  --avatar-raised: #e4e4e6;
   /* Text in the warning colour is Discord's warning text for this theme (#945300, 5.8:1 on the chat;
      the amber itself is 1.9:1). Words on a green count badge are white (5.4:1; dark ink is 3.6:1). A text
      file's preview sits on the code block's colour. */

@@ -8,7 +8,7 @@ import { currentInput, inputGeneration, writer } from './input-owner.ts'
  *  `wanted`: he sent it and the hub has not answered yet: it goes again by itself (voice-outbox.ts) until the hub has it or refuses it.
  *  `failed`: the hub refused it, and why: it is not sent again until he says so. `meta`: its length and waveform, worked out once.
  *  `posted`: the uploads this take was actually posted with. Another take can later reuse the slot, so a receipt names its take by these. */
-export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob }; posted?: string[] }
+export type VoiceDraft = { key: string; blob: Blob; name: string; reply?: string; ping?: boolean; attachment?: string; reason?: string; delivery?: Delivery; nonce?: string; wanted?: boolean; failed?: string; meta?: { durationSecs: number; waveform: string }; revision?: { id: string; blob: Blob; size?: number; type?: string }; posted?: string[] }
 /** A chat, a person and a hub. Older builds stored one unsent note at this key. */
 export const voiceKey = (guildId: string | undefined, userId: string | undefined, channelId: string) => `${guildId}:${userId}:${channelId}`
 // An extension box has a two-part channel (x:<id>). Keep both parts for
@@ -114,20 +114,43 @@ export async function loadVoice(key: string) {
     r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error)
   })
 }
-// A structured clone preserves a repeated reference within one record. This
-// also catches an older writer copying the revision but replacing the Blob.
-const revisionOf = (d: VoiceDraft) => ({ id: crypto.randomUUID(), blob: d.blob })
+// A revision names the bytes it was stamped for, so an older writer copying the revision but
+// replacing the Blob is caught. Chromium gives back one Blob for a Blob stored twice in a record;
+// WebKit (the iPhone and Mac apps) gives back two, so there the bytes are known by size and type.
+const revisionOf = (d: VoiceDraft) => ({ id: crypto.randomUUID(), blob: d.blob, size: d.blob.size, type: d.blob.type })
+let blobIdentity: Promise<boolean> | undefined
+// Whether this engine's storage keeps a repeated Blob as one: asked once, in a transaction that leaves nothing.
+const keepsIdentity = (db: IDBDatabase) => blobIdentity ??= new Promise<boolean>((resolve) => {
+  let same = false
+  try {
+    const tx = db.transaction('drafts', 'readwrite'), table = tx.objectStore('drafts'), blob = new Blob(['?']), key = '\u0000identity'
+    table.put({ key, blob, revision: { blob } })
+    const r = table.get(key)
+    r.onsuccess = () => { same = r.result?.blob === r.result?.revision?.blob }
+    table.delete(key)
+    tx.oncomplete = () => resolve(same); tx.onabort = () => resolve(false)
+  } catch { resolve(false) }
+})
+// The take's bytes are the ones its revision was stamped for.
+const stamped = (d: VoiceDraft, identity: boolean) => {
+  const r = d.revision
+  if (!r?.id || !(d.blob instanceof Blob)) return false
+  if (r.blob === d.blob) return true
+  if (identity) return false
+  return (r.size ?? r.blob?.size) === d.blob.size && (r.type ?? r.blob?.type) === d.blob.type
+}
 
 /** Every recording this device keeps, as its storage has them now (another window may have sent one). */
 export async function listVoice(prepare?: (d: VoiceDraft) => boolean): Promise<VoiceDraft[]> {
   try {
     const db = await database()
+    const identity = prepare ? await keepsIdentity(db) : true
     return await new Promise<VoiceDraft[]>((resolve, reject) => {
       const tx = db.transaction('drafts', prepare ? 'readwrite' : 'readonly'), table = tx.objectStore('drafts')
       const r = table.getAll()
       // Give installed notes an identity before offering their controls.
       if (prepare) r.onsuccess = () => {
-        for (const d of r.result as VoiceDraft[]) if (prepare(d) && (!d.revision?.id || d.revision.blob !== d.blob)) {
+        for (const d of r.result as VoiceDraft[]) if (prepare(d) && !stamped(d, identity)) {
           d.revision = revisionOf(d)
           table.put(d)
         }
@@ -148,6 +171,7 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
   const before = expected?.draft
   const next = d && d.nonce && key === sentKey(voiceBox(key), d.nonce) ? { ...d, revision: revisionOf(d) } : d
   const db = await database()
+  const identity = before ? await keepsIdentity(db) : true
   let applied = false
   await new Promise<void>((resolve,reject) => {
     const tx = db.transaction(['drafts', 'audio'],'readwrite'), store = tx.objectStore('drafts')
@@ -169,7 +193,7 @@ export async function saveVoice(key: string, d?: VoiceDraft, from?: string, frag
         // survive. Comparing against nothing refused the write for good, and the send ended with
         // nothing written and nothing shown, every later attempt refusing the same way.
         if (kept && !kept.revision?.id) { write(); return }
-        if (!kept?.revision?.id || kept.revision.id !== before.revision?.id || kept.revision.blob !== kept.blob || before.revision.blob !== before.blob ||
+        if (!kept || !stamped(kept, identity) || !stamped(before, identity) || kept.revision!.id !== before.revision!.id ||
           kept.nonce !== before.nonce || kept.name !== before.name || kept.attachment !== before.attachment || kept.delivery !== before.delivery ||
           kept.reply !== before.reply || kept.ping !== before.ping || kept.wanted !== before.wanted || kept.failed !== before.failed ||
           (expected?.current && !expected.current())) return

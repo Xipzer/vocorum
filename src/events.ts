@@ -209,7 +209,9 @@ export class ClientEvents {
     const commit = typeof u?.['commit'] === 'string' && /^[0-9a-f]{7,64}$/.test(u['commit']) ? u['commit'] : null
     const source = u?.['source'] === 'built-in' || u?.['source'] === 'bundle' ? u['source'] : null
     const ui: DeviceUi | undefined = commit && source ? { commit, source, seq: Number.isSafeInteger(u!['seq']) ? (u!['seq'] as number) : null } : undefined
-    const next = { version, build: field(a['build'], 32), platform: field(a['platform'], 32), ...(ui && { ui }) }
+    // autoUpdate: a desktop app's Update automatically switch; null when it does not say.
+    const autoUpdate = typeof a['autoUpdate'] === 'boolean' ? a['autoUpdate'] : null
+    const next = { version, build: field(a['build'], 32), platform: field(a['platform'], 32), autoUpdate, ...(ui && { ui }) }
     const key = JSON.stringify(next)
     if (this.apps.get(connection.deviceId) === key) return
     this.apps.set(connection.deviceId, key)
@@ -568,10 +570,12 @@ export class ClientEvents {
         // An app's shell says what it is when it connects: `x-vocorum-app: 0.2.55; build 412; ios`,
         // or without a build, `0.2.55; windows`; and the UI it would serve its page, `...; ui 1a2b3c4d5e6f built-in`
         // or `...; ui 1a2b3c4d5e6f bundle 7`. Only a page's `loaded` report (ui-bundles.ts) says one drew.
+        // A desktop app adds its Update automatically switch: `...; auto-update on` or `off`.
         const [version, ...rest] = String(req.headers['x-vocorum-app'] ?? '').split(';').map((part) => part.trim())
         const [, commit, source, seq] = rest.map((part) => /^ui\s+(\S+)\s+(built-in|bundle)(?:\s+(\d{1,9}))?$/i.exec(part)).find(Boolean) ?? []
         const ui = commit ? { commit: commit.toLowerCase(), source: source!.toLowerCase(), ...(seq && { seq: Number(seq) }) } : undefined
-        if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui)\s/i.test(part)), ui })
+        const auto = rest.map((part) => /^auto-update\s+(on|off)$/i.exec(part)?.[1]?.toLowerCase()).find(Boolean)
+        if (version) this.noteApp(connection, { version, build: rest.find((part) => /^build\s/i.test(part))?.replace(/^build\s+/i, ''), platform: rest.find((part) => part && !/^(build|ui|auto-update)\s/i.test(part)), ui, ...(auto && { autoUpdate: auto === 'on' }) })
         ws.send(JSON.stringify({ t: 'HELLO', d: { deviceId: device.id, userId }, s: 0 }))
       })
     } catch (error) {

@@ -10,7 +10,7 @@ import { acknowledge, useInboxAlerts } from './inbox-alerts.ts'
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useScheduledCancellation } from './scheduled-cancel.ts'
 import { anchorScroll, useScrollAnchor } from './scroll-anchor.ts'
-import { below, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
+import { below, measured, sessionActions, Sheet, swallowRelease, useLayerPress, usePress, type SheetAt, type SheetSpec } from './Sheet.tsx'
 import { drawerPull } from './gesture.ts'
 import { SwipeRow } from './SwipeRow.tsx'
 import { liveRows, rowControl } from './live-rows.ts'
@@ -24,6 +24,7 @@ import { Avatar } from './Avatar.tsx'
 import { Replicas } from './Replicas.tsx'
 import { usePreviewedMessage } from './Notice.tsx'
 import { Icon, type IconName } from './icons.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, marked, openerNow, useBackEntry, useLayer } from './layers.ts'
 import { Dialog } from './Dialog.tsx'
 import { fitX } from './place.ts'
@@ -290,14 +291,9 @@ export function PanelDrawer({ title, onClose, children }: { title: string; onClo
   return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
 }
 
-// A panel's way back at the start of its head: the touch headers' full arrow on a page, or a close X on
-// a phone's sheet (what rises from the foot is put away, not gone back from). The same in a drawer as on a page.
-function PanelBack({ onClick, close = false }: { onClick: () => void; close?: boolean }) {
-  return (
-    <button className="icon-button panel-back" onClick={onClick} aria-label="Close panel">
-      <Icon name={close ? 'close' : 'backArrow'} size={24} />
-    </button>
-  )
+// A page's way back at the start of its head (SheetDismiss). The same in a drawer as on a page.
+function PanelBack({ onClick }: { onClick: () => void }) {
+  return <SheetDismiss mode="pushed" className="panel-back" onClick={onClick} label="Close panel" />
 }
 
 function DrawerPanel({ title, icon, count, children, extra, kind, close }: Parameters<typeof PanelFrame>[0] & { close: () => void }) {
@@ -409,23 +405,21 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   // click, so the lift cannot activate the page underneath.
   return <>
     {!desktop && (dashboard || popout || isPhone()) && <PanelShield dashboard={dashboard} close={close} />}
-    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
+    <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${modal ? ' sheet-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
       <header className="panel-head">
-        <PanelBack onClick={close} close={modal} />
+        {!modal && <PanelBack onClick={close} />}
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
         <div className="panel-title">
           {title}
           {count ? <span className="panel-count num">{count}</span> : null}
         </div>
         {extra}
-        <button className="icon-button panel-close" onClick={close} aria-label={kind === 'search' ? 'Close search' : 'Close'}>
-          <Icon name="close" size={18} />
-        </button>
         {action && (
           <button className="icon-button panel-action" onClick={action.run} aria-label={action.label} title={action.label}>
             <Icon name={action.icon} size={22} />
           </button>
         )}
+        <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} />
       </header>
       {children}
     </aside>
@@ -1469,6 +1463,12 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   // Every mention there is, hidden by his filters: the empty state says so, not that there are none.
   const hidden = filtered && !!scoped?.length && !visible?.length
   const chats = useUnreadChats()
+  // The header counts the shown tab, as its own label does: what waits in For you, the chats in
+  // Unreads, the unread mentions, the due reminders. Never every tab at once.
+  const shownCount = tab === 'you' ? due.length + pendingCount + needs.length + more
+    : tab === 'unreads' ? chats.length
+      : tab === 'mentions' ? unreadCount
+        : tab === 'reminders' ? due.length : 0
   const readAll = tab === 'unreads' ? chats.map((c) => c.id) : [...new Set((visible ?? []).filter(unread).map((m) => m.channel.id))]
   const readAlerts = tab === 'you' && alerts.supported ? alerts.keys : []
   const hasUnread = readAll.length > 0 || readAlerts.length > 0
@@ -1502,7 +1502,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       title="Inbox"
       icon="inbox"
       kind="inbox"
-      count={due.length + pendingCount + needs.length + unreadCount + more}
+      count={shownCount}
       onClose={child ? entry.back : onClose}
       anchor=".inbox-button"
       extra={
@@ -2862,10 +2862,14 @@ export function MembersPanel({ channelId, onClose }: { channelId: string; onClos
   )
   // A member's profile card, beside the list as Discord's; the row stays lit while it is open.
   const profile = (e: React.MouseEvent, key: string, of: ProfileOf) => {
-    const row = e.currentTarget.getBoundingClientRect()
-    const edge = e.currentTarget.closest('.side-panel')?.getBoundingClientRect().left ?? row.left
+    const el = e.currentTarget
+    const box = () => {
+      const row = el.getBoundingClientRect()
+      const edge = el.closest('.side-panel')?.getBoundingClientRect().left ?? row.left
+      return new DOMRect(edge, row.top, row.right - edge, row.height)
+    }
     setOpened(key)
-    setSheet(profileSheet(of, { rect: new DOMRect(edge, row.top, row.right - edge, row.height), side: 'left' }, channelId))
+    setSheet(profileSheet(of, { rect: box(), side: 'left', measure: measured(() => el.isConnected ? box() : null) }, channelId))
   }
   const all = [...state.channels, ...state.threads]
   const where = (id: string | null) => {

@@ -10,19 +10,29 @@ const byId = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > 
 export function placeRoles(roles: Placed[], guildId: string, moves: Placed[]): Map<string, number> {
   const wanted = new Map(moves.map((m, i) => [m.id, { position: m.position, i }]))
   const ordered = roles.filter((r) => r.id !== guildId).sort((a, b) => a.position - b.position || byId(a.id, b.id))
-  const line = ordered.filter((r) => !wanted.has(r.id))
-  const moving = ordered.filter((r) => wanted.has(r.id)).sort((a, b) => wanted.get(a.id)!.position - wanted.get(b.id)!.position || wanted.get(a.id)!.i - wanted.get(b.id)!.i)
-  for (const r of moving) line.splice(Math.min(Math.max(wanted.get(r.id)!.position - 1, 0), line.length), 0, r)
-  return new Map(line.map((r, i) => [r.id, i + 1]))
+  // A position is a number, read against the numbers the roles have now, never a place in the list:
+  // a role going up lands after every role at or below that number, one going down before every role
+  // at or above it. A gap or a tie in the numbers then cannot carry a role past one it was sent under.
+  const at = (r: Placed, i: number) => {
+    const w = wanted.get(r.id)
+    if (!w || w.position === r.position) return { n: r.position, moving: 0, i }
+    return { n: w.position + (w.position > r.position ? 0.5 : -0.5), moving: 1, i: w.i }
+  }
+  const line = ordered.map((r, i) => ({ r, k: at(r, i) })).sort((a, b) => a.k.n - b.k.n || a.k.moving - b.k.moving || a.k.i - b.k.i)
+  return new Map(line.map(({ r }, i) => [r.id, i + 1]))
 }
 
+/** Throws to refuse a reorder by its result: the roles as they were, and each one's position after. */
+export type RoleCheck = (before: Placed[], after: Map<string, number>) => void
+
 /** Applies `moves` and numbers the guild's roles again, in one transaction. Answers the roles that moved. */
-export async function setRolePositions(prisma: PrismaClient, guildId: string, moves: Placed[]) {
+export async function setRolePositions(prisma: PrismaClient, guildId: string, moves: Placed[], check?: RoleCheck) {
   return prisma.$transaction(async (tx) => {
     const all = await tx.role.findMany({ where: { guildId } })
     const unknown = moves.find((m) => !all.some((r) => r.id === m.id))
     if (unknown) throw new Error(`Unknown role ${unknown.id}`)
     const next = placeRoles(all, guildId, moves)
+    check?.(all, next)
     const changed = []
     for (const role of all) {
       const position = next.get(role.id)

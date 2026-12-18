@@ -131,6 +131,8 @@
   --emoji-rail-filter: grayscale(1);
   --emoji-rail-opacity: 0.6;
   --avatar-bg: var(--bg-4);
+  /* An avatar on a raised card of rows (members, threads, his own rows): a step off the card. */
+  --avatar-raised: #2c2c34;
   /* Text in the warning colour (a server's admin note, an offline hub, a waiting step), and the backing
      of a text file's preview. */
   --warn-text: var(--warn);

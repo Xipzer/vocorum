@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { Client, GatewayIntentBits } from 'discord.js'
 import { P } from '../src/access.ts'
+import { placeRoles } from '../vendor/discord-digital-twin/src/role-order.ts'
 import { pairedDevice, startTestHub, TestDevice } from './helpers.ts'
 
 let t: Awaited<ReturnType<typeof startTestHub>>, owner: TestDevice, manager: TestDevice
@@ -134,4 +135,89 @@ test('a bot\'s list with a role twice is refused, as Discord refuses a malformed
   const response = await fetch(`${t.hub.localUrl}/api/v10/guilds/${guild}/roles`, { method: 'PATCH', headers: { authorization: `Bot ${minted.clientId}:${minted.secret}`, 'content-type': 'application/json' }, body: JSON.stringify([{ id: x, position: 1 }, { id: x, position: 7 }]) })
   expect(response.status).toBe(400)
   expect(await position(x)).toBe(before)
+})
+
+// batch340 R1: a number in a gap (every delete used to leave one) must still be read as a number. A
+// role sent to a number below the actor's top role ends below it, whatever the gaps and ties.
+const order = async () => (await t.hub.twin.prisma.role.findMany({ where: { guildId: guild } })).filter(r => r.id !== guild).sort((a, b) => a.position - b.position).map(r => r.position)
+// A gap of `size` laid out in the database, just under a role (a delete used to leave one there).
+const gapUnder = async (id: string, size: number) => {
+  const top = await position(id)
+  const above = await t.hub.twin.prisma.role.findMany({ where: { guildId: guild, position: { gte: top } } })
+  for (const r of above.sort((a, b) => b.position - a.position)) await t.hub.twin.prisma.role.update({ where: { id: r.id }, data: { position: r.position + size } })
+}
+
+test('deleting a role numbers the rest again, so no gap is left', async () => {
+  const a = await make('Delete a'), b = await make('Delete b'), c = await make('Delete c')
+  expect((await manager.fetch(`${roles()}/${b}`, { method: 'DELETE' })).status).toBe(200)
+  const numbers = await order()
+  expect(numbers).toEqual(numbers.map((_, i) => i + 1))
+  expect(Math.abs(await position(a) - await position(c))).toBe(1)
+})
+
+test('with a gap under the manager, a move to a number in it stays below the manager', async () => {
+  const x = await make('Gap X'), a = await make('Gap A')
+  await gapUnder(managerRole, 3)
+  const top = await position(managerRole)
+  expect((await move([{ id: x, position: top - 1 }])).status).toBe(200)
+  expect(await position(x)).toBeLessThan(await position(managerRole))
+  expect(await position(a)).toBeLessThan(await position(managerRole))
+  expect(await strict()).toBe(true)
+})
+
+test('after deletes, neighbour swaps of the manager\'s own roles keep them all below him', async () => {
+  // The deleted roles are under the three, where a gap shifts every number above it.
+  const gone = [await make('Swap gone 1'), await make('Swap gone 2')]
+  const [a, b, c] = [await make('Swap a'), await make('Swap b'), await make('Swap c')]
+  for (const id of gone) expect((await manager.fetch(`${roles()}/${id}`, { method: 'DELETE' })).status).toBe(200)
+  const lowest = (await Promise.all([a, b, c].map(async id => ({ id, at: await position(id) })))).sort((x, y) => x.at - y.at)[0]!.id
+  await gapUnder(lowest, 2)
+  for (const [one, two] of [[a, b], [b, c], [a, c]]) {
+    const [p1, p2] = [await position(one!), await position(two!)]
+    expect((await move([{ id: one, position: p2 }, { id: two, position: p1 }])).status).toBe(200)
+    // The pair trades places; the gap below closes, so the numbers themselves may come down.
+    expect(Math.sign(await position(one!) - await position(two!))).toBe(Math.sign(p2 - p1))
+  }
+  const top = await position(managerRole)
+  for (const id of [a, b, c]) expect(await position(id!)).toBeLessThan(top)
+  expect(await strict()).toBe(true)
+})
+
+test('a bot\'s move to a number in a gap is read as a number too', async () => {
+  const minted = await t.hub.store.addBot('gapbot')
+  await t.hub.reload()
+  const x = await make('Bot gap X'), y = await make('Bot gap Y')
+  await gapUnder(managerRole, 4)
+  const top = await position(managerRole)
+  const response = await fetch(`${t.hub.localUrl}/api/v10/guilds/${guild}/roles`, { method: 'PATCH', headers: { authorization: `Bot ${minted.clientId}:${minted.secret}`, 'content-type': 'application/json' }, body: JSON.stringify([{ id: x, position: top - 1 }]) })
+  expect(response.status).toBe(200)
+  expect(await position(x)).toBeGreaterThan(await position(y))
+  expect(await position(x)).toBeLessThan(await position(managerRole))
+})
+
+// batch340 R2: an older shell's single-role PATCH is one move, renumbered like a list.
+test('the single-role PATCH into a gap or onto a tie leaves a strict order below the manager', async () => {
+  const one = await make('Single gap'), two = await make('Single tie')
+  await gapUnder(managerRole, 3)
+  const top = await position(managerRole)
+  expect((await manager.fetch(`${roles()}/${one}`, { method: 'PATCH', json: { position: top - 1 } })).status).toBe(200)
+  expect(await position(one)).toBeLessThan(await position(managerRole))
+  expect((await manager.fetch(`${roles()}/${two}`, { method: 'PATCH', json: { position: await position(one), name: 'Single tie renamed' } })).status).toBe(200)
+  expect(await strict()).toBe(true)
+  expect((await t.hub.twin.prisma.role.findUniqueOrThrow({ where: { id: two } })).name).toBe('Single tie renamed')
+  for (const id of [one, two]) expect(await position(id)).toBeLessThan(await position(managerRole))
+})
+
+test('the review trace: X sent to 10 under Manager at 11, with 8 and 9 empty, ends under Manager', () => {
+  const roles = [{ id: 'g', position: 0 }, { id: 'x', position: 6 }, { id: 'a', position: 7 }, { id: 'b', position: 10 }, { id: 'm', position: 11 }]
+  const next = placeRoles(roles, 'g', [{ id: 'x', position: 10 }])
+  expect(next.get('x')).toBeLessThan(next.get('m')!)
+  expect([...next].sort((p, q) => p[1] - q[1]).map(([id]) => id)).toEqual(['a', 'b', 'x', 'm'])
+})
+
+test('a result the check refuses is not written: the reorder is one transaction', async () => {
+  const a = await make('Checked a'), b = await make('Checked b')
+  const [pa, pb] = [await position(a), await position(b)]
+  await expect(t.hub.twin.setRolePositions({ guildId: guild, positions: [{ id: a, position: pb }, { id: b, position: pa }], check: () => { throw new Error('refused') } })).rejects.toThrow('refused')
+  expect([await position(a), await position(b)]).toEqual([pa, pb])
 })

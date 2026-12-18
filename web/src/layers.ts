@@ -284,17 +284,37 @@ const LINK = 'link'
 // The layers of the entry he was on before the newest one: a link's fresh entry has no state yet.
 let lastLayers: string[] = []
 const note = () => { if (history.state !== null) lastLayers = entryLayers() }
+type Nav = EventTarget & { currentEntry: { index: number } | null }
+const nav = typeof window === 'undefined' ? undefined : (window as { navigation?: Nav }).navigation
+// A step this file takes through history (a left-behind entry stepped over, a closed layer's entry
+// taken back) lands a moment later. A layer opened before it lands waits for it: an entry pushed on
+// the entry being left would be left with it, and the landing would close that layer at once. (WebKit's
+// navigation.canGoBack can be false with entries behind, so every step is taken and waited for; the
+// next popstate of any kind ends a wait.)
+let landing: Promise<void> | null = null
+function travel(forward: boolean) {
+  const mine: Promise<void> = new Promise(landed => window.addEventListener('popstate', () => {
+    if (landing === mine) landing = null
+    landed()
+  }, { once: true }))
+  landing = mine
+  if (forward) history.forward()
+  else history.back()
+}
+/** Runs `enter` once no step of this file is on its way through history (at once when none is). */
+function afterLanding(enter: () => void) {
+  const wait = (): unknown => (landing ? landing.then(wait) : enter())
+  wait()
+}
 if (typeof window !== 'undefined') {
   note()
-  const nav = (window as { navigation?: EventTarget & { currentEntry: { index: number } | null } }).navigation
   let from = -1
   nav?.addEventListener('currententrychange', (e) => (from = (e as Event & { from?: { index: number } }).from?.index ?? -1))
   window.addEventListener('popstate', () => {
     note()
     const innermost = entryLayers().at(-1)
     if (innermost === undefined || backOpen.has(innermost)) return
-    if (from >= 0 && (nav?.currentEntry?.index ?? -1) > from) history.forward()
-    else history.back()
+    travel(from >= 0 && (nav?.currentEntry?.index ?? -1) > from)
   })
 }
 
@@ -303,7 +323,7 @@ if (typeof window !== 'undefined') {
  *  entry, and when that layer is already open below it, the entry is taken back at once. */
 export function linkEntry() {
   const open = lastLayers.at(-1)
-  if (open !== undefined && backOpen.has(open)) history.back()
+  if (open !== undefined && backOpen.has(open)) travel(false)
   else history.replaceState({ ...history.state, layers: [LINK] }, '')
 }
 
@@ -316,16 +336,21 @@ export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
   run.current = onBack
   useEffect(() => {
     if (!open) return
-    const url = location.href
+    let url = location.href, live = true
     backOpen.add(id)
-    if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
-    else if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
-    note()
     const onPop = () => {
       if (!entryLayers().includes(id)) run.current()
     }
-    window.addEventListener('popstate', onPop)
+    afterLanding(() => {
+      if (!live) return
+      url = location.href
+      if (entryLayers().at(-1) === LINK) history.replaceState({ ...history.state, layers: [...entryLayers().slice(0, -1), id] }, '')
+      else if (entryLayers().at(-1) !== id) history.pushState({ ...history.state, layers: [...entryLayers(), id] }, '')
+      note()
+      window.addEventListener('popstate', onPop)
+    })
     return () => {
+      live = false
       window.removeEventListener('popstate', onPop)
       backOpen.delete(id)
       // Closed another way: its entry goes too. Not when it opens again at once (a remount), and
@@ -333,12 +358,12 @@ export function useBackEntry(open: boolean, onBack: () => void): BackEntry {
       // stepped over later.
       queueMicrotask(() => {
         if (backOpen.has(id)) return
-        if (entryLayers().at(-1) === id && location.href === url) history.back()
+        if (entryLayers().at(-1) === id && location.href === url) travel(false)
       })
     }
   }, [open, id])
   return {
     isTop: () => entryLayers().at(-1) === id,
-    back: () => (entryLayers().at(-1) === id ? history.back() : run.current()),
+    back: () => (entryLayers().at(-1) === id ? travel(false) : run.current()),
   }
 }

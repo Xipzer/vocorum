@@ -1295,6 +1295,7 @@ select.settings-input {
   overflow: hidden;
   border-radius: var(--r-group);
   background: var(--group);
+  --avatar-bg: var(--avatar-raised);
 }
 .settings-phone-row {
   display: flex;
@@ -1399,6 +1400,13 @@ select.settings-input {
 .menu-drawer .settings-phone-head h1 {
   font-size: 18px;
   text-align: left;
+}
+/* Its list closes by the X at the head's end (SheetDismiss); its title starts where its rows do. */
+.menu-drawer .settings-push.list .settings-phone-head {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.menu-drawer .settings-push.list .settings-phone-head > span:first-child {
+  display: none;
 }
 .menu-drawer .settings-phone-list > .settings-search { height: 40px; }
 .menu-drawer .settings-phone-heading {

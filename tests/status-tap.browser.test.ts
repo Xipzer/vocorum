@@ -155,7 +155,7 @@ test.skipIf(!ready)('the chat, the channel list, panels, pages and settings each
   await page.locator('.side-panel', { hasText: 'Thread 15' }).waitFor()
   await probe(page, '.side-panel', 'threads')
   await expectTop('[data-probe="threads"]', 'Threads')
-  await page.locator('.side-panel .panel-back').tap()
+  await page.locator('.side-panel .panel-close').tap()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   // The channel list.
   await page.locator('.chat-header .menu').tap()

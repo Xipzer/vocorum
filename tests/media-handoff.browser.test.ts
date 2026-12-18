@@ -388,7 +388,8 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
           await refresh()
           const state = { paused: await saved!.evaluate(el => (el as HTMLAudioElement).paused), dock: await p.locator('.voice-mini').count() }
           await shot('audio-access', state)
-          expect.soft(state).toEqual({ paused:true, dock:0 })
+          // An access check that keeps access keeps the note playing (only a settled loss stops it).
+          expect.soft(state).toEqual({ paused:false, dock:1 })
         }
         await check()
       } finally { await p.context().close() }
@@ -542,7 +543,7 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         await check()
       } finally { await p.context().close() }
     })
-    for (const boundary of ['replace', 'embed', 'access', 'viewer'] as const) test.skipIf(!behaviour || engine !== 'chromium')(`zoom and late link copy retire at ${boundary}: ${label}`, async () => {
+    for (const boundary of ['replace', 'embed', 'access kept', 'viewer'] as const) test.skipIf(!behaviour || engine !== 'chromium')(`zoom and late link copy ${boundary === 'access kept' ? 'stay through' : 'retire at'} ${boundary}: ${label}`, async () => {
       const media = boundary === 'embed' ? (url: string) => ({ embeds: [{ type:'image', url, image:{ url, width:900, height:600 } }] }) : gallery
       const { p, row, open, check, shot, edit, refresh } = await scene(size, theme, media(photo.url))
       try {
@@ -577,9 +578,10 @@ for (const theme of pairs ? ['vocorum', 'dark'] : ['vocorum']) {
         await probe.evaluate(async s => { s.release(); await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))) })
         const result = await p.evaluate(() => ({ open: document.querySelectorAll('.lightbox, .sheet-layer, .media-export').length, notices: document.querySelectorAll('.copy-notice').length, scale: visualViewport?.scale, y: scrollY }))
         await shot(`zoom-${boundary}`, result)
-        expect.soft(result).toEqual({ open: 0, notices: 0, scale: 1, y: 0 })
-        if (boundary !== 'viewer') await check()
-        else expect(await p.locator('.composer textarea').count()).toBe(0)
+        // An access check that keeps access keeps the viewer and its copy; the other boundaries retire both.
+        expect.soft(result).toEqual(boundary === 'access kept' ? { open: 1, notices: 1, scale: 1, y: 0 } : { open: 0, notices: 0, scale: 1, y: 0 })
+        if (boundary === 'viewer') expect(await p.locator('.composer textarea').count()).toBe(0)
+        else await check()
       } finally { await p.context().close() }
     })
     test.skipIf(!behaviour || engine !== 'chromium')(`a pinch followed by Fit never stacks a second zoom: ${label}`, async () => {

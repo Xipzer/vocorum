@@ -184,21 +184,25 @@
 }
 
 /* Phones: his own profile, opened by tapping himself, as Discord's iPhone app shows it: the
-   whole height, a taller banner with a grab on it, a bigger avatar with a custom status
+   whole height, the phone card's taller banner with a grab on it and bigger avatar, a custom status
    bubble beside it, then his status, accent colour and sign out as grouped rows, and Settings in
    a bar that floats over the foot. */
 .sheet-layer.phone .sheet.self-sheet {
   padding-bottom: 0;
 }
 .self-sheet .profile-banner {
-  height: 140px;
   background: var(--accent) !important;
 }
-.sheet-layer.phone .self-sheet .profile-avatar {
+/* Anyone's profile on a phone has his own card's head (banner, avatar, name), so the two cards
+   read as one design; only his own adds the status bubble, the rows and Settings. */
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-banner {
+  height: 140px;
+}
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-avatar {
   top: 84px;
   left: 10px;
 }
-.sheet-layer.phone .self-sheet .profile-avatar .avatar.panel {
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-avatar .avatar.panel {
   width: 92px;
   height: 92px;
   font-size: 36px;
@@ -228,10 +232,10 @@
   white-space: nowrap;
   min-width: 0;
 }
-.sheet-layer.phone .self-sheet .profile-body {
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-body {
   padding-top: 58px;
 }
-.self-sheet .profile-name {
+.sheet-layer.phone:not(.tablet) .profile-sheet .profile-name {
   font-size: 26px;
   line-height: 32px;
 }
@@ -243,6 +247,7 @@
   margin-top: 8px;
   border-radius: var(--r-group);
   background: var(--group);
+  --avatar-bg: var(--avatar-raised);
 }
 .self-sheet .profile-row {
   display: flex;
@@ -281,14 +286,38 @@
    which a fixed bar would scroll with it). */
 .self-sheet .profile-dock {
   position: sticky;
+  z-index: 1;
   bottom: max(16px, env(safe-area-inset-bottom));
   width: fit-content;
   margin: 24px auto 0;
   display: flex;
   padding: 6px;
+}
+/* The pill itself, drawn over the fade below (a stacking context paints its own background
+   under its children, the fade included). */
+.self-sheet .profile-dock::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
   border-radius: 20px;
   background: var(--bg-4);
   box-shadow: var(--shadow-float);
+}
+/* What scrolls under the bar fades into the sheet, edge to edge, as the chat does above the
+   message box: rows passing under it read as under a bar, not cut through by it. Down to the
+   screen's foot, through the home indicator's room. */
+.self-sheet .profile-dock::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  width: 100vw;
+  top: -24px;
+  bottom: calc(-1 * max(16px, env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
+  background: linear-gradient(transparent, var(--sheet) 24px);
+  pointer-events: none;
 }
 .self-sheet .profile-dock button {
   display: flex;

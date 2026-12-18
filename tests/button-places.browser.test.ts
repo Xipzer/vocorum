@@ -45,7 +45,7 @@ async function settings(p: Page, size: Size, section: string, server = false) {
 
 // Each scene: where to go, the buttons, the text they belong with (null: a row of buttons), and what the still shows.
 const device = (p: Page) => p.locator('.settings-list-row', { has: p.locator('.settings-actions') }).first()
-const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>; buttons: (p: Page) => Locator; text: ((p: Page) => Locator) | null; crop: (p: Page) => Locator }> = [
+const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>; buttons: (p: Page) => Locator; text: ((p: Page) => Locator) | null; crop: (p: Page) => Locator; /** Only where the row exists. */ only?: Size }> = [
   {
     name: 'resume',
     open: (p) => f.go(p, `#/c/${failed.id}`),
@@ -124,6 +124,8 @@ const scenes: Array<{ name: string; open: (p: Page, size: Size) => Promise<void>
   },
   {
     name: 'column-widths',
+    // A phone has no columns, so no row to reset them.
+    only: 'desktop',
     open: (p, size) => settings(p, size, 'Appearance'),
     buttons: (p) => p.locator('.settings-item', { hasText: 'Column widths' }).locator('.settings-item-control .button'),
     text: (p) => p.locator('.settings-item', { hasText: 'Column widths' }).locator('.settings-item-note'),
@@ -136,6 +138,7 @@ const boxes = (l: Locator) => l.evaluateAll((els) => els.map((el) => { const r =
 test.skipIf(!behaviour)('buttons share a line with their text on a desktop and take a row under it on a phone, at Discord\'s sizes', async () => {
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
+      if (s.only && s.only !== size) continue
       const p = await f.page(size)
       await s.open(p, size)
       const buttons = s.buttons(p)
@@ -236,6 +239,7 @@ test.skipIf(!stills)('stills: each scene, cropped to its buttons', async () => {
   fs.mkdirSync(shots, { recursive: true })
   for (const size of ['desktop', 'phone'] as const) {
     for (const s of scenes) {
+      if (s.only && s.only !== size) continue
       const p = await f.page(size)
       await s.open(p, size)
       const crop = s.crop(p).first()

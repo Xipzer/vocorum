@@ -37,9 +37,10 @@ async function phone() {
   })
   return p
 }
+// The way out its head shows (SheetDismiss): a sheet's X at the end, or a page's arrow at the start.
 const glyph = (p: Page, host: string) => p.locator(host).first().evaluate(el => {
-  const back = el.querySelector('.panel-head > .panel-back path')?.getAttribute('d')
-  return back === el.querySelector('.panel-head > .panel-close path')?.getAttribute('d') ? 'close' : back ? 'arrow' : 'none'
+  const shown = [...el.querySelectorAll<HTMLElement>(':scope > .panel-head > .sheet-dismiss')].filter(b => b.getBoundingClientRect().width > 0)
+  return shown.length === 1 ? (shown[0]!.dataset['mode'] === 'modal' ? 'close' : 'arrow') : 'none'
 })
 const entered = (p: Page) => p.evaluate(() => (window as unknown as { entered: string[] }).entered[0])
 

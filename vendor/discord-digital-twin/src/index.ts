@@ -34,7 +34,7 @@ import type {
 } from 'discord-api-types/v10'
 import { createPrismaClient, type PrismaClient } from './db.js'
 import { generateSnowflake } from './snowflake.js'
-import { setRolePositions } from './role-order.js'
+import { setRolePositions, type RoleCheck } from './role-order.js'
 import { SEND_ONCE_TABLES, SendOnce, type Receipt, type SendKey } from './send-once.js'
 import { OBLIGATION_TABLES, type Obligation, type ObligationHooks, type Obligations } from './obligations.js'
 import { FORUM_TYPES, MAX_APPLIED_TAGS, readAvailableTags, type ForumTag } from './forum-tags.js'
@@ -705,15 +705,17 @@ export class DigitalDiscord {
   // Several roles moved at once (Modify Guild Role Positions): all in one transaction, the rest numbered
   // again around them (role-order.ts), then a GUILD_ROLE_UPDATE for each role that moved. Answers every
   // role of the guild, lowest first.
-  async setRolePositions({ guildId, positions }: { guildId: string; positions: Array<{ id: string; position: number }> }): Promise<APIRole[]> {
-    const moved = await setRolePositions(this.prisma, guildId, positions)
+  // `check` sees the result inside the transaction and throws to refuse it.
+  async setRolePositions({ guildId, positions, check }: { guildId: string; positions: Array<{ id: string; position: number }>; check?: RoleCheck }): Promise<APIRole[]> {
+    const moved = await setRolePositions(this.prisma, guildId, positions, check)
     for (const role of moved) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
     return (await this.prisma.role.findMany({ where: { guildId }, orderBy: [{ position: 'asc' }, { id: 'asc' }] })).map(roleToAPI)
   }
 
-  // Also takes the role off every member that had it.
+  // Also takes the role off every member that had it, and numbers the rest again (no gap is left).
   async deleteRole({ guildId, roleId }: { guildId: string; roleId: string }): Promise<void> {
     await this.prisma.role.delete({ where: { id: roleId, guildId } })
+    for (const role of await setRolePositions(this.prisma, guildId, [])) this.server?.gateway.broadcast(GatewayDispatchEvents.GuildRoleUpdate, { guild_id: guildId, role: roleToAPI(role) })
     for (const member of await this.prisma.guildMember.findMany({ where: { guildId } })) {
       const roles = JSON.parse(member.roles) as string[]
       if (roles.includes(roleId)) await this.setMemberRoles({ guildId, userId: member.userId, roles: roles.filter((r) => r !== roleId) })

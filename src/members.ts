@@ -212,7 +212,10 @@ export class Members {
     if (everyone && (fields.name !== undefined || fields.position !== undefined)) throw new HttpError(400, '@everyone can only change permissions')
     if (fields.position !== undefined) this.below(actor, fields.position)
     if (fields.permissions !== undefined) this.checkGrant(actor, BigInt(role.permissions), fields.permissions)
-    const updated = await this.hub.twin.updateRole({ guildId, roleId, ...fields, permissions: fields.permissions === undefined ? undefined : String(fields.permissions) })
+    // A position is one move of one role, numbered like a list (an older shell's swap is two of these).
+    const { position, ...rest } = fields
+    if (position !== undefined) await this.hub.twin.setRolePositions({ guildId, positions: [{ id: roleId, position }], check: this.staysBelow(actor, guildId) })
+    const updated = await this.hub.twin.updateRole({ guildId, roleId, ...rest, permissions: rest.permissions === undefined ? undefined : String(rest.permissions) })
     this.hub.access.invalidate()
     return updated
   }
@@ -240,9 +243,20 @@ export class Members {
     }
     // After the rank checks, so a list that reaches too high is still told so.
     if (new Set(moves.map((m) => m.position)).size !== moves.length) throw new HttpError(400, 'Two roles cannot take one position')
-    const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves })
+    const roles = await this.hub.twin.setRolePositions({ guildId, positions: moves, check: this.staysBelow(actor, guildId) })
     this.hub.access.invalidate()
     return roles
+  }
+
+  // The rank rule on the result, in the reorder's own transaction: no role that was below the actor's
+  // highest may end at or above it, whatever numbers were asked for.
+  private staysBelow(actor: { owner: boolean; topRole: number }, guildId: string) {
+    if (actor.owner) return undefined
+    return (before: Array<{ id: string; position: number }>, after: Map<string, number>) => {
+      const roles = before.filter((r) => r.id !== guildId)
+      const floor = Math.min(...roles.filter((r) => r.position >= actor.topRole).map((r) => after.get(r.id)!))
+      if (roles.some((r) => r.position < actor.topRole && after.get(r.id)! >= floor)) throw new HttpError(403, 'You can only manage roles below your highest role')
+    }
   }
 
   private async deleteRole(v: Viewer, guildId: string, roleId: string) {

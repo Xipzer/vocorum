@@ -146,16 +146,21 @@ async function recheck(shown: VoiceDraft) {
     return store.notice('This voice note was already sent or deleted in another window. Check the chat.')
   }
   if (!isSent(kept)) return store.notice('This voice note changed in another window and cannot be shown here. Reload to check it.')
-  // Its row is drawn again in its place from the kept take: its recording, the way it goes, its reply.
   // What this window posted of a take another has replaced: the hub's answer to that still reports it sent.
   if (shown.posted?.length && kept.revision?.id !== shown.revision?.id) replaced.set(key, shown)
-  const old = urls.get(key)
+  offer(kept)
+  store.notice('This voice note changed since it was shown. Check it, then Retry or Delete again.')
+}
+// Its row is drawn again in its place from the kept take: its recording, the way it goes, its
+// reply, and its Retry and Delete, which act on this take.
+function offer(kept: VoiceDraft) {
+  const key = kept.key, old = urls.get(key)
   urls.delete(key)
   set(key, { ...NONE, draft: kept })
   const row = waitingIn(voiceChannel(key)).find(o => o.nonce === kept.nonce)
   if (row) store.redrawNonce(voiceChannel(key), row, r => (r.local_voice?.url ?? '') === (old ?? ''))
   if (old) URL.revokeObjectURL(old)
-  store.notice('This voice note changed since it was shown. Check it, then Retry or Delete again.')
+  mark(kept)
 }
 // Sends he pressed for show as sending; one going again by itself keeps saying it waits.
 const pressed = new Set<string>()
@@ -213,6 +218,15 @@ async function analyse(blob: Blob): Promise<{ durationSecs: number; waveform: st
 
 let timer: number | undefined
 let failures = 0
+// A request the hub never answers (a phone's web view put to sleep with it open) must not keep a
+// note on its way for good. Past this wait it counts as not reached: the note is kept, says it
+// waits, and goes again under the same nonce, which cannot make a second message.
+const POST_WAIT = 90_000
+const uploadWait = (bytes: number) => 120_000 + bytes / 16
+const bounded = <T,>(work: Promise<T>, ms: number) => new Promise<T>((resolve, reject) => {
+  const late = window.setTimeout(() => reject(new ApiError(0, 'The hub did not answer. Recording kept.')), ms)
+  work.then(v => { window.clearTimeout(late); resolve(v) }, e => { window.clearTimeout(late); reject(e) })
+})
 
 /** Sends the note. `via`: an agent page's own send, from the box. `quiet`: not pressed for (a resend by itself): its row keeps saying it waits. */
 export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: boolean } = {}): Promise<'sent' | 'waiting' | 'unsent' | 'busy'> {
@@ -289,9 +303,16 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         return 'unsent' as const
       }
       // Gone from the device: another window sent or settled it. Its row goes here too.
-      if (await onDevice(key).then(kept => !kept, () => false)) {
+      const kept = await onDevice(key).catch(() => null)
+      if (kept === undefined) {
         if (previous?.draft) letGo(previous.draft)
         set(key, NONE)
+        return 'unsent' as const
+      }
+      // Its row was shown only by this send: it stays, with what the device keeps and its
+      // Retry and Delete, never as a row on its way that nothing sends.
+      if (!previous?.draft && kept && isSent(kept)) {
+        offer(kept)
         return 'unsent' as const
       }
       // This window's view keeps what this take posted, so its own late
@@ -330,7 +351,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
       const upload = async () => {
         checkDestination()
         if (seen.has(key)) throw new Accepted()
-        const attachment = (await api.upload(d.blob, d.name, meta)).id
+        const attachment = (await bounded(api.upload(d.blob, d.name, meta), uploadWait(d.blob.size))).id
         if (seen.has(key)) throw new Accepted()
         d = { ...d, attachment }
         // A receipt can beat the HTTP response. Expose the actual upload to the matcher.
@@ -353,7 +374,7 @@ export async function deliverVoice(given: VoiceDraft, how: { via?: Via; quiet?: 
         const receipt = new Promise<void>(resolve => awaitingReply.set(key, resolve))
         try {
           const reply = api.send(channelId, { content: '', nonce: d.nonce, enforce_nonce: true, attachmentIds: [d.attachment!], voice: true, ...(d.reply && { message_reference: { message_id: d.reply }, allowed_mentions: { replied_user: d.ping ?? true } }), ...deliveryFields(d.delivery) })
-          return await Promise.race([receipt, reply])
+          return await Promise.race([receipt, bounded(reply, POST_WAIT)])
         } finally { awaitingReply.delete(key) }
       }
       // A target's old upload may have expired. On an explicit attempt use

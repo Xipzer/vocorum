@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Dialog } from './Dialog.tsx'
 import { appCan, invoke, iosApp } from './native.ts'
 import { showCopyResult } from './clipboard.tsx'
-import { store, useStore } from './store.ts'
+import { store, useAccessScope } from './store.ts'
 
 export function attachmentPath(url: string) {
   const at = new URL(url, location.href)
@@ -54,7 +54,10 @@ async function prepare(path: string, name: string, copyCurrent?: () => boolean, 
   loading?.request.abort()
   const request = new AbortController()
   const access = store.data.accessVersion, viewer = store.viewerGuard()
-  const valid = () => !request.signal.aborted && viewer() && access === store.data.accessVersion && (!source || source.isConnected) && (!copyCurrent || copyCurrent())
+  // A copy from what is on screen lasts while that stays on screen: an access check keeps it, a
+  // settled loss takes it away (useAccessScope). A copy attempt (copyCurrent) judges its own
+  // source the same way; with neither, any access change ends it.
+  const valid = () => !request.signal.aborted && viewer() && (source ? source.isConnected : copyCurrent ? copyCurrent() : access === store.data.accessVersion)
   loading = { request, valid }
   const copy = Boolean(copyCurrent)
   try {
@@ -121,7 +124,8 @@ export function MediaExport() {
     dismiss()
     return () => observer.disconnect()
   }, [ready])
-  const access = useStore(d => d.accessVersion)
+  // Another account retires an offered file; an access check that keeps access does not.
+  const scope = useAccessScope()
   useEffect(() => {
     if (!iosApp()) return
     offer = setReady
@@ -137,7 +141,7 @@ export function MediaExport() {
       offer = undefined
       setReady(null)
     }
-  }, [access])
+  }, [scope])
   if (!ready?.valid()) return null
   return <Dialog layer="media-export" title={ready.copy ? 'Copy Image' : 'Save to device'} onClose={() => setReady(null)}
     footer={<button className="button medium" onClick={() => { setReady(null); void share(ready, false) }}>Open Share Sheet</button>}>
