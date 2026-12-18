@@ -165,11 +165,11 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     }
     growing.observe(content, { childList: true, subtree: true })
     for (const type of moves) document.addEventListener(type, stop, true)
-    content.addEventListener('scroll', scrolled, { passive: true })
+    const unlisten = listen(content, 'scroll', scrolled, { passive: true })
     place()
     return () => {
       stop()
-      content.removeEventListener('scroll', scrolled)
+      unlisten()
     }
   }, [phone, section])
   const pageEntry = useBackEntry(stacked, returnToList)
