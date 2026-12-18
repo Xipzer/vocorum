@@ -267,6 +267,8 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
   }, {
     opener: picker?.trigger,
     layer,
+    // A card at the screen's height on a phone stacks over another (layers.ts).
+    card: isPhone && narrow && spec.card ? { el: () => panel.current, dismiss: () => close() } : null,
     key: (e) => {
       const el = document.activeElement as HTMLElement | null
       const depth = panels.current.findIndex(menu => menu?.contains(el)) + 1

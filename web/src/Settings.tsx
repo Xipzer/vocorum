@@ -186,7 +186,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
     else if (stacked) pageEntry.back()
     else close()
   }
-  const modal = useModal(layer, escape, { hold: true, layer: scrim })
+  const modal = useModal(layer, escape, { hold: true, layer: scrim, card: phone ? { el: () => layer.current, dismiss: close } : null })
 
   // Focus into the layer: the current section's nav item, or on phones the page's back button.
   useEffect(() => {

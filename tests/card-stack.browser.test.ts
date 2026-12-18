@@ -1,0 +1,83 @@
+// Phone cards stack as iOS's do (his ruling, 18 Dec): Settings opened from his profile leaves the
+// profile in place, stepped back and dimmed (it showed at Settings' corners as it was); closing
+// Settings comes back to it with its scroll and focus. Two deep at most: a third takes the top
+// one's place, and closing it comes back to the first, to what opened the one it replaced.
+import fs from 'node:fs'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { Page } from 'playwright-core'
+import { ready, startFold, type Fold } from './fold-kit.ts'
+
+let f: Fold
+beforeAll(async () => { if (ready) f = await startFold() }, 90_000)
+afterAll(async () => { if (f) await f.stop() })
+
+const settled = (p: Page) => p.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)))
+const under = (p: Page, sel: string) => p.locator(sel).evaluate((el) => {
+  const s = getComputedStyle(el)
+  return { under: el.hasAttribute('data-under'), scale: s.scale, dim: s.filter }
+})
+
+for (const theme of ['dark', 'vocorum'])
+  test.skipIf(!ready)(`phone (${theme}): Settings over his profile stacks it, and closing Settings brings it back as it was`, async () => {
+    const p = await f.page('phone', { theme }, { ios: true })
+    try {
+      await f.go(p, `#/c/${f.demo.kimaki.id}`)
+      await p.getByRole('button', { name: 'Channels' }).first().tap()
+      await p.locator('.user-panel-me').tap()
+      const profile = p.locator('.sheet.self-sheet')
+      await profile.waitFor()
+      await settled(p)
+      await profile.evaluate((el) => { el.scrollTop = 120 })
+      const kept = await profile.evaluate((el) => el.scrollTop)
+      await p.locator('.profile-dock button').tap()
+      const settings = p.locator('.settings-layer.phone')
+      await settings.waitFor()
+      await settled(p)
+      if (process.env['SHOTS_TO'] && theme === 'dark') {
+        fs.mkdirSync(process.env['SHOTS_TO'], { recursive: true })
+        await p.screenshot({ path: `${process.env['SHOTS_TO']}/${process.env['STAGE'] ?? 'after'}-stack.png` })
+      }
+      expect(await under(p, '.sheet.self-sheet')).toEqual({ under: true, scale: '0.94', dim: 'brightness(0.6)' })
+      // Settings, the top card, is drawn as it always is.
+      expect((await under(p, '.settings-layer.phone')).under).toBe(false)
+      // Back closes it (a touch sheet has no X: his grab, a pull or Back).
+      await p.evaluate(() => history.back())
+      await settings.waitFor({ state: 'detached' })
+      await settled(p)
+      expect(await under(p, '.sheet.self-sheet')).toEqual({ under: false, scale: 'none', dim: 'none' })
+      expect(await profile.evaluate((el) => el.scrollTop)).toBe(kept)
+      expect(await p.evaluate(() => document.activeElement?.closest('.profile-dock') !== null)).toBe(true)
+    } finally { await p.context().close() }
+  }, 60_000)
+
+test.skipIf(!ready)('phone: a third card takes the top one\'s place, and closing it comes back to the first', async () => {
+  const p = await f.page('phone', { theme: 'dark' }, { ios: true })
+  try {
+    await f.go(p, `#/c/${f.demo.kimaki.id}`)
+    await p.locator('.chat-header .chat-title').tap()
+    const page = p.locator('.sheet.panel-sheet')
+    await page.getByRole('tab', { name: 'Members' }).tap()
+    const me = page.locator('.member-card button.member').filter({ hasText: 'owner' }).first()
+    await me.tap()
+    const profile = p.locator('.sheet.profile-sheet')
+    await profile.waitFor()
+    await settled(p)
+    expect((await under(p, '.sheet.panel-sheet')).under).toBe(true)
+    await profile.getByRole('button', { name: 'Edit Profile' }).tap()
+    const settings = p.locator('.settings-layer.phone')
+    await settings.waitFor()
+    await profile.waitFor({ state: 'detached' })
+    await settled(p)
+    // Two deep: the channel's page under Settings, the profile gone.
+    expect((await under(p, '.sheet.panel-sheet')).under).toBe(true)
+    await p.keyboard.press('Escape')
+    await settings.waitFor({ state: 'detached' }).catch(async () => {
+      // Esc in a pushed Settings page goes back a page first.
+      await p.keyboard.press('Escape')
+      await settings.waitFor({ state: 'detached' })
+    })
+    await settled(p)
+    expect((await under(p, '.sheet.panel-sheet')).under).toBe(false)
+    expect(await p.evaluate(() => (document.activeElement as HTMLElement | null)?.closest('.member-card') !== null)).toBe(true)
+  } finally { await p.context().close() }
+}, 60_000)

@@ -7,8 +7,20 @@ import { dropKeyboard } from './viewport.ts'
 import { seize } from './gesture.ts'
 import { listen } from './perf.ts'
 
-type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null }
+type Entry = { escape: () => void; key?: (e: KeyboardEvent) => void; late: boolean; /** All that a modal draws, its dim included. */ surface?: () => HTMLElement | null; card?: Card; leaving?: boolean; opener?: HTMLElement | null }
 const stack: Entry[] = []
+
+/** A phone card: a sheet or page at the screen's height (a profile, a channel's page, Settings). */
+export type Card = { el: () => HTMLElement | null; /** Close it outright (not one page back). */ dismiss: () => void }
+
+// Cards stack as iOS's do (his ruling of 18 Dec): one opened over another leaves it in place, dimmed
+// and stepped back (data-under, styles/13-sheets-menus.css), and closing the top one comes back to
+// it as it was, its scroll and focus. Two deep at most: a third takes the top one's place, and
+// closing it comes back to the first, to what opened the one it replaced.
+function restack() {
+  const cards = stack.filter((l) => l.card && !l.leaving)
+  cards.forEach((l, i) => l.card!.el()?.toggleAttribute('data-under', i < cards.length - 1))
+}
 
 // A side panel or popout is `late`: it sits under every other layer whenever it opened, and
 // hears Escape on the way back up, after a focused field (a message edit, a reply) had it.
@@ -17,11 +29,21 @@ const top = () => stack.findLast((l) => !l.late) ?? stack.at(-1)
 /** A menu, dialog, viewer or picker is open over the app (side panels and popouts do not count). */
 export const layerOpen = () => stack.some((l) => !l.late)
 
-export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void }
+export type Layer = { /** Nothing is open above this layer. */ top: () => boolean; close: () => void; /** The card it took the place of: what opened that one. */ opener: () => HTMLElement | null | undefined }
 
-export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null } = {}): Layer {
-  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface }
+export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card; opener?: HTMLElement | null } = {}): Layer {
+  const entry: Entry = { escape, key: options.key, late: Boolean(options.late), surface: options.surface, card: options.card, opener: options.opener }
+  if (entry.card) {
+    const cards = stack.filter((l) => l.card && !l.leaving)
+    const replaced = cards.length >= 2 ? cards.at(-1)! : null
+    if (replaced) {
+      replaced.leaving = true
+      entry.opener = replaced.opener ?? entry.opener
+      replaced.card!.dismiss()
+    }
+  }
   stack.push(entry)
+  if (entry.card) restack()
   // A phone's keyboard goes down under a menu, sheet, dialog, settings or panel.
   dropKeyboard()
   // Opened under a finger (a long press, a hold): the rest of that touch is not the app's.
@@ -32,8 +54,13 @@ export function openLayer(escape: () => void, options: { key?: (e: KeyboardEvent
     close: () => {
       const at = stack.indexOf(entry)
       if (at >= 0) stack.splice(at, 1)
+      if (entry.card) {
+        entry.card.el()?.removeAttribute('data-under')
+        restack()
+      }
       uncover?.()
     },
+    opener: () => entry.opener,
   }
 }
 
@@ -219,21 +246,32 @@ export function focusBack(opener: HTMLElement | null, root?: HTMLElement | null)
 }
 
 /** A layer for as long as `open`: Escape (and `key`) while it is the top one. */
-export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null } = {}) {
-  const live = useRef({ escape, key: options.key, surface: options.surface })
-  live.current = { escape, key: options.key, surface: options.surface }
+export function useLayer(open: boolean, escape: () => void, options: { key?: (e: KeyboardEvent) => void; late?: boolean; surface?: () => HTMLElement | null; card?: Card | null; opener?: HTMLElement | null } = {}) {
+  const live = useRef({ escape, key: options.key, surface: options.surface, card: options.card })
+  live.current = { escape, key: options.key, surface: options.surface, card: options.card }
   const layer = useRef<Layer | null>(null)
   const late = Boolean(options.late)
   const modal = Boolean(options.surface)
+  const card = Boolean(options.card)
   useLayoutEffect(() => {
     if (!open) return
-    const mine = (layer.current = openLayer(() => live.current.escape(), { key: (e) => live.current.key?.(e), late, surface: modal ? () => live.current.surface?.() ?? null : undefined }))
+    const mine = (layer.current = openLayer(() => live.current.escape(), {
+      key: (e) => live.current.key?.(e),
+      late,
+      surface: modal ? () => live.current.surface?.() ?? null : undefined,
+      card: card ? { el: () => live.current.card?.el() ?? null, dismiss: () => live.current.card?.dismiss() } : undefined,
+      opener: options.opener,
+    }))
     return () => {
       mine.close()
       layer.current = null
     }
-  }, [open, late, modal])
-  return { top: () => Boolean(layer.current?.top()), /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close() }
+  }, [open, late, modal, card])
+  return {
+    top: () => Boolean(layer.current?.top()),
+    /** Off the stack before it unmounts: a layer on its way out. */ drop: () => layer.current?.close(),
+    opener: () => layer.current?.opener(),
+  }
 }
 
 /** A modal layer over `root`: on the stack, Tab kept inside, and focus back to what opened it
@@ -241,7 +279,7 @@ export function useLayer(open: boolean, escape: () => void, options: { key?: (e:
  *  layer that animates out: from then the keys are no longer its own. `layer`: all that it
  *  draws, where `root` is only its card (the dim round a sheet is the sheet's too): a touch
  *  outside it, where it is not under the finger, is refused. */
-export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null> } = {}) {
+export function useModal(root: RefObject<HTMLElement | null>, escape: () => void, options: { key?: (e: KeyboardEvent) => void; hold?: boolean; opener?: HTMLElement | null; layer?: RefObject<HTMLElement | null>; /** A phone card (see Card): it stacks over another. */ card?: Card | null } = {}) {
   const [opener] = useState(() => (options.opener ? marked(options.opener) : focusNow()))
   const letGo = useRef<(() => void) | null>(null)
   const layer = useLayer(true, escape, {
@@ -250,17 +288,21 @@ export function useModal(root: RefObject<HTMLElement | null>, escape: () => void
       options.key?.(e)
     },
     surface: () => options.layer?.current ?? root.current,
+    card: options.card,
+    opener,
   })
   const hold = Boolean(options.hold)
   useLayoutEffect(() => {
     const free = hold ? holdApp() : undefined
     let done = false
     const release = (letGo.current = () => {
+      // Taking another card's place, it goes back to what opened that one.
+      const first = layer.opener() ?? opener
       layer.drop()
       free?.()
       if (done) return
       done = true
-      focusBack(opener, root.current)
+      focusBack(first, root.current)
     })
     return release
     // eslint-disable-next-line react-hooks/exhaustive-deps

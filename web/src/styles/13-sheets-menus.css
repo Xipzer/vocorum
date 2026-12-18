@@ -114,7 +114,7 @@
      follows the finger instead (Sheet.tsx holds the scroll for that). */
   touch-action: pan-y;
   overscroll-behavior: contain;
-  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease);
+  transition: transform var(--sheet-move) var(--sheet-ease), translate var(--sheet-move) var(--sheet-ease), scale var(--sheet-move) var(--sheet-ease), filter var(--sheet-move) var(--sheet-ease);
   animation: sheet-in var(--popsheet-in) var(--popsheet-in-ease);
   /* Its own layer for as long as it is open: pulled down under a finger it is slid, not drawn again
      at each move. */
@@ -122,6 +122,18 @@
   max-height: min(92dvh, calc(100dvh - env(safe-area-inset-top)));
   scroll-padding-bottom: env(safe-area-inset-bottom);
   overflow-y: auto;
+}
+/* A card under another card (layers.ts restack), as iOS stacks them: it stays where it was, a step
+   back and dimmed, its top a little above the new one's; it comes forward again as that one goes.
+   Scale only (about a point above it), so the drag's transform and the half height's translate
+   are its own still. */
+:is(.sheet-layer.phone .sheet, .settings-layer.phone)[data-under] {
+  scale: 0.94;
+  transform-origin: 50% -160px;
+  filter: brightness(0.6);
+}
+.settings-layer.phone {
+  transition: scale var(--sheet-move) var(--sheet-ease), filter var(--sheet-move) var(--sheet-ease);
 }
 /* A sheet with a half height (spec.half in Sheet.tsx: the message sheet, the emoji picker) is
    laid out whole and at its half stands lower by what does not fit (--half-down, measured there),

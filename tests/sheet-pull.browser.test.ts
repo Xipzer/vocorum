@@ -47,6 +47,8 @@ async function run(theme: string, c: Case) {
     await f.go(p, `#/c/${chat}`)
     // Open what the case pulls, and choose where the finger starts.
     let start: { x: number; y: number }
+    // The drawer's own place, before a sheet is opened over it (the over-* cases).
+    let rest: number | null = null
     if (c.startsWith('action') || c === 'confirm-pull') {
       const row = p.locator(`#m-${note} .content, #m-${note}`).first()
       await row.waitFor()
@@ -83,6 +85,7 @@ async function run(theme: string, c: Case) {
       await p.locator('.chat-title').tap()
       await p.locator('.sheet-layer [role=tab]').first().waitFor()
       await settled(p)
+      rest = (await sheets(p))[0]!
       // A member's profile over the channel page's drawer: a sheet over a sheet.
       await p.locator('.sheet-layer .member').first().tap()
       await p.locator('.sheet.profile-sheet').waitFor()
@@ -170,12 +173,13 @@ async function run(theme: string, c: Case) {
       expect(at(260)[0]).toEqual([100, 0])
       expect(at(120).at(-1)).toEqual([0, 40])
     } else if (c === 'over-pull' || c === 'pull-select') {
-      // Only the top sheet follows; the one beneath stays where it stood, and stays.
+      // Only the top sheet follows; the one beneath stays where it stood (stepped back under it, as
+      // iOS stacks them), and comes forward to its own place as the top one goes.
       expect(track.every(t => t.sheets[0] === first[0])).toBe(true)
       expect(at(320)[0]![0]).toBe(320)
-      expect(after.sheets).toEqual([first[0]])
+      expect(after.sheets).toEqual([rest])
       if (c === 'pull-select') expect(result.selection).toBe('None')
-    } else if (c === 'over-backdrop') expect(after.sheets).toEqual([first[0]])
+    } else if (c === 'over-backdrop') expect(after.sheets).toEqual([rest])
     else if (c === 'field' || c === 'select-hold') {
       // A native field, and words being selected, keep the touch: the sheet does not move.
       expect(track.every(t => t.sheets.join() === first.join())).toBe(true)
