@@ -1331,7 +1331,14 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   type InboxTab = 'you' | 'unreads' | 'mentions' | Destination
   // Bookmarks and Reminders are tabs on a computer; on a phone they open from For you.
   const offered: InboxTab[] = desktop ? ['you', 'unreads', 'mentions', 'bookmarks', 'reminders'] : ['you', 'unreads', 'mentions']
-  const [tab, setTab] = useState<InboxTab>(() => start ?? keptTab('inbox', offered) ?? 'you')
+  // What waits for him in For you, by id. The bell counts these, so the tab he left gives way to For
+  // you while one arrived since he last had the Inbox open (as Agents gives way to Waiting).
+  const waiting = useStore(d => [
+    ...d.requests.filter(r => r.status === 'pending' && r.expires_at > Date.now()).map(r => `request:${r.id}`),
+    ...(d.reminders ?? []).filter(r => r.due).map(r => `reminder:${r.id}`),
+  ].join('\n'))
+  const waits = [...(waiting ? waiting.split('\n') : []), ...alerts.keys.map(k => `alert:${k}`)]
+  const [tab, setTab] = useState<InboxTab>(() => start ?? keptTab('inbox', offered, waits) ?? 'you')
   // A tab a link or the Mentions entry opened is the app's pick, not his: only a tab chosen in the Inbox is kept.
   const [chosen, setChosen] = useState(!start)
   const choose = (next: InboxTab) => { setChosen(true); setTab(next) }
@@ -1357,7 +1364,7 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   }
   const child = !desktop && (tab === 'bookmarks' || tab === 'reminders' || tab === 'scheduled')
   const entry = useBackEntry(child, () => choose('you'))
-  useKeepTab('inbox', offered.includes(tab) ? tab : 'you', chosen)
+  useKeepTab('inbox', offered.includes(tab) ? tab : 'you', chosen, waits)
   useLayoutEffect(() => {
     if (child) return
     const from = wentIn.current && openerNow(wentIn.current)

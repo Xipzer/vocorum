@@ -241,10 +241,15 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     else setMode(mode === 'full' ? lastDown.current : 'panel')
   }, { late: true })
 
-  const [menu, setMenu] = useState<SheetSpec | null>(null)
-  // The sheet holds labels and callbacks for one snapshot of the list.
-  useLayoutEffect(() => setMenu(null), [published])
-  const openMenu = (el: Element) => {
+  // The file menu is drawn from the list as it is now: what the agent publishes while it is open
+  // shows in it (a new file, a new version) instead of closing it under him.
+  const [menuAt, setMenuAt] = useState<SheetSpec['at'] | null>(null)
+  const openMenu = (el: Element) => setMenuAt(below(el, 'start'))
+  // A change of access or viewer is a new list to judge, not an update: the menu closes, as it does
+  // when nothing is left in it.
+  const access = useStore((d) => `${d.accessVersion ?? 0}:${d.viewerVersion ?? 0}`)
+  useLayoutEffect(() => setMenuAt(null), [access])
+  const fileMenu = (at: SheetSpec['at']): SheetSpec => {
     const depth = workspaceDepth()
     const meta = (i: Item) => {
       const n = newest(i)
@@ -257,17 +262,19 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
     const row = (i: Item) => ({ label: i.title, sub: meta(i), icon: ICONS[kindOfItem(i)], radio: true, checked: i.id === item?.id, run: () => show(i) })
     const mine = items.filter((i) => i.hub)
     const files = items.filter((i) => !i.hub)
-    setMenu({
+    return {
       title: 'Workspace',
-      at: below(el, 'start'),
+      at,
       groups: [
         ...(depth > 0 ? [[{ label: 'Back', icon: 'back' as const, run: () => history.back() }]] : []),
         ...(mine.length ? [mine.map(row)] : []),
         ...(files.length ? [files.map(row)] : []),
         ...(more ? [[{ label: loading ? 'Reading older messages…' : 'Find earlier files', icon: 'search' as const, run: loadEarlier }]] : []),
       ],
-    })
+    }
   }
+  const menu = menuAt && fileMenu(menuAt)
+  if (menuAt && !menu?.groups.length) setMenuAt(null)
 
   const room = useRoom(!phone && mode !== 'full')
   const kind: Shown = item ? kindOfItem(item) : 'markdown'
@@ -436,7 +443,7 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
           </div>
         </>
       )}
-      {menu && <Sheet spec={menu} onClose={() => setMenu(null)} />}
+      {menu && <Sheet spec={menu} onClose={() => setMenuAt(null)} />}
     </aside>
   )
 })

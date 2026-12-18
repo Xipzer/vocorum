@@ -380,3 +380,16 @@ for (const [name, size] of [['1440', 'desktop'], ['3840', { width: 3840, height:
     await p.context().close()
   }, 120_000)
 }
+
+test.skipIf(!behaviour || !kit)('the file menu stays open while the agent publishes, and lists what arrived', async () => {
+  const p = await f.page('desktop')
+  await openThread(p)
+  await workspaceButton(p).click()
+  await pop(p).locator('.wsp-title').click()
+  const rows = p.locator('.sheet-item .sheet-item-text')
+  await expect.poll(() => rows.count()).toBeGreaterThan(1)
+  await put('menu-sample', '# Sample menu notes', { 'content-type': 'text/markdown', 'x-ws-kind': 'doc', 'x-ws-title': encodeURIComponent('Sample menu notes') })
+  await expect.poll(() => rows.allTextContents()).toContainEqual(expect.stringMatching(/^Sample menu notes/))
+  expect(await p.locator('.sheet-item', { hasText: 'Rollout notes' }).count()).toBe(1)
+  await p.context().close()
+}, 60_000)
