@@ -464,12 +464,12 @@ html[data-kb]:not([data-kb-overlay]) .attach-sheet {
 }
 
 
-/* A touch tablet (an iPad), as Discord's: the drawer from the screen's left edge to its right, under
-   the channel list as well (--attach-reach: where the chat's column starts). */
+/* A touch tablet (an iPad): the drawer spans the chat's column, as the box above it does, and
+   leaves the channel list and its user panel alone (it ran the screen's width, over them). */
 @media (min-width: 768px) {
   .attach-sheet {
-    margin-left: calc(-16px - var(--attach-reach, 0px));
-    width: 100vw;
+    margin-left: calc(-1 * var(--attach-in-left, 16px));
+    margin-right: calc(-1 * var(--attach-in-right, 16px));
     /* Down to the screen's foot: the room the footer keeps under it is crossed by a translate
        (the drawer's own transform is its drag and slide). */
     translate: 0 var(--attach-foot, 0px);

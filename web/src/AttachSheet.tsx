@@ -353,17 +353,20 @@ export function AttachSheet({
       el.style.removeProperty('--attach-cover')
     }
   }, [over, emoji])
-  // A touch tablet (an iPad), as Discord's there: the drawer runs the whole width of the screen,
-  // under the channel list too, not only the chat's column.
-  const [reach, setReach] = useState(0)
+  // A touch tablet (an iPad): the drawer runs the chat's column, as the box does, down to the
+  // screen's foot, whatever room is left under it. Measured in the drawer's own terms (without the
+  // transform a drag or a slide puts on it).
   useLayoutEffect(() => {
     const el = panel.current
     if (!el || window.matchMedia('(max-width: 767px)').matches) return
-    // As far again as it still stands in from the screen's left edge.
     const fit = () => {
-      setReach((r) => Math.max(0, Math.round(r + el.getBoundingClientRect().left)))
-      // And as far down as the screen's foot, whatever room is left under it. Measured in the
-      // drawer's own terms (without the transform a drag or a slide puts on it).
+      // Out to the column's edges from the box's room in the footer, whatever its insets there.
+      const column = el.closest('.chat-foot'), room = el.parentElement
+      if (column && room) {
+        const c = column.getBoundingClientRect(), b = room.getBoundingClientRect(), s = getComputedStyle(room)
+        el.style.setProperty('--attach-in-left', `${Math.round(b.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) - c.left)}px`)
+        el.style.setProperty('--attach-in-right', `${Math.round(c.right - b.right + parseFloat(s.borderRightWidth) + parseFloat(s.paddingRight))}px`)
+      }
       el.style.removeProperty('--attach-foot')
       const r = el.getBoundingClientRect(), moved = new DOMMatrix(getComputedStyle(el).transform).m42
       // During a keyboard trade the foot can still be lifted by the old keyboard,
@@ -384,8 +387,8 @@ export function AttachSheet({
   const downAt = tall ? down(phase === 'leaving' ? 0 : pos) : null
   useLayoutEffect(() => { if (panel.current) passDown(panel.current, '--attach-down', downAt) }, [downAt])
   const place = (tall
-    ? { '--attach-kb': `${keyboard}px`, '--attach-h': `${height}px`, '--attach-limit': `${limit}px`, '--attach-down': downAt, '--attach-reach': `${reach}px` }
-    : { '--attach-kb': `${keyboard}px`, '--attach-reach': `${reach}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) }) as unknown as React.CSSProperties
+    ? { '--attach-kb': `${keyboard}px`, '--attach-h': `${height}px`, '--attach-limit': `${limit}px`, '--attach-down': downAt }
+    : { '--attach-kb': `${keyboard}px`, ...(pos < 0 && { transform: `translateY(${-pos}px)` }) }) as unknown as React.CSSProperties
   // Speed is read from the events' own times (when the finger moved), never from when they are
   // handled, so a busy page reads a flick as a flick; and where the drawer is, from the last move
   // itself, not from the last frame drawn.
