@@ -357,11 +357,16 @@ mark {
     font-size: 16px;
   }
 }
-/* A touch screen's sheet X (an iPad's Agents and Machines too) is a full 44pt target. */
+/* On a touch screen, an iPad's too (its Agents, Machines, channel page and Settings), every way out
+   is a full 44pt target, and a sheet's X is on its filled square as on a phone. */
 @media (pointer: coarse) {
-  .sheet-dismiss[data-mode=modal] {
+  .sheet-dismiss {
     min-width: 44px;
     min-height: 44px;
+  }
+  .sheet-dismiss[data-mode=modal] {
+    background: var(--fill-hover);
+    border-radius: var(--r-control);
   }
 }
 .side-panel .markdown,

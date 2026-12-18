@@ -117,6 +117,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // A pushed phone section returns to its still-mounted list first.
   // A narrow desktop window still owns its title controls and Escape action.
   const compactFrame = phone && chrome && !dialog
+  // A touch screen (an iPad's dialog and full page too) closes by the sheets' X (SheetDismiss), with
+  // no Esc under it: that is a keyboard's.
+  const touch = useMediaQuery('(pointer: coarse)')
   const stacked = phone && !compactFrame && !sheet && section !== null
   // Save only the scroll offset, while the page is still mounted. Back can
   // arrive before the last scroll event, especially with motion reduced.
@@ -554,9 +557,13 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <div className="settings-main">
             <header className="settings-head">
               <h2>{items.find((i) => i.id === section)?.label ?? title}</h2>
-              <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
-                <Icon name="close" size={24} />
-              </button>
+              {touch ? (
+                <SheetDismiss mode="modal" onClick={close} label={`Close ${label.toLowerCase()}`} />
+              ) : (
+                <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
+                  <Icon name="close" size={24} />
+                </button>
+              )}
             </header>
             <div className="settings-body" key={section}>
               <div className="settings-content">{children}</div>
@@ -575,10 +582,16 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           {children}
         </div>
         <div className="settings-tools">
-          <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
-            <Icon name="close" size={22} />
-          </button>
-          <span aria-hidden="true">Esc</span>
+          {touch ? (
+            <SheetDismiss mode="modal" onClick={close} label={`Close ${label.toLowerCase()}`} />
+          ) : (
+            <>
+              <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
+                <Icon name="close" size={22} />
+              </button>
+              <span aria-hidden="true">Esc</span>
+            </>
+          )}
         </div>
       </div>
       <WindowFrame className="settings-window" />

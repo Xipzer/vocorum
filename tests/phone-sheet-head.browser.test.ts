@@ -1,6 +1,7 @@
 // One way out of every phone sheet and page, as iOS has it (SheetDismiss): a page pushed in from the side
 // goes back by the arrow at the start of its head; a sheet that rose from the foot closes by the X at the end
-// of its head, after any action of its own. Each head shows exactly one, a full 44pt target. Synthetic
+// of its head, after any action of its own. Each head shows exactly one, a full 44pt target, and no
+// Esc: a touch screen has no keyboard to press it on, an iPad's dialog and full page included. Synthetic
 // channels on a test hub; the phone and the iPad opened as the apps, Discord Dark, in both engines.
 import fs from 'node:fs'
 import { afterAll, beforeAll, expect, test } from 'vitest'
@@ -61,6 +62,11 @@ const SURFACES: Surface[] = [
   { name: 'Threads where he can start one', mode: 'modal', host: '.threads-panel', open: threadsOf('kimaki'), action: 'Create Thread', at: () => f.demo.kimaki.id },
   { name: 'Threads where he cannot start one', mode: 'modal', host: '.threads-panel', open: threadsOf('notes'), at: () => bare },
   { name: 'Agents on an iPad', mode: 'modal', host: '.agents-panel', tablet: true, open: p => tap(p, '.user-panel > .agents-button') },
+  { name: 'Machines on an iPad', mode: 'modal', host: '.machines-panel', tablet: true, open: p => tap(p, '.user-panel > .machines-button') },
+  { name: "a channel's page on an iPad", mode: 'pushed', host: '.app > .channel-panel', tablet: true, open: p => tap(p, '.chat-header .chat-title') },
+  { name: 'Search on an iPad', mode: 'modal', host: '.search-panel', tablet: true, open: p => btn(p, 'Search messages').tap() },
+  { name: 'user Settings on an iPad', mode: 'modal', host: '.settings-layer.dialog', tablet: true, open: async p => { await tap(p, '.user-panel-me'); await p.getByText('User Settings').filter({ visible: true }).first().tap() } },
+  { name: 'Server settings on an iPad', mode: 'modal', host: '.settings-layer', tablet: true, open: async p => { await tap(p, '.sidebar .side-title'); await p.getByRole('menuitem', { name: 'Server settings', exact: true }).tap() } },
 ]
 
 for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone'}: ${s.name} is ${s.mode === 'pushed' ? 'a page, left by the arrow at its start' : 'a sheet, closed by the X at its end'}`, async () => {
@@ -82,6 +88,8 @@ for (const s of SURFACES) test.skipIf(!ready)(`${s.tablet ? 'an iPad' : 'a phone
     const want = chat ? chat.map(({ glyph, end, w, h }) => ({ glyph, end, w, h })) : [s.mode === 'pushed' ? { glyph: 'arrow', end: 'start', w: 44, h: 44 } : { glyph: 'X', end: 'end', w: 44, h: 44 }]
     if (chat) expect(want).toMatchObject([{ glyph: 'arrow', end: 'start' }])
     expect(got.map(({ glyph, end, w, h }) => ({ glyph, end, w, h }))).toEqual(want)
+    // A touch screen has no Escape key: no head shows one.
+    expect(await p.locator(s.host).filter({ visible: true }).first().getByText(/^esc$/i).filter({ visible: true }).count()).toBe(0)
     if (s.action) {
       // The sheet's own action sits just before its X.
       const action = (await p.locator(s.host).locator('.panel-head').getByRole('button', { name: s.action, exact: true }).filter({ visible: true }).first().boundingBox())!
