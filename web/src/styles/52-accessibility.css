@@ -181,3 +181,19 @@ html[data-still] {
 [data-at-once] *::after {
   transition: none !important;
 }
+
+/* A finger's 44pt round a control drawn smaller (a short tab's word, the 24pt + of a list head):
+   an empty child reaching out from its middle to 44 each way, so it looks the same. */
+.reach {
+  display: none;
+}
+@media (pointer: coarse) {
+  :is(.tab, .search-tab, .dm-new):has(> .reach) {
+    position: relative;
+  }
+  .reach {
+    display: block;
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}

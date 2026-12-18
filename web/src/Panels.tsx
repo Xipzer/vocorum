@@ -270,6 +270,7 @@ export function PanelTabs<T extends string>({ tabs, value, onChange, label, inst
       {tabs.map((t, i) => (
         <button key={t.id} type="button" role="tab" aria-selected={value === t.id} tabIndex={value === t.id ? 0 : -1} className={`tab${value === t.id ? ' on' : ''}`} onClick={() => onChange(t.id)} onKeyDown={(e) => key(e, i)}>
           {t.label}
+          <i className="reach" aria-hidden="true" />
         </button>
       ))}
       {!instant && <i className="panel-tab-beam" aria-hidden="true" />}
@@ -1464,6 +1465,9 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
   const filter = (key: keyof typeof include, label: string) => ({ label, check: desktop, toggle: !desktop, checked: include[key], run: () => setInclude(prev => ({ ...prev, [key]: !prev[key] })) })
   const state = useStore(d => d.state)
   const notifications = !desktop && tab === 'you'
+  // A phone's Inbox keeps one head on every tab: More at its end, with the pages it leads to; the
+  // mention filters in it where they filter (For you). Mentions' grouping is a mark beside it.
+  const headMore = !desktop
   const restrictServer = desktop && guildId && !include.servers
   const filtered = (notifications || (desktop && tab === 'mentions')) && (!include.everyone || !include.roles || !!restrictServer)
   // An explicit @user still counts when the same post also pings a role or everyone.
@@ -1520,21 +1524,21 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: 
       anchor=".inbox-button"
       extra={
         messageTab ? <>
-          {tab === 'mentions' && <button className="button inbox-read-all" aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}
+          {tab === 'mentions' && <button className={desktop ? 'button inbox-read-all' : 'icon-button'} aria-label={compact ? 'Show mention cards' : 'Group mentions'} title={compact ? 'Show mention cards' : 'Group mentions'} onClick={() => setCompact(v => !v)}><Icon name={compact ? 'inbox' : 'feed'} size={18} /></button>}
           {desktop && tab === 'mentions' && <button className="button inbox-read-all" aria-label="Filter mentions" title="Filter mentions" aria-pressed={filtered} aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}><Icon name="filter" size={18} /></button>}
           {(desktop || hasUnread) && <button key={JSON.stringify(readAlerts)} className="button inbox-read-all cm-read-all" aria-label="Mark all read" title="Mark all read" disabled={!hasUnread || marking || (tab === 'you' && alerts.loading) || readAlerts.some(id => !alerts.digests.has(id))} onClick={markAll}>
           {desktop ? <Icon name={tab === 'unreads' ? 'doubleTick' : 'check'} size={20} /> : 'Mark all read'}
         </button>}
-        {notifications && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
+        {headMore && <button ref={moreButton} className="icon-button" aria-label="More" aria-haspopup="menu" aria-expanded={!!filters} onClick={e => setFilters(below(e.currentTarget))}>
           <Icon name="more" size={20} />
         </button>}
         </> : undefined
       }
     >
-      {filters && <Sheet spec={notifications ? { title: 'Notifications', at: filters, groups: [[
-        { ...filter('roles', 'Show Role Mentions'), icon: 'at' },
-        { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell', sub: '@here and @everyone' },
-      ], [
+      {filters && <Sheet spec={headMore ? { title: 'Notifications', at: filters, groups: [...(notifications ? [[
+        { ...filter('roles', 'Show Role Mentions'), icon: 'at' as const },
+        { ...filter('everyone', 'Show Indirect Mentions'), icon: 'bell' as const, sub: '@here and @everyone' },
+      ]] : []), [
         { label: 'Bookmarks', icon: 'bookmark', run: () => enter('bookmarks') },
         { label: 'Reminders', icon: 'clock', run: () => enter('reminders') },
         { label: 'Scheduled Messages', icon: 'clock', run: () => enter('scheduled'), disabled: store.data.reminders === null },

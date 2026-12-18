@@ -394,6 +394,8 @@ mark {
 .channel-panel > .panel-head { border-bottom-color: transparent; }
 .channel-panel > .panel-head > .panel-title { flex: 1; }
 .channel-page-acts { display: flex; align-items: center; gap: 4px; }
+/* The Workspace's dot carried on to More: at the glyph's upper right, as after the title. */
+.channel-page-acts .icon-button.with-dot::after { top: calc(50% - 10px); right: calc(50% - 14px); box-shadow: none; }
 .channel-page-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; flex: none; }
 .channel-page-mark { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r-float); background: var(--bg-3); color: var(--text-muted); }
 .channel-page-names { min-width: 0; }

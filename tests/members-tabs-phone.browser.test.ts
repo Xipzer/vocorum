@@ -34,7 +34,7 @@ const read = async (p: Page, threadId: string) => {
     const line = box('.channel-page-tabs').bottom - 1
     const on = document.querySelector<HTMLElement>('.channel-page-tabs .tab.on')!
     const label = document.createRange()
-    label.selectNodeContents(on)
+    label.selectNodeContents([...on.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!)
     const style = getComputedStyle(on)
     return {
       font: `${style.fontWeight} ${style.fontSize}`,

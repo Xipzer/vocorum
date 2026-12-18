@@ -652,6 +652,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
           <button key={t} role="tab" aria-selected={tab === t} aria-label={desktop && t === 'messages' && messagesCount !== null ? `Messages (${messagesCount})` : undefined} className={`search-tab${tab === t ? ' on' : ''}`} onClick={() => setTab(t)}>
             {LABEL[t]}
             {!desktop && t === 'messages' && messagesCount !== null && <span className="search-tab-count num">{` (${messagesCount})`}</span>}
+            <i className="reach" aria-hidden="true" />
           </button>
         ))}
       </div>
@@ -794,6 +795,7 @@ export function SearchPanel({ onClose, onJump, onOpen, initial = '', scope = {} 
                 {(['newest', 'oldest'] as const).map((o) => (
                   <button key={o} className={`tab${order === o ? ' on' : ''}`} onClick={() => setSort(o)}>
                     {o === 'newest' ? 'Newest' : 'Oldest'}
+                    <i className="reach" aria-hidden="true" />
                   </button>
                 ))}
               </span>

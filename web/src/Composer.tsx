@@ -48,6 +48,7 @@ import { CommandCard, inviteCommand, isVocorum, vocorumCommandsFor, type Vocorum
 import { CommandPicker, noteUsed, pickerRows, revealChoice, useSlashCommand, withSubcommands, type Listed } from './SlashCommand.tsx'
 import { heldSpans, SecretGuard, type SecretSpan } from './SecretGuard.tsx'
 import { haptic } from './haptics.ts'
+import { useFittedLine } from './fit-line.ts'
 import { handling, listen, mark } from './perf.ts'
 
 type Upload = DraftFile
@@ -1532,6 +1533,7 @@ export function Composer({
     pickWay(channelId, next)
   }
   const modeWords = modeNow === 'queue' ? 'Queue a message to' : modeNow === 'fork' ? 'Ask in a fork of' : null
+  const fittedPlaceholder = useFittedLine(modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder, textarea, phone)
 
   // The + menu: attach, schedule and record from one place, like Discord's.
   const attach = useRef<HTMLButtonElement>(null)
@@ -2213,7 +2215,7 @@ export function Composer({
                 }}
                 rows={1}
                 value={preedit ?? text}
-                placeholder={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
+                placeholder={fittedPlaceholder}
                 aria-label={modeWords ? placeholder.replace(/^Message/, modeWords) : placeholder}
                 onChange={(e) => {
                   if (composition.current) return setPreedit(e.target.value)

@@ -160,7 +160,7 @@ async function phone(viewport: { width: number; height: number }, app: boolean, 
 async function open(context: BrowserContext, id: string, name: string) {
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
+  await page.getByRole('textbox', { name: new RegExp(`^Message "?${name}`) }).waitFor()
   return page
 }
 // Where an element shows: what of it is on the screen. The photo drawer is always its full height
@@ -819,7 +819,7 @@ for (const boundary of ['send', 'switch', 'cancel'] as const) test.skipIf(!ready
       await expect.poll(() => box.inputValue()).toBe('')
     } else if (boundary === 'switch') {
       await p.evaluate(id => { location.hash = `#/c/${id}` }, other)
-      await p.getByPlaceholder(/^Message "?Other import/).waitFor()
+      await p.getByRole('textbox', { name: /^Message "?Other import/ }).waitFor()
     } else {
       await p.locator('.chat-header').tap({ position: { x: 260, y: 20 } })
       await sheet(p).waitFor({ state: 'detached' })
@@ -858,11 +858,11 @@ for (const back of ['away', 'returned', 'edited'] as const) test.skipIf(!ready)(
     await box.press('Alt+Enter')
     await expect.poll(() => shellState(p, s => s.uploads.length)).toBe(1)
     await p.evaluate(id => { location.hash = `#/c/${id}` }, other)
-    await p.getByPlaceholder(/^Message "?Other batch/).waitFor()
+    await p.getByRole('textbox', { name: /^Message "?Other batch/ }).waitFor()
     await box.fill('Other caption')
     const goBack = async () => {
       await p.evaluate(id => { location.hash = `#/c/${id}` }, id)
-      await p.getByPlaceholder(/^Message "?Original batch/).waitFor()
+      await p.getByRole('textbox', { name: /^Message "?Original batch/ }).waitFor()
     }
     if (back !== 'away') {
       await goBack()
@@ -1235,7 +1235,7 @@ test.skipIf(!ready)('the iPhone app: a photo the hub turns away says why, one re
     page = await context.newPage(); page.setDefaultTimeout(10_000)
     await context.addInitScript(() => { window.__shell.gone.push('P007-L0-001') })
     await visit(page, `${owner.origin}/#/c/${id}`)
-    await page.getByPlaceholder(/^Message "?Later/).waitFor()
+    await page.getByRole('textbox', { name: /^Message "?Later/ }).waitFor()
     await expect.poll(() => page.locator('.footer > .upload-row > .upload-thumb').count()).toBe(1)
     expect(await page.locator('.upload-thumb').evaluateAll((all) => all.map((el) => [el.getAttribute('aria-label'), new URL(el.querySelector('img')!.src).pathname]))).toEqual([['IMG_4150.jpg', '/app/photos/thumb/P000-L0-001']])
     await page.getByText('IMG_4143.jpg could not be restored to your draft.').waitFor()
@@ -1514,7 +1514,7 @@ test.skipIf(!ready)('the iPhone app: Photos opens iOS\'s own picker; 173 picked 
     if (shots) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, 'pick-173.png') }) }
     // A relaunch: the pick-only ones are gone quietly; the library ones come back.
     await page.reload()
-    await page.getByPlaceholder(/^Message "?Pick/).waitFor()
+    await page.getByRole('textbox', { name: /^Message "?Pick/ }).waitFor()
     const kept = chosen.filter((c) => !c.id.startsWith('pick-')).length
     await expect.poll(() => thumbs.count(), { timeout: 10_000 }).toBe(kept)
     expect(await page.getByText('could not be restored', { exact: false }).count()).toBe(0)

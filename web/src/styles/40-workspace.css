@@ -176,7 +176,7 @@
   position: relative;
 }
 /* The Workspace's dot follows it when it leaves the toolbar: onto More in a narrow header, and
-   after the title on a phone, whose sheet lists it. */
+   after the title on a phone, whose page carries it on to its own More, where the Workspace is listed. */
 .icon-button.folded-dot {
   position: relative;
 }

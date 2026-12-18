@@ -61,7 +61,7 @@ async function open(viewport: { width: number; height: number }, id: string, nam
     Object.assign(window, { settle: () => { const pending = [...timers.values()]; timers.clear(); pending.forEach(run => run()); return pending.length } })
   }, theme)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
+  await page.getByRole('textbox', { name: new RegExp(`^Message "?${name}`) }).waitFor()
   return page
 }
 const pick = (page: Page, files: Array<{ name: string; mimeType: string; buffer: Buffer }>) => page.locator('.composer > input[type=file]').setInputFiles(files)
@@ -443,7 +443,7 @@ test.skipIf(!ready)('a wide touch screen (an iPad) is as Discord\'s there: a fai
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   try {
     await visit(page, `${owner.origin}/#/c/${id}`)
-    await page.getByPlaceholder(/^Message "?Slate/).waitFor()
+    await page.getByRole('textbox', { name: /^Message "?Slate/ }).waitFor()
     await page.route('**/client/uploads', (route) => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ error: 'This file is over the hub\'s size limit.' }) }))
     await pick(page, [png('lost.png')])
     const failed = page.locator('.upload-row > .upload-thumb.failed')

@@ -56,7 +56,7 @@ async function open(viewport: { width: number; height: number }, name: string, t
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(new RegExp(`^Message "?${name}`)).waitFor()
+  await page.getByRole('textbox', { name: new RegExp(`^Message "?${name}`) }).waitFor()
   await page.locator('.composer > input[type=file]').setInputFiles({ name: 'halves.png', mimeType: 'image/png', buffer: halves() })
   return { page, id }
 }

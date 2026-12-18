@@ -39,7 +39,7 @@ async function open(name: string) {
   const k = owner.cookie!.indexOf('='); await context.addCookies([{ name: owner.cookie!.slice(0, k), value: owner.cookie!.slice(k + 1), url: owner.origin.replace('http:', 'https:') + '/', secure: true, httpOnly: true }])
   const page = await context.newPage(); page.setDefaultTimeout(10_000)
   await visit(page, `${owner.origin}/#/c/${id}`)
-  await page.getByPlaceholder(`Message "${name}"`).waitFor()
+  await page.getByRole('textbox', { name: `Message "${name}"` }).waitFor()
   return page
 }
 // One finger dragged from `from` to `to` as touch events, paced like a slow swipe.
@@ -116,7 +116,7 @@ test.skipIf(!ready)('Back puts the sheet away and stays in the chat; closed any 
     await sheet(page).waitFor({ state: 'detached' })
     await still(page, 'attach-back-after')
     expect(page.url()).toBe(here)
-    await page.getByPlaceholder('Message "Back"').waitFor()
+    await page.getByRole('textbox', { name: 'Message "Back"' }).waitFor()
     // Opened and put away by Escape, by a touch on the chat and by the X: no step is left behind.
     for (const away of [() => page.keyboard.press('Escape'), () => page.locator('.message', { hasText: 'Line 5 of the thread' }).tap(), () => plus(page).tap()]) {
       await page.locator('.composer textarea').blur()

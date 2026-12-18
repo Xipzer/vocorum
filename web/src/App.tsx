@@ -2580,6 +2580,7 @@ function DmList({ state, current, onOpen, searchState }: { state: HubState; curr
             Direct messages
             <button className="icon-button dm-new" onClick={(e) => start(below(e.currentTarget, 'end'))} aria-label="New message" title="New message">
               <Icon name="plus" size={16} />
+              <i className="reach" aria-hidden="true" />
             </button>
           </div>
           {dms.map(({ c, user, name }) => {

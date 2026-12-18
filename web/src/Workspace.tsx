@@ -18,6 +18,8 @@ import { displayName, plain } from './text.ts'
 import { reasoningShown, showReasoning, useThoughts } from './reasoning.ts'
 import { Switch } from './SettingsKit.tsx'
 import { isPhone } from './viewport.ts'
+import { useAsked } from './board-asks.ts'
+import { useUnseenAsk } from './workspace-items.ts'
 
 export type Jump = (channelId: string, messageId: string) => void
 
@@ -566,4 +568,14 @@ function Look({ output, v, ctx, onV, onBack, onClose, onJump }: { output: Output
 
 export function workspaceWaiting(list: Message[] | undefined, me: string | undefined) {
   return (list ?? []).some((m) => m.author.bot && (hasOpen(m.components) || (me && m.content.includes(`<@${me}>`) && !FOOTER.test(m.content))))
+}
+
+/** The Workspace's dot, wherever the way to it is drawn (its button, the phone's title, the channel
+ *  page's More): something there waits on him, or the agent asked to show its board, on this page
+ *  just now or by a card in the chat whose version he has not opened since. */
+export function useWorkspaceWaiting(thread: string, list: Message[] | undefined, me: string | undefined) {
+  const askedNow = useAsked(thread)
+  const askedBefore = useUnseenAsk(thread, list)
+  const asked = askedNow || askedBefore
+  return { asked, waiting: workspaceWaiting(list, me) || asked }
 }

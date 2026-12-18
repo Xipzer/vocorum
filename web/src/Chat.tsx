@@ -29,9 +29,7 @@ import { Markdown, StepTitle, toolKind, type MarkdownContext } from './markdown.
 import { isVoiceNote, recordingOf, recoverLevels } from './recording.ts'
 import { isModelReceipt, ModelChangeContext, modelReceipt, switchedLine, type ModelChange } from './ModelBadge.tsx'
 import { agentName, authorName, byId, dmName, dmUser, isDm, KEEP_AT_BOTTOM, machineOf, mentionsUser, rolesHere, snowflakeGt, store, THREAD_TYPES, ScopeChannel, useAccessScope, useConfirmed, useLast, useLastWriter, useStore, useTyping, usePresences, userById, type Gap, mentionTotal } from './store.ts'
-import { workspaceWaiting } from './Workspace.tsx'
-import { useAsked } from './board-asks.ts'
-import { useUnseenAsk } from './workspace-items.ts'
+import { useWorkspaceWaiting } from './Workspace.tsx'
 import { ChannelStart } from './ChannelStart.tsx'
 import { ChannelTopic } from './ChannelTopic.tsx'
 import { usePinNews, usePins } from './pin-news.ts'
@@ -2111,12 +2109,7 @@ export function Chat({
   const keptEntry = useMemo(() => { const list = keptPage(channel.id); return list?.length ? { list, hasMore: true, loading: true, kept: true as const } : undefined }, [channel.id])
   const entry = useStore((d) => d.messages[channel.id]) ?? keptEntry
   useReadJobs(channel.id)
-  // The Workspace button's dot: something there waits on him, or the agent asked to show its board.
-  // Asked on this page just now, or by a card in the chat whose version he has not opened since.
-  const askedNow = useAsked(channel.id)
-  const askedBefore = useUnseenAsk(channel.id, entry?.list)
-  const asked = askedNow || askedBefore
-  const waiting = workspaceWaiting(entry?.list, state.me.id) || asked
+  const { asked, waiting } = useWorkspaceWaiting(channel.id, entry?.list, state.me.id)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   // Shift-clicking Reply starts the reply without pinging the author, as on Discord.
   const [replyPing, setReplyPing] = useState(true)
@@ -2958,7 +2951,7 @@ export function Chat({
                 // rest of its options are under More there. Beside its channel (split), its menu.
                 if (!split && !dm && sessionActions.channelPage) return sessionActions.channelPage(channel.id)
                 threadSheet(below(e.currentTarget, 'start'))
-              }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
+              }} aria-label={dm && dmWith && !channel.machine ? `${title}: profile` : `${title}: options`} aria-description={waiting && onWorkspace && !dm ? 'Workspace needs you' : undefined} title={isThread && wasTitle(channel) ? `was: ${wasTitle(channel)}` : undefined}>
                 {dm ? (
                   <span className="title-avatar">
                     <DmAvatar channel={channel} size="inline" />
