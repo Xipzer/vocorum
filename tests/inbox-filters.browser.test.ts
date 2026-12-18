@@ -1,7 +1,8 @@
 // Inbox Mentions filters say what they hide: a server chosen in the grouped view that is no longer
 // offered stops limiting the list, and a filter that hides every mention says so.
 import { expect, test } from 'vitest'
-import { ready, startFold } from './fold-kit.ts'
+import { engine, ready, startFold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 import { rewriteState } from './helpers.ts'
 
 test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped list', async () => {
@@ -9,6 +10,8 @@ test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped li
   try {
     await f.demo.website.send(`<@${f.owner}> Tray count ready`)
     const p = await f.page('desktop', { mentionsDensity: 'all' })
+    // WebKit's socket to the test hub goes through the paired route, so hub events reach the page.
+    if (engine === 'webkit') await pairedEvents(f, p)
     let gone = false
     await rewriteState(p, s => gone ? { ...s, private_channels: undefined } : { ...s, private_channels: s.private_channels ?? [] })
     await f.go(p, `#/c/${f.demo.kimaki.id}`)

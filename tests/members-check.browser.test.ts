@@ -1,12 +1,15 @@
 // A permission refresh holds the member list back while it is checked, but the Members panel and a
 // profile open from it stay, and Escape still takes focus back to the row.
 import { expect, test } from 'vitest'
-import { ready, startFold } from './fold-kit.ts'
+import { engine, ready, startFold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 test.skipIf(!ready)('a permission refresh while a profile is open keeps it and its way back', async () => {
   const f = await startFold()
   try {
     const p = await f.page('desktop')
+    // WebKit's socket to the test hub goes through the paired route, so hub events reach the page.
+    if (engine === 'webkit') await pairedEvents(f, p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Members' }).first().click()
     const row = p.locator('.panel-body button.member', { hasText: 'owner' })

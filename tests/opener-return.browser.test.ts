@@ -1,12 +1,15 @@
 // Focus goes back to what opened a layer, also when the list behind drew that control again as a
 // new node while the layer was open (a member given a hoisted role moves to its group).
 import { expect, test } from 'vitest'
-import { ready, startFold } from './fold-kit.ts'
+import { engine, ready, startFold } from './fold-kit.ts'
+import { pairedEvents } from './paired-events.ts'
 
 test.skipIf(!ready)('a profile opened from a member row that moved returns focus to that row', async () => {
   const f = await startFold()
   try {
     const p = await f.page('desktop')
+    // WebKit's socket to the test hub goes through the paired route, so hub events reach the page.
+    if (engine === 'webkit') await pairedEvents(f, p)
     await f.go(p, `#/c/${f.demo.kimaki.id}`)
     await p.getByRole('button', { name: 'Members' }).first().click()
     // His own row: a machine stays under Online, a person moves to a hoisted role's group.
