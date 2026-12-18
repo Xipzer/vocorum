@@ -24,7 +24,7 @@
 import { ApiError, api, type Attachment, type Message } from './api.ts'
 import { deliveryFields, deliveryOf, type Delivery } from './busy-contract.ts'
 import { writeDraft, readDraft, type DraftFile } from './draft.ts'
-import { fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
+import { FileGuardRefused, fileRevision, loadFiles, saveFiles } from './voiceDraft.ts'
 import { photoLibrary } from './photos.ts'
 import { bits, P } from './perms.ts'
 import { heldSpans } from './SecretGuard.tsx'
@@ -336,8 +336,14 @@ const sameCommand = (a: CommandForm, b: CommandForm) => a.id === b.id && a.name 
 // The editable form can change without changing which saved attempt it owns.
 // Keep the exact storage snapshot, including picked values and upload IDs.
 // No stage for text-only forms; null records an upload with no staged source.
-export type CommandRevision = { key: string; raw: string; generation: number; owner: string; stage?: string | null }
+// `unreadable`: its staged files could not be read here (the file store failed, as when a newer
+// build in another tab upgraded it). It is still listed, so the warning stays, but never reviewed.
+export type CommandRevision = { key: string; raw: string; generation: number; owner: string; stage?: string | null; unreadable?: true }
 export type RecoveredCommand = CommandForm & { saved: CommandRevision }
+/** Review or Run of a saved command whose files cannot be read on this device now. */
+export class CommandUnreadable extends Error {
+  constructor() { super('Could not read this saved command\'s files on this device. Close other Vocorum tabs, reload and try again.') }
+}
 export function commandDrafts(channel: string) {
   const generation = inputGeneration()
   const owner = sender() ?? ''
@@ -346,11 +352,17 @@ export function commandDrafts(channel: string) {
   const legacy = installedSender() && `outbox:command:${installedSender()}:${channel}:`
   const owns = (key: string) => [prefix, legacy].some(p => p && key.startsWith(p) && /^\d+$/.test(key.slice(p.length)))
   const stale = () => new Error('This command was completed, dismissed or replaced in another window. Your text is still here.')
+  // The person's own change (Escape, another command, a chat switch, the command gone from the list)
+  // stopped it before it was sent. Said as that, never as another window.
+  const cancelled = () => new Error('Not sent. The command was cancelled or is no longer available here.')
   const matches = (saved: CommandRevision) => active() && saved.generation === generation && saved.owner === owner &&
     owns(saved.key) && localStorage.getItem(saved.key) === saved.raw
   const check = async (saved: CommandRevision) => {
     if (!matches(saved)) throw stale()
-    if (saved.stage !== undefined && (await fileRevision(saved.key) !== saved.stage || !matches(saved))) throw stale()
+    if (saved.unreadable) throw new CommandUnreadable()
+    if (saved.stage === undefined) return
+    const stage = await fileRevision(saved.key).catch(() => { throw new CommandUnreadable() })
+    if (stage !== saved.stage || !matches(saved)) throw stale()
   }
   const read = async () => {
     const forms: RecoveredCommand[] = []
@@ -368,33 +380,45 @@ export function commandDrafts(channel: string) {
         if (Object.values(form.files).some(f => typeof f?.name !== 'string' || f.uploading !== false || typeof f.id !== 'string')) continue
         const present = () => active() && localStorage.getItem(key) === raw
         const staged = Object.keys(form.files).length > 0
-        const stage = staged ? await fileRevision(key, form.stage ? undefined : present).catch(() => undefined) : undefined
-        if ((staged && stage === undefined) || (form.stage !== undefined && stage !== form.stage) || !present()) continue
-        forms.push({ ...form, saved: { key, raw, generation, owner, stage } })
+        let unreadable = false
+        const stage = staged ? await fileRevision(key, form.stage ? undefined : present).catch(() => { unreadable = true; return undefined }) : undefined
+        // A command that may have run keeps its warning even when its files cannot be read now.
+        if (!present() || (!unreadable && form.stage !== undefined && stage !== form.stage)) continue
+        forms.push({ ...form, saved: { key, raw, generation, owner, stage, ...(unreadable ? { unreadable: true as const } : {}) } })
       }
     } catch { /* Storage blocked: save below must fail before sending. */ }
     return active() ? forms : []
   }
-  // The guarded callback runs only after the staged revision matches, inside
-  // the transaction which releases its bytes. Publish the successor first.
-  const forget = async (saved: CommandRevision, replace?: () => void) => {
+  // Release a record and its staged bytes in one guarded transaction. `replace`
+  // runs inside it, after the staged revision matches: the successor is published
+  // there, or nothing changes. Guards return false; they never throw.
+  const forget = async (saved: CommandRevision, replace?: () => boolean, refusal = stale) => {
     const remove = () => {
-      if (!matches(saved)) return false
-      replace?.()
+      if (!matches(saved) || (replace && !replace())) return false
       localStorage.removeItem(saved.key)
       return true
     }
-    if (saved.stage !== undefined) await saveFiles(saved.key, [], { expected: saved.stage, current: remove })
-    else if (!remove()) throw stale()
+    // Files that cannot be read here can only be left where they are; the record still goes.
+    if (saved.stage === undefined || saved.unreadable) {
+      if (!remove()) throw refusal()
+      return
+    }
+    await saveFiles(saved.key, [], { expected: saved.stage, current: remove }).catch(error => {
+      throw error instanceof FileGuardRefused ? refusal() : error
+    })
   }
-  const save = async (key: string, form: CommandForm, previous: CommandRevision | undefined, live: () => boolean) => {
+  // Stage the attempt's own bytes, unpublished. Nothing of the reviewed record changes until
+  // `commit`, the last step before the command goes: a stop before that leaves it as it was.
+  const prepare = async (key: string, form: CommandForm, previous: CommandRevision | undefined, live: () => boolean) => {
+    const refusal = () => live() ? stale() : cancelled()
     const current = () => active() && live() && localStorage.getItem(key) === null && (!previous || matches(previous))
-    if (!current()) throw stale()
+    if (!current()) throw refusal()
     const original: CommandForm | undefined = previous && JSON.parse(previous.raw)
     if (original && (original.id !== form.id || original.name !== form.name)) throw stale()
+    if (previous) await check(previous)
     const originals = previous?.stage ? await loadFiles(previous.key) : undefined
     if (previous) await check(previous)
-    if (!current()) throw stale()
+    if (!current()) throw refusal()
     const sources = Object.entries(form.files).flatMap(([option, file]) => {
       const old = original?.files[option]
       const blob = file.blob ?? (old && old.id === file.id && old.name === file.name ? originals?.find(f => f.key === option && f.name === file.name)?.blob : undefined)
@@ -405,24 +429,36 @@ export function commandDrafts(channel: string) {
     const attempt = original?.attempt && sameCommand(original, form) ? original.attempt : crypto.randomUUID()
     const { ref: _ref, ...kept } = form
     const raw = JSON.stringify({ ...kept, attempt, ...(original?.attempt === attempt && original.ref && { ref: original.ref }), ...(stage && { stage }) }, (k, v) => k === 'blob' && v instanceof Blob ? undefined : v)
-    if (stage) await saveFiles(key, sources, { expected: null, revision: stage, current })
-    const publish = () => {
-      if (!current()) throw stale()
-      localStorage.setItem(key, raw)
-    }
-    try {
-      if (previous) await forget(previous, publish)
-      else publish()
-    } catch (error) {
-      if (stage) await saveFiles(key, [], { expected: stage, current: () => localStorage.getItem(key) === null }).catch(() => {})
-      throw error
-    }
-    const saved = { key, raw, generation, owner, stage }
+    if (stage) await saveFiles(key, sources, { expected: null, revision: stage, current }).catch(error => {
+      throw error instanceof FileGuardRefused ? refusal() : error
+    })
+    const saved: CommandRevision = { key, raw, generation, owner, stage }
+    let published = false
+    // Before commit: the reviewed record and this attempt's staged bytes are both intact.
     const verify = async () => {
-      await check(saved)
-      if (!live()) throw stale()
+      if (published) await check(saved)
+      else {
+        if (previous) await check(previous)
+        if (stage && await fileRevision(key).catch(() => { throw new CommandUnreadable() }) !== stage) throw stale()
+      }
+      if (!live()) throw cancelled()
     }
-    return { saved, sources, verify, attempt }
+    const commit = async () => {
+      await verify()
+      const publish = () => {
+        if (!current()) return false
+        localStorage.setItem(key, raw)
+        return true
+      }
+      if (previous) await forget(previous, publish, refusal)
+      else if (!publish()) throw refusal()
+      published = true
+    }
+    // Stopped before commit: only the unpublished staging goes.
+    const abandon = async () => {
+      if (!published && stage) await saveFiles(key, [], { expected: stage, current: () => localStorage.getItem(key) === null }).catch(() => {})
+    }
+    return { saved, sources, verify, attempt, commit, abandon, published: () => published }
   }
   // An answer belongs to its attempt, whoever holds the input when it comes:
   // the owner's key and exact snapshot are proof enough to settle it.
@@ -445,12 +481,21 @@ export function commandDrafts(channel: string) {
   }
   // A second window can open Review while the first is still waiting for
   // its receipt. Lock the new key before publishing it and through the reply.
-  const send = async <T extends { acknowledged: boolean; interactionId?: string }>(form: CommandForm, previous: CommandRevision | undefined, dispatch: (saved: Awaited<ReturnType<typeof save>>) => Promise<T>, live = () => true) => {
+  // `ready` does what may still be stopped (fresh uploads); `dispatch` only sends.
+  type Attempt = Awaited<ReturnType<typeof prepare>>
+  const send = async <T extends { acknowledged: boolean; interactionId?: string }>(form: CommandForm, previous: CommandRevision | undefined,
+    ready: (attempt: Attempt) => Promise<void>, dispatch: (attempt: Attempt) => Promise<T>, live = () => true) => {
     const key = prefix + nonceNow()
     if (previous?.key === key) throw stale()
     const run = () => exclusive(key, async () => {
-      const attempt = await save(key, form, previous, live)
-      await attempt.verify()
+      const attempt = await prepare(key, form, previous, live)
+      try {
+        await ready(attempt)
+        await attempt.commit()
+      } catch (error) {
+        await attempt.abandon()
+        throw error
+      }
       const result = await dispatch(attempt)
       // Settled even after a handoff: a kept acknowledged attempt would later invite a second run.
       // An unacknowledged one keeps the hub's reference for after a restart.

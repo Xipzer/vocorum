@@ -22,8 +22,9 @@ beforeAll(async () => {
       b.onResolve({ filter: /\/voiceDraft\.ts$/ }, args => args.importer.endsWith('/outbox.ts') ? { path: 'staging', namespace: 'delay' } : undefined)
       b.onLoad({ filter: /.*/, namespace: 'delay' }, () => ({ resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
         export * from './voiceDraft.ts'
-        import { loadFiles as read } from './voiceDraft.ts'
+        import { loadFiles as read, saveFiles as write } from './voiceDraft.ts'
         export async function loadFiles(...args) { const files = await read(...args); await window.pause?.('read'); return files }
+        export async function saveFiles(key, files, guard) { const r = await write(key, files, guard); if (files.length) await window.pause?.('stage'); return r }
       ` }))
     } }],
     stdin: { loader: 'jsx', resolveDir: path.resolve(import.meta.dirname, '../web/src'), contents: `
@@ -62,6 +63,17 @@ beforeAll(async () => {
       }
       window.scene = {
         errors,
+        // Every key with staged command files, read straight from the store.
+        staged() {
+          return new Promise((done, fail) => {
+            const r = indexedDB.open('vocorum-voice-drafts')
+            r.onsuccess = () => { const q = r.result.transaction('files').objectStore('files').getAllKeys(); q.onsuccess = () => { r.result.close(); done(q.result.filter(k => String(k).startsWith('outbox:command:'))) } }
+            r.onerror = () => fail(r.error)
+          })
+        },
+        // A newer build in another tab: the file store now refuses this one.
+        bump() { return new Promise((ok, no) => { const r = indexedDB.open('vocorum-voice-drafts', 99); r.onsuccess = () => { r.result.close(); ok() }; r.onerror = () => no(r.error) }) },
+        rows() { return [...document.querySelectorAll('.send-waiting button')].map(b => b.textContent) },
         init(old) { key = 'outbox:command:' + (old ? '' : '20.') + '12:31:71:505' },
         async render(textOnly) {
           if (textOnly) {
@@ -71,6 +83,7 @@ beforeAll(async () => {
           root = createRoot(document.getElementById('root')); root.render(<Editor />)
         },
         unmount() { root.unmount() },
+        mount() { root = createRoot(document.getElementById('root')); root.render(<Editor />) },
         pick() { pick() },
         start(phase) { hold = phase; finish = run() },
         held() { return !!release },
@@ -90,7 +103,7 @@ beforeAll(async () => {
         async run() { if (run) await run() },
         async read(locked = false) {
           if (!locked) await navigator.locks.request(key, () => {})
-          const files = await loadFiles(key)
+          const files = await loadFiles(key).catch(() => null)
           return { commands, uploads, form: localStorage.getItem(key), bytes: await files?.[0]?.blob?.text() ?? null, text: document.querySelector('textarea')?.value ?? '', errors, receipts, keys: Object.keys(localStorage).filter(k => k.startsWith('outbox:command:')) }
         },
       }
@@ -270,3 +283,62 @@ for (const action of ['run', 'dismiss']) for (const changed of [false, true]) {
     } finally { await context.close() }
   })
 }
+
+// A stop before the command goes leaves the reviewed record as it was: its
+// words, its bytes, and no published or staged successor.
+for (const stop of ['Escape', 'command gone'] as const) test.skipIf(!executablePath)(`edited review stopped during its upload keeps the reviewed record: ${stop}`, async () => {
+  const { a, b, context, review, pause } = await windows()
+  try {
+    const before = await b.evaluate<State>('scene.read()')
+    await review()
+    await a.locator('textarea').fill('/sample file: sample.txt words: edited')
+    await pause('upload')
+    if (stop === 'Escape') await a.locator('textarea').press('Escape')
+    else await a.evaluate("scene.catalogue(false)")
+    await a.evaluate('scene.resume()')
+    const after = await a.evaluate<State>('scene.read()')
+    expect(after.commands).toEqual([])
+    expect(after.keys).toEqual(before.keys)
+    expect(after.form).toBe(before.form)
+    expect(after.bytes).toBe('first')
+    expect(await a.evaluate('scene.staged()')).toEqual(before.keys)
+    // Escape ends the turn (said through onError); a vanished command stays in its form's alert.
+    const said = [...after.errors, ...await a.locator('[role=alert]').allTextContents()]
+    expect(said).toContain('Not sent. The command was cancelled or is no longer available here.')
+    expect(said.join(' ')).not.toContain('another window')
+  } finally { await context.close() }
+})
+
+test.skipIf(!executablePath)('a replacement while the run is held after staging is said as another window', async () => {
+  const { a, b, context, review, pause } = await windows()
+  try {
+    await review()
+    await pause('stage')
+    await b.evaluate("scene.replace('words')")
+    // The paused run holds the record's lock; read it without waiting.
+    const before = await b.evaluate<State>('scene.read(true)')
+    await a.evaluate('scene.resume()')
+    const after = await a.evaluate<State>('scene.read()')
+    expect(after.commands).toEqual([])
+    expect(after.form).toBe(before.form)
+    expect(await a.evaluate('scene.staged()')).toEqual(before.keys)
+    const said = await a.locator('[role=alert]').allTextContents()
+    expect(said.join(' ')).toContain('in another window')
+    expect(said.join(' ')).not.toContain('Could not save attachment bytes')
+  } finally { await context.close() }
+})
+
+for (const step of ['list', 'Review'] as const) test.skipIf(!executablePath)(`an unreadable file store keeps the warning: ${step}`, async () => {
+  const { a, b, context } = await windows()
+  try {
+    await b.evaluate('scene.bump()')
+    if (step === 'list') {
+      await a.evaluate('scene.unmount()')
+      await a.evaluate('scene.mount()')
+    } else await a.getByRole('button', { name: 'Review /sample' }).click()
+    await a.waitForTimeout(300)
+    expect(await a.evaluate('scene.rows()')).toEqual(['Review /sample', 'Dismiss'])
+    if (step === 'Review') expect((await a.evaluate<State>('scene.read(true)')).errors.at(-1)).toContain('Could not read this saved command')
+    expect((await a.evaluate<State>('scene.read(true)')).commands).toEqual([])
+  } finally { await context.close() }
+})

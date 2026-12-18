@@ -329,6 +329,10 @@ export async function fileRevision(key: string, adopt?: () => boolean) {
 // Check the manifest and its owner's permission in the same transaction as
 // replacing or releasing the bytes, including on the WebKit fallback path.
 type FileGuard = { expected: string | null; revision?: string; current: () => boolean }
+/** A guarded write found the files, or its caller's permission, changed: nothing was written. */
+export class FileGuardRefused extends Error {
+  constructor() { super('The saved files changed.') }
+}
 export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuard) {
   const session = generation, db = await database()
   const present = files.length > 0
@@ -337,8 +341,13 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
   const write = (encoded?: Map<Blob, ArrayBuffer>) => new Promise<boolean>((resolve, reject) => {
     const tx = db.transaction(['files', 'bytes'], 'readwrite'), store = tx.objectStore('files'), bytes = tx.objectStore('bytes')
     const before = store.get(key)
+    let refused = false
     before.onsuccess = () => {
-      if (guard && (generation !== session || (before.result ? before.result.revision : null) !== guard.expected || !guard.current())) {
+      // The caller's check runs inside this transaction. It must not throw
+      // here: an exception in a request handler is reported as uncaught.
+      const allowed = () => { try { return guard!.current() } catch { return false } }
+      if (guard && (generation !== session || (before.result ? before.result.revision : null) !== guard.expected || !allowed())) {
+        refused = true
         tx.abort()
         return
       }
@@ -367,7 +376,7 @@ export async function saveFiles(key: string, files: KeptFile[], guard?: FileGuar
     }
     tx.oncomplete = () => resolve(Boolean(before.result?.files?.length) !== present)
     // tx.error can still be null in onerror. Wait for the atomic rollback.
-    tx.onabort = () => reject(tx.error ?? new Error('Could not save attachment bytes.'))
+    tx.onabort = () => reject(refused ? new FileGuardRefused() : tx.error ?? new Error('Could not save attachment bytes.'))
   })
   const changed = await write().catch(async (error: unknown) => {
     // Some WebKit stores reject Blob/File values but accept their bytes.

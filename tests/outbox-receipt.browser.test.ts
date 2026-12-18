@@ -100,7 +100,8 @@ for (const result of ['late', 'lost', 'edit'] as const) test(`gateway confirmati
   expect(waitingIn(channelId)).toEqual([])
 })
 
-for (const other of ['photo', 'delivery', 'reply'] as const) test(`nonce-less ${other} cannot acknowledge a different pending photo`, async () => {
+// 'no file': a different message of his, with no file, no caption and no nonce (astra/commit265 case 3).
+for (const other of ['photo', 'delivery', 'reply', 'no file'] as const) test(`nonce-less ${other} cannot acknowledge a different pending photo`, async () => {
   const reply = Promise.withResolvers<Message>()
   const post = vi.spyOn(api, 'send').mockReturnValue(reply.promise)
   const sent = await commit('queue')
@@ -108,7 +109,7 @@ for (const other of ['photo', 'delivery', 'reply'] as const) test(`nonce-less ${
   const nonce = waitingIn(channelId)[0]!.nonce
   let accepted: string | undefined
   void sent.answer.then(m => { accepted = m.id })
-  echo(message({ id: '82', delivery: other === 'delivery' ? 'fork' : 'queue', attachments: [photo(other === 'photo' ? '333' : '111')],
+  echo(message({ id: '82', delivery: other === 'delivery' ? 'fork' : 'queue', attachments: other === 'no file' ? [] : [photo(other === 'photo' ? '333' : '111')],
     ...(other === 'reply' && { message_reference: { message_id: '61', channel_id: channelId } }) }))
   reply.reject(new ApiError(0, 'Lost'))
   // Flush the lost answer without requesting another drain or firing the retry timer.

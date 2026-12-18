@@ -19,7 +19,7 @@ import { KEYBOARD_EVENT, softwareReturn } from './keyboard.ts'
 import { store, useStore } from './store.ts'
 import { catalogueKey, modelSuggestions, notePick } from './models.ts'
 import { writer } from './input-owner.ts'
-import { commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
+import { CommandUnreadable, commandDrafts, type CommandForm, type CommandRevision, type RecoveredCommand } from './outbox.ts'
 import { motion } from './text.ts'
 import { hasInvite, inviteOption, reservedInvite } from './invite-input.ts'
 import { isVocorum } from './vocorum-commands.tsx'
@@ -509,10 +509,10 @@ export function useSlashCommand({
     const live = () => currentScope.current === scope && (!previous || (mine === turn.current &&
       withSubcommands(store.commandsFor(channelId)).some(row => row.id === c.id && row.name === c.name)))
     try {
-      return await drafts.send(form, previous, async ({ saved, sources, verify, attempt }) => {
-        if (c === command && mine === turn.current) retry.current = saved
+      return await drafts.send(form, previous, async ({ sources, verify }) => {
         // An earlier upload may have expired or been consumed. Only an explicit
         // retry or revised run gets fresh IDs, and only for options still in it.
+        // An upload runs nothing: a stop here leaves the reviewed record as it was.
         for (const option of options.flatMap(o => 'options' in o ? o.options : [o])) {
           if (option.type !== 11 || (!previous && !files[option.name]?.consumed)) continue
           const source = sources.find(s => s.key === option.name)
@@ -521,6 +521,8 @@ export function useSlashCommand({
             await verify()
           }
         }
+      }, async ({ saved, attempt, sources }) => {
+        if (c === command && mine === turn.current) retry.current = saved
         const name = (c.base ?? c).name
         const valid = store.viewerGuard()
         const result = await api.command(channelId, name, options, attempt)
@@ -715,7 +717,9 @@ export function useSlashCommand({
       <button className="link-button" onClick={async () => {
         if (text && text !== form.text) return onError('Keep or clear your current draft before reviewing this command.')
         const before = revision.current, mine = turn.current
-        try { await commandDrafts(channelId).check(form.saved) } catch {
+        try { await commandDrafts(channelId).check(form.saved) } catch (e) {
+          // Unreadable files are not a change: the row and its warning stay.
+          if (e instanceof CommandUnreadable) return onError(e.message)
           void refresh()
           return onError('This saved command changed. Check the thread before trying again.')
         }
