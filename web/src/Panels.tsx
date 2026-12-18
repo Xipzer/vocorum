@@ -1264,7 +1264,7 @@ function InboxRead({ error, retry }: Pick<ReturnType<typeof useMentions>, 'error
 
 /** A tab the Inbox was opened for (a link): it wins over the tab the Inbox was left on (tab-memory.ts). */
 export type InboxStart = 'you' | 'mentions'
-export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; start?: InboxStart }) {
+export function InboxPanel({ onClose, onJump, onOpen, guildId, start, opened }: { onClose: () => void; onJump: Jump; onOpen: (id: string) => void; guildId?: string; start?: InboxStart; opened?: number }) {
   const source = useMentions()
   const { list, error, unread, canDismiss, dismiss } = source
   const machineName = useMachineName()
@@ -1368,11 +1368,22 @@ export function InboxPanel({ onClose, onJump, onOpen, guildId, start }: { onClos
     else body.scrollTop = at.top
   }, [child])
   const [compact, setCompact] = useState(start === 'mentions')
+  // A link while the Inbox is open (a new `opened`) moves it to the link's tab, as a fresh opening
+  // would; his filters and chosen place are not the tab's, so they stay.
+  const linked = useRef(opened)
+  useEffect(() => {
+    if (opened === linked.current) return
+    linked.current = opened
+    if (!start) return
+    setChosen(false)
+    setTab(start)
+    if (start === 'mentions') setCompact(true)
+  }, [opened, start])
   const [chosenPlace, setOnly] = useState<string | null>(null)
-  // A place he chose that is no longer his (left, access gone) stops limiting the list, as the chip says.
+  // A place he chose that is not offered now (left, access gone, a read that lacks it for a moment) stops
+  // limiting the list, as the chip says; his choice stays, so a place that comes back is limited to again.
   const placesNow = useStore((d) => mentionPlaces(Boolean(d.state?.private_channels)).map((g) => g.id).join())
   const only = chosenPlace && placesNow.split(',').includes(chosenPlace) ? chosenPlace : null
-  useEffect(() => { if (chosenPlace && !only) setOnly(null) }, [chosenPlace, only])
   const mentionBody = useRef<HTMLDivElement>(null)
   const jumpFromCard: Jump = (channelId, id) => {
     const body = mentionBody.current

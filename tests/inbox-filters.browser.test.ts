@@ -26,6 +26,13 @@ test.skipIf(!ready)('a chosen place that goes away stops limiting the grouped li
     f.hub.events.send('ACCESS_CHANGED', {})
     await read
     await panel.getByText('Tray count ready').waitFor()
+    // A read that brings the place back (it was only missing for a moment) limits the list again, as chosen.
+    gone = false
+    const again = p.waitForResponse('**/client/state')
+    f.hub.events.send('ACCESS_CHANGED', {})
+    await again
+    await panel.getByRole('button', { name: /Direct messages/ }).waitFor()
+    await expect.poll(() => panel.getByText('Tray count ready').count()).toBe(0)
   } finally { await f.stop() }
 }, 40_000)
 

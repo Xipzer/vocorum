@@ -3610,7 +3610,7 @@ function Main() {
           </aside>
         )
       })()}
-      {panel?.kind === 'inbox' && <InboxPanel key={panel.start ? `${panel.start}:${panel.opened}` : 'inbox'} start={panel.start} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
+      {panel?.kind === 'inbox' && <InboxPanel start={panel.start} opened={panel.opened} guildId={placeGuild?.id} onClose={() => setPanel(null)} onJump={(c, m) => { jump(c, m); setPanel(null) }} onOpen={(id) => { setCurrent(id); setDrawer(false); setPanel(null) }} />}
       {(panel?.kind === 'agents' || panel?.kind === 'machines') && (
         <DashboardPanel key={panel.kind} view={panel} show={setPanel} onClose={() => setPanel(null)}
           onOpen={id => { setPanel(null); open(id) }} onJump={(c, m) => { setPanel(null); jump(c, m) }}
