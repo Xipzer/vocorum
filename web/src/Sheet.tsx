@@ -15,6 +15,7 @@ import { handling, listen, mark } from './perf.ts'
 import { dragging, drawerPull, longPress, SLOP } from './gesture.ts'
 import { popSheetMotion, settleAtOnce } from './motion.ts'
 import { store } from './store.ts'
+import { keepPlace } from './sheet-place.ts'
 
 /** `toggle`: an on/off row, a switch on phones. `check`: an on/off row with a checkbox, as Discord's. */
 /** `more`: the item opens a second menu, with a chevron on desktop. Given the menu, desktop opens it
@@ -289,6 +290,9 @@ function SheetCard({ spec, onClose, picker, onLeaving }: SheetProps & { onLeavin
       items[i < 0 ? 0 : (i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]!.focus()
     },
   })
+
+  // What he reads in a sheet stays in place when its width changes (sheet-place.ts).
+  useEffect(() => (panel.current ? keepPlace(panel.current) : undefined), [])
 
   const atHalf = half && isPhone
   useEffect(() => {
