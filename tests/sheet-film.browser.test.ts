@@ -11,7 +11,7 @@
 // - A finger on the dim: the sheet goes as it lifts, not as it comes down.
 
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import type { CDPSession, Page } from 'playwright-core'
+import type { Page } from 'playwright-core'
 import { behaviour, ready, startFold, type Fold } from './fold-kit.ts'
 
 let f: Fold
@@ -24,17 +24,29 @@ afterAll(async () => { if (ready) await f.stop() })
 
 const FRAME = 1000 / 60
 
-async function phone(): Promise<{ p: Page; cdp: CDPSession }> {
+async function phone(): Promise<{ p: Page }> {
   const p = await f.page('phone', {}, { touch: true, ios: true })
   await p.emulateMedia({ reducedMotion: 'no-preference' })
   await f.go(p, `#/c/${f.demo.kimaki.id}`)
   await p.locator('.chat-history .message').last().waitFor()
   await p.waitForTimeout(300)
-  return { p, cdp: await p.context().newCDPSession(p) }
+  return { p }
 }
 
-const touch = (cdp: CDPSession, type: 'touchStart' | 'touchEnd', x = 0, y = 0) =>
-  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+// A finger, sent from the page as a phone's events (pointer, then touch), so it runs in WebKit, the
+// iPhone's engine, as in Chromium. It lifts where it came down: a touch's events keep its first target.
+// WebKit has no Touch constructor off a real touch screen: the event carries its points as a TouchEvent would.
+const touch = (p: Page, type: 'touchStart' | 'touchEnd', x = 0, y = 0) => p.evaluate(({ type, x, y }) => {
+  const w = window as unknown as { finger?: { el: Element; x: number; y: number } }
+  const down = type === 'touchStart'
+  if (down) w.finger = { el: document.elementFromPoint(x, y)!, x, y }
+  const { el, x: fx, y: fy } = w.finger!
+  const point = { identifier: 1, target: el, clientX: fx, clientY: fy, pageX: fx, pageY: fy, screenX: fx, screenY: fy }
+  el.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: fx, clientY: fy, button: 0, buttons: down ? 1 : 0 }))
+  const t = new Event(down ? 'touchstart' : 'touchend', { bubbles: true, cancelable: true, composed: true })
+  Object.assign(t, { touches: down ? [point] : [], targetTouches: down ? [point] : [], changedTouches: [point] })
+  el.dispatchEvent(t)
+}, { type, x, y })
 
 // Where the sheet's top is drawn with every animation on the layer at `t` ms.
 const sheetAt = (p: Page, t: number) => p.evaluate((t) => {
@@ -44,12 +56,12 @@ const sheetAt = (p: Page, t: number) => p.evaluate((t) => {
 }, t)
 
 test.skipIf(!behaviour)('phone, as the app: the message sheet comes up on Discord\'s drawn frames, and passes its place as far', async () => {
-  const { p, cdp } = await phone()
+  const { p } = await phone()
   try {
     // Every animation is held at its start as the sheet is drawn, then read at each frame's time.
     await p.evaluate(() => new MutationObserver(() => { for (const a of document.getAnimations()) a.pause() }).observe(document.body, { childList: true, subtree: true }))
     const r = (await p.locator('.message').last().boundingBox())!
-    await touch(cdp, 'touchStart', r.x + 60, r.y + 12)
+    await touch(p, 'touchStart', r.x + 60, r.y + 12)
     await p.locator('.sheet-layer.phone .sheet').waitFor()
     // Where it rests: its curve's end (the animation is still there to be read: past its end it is not).
     const from = (await sheetAt(p, 0))!, rest = (await sheetAt(p, 359.9))!
@@ -65,24 +77,24 @@ test.skipIf(!behaviour)('phone, as the app: the message sheet comes up on Discor
     expect(past, 'how far past its place').toBeGreaterThanOrEqual(1.018)
     expect(past, 'how far past its place').toBeLessThanOrEqual(1.03)
     expect(await way(350)).toBeCloseTo(1, 2)
-    await touch(cdp, 'touchEnd')
+    await touch(p, 'touchEnd')
   } finally {
     await p.context().close()
   }
 }, 60_000)
 
 test.skipIf(!behaviour)('phone, as the app: a finger on the dim closes the message sheet as it lifts, easing in as Discord\'s', async () => {
-  const { p, cdp } = await phone()
+  const { p } = await phone()
   try {
     const r = (await p.locator('.message').last().boundingBox())!
-    await touch(cdp, 'touchStart', r.x + 60, r.y + 12)
+    await touch(p, 'touchStart', r.x + 60, r.y + 12)
     await p.locator('.sheet-layer.phone .sheet').waitFor()
-    await touch(cdp, 'touchEnd')
+    await touch(p, 'touchEnd')
     await expect.poll(() => p.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0)
     const rest = (await p.locator('.sheet-layer.phone .sheet').evaluate((el) => el.getBoundingClientRect().top))
     const view = await p.evaluate(() => innerHeight)
     // Down on the dim, and held: the sheet stays where it is.
-    await touch(cdp, 'touchStart', 200, 100)
+    await touch(p, 'touchStart', 200, 100)
     await p.waitForTimeout(250)
     expect(await p.locator('.sheet-layer.phone').evaluate((el) => (el as HTMLElement).dataset['leaving'] ?? null)).toBeNull()
     expect(await p.locator('.sheet-layer.phone .sheet').evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(rest, 0)
@@ -91,7 +103,7 @@ test.skipIf(!behaviour)('phone, as the app: a finger on the dim closes the messa
       const hold = () => { for (const a of document.querySelector('.sheet-layer.phone')?.getAnimations({ subtree: true }) ?? []) a.pause() }
       window.addEventListener('pointerup', () => { hold(); requestAnimationFrame(hold) }, { once: true })
     })
-    await touch(cdp, 'touchEnd')
+    await touch(p, 'touchEnd')
     await expect.poll(() => p.locator('.sheet-layer.phone').evaluate((el) => (el as HTMLElement).dataset['leaving'] ?? null)).not.toBeNull()
     await expect.poll(() => p.evaluate(() => document.querySelector('.sheet-layer.phone')?.getAnimations({ subtree: true }).length ?? 0)).toBeGreaterThan(0)
     const down = async (t: number) => +(((await sheetAt(p, t))! - rest) / (view - rest)).toFixed(3)
@@ -107,7 +119,7 @@ test.skipIf(!behaviour)('phone, as the app: a finger on the dim closes the messa
 }, 60_000)
 
 test.skipIf(!behaviour)('phone, as the app: a finger held on a message lights its row before the sheet comes, and a tap never does', async () => {
-  const { p, cdp } = await phone()
+  const { p } = await phone()
   try {
     const row = p.locator('.chat-history .message:not(.needs)').last()
     // On its words: its author's name opens their profile.
@@ -115,22 +127,22 @@ test.skipIf(!behaviour)('phone, as the app: a finger held on a message lights it
     const r = { x: b.x + b.width / 2 - 60, y: b.y + b.height / 2 - 12 }
     const lit = () => row.evaluate((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)')
     // A tap: down and up within 120 ms.
-    await touch(cdp, 'touchStart', r.x + 60, r.y + 12)
+    await touch(p, 'touchStart', r.x + 60, r.y + 12)
     await p.waitForTimeout(100)
     expect(await lit(), 'a tap, held 100 ms').toBe(false)
-    await touch(cdp, 'touchEnd')
+    await touch(p, 'touchEnd')
     await p.waitForTimeout(300)
     expect(await lit(), 'after a tap').toBe(false)
     expect(await p.locator('.sheet-layer').count(), 'a tap on its words opens nothing').toBe(0)
     // A hold: lit by 320 ms, before the sheet at 500 ms.
-    await touch(cdp, 'touchStart', r.x + 60, r.y + 12)
+    await touch(p, 'touchStart', r.x + 60, r.y + 12)
     await p.waitForTimeout(150)
     expect(await lit(), 'held 150 ms').toBe(false)
     await p.waitForTimeout(170)
     expect(await p.locator('.sheet-layer.phone').count()).toBe(0)
     expect(await lit(), 'held 320 ms').toBe(true)
     await p.locator('.sheet-layer.phone .sheet').waitFor()
-    await touch(cdp, 'touchEnd')
+    await touch(p, 'touchEnd')
     await expect.poll(lit).toBe(false)
   } finally {
     await p.context().close()
