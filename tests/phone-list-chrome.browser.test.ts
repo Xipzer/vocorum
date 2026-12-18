@@ -42,6 +42,14 @@ const style = (p: Page, selector: string, ...props: string[]) => p.locator(selec
 // Each test of a phone or an iPad runs twice: in a browser's window, and as the iPhone and iPad app, where the
 // keyboard lies over the page and the message box carries a transform (what his devices run).
 const inBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour)(`${title} (as ${mode})`, () => body(app, mode), timeout) }
+// A touch hold is a CDP touch, which only Chromium has: a WebKit run reports these as skipped.
+const heldInBoth = (title: string, body: (app: AppMode, mode: string) => Promise<void>, timeout = 90_000) => { for (const [mode, app] of MODES) test.skipIf(!behaviour || engine !== 'chromium')(`${title} (as ${mode})`, () => body(app, mode), timeout) }
+const hold = async (p: Page, x: number, y: number) => {
+  const cdp = await p.context().newCDPSession(p)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  await p.waitForTimeout(700)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
 
 async function list(app: AppMode = {}, theme: 'vocorum' | 'dark' = 'vocorum') {
   const p = await f.page(PHONE, theme === 'dark' ? { theme: 'dark' } : {}, { touch: true, ...app })
@@ -87,25 +95,23 @@ inBoth('the You bar: a card tucked inside the screen, his picture on its end, hi
   for (const m of marks) expect([m.w, m.h, m.glyph]).toEqual([44, 44, 20])
   expect(marks.every((m) => m.right <= bar.right && m.top >= bar.top && m.bottom <= bar.bottom)).toBe(true)
   expect(await p.locator('.machines-button .count-badge').innerText()).toBe('1')
-  // What a count counts is said with its unit, and a hold says it on a touch screen as a hover does on a computer;
-  // the hold does not open the drawer.
+  // What a count counts is said with its unit (a hold says it: the case below).
   expect(marks.find(m => m.kind === 'machines')?.says).toBe('Machines: 1 failed, 4 healthy')
-  const mark = (await p.locator('.user-panel > .machines-button').boundingBox())!
-  // The hold is a CDP touch, which only Chromium has.
-  if (engine === 'chromium') {
-    const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: mark.x + mark.width / 2, y: mark.y + mark.height / 2 }] })
-    await p.waitForTimeout(700)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
-    await p.waitForTimeout(300)
-    expect(await p.locator('.side-panel').count()).toBe(0)
-  }
   // The name is never pushed out by them.
   expect(name.right).toBeLessThanOrEqual(marks[0]!.right - 44)
   // The bar is still his: a tap opens his profile.
   await p.locator('.user-panel-me').tap()
   await p.locator('.self-sheet').waitFor()
+  await p.context().close()
+}, 90_000)
+
+heldInBoth('the You bar: a hold on a count says it, as a hover does on a computer, and opens no drawer', async (app) => {
+  const p = await list(app)
+  const mark = (await p.locator('.user-panel > .machines-button').boundingBox())!
+  await hold(p, mark.x + mark.width / 2, mark.y + mark.height / 2)
+  expect(await p.locator('.tip').innerText()).toBe('Machines: 1 failed, 4 healthy')
+  await p.waitForTimeout(300)
+  expect(await p.locator('.side-panel').count()).toBe(0)
   await p.context().close()
 }, 90_000)
 
@@ -147,32 +153,33 @@ inBoth("the list's head: the name with a chevron that leads on; Search, Invite a
   await p.context().close()
 }, 90_000)
 
-for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, height: 1032 }]] as const)
-  inBoth(`${name}: a category has no "+" and no picture before its name; Create Channel is in its own menu`, async (app) => {
-    const p = await f.page(size, {}, { touch: true, ...app })
-    await f.go(p, `#/c/${f.demo.kimaki.id}`)
-    if (size === PHONE) await p.getByRole('button', { name: 'Channels' }).first().tap()
-    await p.locator('.channel-list .category-head .category-name').first().waitFor()
-    await p.waitForTimeout(400)
+const categories = async (size: { width: number; height: number }, app: AppMode) => {
+  const p = await f.page(size, {}, { touch: true, ...app })
+  await f.go(p, `#/c/${f.demo.kimaki.id}`)
+  if (size === PHONE) await p.getByRole('button', { name: 'Channels' }).first().tap()
+  await p.locator('.channel-list .category-head .category-name').first().waitFor()
+  await p.waitForTimeout(400)
+  return p
+}
+for (const [name, size] of [['a phone', PHONE], ['an iPad', { width: 1376, height: 1032 }]] as const) {
+  inBoth(`${name}: a category has no "+" and no picture before its name`, async (app) => {
+    const p = await categories(size, app)
     expect(await p.locator('.category-add').count()).toBe(0)
     expect(await p.locator('.category-icon').count()).toBe(0)
     expect(await p.locator('.side-title-pill > svg path').getAttribute('d')).toBe('m9 6 6 6-6 6')
-    // The hold is a CDP touch, which only Chromium has.
-    if (engine !== 'chromium') {
-      await p.context().close()
-      return
-    }
+    await p.context().close()
+  }, 90_000)
+  heldInBoth(`${name}: Create Channel is in a category's own menu, which a hold opens`, async (app) => {
+    const p = await categories(size, app)
     const head = (await p.locator('.channel-list .category-head .category-name').first().boundingBox())!
-    const cdp = await p.context().newCDPSession(p)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: head.x + 40, y: head.y + head.height / 2 }] })
-    await p.waitForTimeout(700)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await hold(p, head.x + 40, head.y + head.height / 2)
     const sheet = p.locator('.sheet-layer .sheet')
     await sheet.waitFor()
     await sheet.getByRole('menuitem', { name: 'Create Channel' }).tap()
     await p.getByRole('dialog', { name: /Create/ }).waitFor()
     await p.context().close()
   }, 90_000)
+}
 
 // Enough channels that the last one lies below the fold (made once, for both modes).
 let last = ''

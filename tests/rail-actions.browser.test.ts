@@ -103,7 +103,7 @@ test.skipIf(!behaviour || engine !== 'chromium')('tablet hold does not switch se
 test.skipIf(!behaviour)('the header cannot keep actions from a prior permission snapshot', async () => {
   const p = await f.page('desktop')
   try {
-    let revoke!: () => void
+    let revoke!: () => unknown
     const changed = JSON.stringify({ t: 'ACCESS_CHANGED', d: {} })
     // WebKit reaches the hub's events only through the paired bridge, so the change goes on that socket.
     if (engine === 'webkit') {
@@ -117,7 +117,7 @@ test.skipIf(!behaviour)('the header cannot keep actions from a prior permission 
     await p.locator('.chat-header [aria-label="More"]').first().click()
     const copy = p.getByRole('menuitem', { name: 'Copy link', exact: true })
     await copy.waitFor()
-    revoke()
+    await revoke()
     await copy.waitFor({ state: 'detached' })
     expect(p.url()).toMatch(new RegExp(`#/c/${f.demo.kimaki.id}$`))
   } finally { await p.context().close() }
