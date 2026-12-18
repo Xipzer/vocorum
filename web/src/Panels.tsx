@@ -184,7 +184,7 @@ function usePopout(anchor: string | undefined, box: React.RefObject<HTMLElement 
 // Side panel shell: icon and title like Discord's popouts, a count only when there's something.
 // With an anchor (a CSS selector for its trigger) it floats as a popout on desktop.
 // Phones: a panel with Back pushes in from the right over the chat (or the list), which lies still
-// beneath it, as a chat does over the list (navFrame); one with a close X (a modal) rises from the bottom.
+// beneath it, as a chat does over the list (navFrame); a sheet (Threads, Agents, Machines) rises from the bottom.
 // Back plays it the other way. None of it with reduced motion.
 function panelMotion(el: HTMLElement, modal: boolean, out: boolean): Promise<void> | null {
   const style = getComputedStyle(document.documentElement)
@@ -317,14 +317,17 @@ function DrawerPanel({ title, icon, count, children, extra, kind, close }: Param
   )
 }
 
-function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; anchor?: string }) {
+function PanelFrame({ title, icon, count, children, onClose, extra, kind, action, sheet, anchor }: { title: ReactNode; icon?: IconName; count?: number; children: ReactNode; onClose: () => void; extra?: ReactNode; /** Names the panel for its own type sizes (`pins-panel`). */ kind?: 'threads' | 'pins' | 'inbox' | 'members' | 'search' | 'channel' | 'agents' | 'machines'; /** On a phone: a close X at the left and this button at the right, around a centred title. */ action?: { label: string; icon: IconName; run: () => void }; /** On a phone: a sheet from the foot of the screen, which a pull down dismisses, not a page pushed from the side. */ sheet?: boolean; anchor?: string }) {
   const box = useRef<HTMLElement>(null)
   const popout = usePopout(anchor, box, onClose)
   const press = useLayerPress(kind)
   const dashboard = kind === 'agents' || kind === 'machines'
+  // How a phone shows it is the panel's own, one rule for its way in, its way out and its pull, never
+  // what the viewer may do in it (Threads without Create Thread is still the same sheet).
+  const modal = dashboard || Boolean(sheet)
   const desktop = useDesktop()
   const phone = useMediaQuery(PHONE)
-  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, dashboard || Boolean(action), out) : null)
+  const moving = (out: boolean) => (box.current && !popout && isPhone() && !('pull' in document.documentElement.dataset) ? panelMotion(box.current, modal, out) : null)
   const leaving = useRef(false)
   const close = () => {
     if (leaving.current) return
@@ -364,7 +367,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
   }, { late: true })
   const dismiss = useRef(onClose)
   dismiss.current = onClose
-  const pulls = (dashboard || Boolean(action) || kind === 'inbox') && !popout
+  // The Inbox is the one page that a pull also puts away (nested-drawer holds its side entrance).
+  const pulls = (modal || kind === 'inbox') && !popout
   useEffect(() => {
     const el = box.current
     if (!pulls || !el) return
@@ -2726,6 +2730,7 @@ export function ThreadsPanel({ channelId, modal, onClose, onOpen, onCreate }: { 
       title="Threads"
       icon="threads"
       kind="threads"
+      sheet
       onClose={onClose}
       action={creates ? { label: 'Create Thread', icon: 'plus', run: onCreate } : undefined}
       anchor=".chat-header [aria-label='Threads']"
