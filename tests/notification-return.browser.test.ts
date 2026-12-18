@@ -83,7 +83,8 @@ for (const destination of routes) check(`phone More: ${destination} returns to t
     if (destination === 'Notification Settings') {
       await p.locator('.settings-push.page').getByRole('button', { name: 'Back' }).tap()
       await p.locator('.settings-phone-list').waitFor()
-      await p.getByRole('button', { name: 'Close settings', exact: true }).tap()
+      // The list is a drawer, with no X on a phone: it goes by Back.
+      await p.goBack()
       await p.locator('.settings-layer').waitFor({ state: 'detached' })
     } else {
       await p.locator('.panel-back:visible, .panel-close:visible').last().tap()

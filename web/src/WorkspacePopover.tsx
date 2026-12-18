@@ -13,6 +13,7 @@ import type { Attachment, Message } from './api.ts'
 import { setWorkspaceItem, workspaceDepth, workspaceItem } from './board-route.ts'
 import { drawerPull } from './gesture.ts'
 import { Icon, type IconName } from './icons.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { focusBack, focusNow, openerNow, useLayer } from './layers.ts'
 import type { MarkdownContext } from './markdown.tsx'
 import { bytes } from './Media.tsx'
@@ -415,9 +416,8 @@ const Popover = memo(function Popover({ channelId, ctx, onClose, onJump }: Props
             </button>
           </>
         )}
-        <button className="icon-button panel-close" onClick={close} aria-label="Close" title="Close">
-          <Icon name="close" size={18} />
-        </button>
+        {/* A phone's bottom sheet goes by a pull; elsewhere it is a panel, and keeps its X. */}
+        <SheetDismiss mode="modal" className="panel-close" onClick={close} label="Close" docked={!phone} />
       </header>
     </div>
   )

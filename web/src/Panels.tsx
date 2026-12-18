@@ -433,7 +433,8 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
             <Icon name={action.icon} size={22} />
           </button>
         )}
-        <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} />
+        {/* A column docked beside the chat (an iPad's Search) is no drawer: it keeps its X on touch. */}
+        <SheetDismiss mode="modal" className="panel-close" onClick={close} label={kind === 'search' ? 'Close search' : 'Close'} docked={!phone && !modal && !popout} />
       </header>
       {children}
     </aside>

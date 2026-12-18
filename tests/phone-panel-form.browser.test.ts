@@ -92,8 +92,8 @@ for (const s of SHEETS) test.skipIf(!ready)(`a phone: ${s.title ?? `${s.name} co
     await p.locator(s.row).filter({ visible: true }).first().waitFor()
     await p.waitForTimeout(700)
     expect(await entered(p)).toBe(s.enters ?? 'translateY(100%)')
-    // Its way back says which it is: a sheet's is the close X, a page's the arrow.
-    expect(await glyph(p, s.host)).toBe(s.enters ? 'arrow' : 'close')
+    // Its way back says which it is: a page's is the arrow; a sheet draws none on a touch screen.
+    expect(await glyph(p, s.host)).toBe(s.enters ? 'arrow' : 'none')
     const hash = await p.evaluate(() => location.hash)
     await pull(p, s.row, 400)
     await p.locator(s.host).first().waitFor({ state: 'detached' })

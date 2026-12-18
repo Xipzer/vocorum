@@ -485,8 +485,8 @@ test.skipIf(!ready)('panels on a phone: Search pushes in from the right and Back
   const up = slideOf(await slides(page), 'panel').points.filter((r) => r.panelY !== null && r.panelY > 40 && r.panelY < 800)
   expect(up.length, 'points with Threads on its way up').toBeGreaterThan(3)
   expect(up.every((r) => r.panelX === 0 && r.chat === 0)).toBe(true)
-  // A sheet closes by the X at its head's end (SheetDismiss).
-  await page.locator('.side-panel .panel-close').tap()
+  // A sheet on a phone has no X (SheetDismiss): Back puts it away.
+  await page.goBack()
   await page.locator('.side-panel').waitFor({ state: 'detached' })
   expect(await still()).toEqual([null, null, 0])
   expect(slideOf(await slides(page), 'panel').points.filter((r) => r.panelY !== null && r.panelY > 40 && r.panelY < 800).length, 'points with Threads on its way down').toBeGreaterThan(3)

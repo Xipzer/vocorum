@@ -268,7 +268,9 @@ inBoth('an iPad opens Agents and Machines from the bottom bar as centred sheets'
       const sheet = await box(p, `.${kind}-panel`)
       expect(sheet.left).toBe(size.width - sheet.right)
       expect(sheet.bottom).toBe(size.height)
-      await p.locator(`.${kind}-panel .panel-close`).tap()
+      // No X on a touch screen's drawer: a tap on the dim beside it puts it away.
+      await p.touchscreen.tap(20, 300)
+      await p.locator(`.${kind}-panel`).waitFor({ state: 'detached' })
     }
   } finally { await p.context().close() }
 })

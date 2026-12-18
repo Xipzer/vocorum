@@ -7,7 +7,7 @@
 
 import { useLayoutEffect, useRef, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { Icon } from './icons.tsx'
+import { SheetDismiss } from './SheetDismiss.tsx'
 import { tabbable, useBackEntry, useModal } from './layers.ts'
 import { leave } from './text.ts'
 
@@ -79,9 +79,7 @@ export function Dialog({ title, heading, sub, className, layer, bare, flat, grab
             {grab && <div className="grab" />}
             <div className="modal-header">
               <h2>{heading ?? title}</h2>
-              <button type="button" className="icon-button" onClick={close} aria-label="Close">
-                <Icon name="close" size={18} />
-              </button>
+              <SheetDismiss mode="modal" onClick={close} label="Close" />
             </div>
             {sub && <p className="modal-sub">{sub}</p>}
             {flat ? part(children, close) : <div className="modal-body">{part(children, close)}</div>}

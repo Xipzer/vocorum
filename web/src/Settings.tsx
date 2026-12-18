@@ -117,9 +117,6 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
   // A pushed phone section returns to its still-mounted list first.
   // A narrow desktop window still owns its title controls and Escape action.
   const compactFrame = phone && chrome && !dialog
-  // A touch screen (an iPad's dialog and full page too) closes by the sheets' X (SheetDismiss), with
-  // no Esc under it: that is a keyboard's.
-  const touch = useMediaQuery('(pointer: coarse)')
   const stacked = phone && !compactFrame && !sheet && section !== null
   // Save only the scroll offset, while the page is still mounted. Back can
   // arrive before the last scroll event, especially with motion reduced.
@@ -200,7 +197,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
       opener.current = null
       return
     }
-    const target = el.querySelector<HTMLElement>(phone ? '.settings-push:not([inert]) .settings-phone-head button' : '[aria-current="page"]') ?? el.querySelector<HTMLElement>('button')
+    // A phone's head: its way out, or its title where a touch screen's drawer draws none (SheetDismiss).
+    const head = '.settings-push:not([inert]) .settings-phone-head'
+    const target = (phone ? el.querySelector<HTMLElement>(`${head} button`) ?? el.querySelector<HTMLElement>(`${head} h1`) : el.querySelector<HTMLElement>('[aria-current="page"]')) ?? el.querySelector<HTMLElement>('button')
     target?.focus({ preventScroll: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone, phone || sheet ? section : null])
@@ -466,7 +465,7 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
         <div className={`settings-push list${section !== null ? ' under' : swiped.current || settled.current ? ' still' : pushed.current ? ' back' : ''}`} inert={section !== null} aria-hidden={section !== null || undefined}>
           <header className="settings-phone-head">
             {goesBack ? dismiss : <span />}
-            <h1>{label}</h1>
+            <h1 tabIndex={-1}>{label}</h1>
             {goesBack ? <span /> : dismiss}
           </header>
           <div className="settings-phone-list">
@@ -557,13 +556,9 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           <div className="settings-main">
             <header className="settings-head">
               <h2>{items.find((i) => i.id === section)?.label ?? title}</h2>
-              {touch ? (
-                <SheetDismiss mode="modal" onClick={close} label={`Close ${label.toLowerCase()}`} />
-              ) : (
-                <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
-                  <Icon name="close" size={24} />
-                </button>
-              )}
+              <button className="icon-button" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
+                <Icon name="close" size={24} />
+              </button>
             </header>
             <div className="settings-body" key={section}>
               <div className="settings-content">{children}</div>
@@ -582,16 +577,10 @@ function Shell({ label, groups, section, onSection, title, onClose, dialog, foot
           {children}
         </div>
         <div className="settings-tools">
-          {touch ? (
-            <SheetDismiss mode="modal" onClick={close} label={`Close ${label.toLowerCase()}`} />
-          ) : (
-            <>
-              <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
-                <Icon name="close" size={22} />
-              </button>
-              <span aria-hidden="true">Esc</span>
-            </>
-          )}
+          <button className="settings-close" onClick={close} aria-label={`Close ${label.toLowerCase()}`} title="Close (Esc)">
+            <Icon name="close" size={22} />
+          </button>
+          <span aria-hidden="true">Esc</span>
         </div>
       </div>
       <WindowFrame className="settings-window" />

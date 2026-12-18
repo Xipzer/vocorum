@@ -75,7 +75,10 @@ for (const size of ['desktop', 'phone'] as const) {
       accepted = true
       await press(answer)
       await counts(0)
-      await press(panel.locator('.panel-close'))
+      // A phone's drawer has no X (SheetDismiss): it goes by Back.
+      if (phone) await p.goBack()
+      else await press(panel.locator('.panel-close'))
+      await panel.waitFor({ state: 'detached' })
       await open()
       const running = panel.getByRole('tab', { name: 'Running' })
       expect(await running.getAttribute('aria-selected')).toBe('true')

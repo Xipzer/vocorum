@@ -389,7 +389,7 @@ test.skipIf(!after)('Create Thread opens the channel at its message box; the bod
   await page.keyboard.press('Escape')
 })
 
-test.skipIf(!after)('phone: Threads, then a + that starts a thread just before the X that closes the sheet', async () => {
+test.skipIf(!after)('phone: Threads, then a + that starts a thread at the end of a head with no X', async () => {
   const context = await phone()
   const p = await context.newPage()
   try {
@@ -397,14 +397,12 @@ test.skipIf(!after)('phone: Threads, then a + that starts a thread just before t
     const body = panel(p).locator('.panel-body')
     expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
     const head = (await panel(p).locator('.panel-head').boundingBox())!
-    // A sheet closes by the X at its head's end (SheetDismiss); its own + is just before it.
-    const x = (await panel(p).locator('.panel-head .panel-close').boundingBox())!
+    // A phone's sheet has no X (SheetDismiss: a pull or Back puts it away); its own + ends the head.
     const plus = (await panel(p).locator('.panel-head .panel-action').boundingBox())!
     const title = (await panel(p).locator('.panel-title').boundingBox())!
     expect(await panel(p).locator('.panel-head .panel-back').count()).toBe(0)
-    expect(x.x + x.width).toBeGreaterThan(head.x + head.width - 24)
-    expect(plus.x + plus.width).toBeLessThanOrEqual(x.x)
-    expect(x.x - (plus.x + plus.width)).toBeLessThan(16)
+    expect(await panel(p).locator('.panel-head .panel-close').count()).toBe(0)
+    expect(plus.x + plus.width).toBeGreaterThan(head.x + head.width - 24)
     expect(title.x).toBeLessThan(head.x + head.width / 4)
     await panel(p).locator('.panel-head .panel-action').tap()
     await p.waitForURL(new RegExp(`#/c/${kimaki.id}$`))

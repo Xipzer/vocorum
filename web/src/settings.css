@@ -402,12 +402,6 @@ html[data-chrome]:has(.settings-window) .titlebar {
   width: 32px;
   height: 32px;
 }
-/* A touch screen's X (SheetDismiss) is 44pt: the full page's column of tools makes room for it. */
-@media (pointer: coarse) {
-  .settings-tools {
-    flex-basis: 44px;
-  }
-}
 .settings-body {
   flex: 1;
   min-height: 0;
