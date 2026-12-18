@@ -70,6 +70,14 @@
   html[data-rail-collapsed='true'] .col-handle.col-rail {
     left: 0;
   }
+  /* A screen with no mouse (a phone on its side, an iPad) has no grip, as Discord's iPad has none: an
+     edge no one can see took a finger scrolling the chat at its first 8px and widened the list
+     instead. Its keys still fold and open the columns. */
+  @media (hover: none) {
+    .col-handle {
+      display: none;
+    }
+  }
   /* A hairline shows only on hover (after a beat, so passing over it stays quiet) and while dragging. */
   .col-handle::after {
     content: '';

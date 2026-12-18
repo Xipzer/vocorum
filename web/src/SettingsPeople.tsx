@@ -12,7 +12,7 @@ import { native, shareOrigin } from './native.ts'
 import { Avatar } from './Avatar.tsx'
 import { Icon } from './icons.tsx'
 import { bits, can, isPrivate, permissionsIn, P, PERMISSION_GROUPS } from './perms.ts'
-import { Sheet, sessionActions, type SheetSpec } from './Sheet.tsx'
+import { Sheet, sessionActions, usePress, type SheetSpec } from './Sheet.tsx'
 import { store, THREAD_TYPES, usePresence, useStore } from './store.ts'
 import { ColourChoice, Confirm, currentGuild, Feedback, Group, hex, Item, Page, Switch, TextSetting, useEditorReturn, useFeedback } from './SettingsKit.tsx'
 import { dayTime } from './text.ts'
@@ -456,11 +456,10 @@ export function RolesPage({ state }: { state: HubState }) {
       await ctx.editRole(b, { position: a.position })
     }).finally(() => setMoving(false))
   }
-  // A role's right-click menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID.
-  const roleMenu = (e: React.MouseEvent, r: Role) => {
-    e.preventDefault()
-    setMenu({ role: r, checking: ctx.checking, at: { x: e.clientX, y: e.clientY } })
-  }
+  // A role's menu, as Discord's: Edit, Duplicate, Delete (asks first) and Copy ID. A right click
+  // or a hold (RoleRow): iOS sends no contextmenu for a long press, so on an iPhone or an iPad
+  // Duplicate and Copy ID had no way in.
+  const roleMenu = (at: { x: number; y: number }, r: Role) => setMenu({ role: r, checking: ctx.checking, at })
   // Resolve the actions against current roles and permissions, not the opening click.
   // A right click immediately after creating a role can land inside the
   // permission refresh. Keep just the request to inspect that same row.
@@ -490,7 +489,7 @@ export function RolesPage({ state }: { state: HubState }) {
   }
   const row = (r: Role, i: number) => (
     <Fragment key={r.id}>
-    <div className="settings-channel" onContextMenu={(e) => roleMenu(e, r)}>
+    <RoleRow onPress={(at) => roleMenu(at, r)}>
       <i className="settings-role-dot" style={{ background: roleColor(r) ?? 'var(--text-faint)' }} aria-hidden="true" />
       <div className="settings-item-text">
         <div className="settings-label">{r.name}</div>
@@ -514,7 +513,7 @@ export function RolesPage({ state }: { state: HubState }) {
           <Icon name="gear" size={16} />
         </button>
       </div>
-    </div>
+    </RoleRow>
     {deleting === r && <Confirm text={`Delete ${r.name}? This can’t be undone.`} action="Delete role" onCancel={() => setDeleting(null)} onConfirm={() => {
       setDeleting(null)
       void feedback.run(() => ctx.removeRole(r))
@@ -536,7 +535,7 @@ export function RolesPage({ state }: { state: HubState }) {
       <section ref={panel} className="settings-channel-group" aria-label="Roles" aria-busy={moving}>
         {list.map(row)}
         {ctx.everyone && (
-          <div className="settings-channel" onContextMenu={(e) => roleMenu(e, ctx.everyone!)}>
+          <RoleRow onPress={(at) => roleMenu(at, ctx.everyone!)}>
             <Icon name="members" size={18} />
             <div className="settings-item-text">
               <div className="settings-label">@everyone</div>
@@ -547,7 +546,7 @@ export function RolesPage({ state }: { state: HubState }) {
                 <Icon name="gear" size={16} />
               </button>
             </div>
-          </div>
+          </RoleRow>
         )}
       </section>
       {menu && target && !ctx.checking && <Sheet spec={actions(target, menu.at)} onClose={() => setMenu(null)} />}
@@ -1498,4 +1497,10 @@ export function AddDevice({ onAdded, inline }: { onAdded?: () => void; inline?: 
       <Feedback text={feedback.text} />
     </Group>
   )
+}
+
+// A role's row: its menu by a right click or a hold (usePress, the same as every row's).
+function RoleRow({ onPress, children }: { onPress: (at: { x: number; y: number }) => void; children: React.ReactNode }) {
+  const press = usePress(onPress)
+  return <div className="settings-channel" {...press}>{children}</div>
 }
