@@ -56,3 +56,68 @@ test.skipIf(!behaviour)('a click on the grip reaches the row; a drag resizes and
     expect(await p.evaluate(() => (window as any).hits)).toBe(1)
   } finally { await p.context().close() }
 }, 60_000)
+
+// Counts each click type a row gets, by its text.
+const count = (p: Page) => p.evaluate(() => {
+  const w = window as any
+  w.got = []
+  for (const el of document.querySelectorAll('.message')) for (const t of ['click', 'auxclick']) el.addEventListener(t, () => w.got.push(`${t} ${el.textContent?.match(/grip row \d/)?.[0]}`))
+})
+const got = (p: Page) => p.evaluate(() => (window as any).got as string[])
+
+test.skipIf(!behaviour)('a press that slides along the grip onto another row passes no click', async () => {
+  const p = await f.page('desktop')
+  try {
+    const { at } = await open(p)
+    const other = (await p.locator('.message', { hasText: 'grip row 1' }).boundingBox())!
+    await count(p)
+    const width = (await p.locator('.sidebar').boundingBox())!.width
+    await p.mouse.move(at.x, at.y)
+    await p.mouse.down()
+    await p.mouse.move(at.x, other.y + other.height / 2, { steps: 6 })
+    await p.mouse.up()
+    await p.waitForTimeout(300)
+    expect(await got(p)).toEqual([])
+    expect((await p.locator('.sidebar').boundingBox())!.width).toBe(width)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a double click folds the list and passes at most its first click', async () => {
+  const p = await f.page('desktop')
+  try {
+    const { at } = await open(p)
+    await count(p)
+    await p.mouse.dblclick(at.x, at.y)
+    await expect.poll(() => p.evaluate(() => document.documentElement.dataset['sideCollapsed'])).toBe('true')
+    expect((await got(p)).length).toBeLessThanOrEqual(1)
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a middle click on the grip reaches the row under it', async () => {
+  const p = await f.page('desktop')
+  try {
+    const { at } = await open(p)
+    await count(p)
+    await p.mouse.click(at.x, at.y, { button: 'middle' })
+    await expect.poll(() => got(p)).toEqual(['auxclick grip row 3'])
+  } finally { await p.context().close() }
+}, 60_000)
+
+test.skipIf(!behaviour)('a control under the grip takes focus as its click arrives', async () => {
+  const p = await f.page('desktop')
+  try {
+    const { at } = await open(p)
+    await p.evaluate(({ x, y }) => {
+      const b = document.createElement('button')
+      b.id = 'under-grip'
+      b.textContent = 'Under'
+      Object.assign(b.style, { position: 'fixed', left: `${x - 20}px`, top: `${y - 10}px`, width: '40px', height: '20px', zIndex: '1' })
+      b.addEventListener('click', () => { (window as any).pressed = true })
+      document.body.append(b)
+    }, at)
+    expect(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at)).toContain('col-handle')
+    await p.mouse.click(at.x, at.y)
+    await expect.poll(() => p.evaluate(() => (window as any).pressed)).toBe(true)
+    expect(await p.evaluate(() => document.activeElement?.id)).toBe('under-grip')
+  } finally { await p.context().close() }
+}, 60_000)

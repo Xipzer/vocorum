@@ -1259,21 +1259,31 @@ function ProjectRow({ channel, current, unread, muted, threads, mentions, pin, d
 
 // The draggable right edge of a column: invisible until hovered, a hairline while dragging.
 // It lies over the first pixels of the next column, so only a drag and a double click are its own:
-// a right click or a click that did not drag belongs to what lies under it, as on Discord's edge.
+// a right click, or a left or middle click that did not drag, belongs to what lies under it, as on
+// Discord's edge. That click goes to what was pressed, and only if the pointer is still over it.
+const underGrip = (grip: HTMLElement, x: number, y: number) => document.elementsFromPoint(x, y).find((el) => !grip.contains(el))
 function ColumnHandle({ id, label }: { id: ColumnId; label: string }) {
   const columns = useColumns()
   const collapsed = columns[id].collapsed
-  const downX = useRef<number | null>(null)
-  const pass = (e: React.MouseEvent<HTMLElement>, type: 'click' | 'contextmenu') => {
-    const grip = e.currentTarget
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !grip.contains(el))
+  const press = useRef<{ x: number; button: number; under?: Element } | null>(null)
+  const pass = (e: React.MouseEvent<HTMLElement>, type: 'click' | 'auxclick' | 'contextmenu', under = underGrip(e.currentTarget, e.clientX, e.clientY)) => {
     if (!under) return
     e.preventDefault()
+    // The grip's press kept the focus where it was; a control that is clicked takes it, as it would.
+    if (type !== 'contextmenu') under.closest<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')?.focus({ preventScroll: true })
     under.dispatchEvent(new MouseEvent(type, {
       bubbles: true, cancelable: true, composed: true, view: window, detail: e.detail,
       button: e.button, buttons: e.buttons, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY,
       ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey,
     }))
+  }
+  // The second click of a double click is the fold's, not the row's.
+  const release = (e: React.MouseEvent<HTMLElement>, type: 'click' | 'auxclick') => {
+    const down = press.current
+    press.current = null
+    if (!down || down.button !== e.button || e.detail > 1 || Math.abs(e.clientX - down.x) > 2) return
+    if (!down.under || underGrip(e.currentTarget, e.clientX, e.clientY) !== down.under) return
+    pass(e, type, down.under)
   }
   return (
     <div
@@ -1283,14 +1293,11 @@ function ColumnHandle({ id, label }: { id: ColumnId; label: string }) {
       aria-label={`${label}: drag to resize, double click to ${collapsed ? 'open' : 'fold'}`}
       title={`${collapsed ? 'Open' : 'Fold'} the ${label.toLowerCase()} (${keys(id === 'rail')}), or drag`}
       onPointerDown={(e) => {
-        downX.current = e.button === 0 ? e.clientX : null
+        press.current = { x: e.clientX, button: e.button, under: underGrip(e.currentTarget, e.clientX, e.clientY) }
         startResize(id, e)
       }}
-      onClick={(e) => {
-        const from = downX.current
-        downX.current = null
-        if (from !== null && Math.abs(e.clientX - from) <= 2) pass(e, 'click')
-      }}
+      onClick={(e) => release(e, 'click')}
+      onAuxClick={(e) => release(e, 'auxclick')}
       onContextMenu={(e) => pass(e, 'contextmenu')}
       onDoubleClick={() => toggleColumn(id)}
     />
