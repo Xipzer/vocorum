@@ -290,8 +290,8 @@ export function PanelDrawer({ title, onClose, children }: { title: string; onClo
   return <><PanelShield /><Sheet spec={spec} onClose={onClose} /></>
 }
 
-// A panel's way back at the start of its head: the touch headers' full arrow, or a close X on a
-// phone's modal (one with an action). The same in a drawer as on a page.
+// A panel's way back at the start of its head: the touch headers' full arrow on a page, or a close X on
+// a phone's sheet (what rises from the foot is put away, not gone back from). The same in a drawer as on a page.
 function PanelBack({ onClick, close = false }: { onClick: () => void; close?: boolean }) {
   return (
     <button className="icon-button panel-back" onClick={onClick} aria-label="Close panel">
@@ -411,7 +411,7 @@ function PanelFrame({ title, icon, count, children, onClose, extra, kind, action
     {!desktop && (dashboard || popout || isPhone()) && <PanelShield dashboard={dashboard} close={close} />}
     <aside ref={box} onPointerDownCapture={press} className={`side-panel${kind ? ` ${kind}-panel` : ''}${dashboard ? ' dashboard-panel' : ''}${action ? ' with-action' : ''}${popout ? ' popout' : ''}`} style={popout ?? undefined} role="complementary">
       <header className="panel-head">
-        <PanelBack onClick={close} close={Boolean(action)} />
+        <PanelBack onClick={close} close={modal} />
         {icon && <Icon name={icon} size={20} className="panel-icon" />}
         <div className="panel-title">
           {title}

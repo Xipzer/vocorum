@@ -37,6 +37,10 @@ async function phone() {
   })
   return p
 }
+const glyph = (p: Page, host: string) => p.locator(host).first().evaluate(el => {
+  const back = el.querySelector('.panel-head > .panel-back path')?.getAttribute('d')
+  return back === el.querySelector('.panel-head > .panel-close path')?.getAttribute('d') ? 'close' : back ? 'arrow' : 'none'
+})
 const entered = (p: Page) => p.evaluate(() => (window as unknown as { entered: string[] }).entered[0])
 
 // A one-finger pull from the middle of an element, as a phone's touch events.
@@ -87,6 +91,8 @@ for (const s of SHEETS) test.skipIf(!ready)(`a phone: ${s.title ?? `${s.name} co
     await p.locator(s.row).filter({ visible: true }).first().waitFor()
     await p.waitForTimeout(700)
     expect(await entered(p)).toBe(s.enters ?? 'translateY(100%)')
+    // Its way back says which it is: a sheet's is the close X, a page's the arrow.
+    expect(await glyph(p, s.host)).toBe(s.enters ? 'arrow' : 'close')
     const hash = await p.evaluate(() => location.hash)
     await pull(p, s.row, 400)
     await p.locator(s.host).first().waitFor({ state: 'detached' })
@@ -104,6 +110,7 @@ test.skipIf(!ready)('a phone: Search is a page from the side; a pull does not mo
     await host.waitFor()
     await p.waitForTimeout(700)
     expect(await entered(p)).toBe('translateX(100%)')
+    expect(await glyph(p, '.search-panel')).toBe('arrow')
     const hash = await p.evaluate(() => location.hash)
     await pull(p, '.search-panel .panel-body', 400)
     await p.waitForTimeout(500)
