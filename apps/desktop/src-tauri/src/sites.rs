@@ -132,6 +132,20 @@ pub fn host_is_proxy(head: &[u8], port: u16) -> bool {
   matches!(host, Some(h) if h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}"))
 }
 
+// The site's connection over the pinned TLS, connect and handshake together within `within`: a hub that
+// takes the connection and never answers the handshake gets the frame a 502, not a load that never ends.
+async fn to_site(tls: Arc<rustls::ClientConfig>, site: SocketAddr, within: Duration) -> Result<tokio_rustls::client::TlsStream<TcpStream>, String> {
+  let reach = async {
+    let tcp = TcpStream::connect(site).await.map_err(|e| e.to_string())?;
+    let _ = tcp.set_nodelay(true);
+    let name = ServerName::IpAddress(site.ip().into());
+    tokio_rustls::TlsConnector::from(tls).connect(name, tcp).await.map_err(|e| e.to_string())
+  };
+  tokio::time::timeout(within, reach).await.map_err(|_| "site timed out".to_string())?
+}
+
+const SITE_WITHIN: Duration = Duration::from_secs(8);
+
 async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, hub: &Hub) -> Result<(), String> {
   // The first request's head, to check its Host; after that the bytes pass as they are.
   let mut head = Vec::with_capacity(2048);
@@ -153,15 +167,11 @@ async fn pass(mut local: TcpStream, port: u16, site: SocketAddr, hub: &Hub) -> R
     let _ = local.write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
     return Ok(());
   }
-  let tcp = tokio::time::timeout(Duration::from_secs(8), TcpStream::connect(site)).await.map_err(|_| "site timed out".to_string())?.map_err(|e| e.to_string())?;
-  let _ = tcp.set_nodelay(true);
-  let connector = tokio_rustls::TlsConnector::from(hub.tls.clone());
-  let name = ServerName::IpAddress(site.ip().into());
-  let mut remote = match connector.connect(name, tcp).await {
+  let mut remote = match to_site(hub.tls.clone(), site, SITE_WITHIN).await {
     Ok(s) => s,
     Err(error) => {
       let _ = local.write_all(b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 0\r\nconnection: close\r\n\r\n").await;
-      return Err(error.to_string());
+      return Err(error);
     }
   };
   remote.write_all(&head).await.map_err(|e| e.to_string())?;
@@ -184,6 +194,31 @@ mod tests {
     assert!(site_of("https://100.64.0.1:47443/", "100.64.0.1", 47443).is_err());
     assert!(site_of("https://hub.example:47500/", "100.64.0.1", 47443).is_err());
     assert!(site_of("https://u@100.64.0.1:47500/", "100.64.0.1", 47443).is_err());
+  }
+
+  // A site port that takes the connection but never answers the TLS handshake (a hub that stalls):
+  // the frame is answered 502 at once instead of waiting with no answer.
+  #[tokio::test]
+  async fn a_site_that_never_answers_the_handshake_is_given_up() {
+    let silent = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let site = silent.local_addr().unwrap();
+    let held = tokio::spawn(async move {
+      let (stream, _) = silent.accept().await.unwrap();
+      tokio::time::sleep(Duration::from_secs(10)).await;
+      drop(stream);
+    });
+    let tls = Arc::new(
+      rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(rustls::RootCertStore::empty())
+        .with_no_client_auth(),
+    );
+    let started = std::time::Instant::now();
+    let reached = to_site(tls, site, Duration::from_millis(300)).await;
+    assert_eq!(reached.err().as_deref(), Some("site timed out"));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    held.abort();
   }
 
   #[test]
